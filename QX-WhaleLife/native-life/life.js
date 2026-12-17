@@ -332,7 +332,7 @@ for(const tab of document.querySelectorAll('[data-view]'))tab.onclick=()=>{
   if(view!=='room')$('room-stage').replaceChildren();
   if(view==='room'&&!$('room-stage').firstChild){
     const frame=document.createElement('iframe');frame.title='World Room 千星小屋';
-    frame.src='./room-v07/room.html';$('room-stage').append(frame);
+    frame.src='./room/room.html';$('room-stage').append(frame);
   }
   capabilityPanel.setActive(view==='capabilities');
   if(view!=='memory'&&review)clearReview();

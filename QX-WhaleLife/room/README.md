@@ -18,9 +18,9 @@
 ## 复验
 
 ```text
-node --test room-v07/room.test.mjs
-node room-v07/rebuild.mjs <已获取固定提交的上游绝对路径> <esbuild-0.25.10可执行文件绝对路径> --check
-python room-v07/render-test.py --chromium <本机 Chromium 绝对路径> --screenshots <证据目录>
+node --test room/room.test.mjs
+node room/rebuild.mjs <已获取固定提交的上游绝对路径> <esbuild-0.25.10可执行文件绝对路径> --check
+python room/render-test.py --chromium <本机 Chromium 绝对路径> --screenshots <证据目录>
 ```
 
 `rebuild.mjs --check` 校验两份许可证和十份源文件与 Git 对象逐字节相同，再验证可重构的 bundle；不在正常启动时联网或重编译。渲染测试需要 Python Playwright/Pillow 和本机 Chromium。它用同源认证 iframe 和合成 JSON 分别验证实际 WebGL2 房屋像素、到期标签、滚轮缩放和还原、日夜帧差异、移除 iframe 后停止刷新，以及无外部请求与页面错误。它不是 Windows WebView2 或生产账号验收。

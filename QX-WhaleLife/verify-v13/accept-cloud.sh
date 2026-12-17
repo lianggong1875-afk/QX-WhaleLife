@@ -34,7 +34,7 @@ capture native-soak python3 verify-v13/native-soak.py --upstream "$WHALELIFE_ROO
 wait "$modules"
 wait "$old" || printf '1\n' >"$p/v12-gate.exit"
 # Keep the native GPU pass independent of other browser work.
-capture renderer python3 room-v07/render-test.py --chromium "$CHROMIUM" --screenshots "$p/room"
+capture renderer python3 room/render-test.py --chromium "$CHROMIUM" --screenshots "$p/room"
 capture native-ui python3 native-runtime/test-native.py --upstream "$WHALELIFE_ROOT" --chromium "$CHROMIUM"
 python3 - "$p" <<'PY'
 import json,pathlib,sys

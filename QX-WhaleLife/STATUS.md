@@ -2,9 +2,13 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `91d4f7b3ea93b715a1c5a4e1dcff3eb0e3b8d87e`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前复核分支为 `codex/owned-host-integration`；本轮只在独立宿主检出、临时目录、合成资料和本机回环中验证，没有发布、执行日用安装切换、连接真实 QQ 或调用付费模型。
+**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `4256ee76301dc81163970925771d4ece925d2b23`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前重构候选为 `codex/dot-rebuild`；本轮只在独立宿主检出、临时目录、合成资料和本机回环中验证，没有发布、执行日用安装切换、连接真实 QQ 或调用付费模型。
 
-## 本轮完成
+## 重构候选
+
+本轮改动、删旧、复验命令与仍未验证的发布关口见 [Codex 独立复审交接](FINAL-REVIEW.md)。以下独立复核、构建数字和历史记录保留为交接基线，不代表当前分支全量通过。
+
+## 交接快照已完成
 
 - **文档导航与去重**：重写根 [README.md](../README.md)、[项目 README](README.md)、[HOST-INTEGRATION.md](docs/HOST-INTEGRATION.md)、[HOST-MAINTENANCE.md](docs/HOST-MAINTENANCE.md)、[ARCHITECTURE.md](ARCHITECTURE.md) 与本文；新增 [docs/README.md](docs/README.md) 活跃文档索引。过期的私有分支、旧宿主 pin、已删除的覆盖模块和“202 个操作/接口”的读取方式改为当前事实或明确标作历史。
 - **公开仓治理**：新增根 [贡献指南](../CONTRIBUTING.md)、[变更记录](../CHANGELOG.md)、GitHub 协作模板，以及 [项目地图](docs/PROJECT-MAP.md)、[开发指南](docs/DEVELOPMENT-GUIDE.md)、[构建说明](docs/BUILDING.md)、[版本规则](docs/VERSIONING.md)、[模块生命周期](docs/MODULE-LIFECYCLE.md) 与 [版本目录迁移方案](docs/VERSION-DIRECTORY-MIGRATION.md)。现役受管模块、历史安装器和待退休目录分开记录，迁移方案只做规划，未改运行布局。

@@ -116,9 +116,11 @@ export const managedProgramFiles=Object.freeze([
   'planner/index.mjs',
   'planner/scheduler.mjs',
   'plugin.yaml',
-  'room-v07/room.bundle.js',
-  'room-v07/room.css',
-  'room-v07/room.html',
+  'room/LICENSE-THREE.txt',
+  'room/LICENSE-WORLD-ROOM.txt',
+  'room/room.bundle.js',
+  'room/room.css',
+  'room/room.html',
   'semantic-native-v07.ts',
   'services-v07/bili.mjs',
   'services-v07/runner-http.mjs',
@@ -134,8 +136,8 @@ const EOL_REVIEWED_PATHS=new Set(['qq-tide-engine.mjs',...managedProgramFiles.fi
 const decode=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-export function fingerprintProgramFile(path,bytes){
-  return EOL_REVIEWED_PATHS.has(path)?fingerprintReviewedText(bytes):{raw:sha(bytes)};
+export function fingerprintProgramFile(path,bytes,reviewedText=EOL_REVIEWED_PATHS){
+  return reviewedText.has(path)?fingerprintReviewedText(bytes):{raw:sha(bytes)};
 }
 export function fingerprintReviewedText(bytes){
   const raw=sha(bytes);
@@ -158,7 +160,7 @@ export function sameProgramTree(actual,expected){
     const a=actual[key],b=expected[key];
     if(!a||!b)return false;
     if(a.raw===(typeof b==='string'?b:b.raw))return true;
-    if(!EOL_REVIEWED_PATHS.has(key)||!a.lf)return false;
+    if(!a.lf)return false;
     return a.lf===(typeof b==='string'?b:b.lf);
   });
 }

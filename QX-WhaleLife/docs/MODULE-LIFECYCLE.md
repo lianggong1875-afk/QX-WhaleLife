@@ -25,7 +25,7 @@
 | `memory/`、`migration/` 的受管文件 | 云端记忆辅助；旧资料导入/作用域与记录整理 | `migration/` 同时是当前导入器，不与归档目录混淆。 |
 | `runtime-tools/` | `index.mjs` 及本地百科等插件工具 | 仍由 `native-life/index.ts` 打开；不是仓库开发 `tools/`。 |
 | `planner/` | 本地日程/草案与闹钟调度、预算 | 被 `native-life/native-v07.ts` 使用；输出是建议，不自行执行现实动作。 |
-| `room-v07/` | World Room 适配页面、`room.bundle.js`、样式与来源许可 | 页面资源随插件交付；改生成物时按其 `rebuild.mjs` 和完整性校验处理。 |
+| `room/` | World Room 适配页面、`room.bundle.js`、样式与来源许可 | 页面资源随插件交付；改生成物时按其 `rebuild.mjs` 和完整性校验处理。 |
 | `services-v07/` 的受管三文件 | `bili.mjs`、`runner-http.mjs`、`task-exchange.mjs`：受限 B 站匿名读取与任务交换/传输 | 其余 `runner-cli.mjs`、`fake-runner.mjs` 与测试/旧 DSH 适配用于验证，不是同一发货层。 |
 | `services-v08/` | `novel-protocol.mjs`、`novel-library.mjs` 随插件；`novel-art.mjs`、`novel-operator.mjs`、`gallery-export.mjs`、PowerShell 操作器供独立 NovelAI 出图/图库流程 | 桌面壳直接调用 `Invoke-NovelArt.ps1`；凭据只走独立 DPAPI 操作器，不进模型/插件/群聊。 |
 | `home-v10/`、`registry-v10/`、`move-v10/` 的受管子集 | 想做的事账本、受限数据包注册 SDK、隔离搬家账目/门控 | `home-v10`、`registry-v10`、`move-v10` 的 CLI/测试/fixture 不全发货；目录名为现役历史命名。 |
@@ -61,4 +61,4 @@
 3. 版本目录内没有进入 `managedProgramFiles`、也没有被当前测试/脚本/文档引用的旧驱动、重复夹具与实验分支：先列引用证据，再单独删除；不得与目录重命名混在一批。
 4. 旧 `verify-v*` 套件：只有在其验证职责被当前套件覆盖、历史证据不再被引用时才退休；在此之前冻结保留。
 
-**结论**：`memory-v05` 至 `memory-v08`、`planner-v07`、`room-v07`、`tools-v06` 及多数 `services-v*` 受管文件仍在真实运行。当前任务是给它们稳定命名，不是删除旧版本功能。步骤见 [版本目录迁移计划](VERSION-DIRECTORY-MIGRATION.md)。
+**结论**：`room/`、`planner/`、`runtime-tools/` 已稳定命名；`memory-v05` 至 `memory-v08` 及多数 `services-v*` 受管文件仍在运行，只迁路径，不删功能。步骤见 [版本目录迁移计划](VERSION-DIRECTORY-MIGRATION.md)。

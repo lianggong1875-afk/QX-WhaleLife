@@ -39,6 +39,8 @@ const noise={thought:'合成念头标记：千夏喜欢生姜苏打。',assistan
   delivered:'（把本子放下）我猜千夏喜欢生姜苏打。'};
 const qqPlan='我们说好周六去竹影巷。',qqCancel='竹影巷那一趟先算了，周六我不去了。';
 const qqRecalled='我确实整理好了墨绿相册。',qxTool='晚安，想把窗台记在自己本子上。';
+const strictQuestion='你还记得以前我们说的合成蓝风筝吗？',strictAnswer='合成回环：蓝风筝的旧回答。',
+  strictNext='你还记得以前提到的合成蓝风筝细节吗？';
 const noRetention='我确实制作了不留存的合成邮票。';
 const evictApplied='我确实已经修好青鹤乐谱匣。',evictPending='那张琥珀纸鸢目前我还没决定。';
 const evictAsk='重新翻翻青鹤乐谱匣那件事。';
@@ -117,6 +119,28 @@ const loop=createServer(async(req,res)=>{
     const offeredFns=body.tools?.map(t=>t.function.name)??[];
     const profile=classify.get(latest);
     const continuation=body.messages.at(-1)?.role==='tool';
+    if(latest===strictQuestion)content=strictAnswer;
+    if(latest===strictNext){
+      if(body.messages.some(m=>m.role==='assistant'&&m.content===strictAnswer)){
+        failures.push(new Error('strict relay rejects a completed assistant as an active tool turn'));
+        return res.writeHead(400).end();
+      }
+      const quote=body.messages.find(m=>m.content?.startsWith('【历史对话引用'));
+      assert.equal(quote?.role,'user');
+      assert.deepEqual(JSON.parse(quote.content.split('\n')[1]),[
+        {role:'user',content:strictQuestion},{role:'assistant',content:strictAnswer}]);
+      if(!continuation){
+        assert.ok(offeredFns.includes(readName));
+        delta=toolDelta(readName,{query:'历史：合成蓝风筝',period:'history',subject:'owner'});
+        reasoning=thinking;finish_reason='tool_calls';
+      }else{
+        assert.equal(offeredFns.length,0);
+        const [assistant,receipt]=body.messages.slice(-2);
+        assert.equal(assistant.role,'assistant');assert.equal(assistant.reasoning_content,thinking);
+        assert.equal(receipt.tool_call_id,assistant.tool_calls[0].id);
+        assert.equal(assistant.tool_calls[0].function.name,readName);
+      }
+    }
     if(candidate&&profile&&!continuation){
       assert.ok(semantic&&offeredFns.includes(semName),'real turn did not offer the scoped memory tool');
       const input=JSON.parse(semantic.content.trim().split('\n').at(-1));
@@ -246,10 +270,11 @@ const genuineQQ=new Set();
 let wireId=1;
 async function openQQ(options={}){
   const {models}=await qq({action:'locate'});
+  const model=options.model??'fixture';
   const spec={action:'connect',connection:null,mode:'reply',url:'ws://127.0.0.1:'+gateway.address().port,
     account:String(account),owner:String(owner),groups:[{id:'821',mode:'listen'},{id:'822',mode:'mention'}],
-    accessToken:'SYNTHETIC_QX_QQ_TOKEN',fixed:true,transfer:true,recall:true,model:'fixture',
-    modelVersion:models.find(x=>x.id==='fixture')?.version,calls:20,keepHistory:candidate,...options};
+    accessToken:'SYNTHETIC_QX_QQ_TOKEN',fixed:true,transfer:true,recall:true,model,
+    modelVersion:models.find(x=>x.id===model)?.version,calls:20,keepHistory:candidate,...options};
   ({connection}=await qq(spec));
   await wait(async()=>(await qq({action:'read',connection})).state==='ready','mock QQ ready');
 }
@@ -275,7 +300,9 @@ try{
   const conf={...defaultConfig,web:{...defaultConfig.web,password:'',host:'127.0.0.1',port:0,lan_enabled:false,open_browser_on_start:false},
     diagnostics:{enabled:false},memory:{...defaultConfig.memory,root:'memory',history_scope:'session'},
     providers:[{id:'fixture',name:'合成语义',protocol:'openai-compatible',base_url:'http://127.0.0.1:'+loop.address().port+'/v1',api_key:'isolated'}],
-    models:[{id:'fixture',type:'chat',name:'合成语义',model:'fixture',provider:'fixture',enabled:true,context_window:32768}],
+    models:[{id:'fixture',type:'chat',name:'合成语义',model:'fixture',provider:'fixture',enabled:true,context_window:32768},
+      ...(candidate?[{id:'fixture-strict',type:'chat',name:'合成严格协议',model:'fixture-strict',provider:'fixture',enabled:true,context_window:32768,
+        parameters:{enable_thinking:true},reasoning_compatibility:{completed_history:'quoted'}}]:[])],
     model_bindings:{chat:'fixture'},personas:{qx:{name:'千星',file:'memory/personas/qx.md',model:'fixture',permission:'ask'}},
     channels:{...defaultConfig.channels,web:{persona:'qx',permission:'ask'}}};
   await writeFile(join(host,'memory','personas','qx.md'),'我是千星。这是只认合成数据的隔离验证。');
@@ -288,6 +315,14 @@ try{
       recallPaused:false,modelId:'fixture',dailyAt:'23:59'}});
   };
   await configure();
+  if(candidate){
+    await openQQ({model:'fixture-strict'});
+    await sendQQ(strictQuestion);
+    const last=await sendQQ(strictNext);
+    assert.equal(last.messages.at(-1).role,'tool');
+    assert.equal(posted.filter(body=>body.model==='fixture-strict').length,3);
+    await shutQQ();
+  }
   for(const item of sources)for(const source of item.text)await web(source);
   await web(physical);
   await web('再说说刚才那件事。');await web('再说说刚才那件事。');
@@ -528,7 +563,8 @@ try{
   const result={ok:true,baseline:mode==='--baseline',scenario:'qx-semantic-qq-world',pinnedHost,platform:process.platform,
     syntheticOnly:true,actualVendorCalls:0,realQQ:false,network:{providerLoopback:conf.providers.every(p=>p.base_url===
       'http://127.0.0.1:'+loop.address().port+'/v1')},loopbackProviderCalls:posted.length,oneBotFrames:talk.length,
-    positiveGroundedQuote:JSON.stringify(memorySystem(physicalWire)).includes(physical),qqProof,ownerReadProof,decisionFrames:frames.size,
+    positiveGroundedQuote:JSON.stringify(memorySystem(physicalWire)).includes(physical),qqProof,ownerReadProof,
+    strictHistory:candidate?{quotedCompletedTurns:true,currentPairIntact:true,providerPosts:3}:null,decisionFrames:frames.size,
     plannerRoles:planFrame.messages.map(m=>m.role),typed,
     diary:{roles,verifiedEventId:completed.id,modelFrameHasEventId:diaryActualBody.includes(completed.id),promotedNoise:false},cases:wall};
   if(mode==='--baseline'){
@@ -544,7 +580,7 @@ try{
       assert.ok(wall.every(w=>!w.exactInQQ&&!w.detailedInQQ),'current owner recall must not include rejected, obsolete, unconfirmed or other-subject text');
       assert.deepEqual(qqProof,{cancelledFromRealQQ:true,withdrawnInObserve:true,neutralModelCalls:1,tideInToneOnly:true,qxThoughtOnly:true,
         sameTurnReasoning:true,missingReasoningAbsent:true,unretainedNotStaged:true,noteModelCalls:1,noteOutbound:0,proactiveAssistantOnly:true});
-      assert.equal(posted.filter(m=>JSON.stringify(m).includes(thinking.replace(/\n/g,'\\n'))).length,1,
+      assert.equal(posted.filter(m=>m.model==='fixture'&&JSON.stringify(m).includes(thinking.replace(/\n/g,'\\n'))).length,1,
         'only the matching continuation can see the synthetic reasoning');
       assert.doesNotMatch(JSON.stringify(talk),/SYNTHETIC_REASONING_ON_THIS_TURN|让我对照一下刚才的约定/u);
     }

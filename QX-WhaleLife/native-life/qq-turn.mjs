@@ -154,11 +154,13 @@ export function createQQTurnRunner(env){
     if(recalled)messages.push(recalled);
     if(privateChat&&shared&&ownerScope&&typeof normal.ownerRead==='function')
       messages.push({role:'system',content:'QQ 只是说话的渠道。你仍是同一个千星：这里的长期记忆、生活档案和念头与桌面共用。需要读自己的信、日记、作品、历史或生活资料时，按需调用 qx_read_owner_life；不要把工具回执或整份档案当成新消息。'});
+    const earlier=[];
     if(history){
       for(const turn of history.entries){
-        if(!turn.id.startsWith('life:'))messages.push({role:'user',content:turn.text});
-        messages.push({role:'assistant',content:turn.answer});
+        if(!turn.id.startsWith('life:'))earlier.push({role:'user',content:turn.text});
+        earlier.push({role:'assistant',content:turn.answer});
       }
+      messages.push(...earlier);
       const background=modelBackground(dialogueModel(selected,history.receipts),msg.text);
       if(background)messages.push(background);
     }
@@ -175,7 +177,9 @@ export function createQQTurnRunner(env){
     async function ask(input,callTools){
       signal.throwIfAborted();
       if(s.remaining!==null)s.remaining--;
+      const start=earlier.length?input.indexOf(earlier[0]):-1;
       const result=await ctx.llm.chat({provider,messages:input,tools:callTools,
+        ...(start>=0?{completedDialogue:[start,start+earlier.length]}:{}),
         tool_choice:callTools.length?'auto':'none',qxPromptChannel:privateChat?'qq-owner':'qq-group',privateTaskData:true,signal,max_tokens:480});
       signal.throwIfAborted();
       return result;

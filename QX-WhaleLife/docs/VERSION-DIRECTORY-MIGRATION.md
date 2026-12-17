@@ -24,7 +24,7 @@
 | `memory-v08/auto-recall.mjs` | `memory/auto-recall.mjs` | `native-life/private-native.ts`、`continuity/native-bridge.mjs`。 |
 | 已完成：`tools-v06/` | `runtime-tools/` | 现役调用与插件清单同步，仓库开发工具仍在 `tools/`。 |
 | 已完成：`planner-v07/` | `planner/` | 插件发货清单、测试及现役引用同步调整；数据库与旧指纹保留。 |
-| `room-v07/room.html`、`room.css`、`room.bundle.js`、来源许可/完整性清单 | `room/…` | `native-life/native-v07.ts` 页面 URL/读取、`rebuild.mjs`、`bundle-integrity.json`、浏览器验收 URL。 |
+| 已完成：`room-v07/` | `room/` | 同步两处 iframe、受管清单和验收；房间资源字节、存档与旧发布指纹不变。 |
 | `services-v07/bili.mjs`、`runner-http.mjs`、`task-exchange.mjs` | `services/bili.mjs`、`services/tasks/runner-http.mjs`、`task-exchange.mjs` | `life/public-lookup.mjs`、`native-life/native-v07.ts`、`services/verify-dsh*.mjs`、相关测试/CLI 引用。其余测试适配器同批归位或按生命周期冻结。 |
 | `services-v08/novel-protocol.mjs`、`novel-library.mjs` 及独立操作器/图库导出/PowerShell/凭据脚本 | `services/novel/…`（公共协议与库）及 `services/novel/operator/…`（独立操作器） | `native-life/novel-native-v08.ts` 的固定路径、`desktop/NovelOperator.cs` 的脚本路径、`continuity/native-bridge.mjs`、`services-v08/novel-art.test.mjs`、`verify-v13/art-readback-edge.mjs`、`novel-operator-desktop.mjs` 与 `NOVELAI.md`。 |
 | `home-v10/{mount,ledger,native-api}.mjs` 与页面资源 | `home/…` | `native-life/index.ts`、`native-life/home-v10` 入口名、URL `/plugins/qx-life/home-v10/home.html`、浏览器夹具和文档。目标目录稳定后 URL 可同步改为 `/home/`，但旧数据文件位置不变。 |
@@ -46,7 +46,7 @@
 
 建议从叶子与边界清晰的能力开始，降低同时触及多个核心账本的风险；记忆链从底层到上层，每步都全量改调用者：
 
-1. `room-v07` → `room`：页面资源、生成清单、插件挂载 URL、浏览器夹具。
+1. 已完成：房间页面资源、插件挂载和浏览器夹具统一使用 `room/`。
 2. 工具和计划已分别迁至 `runtime-tools/` 和 `planner/`。
 3. `services-v07` → `services` 稳定子路径；`services-v08` → `services/novel`（先随受管协议/库，再移独立操作器与桌面脚本路径和测试）。
 4. 记忆链按依赖顺序：`memory-v05` → `memory/core`；`memory-v06` → `memory/lifecycle`；`memory-v07` → `memory/hybrid`；`memory-v08` → `memory/auto-recall.mjs`。**一次只移一个目录**，同提交更新所有 import、清单、测试和过期注释；不改 SQL、作用域、选择算法、召回门控或数据标识。

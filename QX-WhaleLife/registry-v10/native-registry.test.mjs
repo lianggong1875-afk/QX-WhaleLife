@@ -2,39 +2,21 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
-import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {buildPackage} from './package.mjs';
 
 const upstream=process.env.WHALELIFE_ROOT;
 const base=process.env.QX_BASE;
-const here=fileURLToPath(new URL('.',import.meta.url));
 const fixture=JSON.parse(await readFile(new URL('./example.json',import.meta.url)));
 test('real pinned WhaleLife extension: install bundle, grant, scoped invoke, revoke, archive on uninstall', {
   timeout:50_000,skip:!upstream||!base?'Set WHALELIFE_ROOT and QX_BASE to pinned/build source checkouts.':false,
 },async t=>{
   const tmp=await mkdtemp(join(tmpdir(),'qx-registry-native-'));
-  const source=join(tmp,'fixture-plugin');
-  await cp(join(base,'native-life'),source,{recursive:true});
-  // Tests a synthetic clean plugin source; never updates a real profile.
-  for(const dir of ['memory-v05','memory-v06','memory-v07','memory-v08','tools-v06','planner-v07','services-v07','services-v08','room-v07']){
-    await cp(join(base,dir),join(source,dir),{recursive:true});
-  }
-  await cp(join(here,'..','native-life','registry-v10.ts'),join(source,'registry-v10.ts'));
-  await cp(here,join(source,'registry-v10'),{recursive:true});
-  const indexPath=join(source,'index.ts');
-  const original=await readFile(indexPath,'utf8');
-  const integrated=original.includes('mountRegistry(ctx)');
-  if(!original.includes('mountRegistry(ctx)')){
-    const code='import {mountRegistry} from "./registry-v10.ts";\n'+original.replace('export function apply(ctx:any) {','export function apply(ctx:any) {\n  mountRegistry(ctx);');
-    assert.notEqual(code.split('\n').length,original.split('\n').length+1);
-    await writeFile(indexPath,code);
-  }
-  const child=spawn(process.execPath,[resolve(base,'native-runtime','start.mjs'),'--upstream',resolve(upstream),'--data',join(tmp,'data'),...(!integrated?['--life-plugin',source]:[])],{stdio:['pipe','pipe','pipe']});
+  const child=spawn(process.execPath,[resolve(base,'native-runtime','start.mjs'),'--upstream',resolve(upstream),'--data',join(tmp,'data')],{stdio:['pipe','pipe','pipe']});
   const learned=once(child,'exit');
   const relay=createInterface({input:child.stdout});
   child.stderr.resume();child.stdin.on('error',()=>{});
@@ -76,14 +58,26 @@ test('real pinned WhaleLife extension: install bundle, grant, scoped invoke, rev
   await req('/api/session/current',{id:prior.id});
   assert.equal((await action('revoke',granted)).status,200);
   assert.equal((await action('invoke',spec)).status,403);
-  const uninstall=await action('uninstall',{module:id,rev:granted.rev});assert.equal(uninstall.status,200);
+  const disabled=await action('disable',{module:id,rev:granted.rev});
+  assert.equal(disabled.status,200);
+  assert.equal((await action('invoke',spec)).status,403);
+  const successor={...fixture,version:'1.1.0'};
+  const nextBundle=buildPackage(successor);
+  const upgrade=await action('upgrade',{module:id,rev:disabled.value.modules[0].rev,bundle:nextBundle});
+  assert.equal(upgrade.status,200);
+  assert.equal(upgrade.value.modules[0].version,successor.version);
+  const uninstall=await action('uninstall',{module:id,rev:upgrade.value.modules[0].rev});
+  assert.equal(uninstall.status,200);
   assert.equal(uninstall.value.modules[0].state,'uninstalled');
   assert.equal(uninstall.value.receipts[0].id,result.value.result.id);
-  if(integrated){
-    const home='/plugins/qx-life/home-v10/state';
-    assert.equal((await req(home,{action:'locate'},'')).status,401);
-    assert.equal((await req(home,{action:'locate'})).value.session,prior.id);
-    assert.equal((await req(home,{action:'read',session:other.id})).status,409);
-    assert.equal((await req(home,{action:'read',session:prior.id})).status,200);
-  }
+  const reinstall=await action('install',{bundle:nextBundle,rev:uninstall.value.modules[0].rev});
+  assert.equal(reinstall.status,200);
+  assert.equal(reinstall.value.modules[0].state,'disabled');
+  assert.equal(reinstall.value.receipts[0].id,result.value.result.id);
+  assert.equal((await action('invoke',spec)).status,403);
+  const home='/plugins/qx-life/home-v10/state';
+  assert.equal((await req(home,{action:'locate'},'')).status,401);
+  assert.equal((await req(home,{action:'locate'})).value.session,prior.id);
+  assert.equal((await req(home,{action:'read',session:other.id})).status,409);
+  assert.equal((await req(home,{action:'read',session:prior.id})).status,200);
 });

@@ -20,7 +20,7 @@
 |---|---|
 | `life.html`、`life.js`、`life.css`、`private-ui.js`、`registry-ui.js`、`continuity-ui.js`、`continuity-tools-ui.js` | `native-life/index.ts:120–127`；「千星生活」主导航，日常/搬家皆登记。 |
 | `assets.html`、`assets.js`、`assets.css`、`gallery-ui.js`；`gallery.css` | `native-life/assets-native.ts:162–169`；样式单独由 `assets/gallery.mjs:152–156`；「千星·生活资产」导航，普通私聊。 |
-| `room-v07/{room.html,room.css,room.bundle.js}` | `native-life/native-v07.ts:171–178`；生活主面板的 3D iframe，不是写入实现，不等同「生活资产」里的小屋差异编辑。 |
+| `room/{room.html,room.css,room.bundle.js}` | `native-life/native-v07.ts:171–178`；生活主面板的 3D iframe，不是写入实现，不等同「生活资产」里的小屋差异编辑。 |
 | `home-v10/{home.html,home.js,home.css}` | 「千星生活 → 想做的事」与原深链复用同一界面和 `home-v10/state`；不在侧栏另列，不复制已有清单。 |
 
 | POST 路径 | 选择器（实际 action 或方法） | 注册点 → 唯一实现／写入归属；日常、备用及费用 |

@@ -48,4 +48,4 @@ node --test assets/tests/world-import.test.mjs
 node assets/tests/world-upstream.mjs /path/to/dsh-world-v0.8.10
 ```
 
-第二条是可选差分测试。须提供独立获取且使用 LF 的 v0.8.10 原版源码。先核对四个纯数据与逻辑文件的 SHA-256，再与实际上游 cottageView、cropNow 和 15 个地点逐项比对。它不安装 DSH、调用插件或连接真实用户。既有 Room 许可见 [MIT 文本](../room-v07/LICENSE-WORLD-ROOM.txt)；本次状态解释依据同作者 [v0.8.10 的 MIT 许可](https://github.com/chenkezhen480/dsh-world/blob/4be0c3715fd6839ea2d55c3e602f1c3a1ae512e2/LICENSE)。
+第二条是可选差分测试。须提供独立获取且使用 LF 的 v0.8.10 原版源码。先核对四个纯数据与逻辑文件的 SHA-256，再与实际上游 cottageView、cropNow 和 15 个地点逐项比对。它不安装 DSH、调用插件或连接真实用户。既有 Room 许可见 [MIT 文本](../room/LICENSE-WORLD-ROOM.txt)；本次状态解释依据同作者 [v0.8.10 的 MIT 许可](https://github.com/chenkezhen480/dsh-world/blob/4be0c3715fd6839ea2d55c3e602f1c3a1ae512e2/LICENSE)。

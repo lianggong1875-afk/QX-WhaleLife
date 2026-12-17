@@ -51,7 +51,7 @@ function category(relPath) {
   if (relPath.startsWith('native-runtime/qx-life-v') && relPath.endsWith('-files.json')) return 'manifest';
   if (/\.(md|txt)$/i.test(base)) return 'doc';
   if (/\.(json|ya?ml)$/i.test(base)) return 'config';
-  if (FRONT.has(extname(base)) && /\/(assets|room-v07|starmap|ui)\//.test(relPath) ||
+  if (FRONT.has(extname(base)) && (relPath.startsWith('room/') || /\/(assets|starmap|ui)\//.test(relPath)) ||
       FRONT.has(extname(base)) && /^(life|private-ui|gallery-ui|portrait-ui|wallpaper-ui|novel-ui|qq|qq.html|qq.css|continuity-ui|registry-ui|assets\.|thought-ui)/.test(base)) return 'frontend';
   if (CODE.has(extname(base))) return relPath.startsWith('native-life/') || relPath.startsWith('native-runtime/') ? 'production-host' : 'production';
   return 'other';

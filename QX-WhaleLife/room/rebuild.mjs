@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('.',import.meta.url));
 const args=process.argv.slice(2), check=args.length===3&&args[2]==='--check';
-if(args.length!==2&&!check||!args.slice(0,2).every(isAbsolute))throw Error('Usage: node rebuild.mjs <absolute dsh-world git repository> <absolute esbuild 0.25.10 binary> [--check]');
+if(args.length!==2&&!check||!args.slice(0,2).every(isAbsolute))throw Error('Usage: node room/rebuild.mjs <absolute dsh-world git repository> <absolute esbuild 0.25.10 binary> [--check]');
 const [upstream,build]=args;
 const pin='10ebf255394738bef485a566316c5a200e0de329';
 const path='packages/dsh-world-room';

@@ -4,7 +4,7 @@
 
 千星是在本机运行的个人桌面助手。聊天、模型设置、人格与会话页面沿用 WhaleLife；千星自己的生活记忆、旧信与资料、日程、作品和 QQ 连接以插件与薄桥接接入。默认只使用本机资料和你明确配置的服务，未开启的付费服务不会被自动调用。
 
-> **当前已是自主宿主零热替换架构（`0` 处源码热替换）。** 宿主维护在配套的 `91d4f7b3ea93b715a1c5a4e1dcff3eb0e3b8d87e`；`native-runtime/start.mjs` 直接启动宿主 `core/index.ts:boot`，不再安装 `registerHooks`、不再于启动时替换宿主源码。`desktop-release.json` 是唯一配对来源。
+> **当前已是自主宿主零热替换架构（`0` 处源码热替换）。** 宿主维护在配套的 `4256ee76301dc81163970925771d4ece925d2b23`；`native-runtime/start.mjs` 直接启动宿主 `core/index.ts:boot`，不再安装 `registerHooks`、不再于启动时替换宿主源码。`desktop-release.json` 是唯一配对来源。
 
 ## 当前能力
 

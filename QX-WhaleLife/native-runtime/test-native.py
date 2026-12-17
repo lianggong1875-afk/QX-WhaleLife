@@ -481,6 +481,7 @@ def main():
             pane.locator('[data-view=room]').click()
             expect(pane.locator('#room-now')).not_to_have_text('')
             page.set_viewport_size({'width':1280,'height':720})
+            expect(pane.locator('#room-stage iframe')).to_have_attribute('src','./room/room.html')
             room=pane.frame_locator('#room-stage iframe')
             canvas=room.locator('#room')
             expect(canvas).to_have_attribute('data-drawn','true',timeout=25000)

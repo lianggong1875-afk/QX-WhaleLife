@@ -58,12 +58,11 @@ function safeRecord(publish, event) {
 // Capture the original context discovery result instead of issuing another
 // model metadata request. No changing the host limit, output reserve or policy.
 function budgetFacade(sessions,turn) {
-  if (typeof sessions.modelLimit !== 'function' || typeof sessions.outputReserve !== 'function') return sessions;
+  if (typeof sessions.modelLimit !== 'function' || typeof sessions.replyCapacity !== 'function') return sessions;
   return Object.assign(Object.create(sessions), {async modelLimit(provider,...rest) {
     const answer = await sessions.modelLimit(provider,...rest);
-    const reserve = sessions.outputReserve(provider,turn.policy?.memory_mode === 'legacy');
-    turn.requestBudget = Number.isSafeInteger(answer?.tokens) && answer.tokens > 0 && Number.isSafeInteger(reserve)
-      ? Math.max(1,answer.tokens-reserve) : null;
+    const {input} = sessions.replyCapacity(provider,answer.tokens,turn.policy?.memory_mode === 'legacy');
+    turn.requestBudget = Number.isFinite(input) ? input : null;
     return answer;
   }});
 }

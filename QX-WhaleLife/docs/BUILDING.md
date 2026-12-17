@@ -8,10 +8,10 @@
 | --- | --- |
 | 宿主与 QX Node 检查 | Node.js 24+（含内置 `node:sqlite`、`node:test`）、npm、Git |
 | PowerShell 脚本与部分验收 | PowerShell 7.4+（`pwsh`），不是 Windows PowerShell 5.1 |
-| Windows 桌面壳构建 | .NET 10 SDK、Windows x64；运行已发布壳还需 .NET 10 Desktop Runtime 与 Microsoft Edge WebView2 Evergreen |
+| Windows 桌面壳构建 | Node.js 24.20.0 或更新的 24.x、.NET 10 SDK、Windows x64；运行已发布壳还需 .NET 10 Desktop Runtime 与 Microsoft Edge WebView2 Evergreen |
 | 实机验收 | 可用的 Windows 桌面会话、WebView2、本机回环；不连接真实 QQ 或付费模型 |
 
-本次参考验证环境：Windows、Node `v24.19.0`、npm `11.17.0`、.NET SDK `10.0.404`。其他版本未由本次运行背书。
+Windows 更新恢复不得使用 Node 24.19.0：同一固定宿主在原机重现退出期间的 libuv 断言，换成便携 Node 24.20.0 后原断言通过。修复见 [Node.js 24.20.0 发布说明](https://nodejs.org/en/blog/release/v24.20.0/)。这不要求在验收时更改系统安装或全局 PATH。
 
 ## 1. 取得配对宿主
 

@@ -6,8 +6,8 @@ import {tmpdir} from 'node:os';
 import {openAssetVault} from '../vault.mjs';
 import {readWorld,writeWorld} from '../world-import.mjs';
 import {HOUR,utcMs,beijing} from '../world-schema.mjs';
-import {yardChanges,roomState} from '../../room-v07/src/upstream/state.js';
-import {createWorld} from '../../room-v07/src/upstream/world.js';
+import {yardChanges,roomState} from '../../room/src/upstream/state.js';
+import {createWorld} from '../../room/src/upstream/world.js';
 
 const now=Date.parse('2026-12-15T19:00:00.125Z');
 const at=h=>new Date(now+h*HOUR).toISOString();

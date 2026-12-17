@@ -1,6 +1,6 @@
 # 千星日用架构
 
-以本公开快照的工作树为准，使用自维护 WhaleLife 宿主 `91d4f7b3ea93b715a1c5a4e1dcff3eb0e3b8d87e`（配对唯一来源为 [desktop-release.json](desktop-release.json)）。规划见 [目标架构](ARCHITECTURE-TARGET.md)，当前状态见 [STATUS](STATUS.md)。
+以本公开快照的工作树为准，使用自维护 WhaleLife 宿主 `4256ee76301dc81163970925771d4ece925d2b23`（配对唯一来源为 [desktop-release.json](desktop-release.json)）。规划见 [目标架构](ARCHITECTURE-TARGET.md)，当前状态见 [STATUS](STATUS.md)。
 
 ## 一轮私聊怎样走
 

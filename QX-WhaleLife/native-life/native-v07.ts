@@ -170,9 +170,9 @@ export function mountV07(ctx:any,world:any,localSwitches:(id:string)=>{bili:bool
   }));
   void refreshAutomatic().catch(()=>{});
   for(const [file,type] of [["room.html","text/html"],["room.css","text/css"],["room.bundle.js","text/javascript"]]){
-    ctx.web.page(base+"room-v07/"+file,async(_req:any,res:any)=>{
+    ctx.web.page(base+"room/"+file,async(_req:any,res:any)=>{
       if(!await owner(ctx))return json(res,403,{error:"请打开千星私聊。"});
-      const bytes=await readFile(new URL("room-v07/"+file,import.meta.url));
+      const bytes=await readFile(new URL("room/"+file,import.meta.url));
       res.writeHead(200,{...headers,"Content-Type":type+"; charset=utf-8",
         "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(bytes);

@@ -27,8 +27,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
     def do_GET(self):
         if self.path=='/':
-            self.send_bytes(200,'text/html',b'<style></style><iframe title="Room" src="'+(BASE+'room-v07/room.html').encode()+b'" width="940" height="610"></iframe>',COOKIE+'; HttpOnly; SameSite=Strict; Path=/')
-        elif self.path.startswith(BASE+'room-v07/') and self.path.rsplit('/',1)[-1] in STATIC and self.headers.get('Cookie')==COOKIE:
+            self.send_bytes(200,'text/html',b'<style></style><iframe title="Room" src="'+(BASE+'room/room.html').encode()+b'" width="940" height="610"></iframe>',COOKIE+'; HttpOnly; SameSite=Strict; Path=/')
+        elif self.path.startswith(BASE+'room/') and self.path.rsplit('/',1)[-1] in STATIC and self.headers.get('Cookie')==COOKIE:
             file=self.path.rsplit('/',1)[-1]
             self.send_bytes(200,STATIC[file],(ROOT/file).read_bytes())
         elif self.path in (BASE+'cottage-persona.png',BASE+'cottage-walk.png') and self.headers.get('Cookie')==COOKIE:

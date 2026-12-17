@@ -42,7 +42,7 @@ Windows 桌面壳 / 命令行
       └─ core/qx-bridge.ts（仅设置 QX_RUNTIME_ROOT 时加载 QX 策略模块）
   → qx-life 插件 native-life/index.ts
       ├─ 连续性、生活引擎、日程、工具、资产、注册表、搬家等能力
-      └─ 按需调用 memory-* / planner / room-v07 / services-* 等模块
+      └─ 按需调用 memory-* / planner / room / services-* 等模块
 ```
 
 当前是**自主宿主零热替换**：启动时不会用字符串替换改写宿主源码，也没有旧的启动覆盖模块。宿主与 QX 的配对只认 `desktop-release.json` 的 `whaleLifeCommit`；桥接与受管文件边界见 [HOST-INTEGRATION.md](HOST-INTEGRATION.md)。
@@ -68,7 +68,7 @@ Windows 桌面壳 / 命令行
 | `memory-v07/` | 混合检索、可插拔向量索引与语义提供者 | 现役 |
 | `memory-v08/` | 原生私人会话的自动召回门控 | 现役 |
 | `memory/`、`migration/`、`move-v10/` | 云端记忆辅助、旧资料导入、受控搬家账本 | 现役或受管能力 |
-| `runtime-tools/`、`planner/`、`room-v07/` | 插件工具、日程规划、3D 房间页面 | 现役 |
+| `runtime-tools/`、`planner/`、`room/` | 插件工具、日程规划、3D 房间页面 | 现役 |
 | `services-v07/`、`services-v08/` | 任务交换／传输／B 站读取；NovelAI 协议、图库与独立操作器 | 现役；并非目录里每个测试/旧适配器都发货 |
 | `home-v10/`、`registry-v10/` | “想做的事”账本页面、受限能力注册表 | 现役 |
 
