@@ -13,7 +13,7 @@ test('host inventory checks both exit modes, pin and retired overlays',t=>{
   copyFileSync(new URL('./tools/host-anchors.mjs',import.meta.url),script);
   const git=(...args)=>execFileSync('git',['-C',host,...args],{encoding:'utf8'}).trim();
   git('init','-q');git('-c','user.name=fixture','-c','user.email=fixture@example.org','commit','--allow-empty','--no-gpg-sign','-qm','base');
-  for(const name of ['index','session','qx-bridge'])writeFileSync(join(host,'core',name+'.ts'),'');
+  for(const name of ['index','session','qx-bridge','web'])writeFileSync(join(host,'core',name+'.ts'),'');
   const pin=git('rev-parse','HEAD');
   const config=sha=>writeFileSync(join(root,'desktop-release.json'),JSON.stringify({whaleLifeCommit:sha}));
   writeFileSync(join(runtime,'start.mjs'),"import('./loader.mjs')");

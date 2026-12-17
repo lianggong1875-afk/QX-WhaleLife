@@ -1,5 +1,5 @@
 diff --git a/architecture/MEMORY.md b/architecture/MEMORY.md
-index 31e82226f64de7a4687a15e248a8b277d677bced..756172d344729f6520108f161d25fa5c383bca54 100644
+index 31e8222..756172d 100644
 --- a/architecture/MEMORY.md
 +++ b/architecture/MEMORY.md
 @@ -32,7 +32,7 @@ WhaleLife 将会话视为持续存在的记忆空间。人格决定当前如何
@@ -12,7 +12,7 @@ index 31e82226f64de7a4687a15e248a8b277d677bced..756172d344729f6520108f161d25fa5c
  默认记忆列表合并当前会话与显式共享来源后，按记录时间ts从新到旧统一排序，再取100条。相同时间按session、id字典序稳定排序；缺失/无效时间放在有时间记录之后，同样按session、id排序，不用事件发生时间occurred_at替代ts。关键词查询仍按相关性排序；排序不改写原始内容。
  
 diff --git a/architecture/PLUGINS.md b/architecture/PLUGINS.md
-index 013b5dbdc456dd18f39d3828df398535457d6a92..4093ebad39b7a56865b7871cb41178da1ea8c48a 100644
+index 013b5db..4093eba 100644
 --- a/architecture/PLUGINS.md
 +++ b/architecture/PLUGINS.md
 @@ -281,7 +281,7 @@ const reply = await ctx.sessions.enqueueTransient({
@@ -25,7 +25,7 @@ index 013b5dbdc456dd18f39d3828df398535457d6a92..4093ebad39b7a56865b7871cb41178da
  按模型可选配置 `reasoning_compatibility`，省略时上述默认行为不变。`response_field` 指向流式 `choices[0].delta` 内的字符串字段（支持有限安全点路径），`request_field` 指定 assistant 消息的回传字段；主干仍向插件返回统一的 `reasoning_content`。配置只在宿主本地转换协议，不作为模型请求参数发送。`models.connection()` 兼容新增同名可选属性，插件自行使用 SDK/HTTP 时自行决定是否适配；已有插件无须修改。空串、null、缺失分别处理，结构化签名或加密思考不能用文本映射替代。
  
 diff --git a/architecture/STATUS.md b/architecture/STATUS.md
-index 2928d49f60025af7ef17715ad148ef1dd491bded..eff03b235cde4b7eb3d2bea15edd3b566d7bf3c5 100644
+index 2928d49..eff03b2 100644
 --- a/architecture/STATUS.md
 +++ b/architecture/STATUS.md
 @@ -46,7 +46,7 @@
@@ -48,7 +48,7 @@ index 2928d49f60025af7ef17715ad148ef1dd491bded..eff03b235cde4b7eb3d2bea15edd3b56
  
  - 2026-12-05 文件替换重试与诊断：22项新增故障注入专项、受影响的存储/日志/日记回归、`npm run test:compat` 与 `npm run check` 通过。验证瞬时恢复、重试耗尽、临时文件归属和清理、队列继续、图片回合安全诊断，以及已追加原文/旧事实和日记保留、工具与投递不重放。使用模拟模型和渠道；没有复现报告者机器上的真实文件占用源，没有改动正式实例或发布。测试临时目录无残留。
 diff --git a/core/channels.ts b/core/channels.ts
-index 8e6ac32d27bd3e7587cf6e1ac1779e80531e6a96..3d6e1e9e535673c23e42b71549b33ae4642dcc99 100644
+index 8e6ac32..3d6e1e9 100644
 --- a/core/channels.ts
 +++ b/core/channels.ts
 @@ -20,6 +20,8 @@ import { inspectDeliveryBatch } from "./channel-inspection.ts";
@@ -70,7 +70,7 @@ index 8e6ac32d27bd3e7587cf6e1ac1779e80531e6a96..3d6e1e9e535673c23e42b71549b33ae4
    }
    register(adapter: ChannelAdapter, owner = "core"): ChannelHandle {
 diff --git a/core/context-material.ts b/core/context-material.ts
-index 7ed4bf9a36646243d6b53cd4ccb98d6bfbce8d13..77b768b6d14ce079b85a945df7dfb1e76b48f42c 100644
+index 7ed4bf9..77b768b 100644
 --- a/core/context-material.ts
 +++ b/core/context-material.ts
 @@ -41,10 +41,13 @@ type ContextMaterial = {
@@ -144,7 +144,7 @@ index 7ed4bf9a36646243d6b53cd4ccb98d6bfbce8d13..77b768b6d14ce079b85a945df7dfb1e7
      if (value === sentTime) return;
 diff --git a/core/dialogue-model.ts b/core/dialogue-model.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..20e656bf3e9f006c42a8568e5a30df12c441e334
+index 0000000..20e656b
 --- /dev/null
 +++ b/core/dialogue-model.ts
 @@ -0,0 +1,95 @@
@@ -244,7 +244,7 @@ index 0000000000000000000000000000000000000000..20e656bf3e9f006c42a8568e5a30df12
 +  return { role: "system", content: "【本次对话运行事实】current 是当前配置和本次请求；latest 是上次成功回答，previous 是该次变化前的回答。reported 仅指接入端实报，可能是别名；null 表示未知。pending 尚待成功，failureAt 是最近失败时间。新响应、底层版本与操作者均未确认。按需参考，平常自然接着聊。\n" + JSON.stringify(state) };
 +}
 diff --git a/core/glm-compat.ts b/core/glm-compat.ts
-index 7f83666e3436bb9189ac85966236250107b8d4e2..6ff129df955207f73b92e8ce70fd4a738871cb93 100644
+index 7f83666..6ff129d 100644
 --- a/core/glm-compat.ts
 +++ b/core/glm-compat.ts
 @@ -72,7 +72,7 @@ export function glmChatHistory(rows: any[], zone: string, origin: any, received:
@@ -257,7 +257,7 @@ index 7f83666e3436bb9189ac85966236250107b8d4e2..6ff129df955207f73b92e8ce70fd4a73
    const thinking = provider.parameters?.thinking;
    if (thinking !== undefined && (!thinking || typeof thinking !== "object" ||
 diff --git a/core/llm.ts b/core/llm.ts
-index 85cbd6ead6b980e832ef0e7216ebe8e041691bf7..adbbdec22c0c469eba2007822cec9d64b65abcea 100644
+index 85cbd6e..adbbdec 100644
 --- a/core/llm.ts
 +++ b/core/llm.ts
 @@ -12,18 +12,23 @@ import {
@@ -370,7 +370,7 @@ index 85cbd6ead6b980e832ef0e7216ebe8e041691bf7..adbbdec22c0c469eba2007822cec9d64
      } catch (error) {
        this.logger.error("LLM 请求失败", { error: privateImages ? "渠道图片请求失败，原始错误不记录"
 diff --git a/core/memory-admin.ts b/core/memory-admin.ts
-index f320be5b2c6e4ecad821c595f3903ddc2ba0ec58..82b93ec48ab65c1bbbae911a2f8d2da43ebf65ab 100644
+index f320be5..82b93ec 100644
 --- a/core/memory-admin.ts
 +++ b/core/memory-admin.ts
 @@ -723,8 +723,9 @@ export class MemoryAdmin {
@@ -394,7 +394,7 @@ index f320be5b2c6e4ecad821c595f3903ddc2ba0ec58..82b93ec48ab65c1bbbae911a2f8d2da4
          updated_at: checkpoint?.updated_at ?? file?.updated_at ?? stateFile?.updated_at ?? null,
          session_id: owner ?? null, session_name: meta?.name ?? owner ?? null, mode, status,
 diff --git a/core/memory-diary.ts b/core/memory-diary.ts
-index 4fd8e3e2c72665ef794ba669990a838482368916..89148e816befd93122128c569ae8b2651bf781a4 100644
+index 4fd8e3e..89148e8 100644
 --- a/core/memory-diary.ts
 +++ b/core/memory-diary.ts
 @@ -139,7 +139,7 @@ export async function writeDiary(options: WriteDiaryOptions): Promise<WriteDiary
@@ -407,7 +407,7 @@ index 4fd8e3e2c72665ef794ba669990a838482368916..89148e816befd93122128c569ae8b265
      const result = await (services.diagnostics?.enabled
        ? services.diagnostics.run({ session_id: id, purpose: "memory_diary" }, run) : run());
 diff --git a/core/memory-engine.ts b/core/memory-engine.ts
-index 89cb62014d272cd985a4992d253b3bed5bbc3950..37444c2199a52ebdc5097c27db3ff019c70c917b 100644
+index 89cb620..37444c2 100644
 --- a/core/memory-engine.ts
 +++ b/core/memory-engine.ts
 @@ -30,8 +30,10 @@ type SearchOptions = {
@@ -674,7 +674,7 @@ index 89cb62014d272cd985a4992d253b3bed5bbc3950..37444c2199a52ebdc5097c27db3ff019
        },
        search: async (id: string, query: string) => {
 diff --git a/core/memory-lifecycle.ts b/core/memory-lifecycle.ts
-index 495a9c679640e10a6594be665146be430711c525..9a56fa8657a6d22dd2f7f0a6e643534258309cf3 100644
+index 495a9c6..9a56fa8 100644
 --- a/core/memory-lifecycle.ts
 +++ b/core/memory-lifecycle.ts
 @@ -7,6 +7,7 @@ import { memoryWindow, type ContextPolicy } from "./session-context.ts";
@@ -713,7 +713,7 @@ index 495a9c679640e10a6594be665146be430711c525..9a56fa8657a6d22dd2f7f0a6e6435342
  }
  
 diff --git a/core/memory.ts b/core/memory.ts
-index 8b20794fcdd2be38699006cdc873873de738c4e1..846d702c9e49bea8ccb89ea2f9c2f0a6af822124 100644
+index 8b20794..846d702 100644
 --- a/core/memory.ts
 +++ b/core/memory.ts
 @@ -16,6 +16,7 @@ import {
@@ -815,23 +815,25 @@ index 8b20794fcdd2be38699006cdc873873de738c4e1..846d702c9e49bea8ccb89ea2f9c2f0a6
        // before a later metadata write failed. Never repeat that message/event.
        if (options.once) {
 diff --git a/core/model-config.ts b/core/model-config.ts
-index 2b21c1cb36efef445ccf8fb1643779bb0b215d69..a20841aa84484160d37dc9ed963026fc662c7c84 100644
+index 2b21c1c..407da30 100644
 --- a/core/model-config.ts
 +++ b/core/model-config.ts
-@@ -841,6 +841,12 @@ export class ModelConfig {
+@@ -841,6 +841,14 @@ export class ModelConfig {
            "模型引用的提供商不存在；请先移除其模型再删除提供商",
          );
        const provider = providers.find((p) => p.id === model.provider)!;
 +      const oldProvider = previous.providers.find(p => p.id === previousModel?.provider);
++      // API key rotation on the same route (same model/provider/protocol/base_url/proxy_url) does not alter
++      // wire compatibility; only reset verified native history support when the actual route changes.
 +      if (previousModel?.reasoning_compatibility?.completed_history === "native" && model.reasoning_compatibility?.completed_history === "native" &&
 +          (previousModel.model !== model.model || previousModel.provider !== model.provider || oldProvider?.protocol !== provider.protocol ||
-+           oldProvider?.base_url !== provider.base_url || oldProvider?.proxy_url !== provider.proxy_url || oldProvider?.api_key !== provider.api_key)) {
++           oldProvider?.base_url !== provider.base_url || oldProvider?.proxy_url !== provider.proxy_url)) {
 +        model.reasoning_compatibility.completed_history = "quoted"; // A different route has not demonstrated native cross-turn support.
 +      }
        if (previousModel?.cache_prefix_for && previousModel.cache_prefix_for === cacheConnectionKey(provider, model)) {
          model.cache_prefix_for = previousModel.cache_prefix_for;
          if (provider.enabled && model.enabled && previousModel.cache_cost_baseline)
-@@ -848,10 +854,7 @@ export class ModelConfig {
+@@ -848,10 +856,7 @@ export class ModelConfig {
        }
        const error = modelConfigurationError(model, provider);
        if (error) {
@@ -844,7 +846,7 @@ index 2b21c1cb36efef445ccf8fb1643779bb0b215d69..a20841aa84484160d37dc9ed963026fc
            old &&
            oldProvider &&
 diff --git a/core/model-http.ts b/core/model-http.ts
-index d61ff94e547cd8c64b2a60734f38c2af82727d47..cd854384538bece89ffe1e6c67dce44851599f30 100644
+index d61ff94..cd85438 100644
 --- a/core/model-http.ts
 +++ b/core/model-http.ts
 @@ -31,7 +31,8 @@ export function channelUsage(usage: any) {
@@ -885,7 +887,7 @@ index d61ff94e547cd8c64b2a60734f38c2af82727d47..cd854384538bece89ffe1e6c67dce448
    let capture: ReturnType<typeof requestCapture>;
    try { capture = requestCapture(diagnostics, provider, endpoint, privateChannelImages); } catch { /* Optional observer setup is best effort. */ }
 diff --git a/core/persona.ts b/core/persona.ts
-index 08bf6826eef45e58236c58592cd6be7735200186..4e8b4b7b49de329dd083b56746b68c7a73c8ad1c 100644
+index 08bf682..4e8b4b7 100644
 --- a/core/persona.ts
 +++ b/core/persona.ts
 @@ -37,7 +37,7 @@ export function personaRules(p: { prompt: string }) {
@@ -898,7 +900,7 @@ index 08bf6826eef45e58236c58592cd6be7735200186..4e8b4b7b49de329dd083b56746b68c7a
  }
  export function personaMemory(facts: string[], summary: string) {
 diff --git a/core/plugin-api.ts b/core/plugin-api.ts
-index 13b9e86c186669da7980342d278e9b9fd4a6d463..f4fe268f42a6afecaa89dde77c076068bbc6a518 100644
+index 13b9e86..f4fe268 100644
 --- a/core/plugin-api.ts
 +++ b/core/plugin-api.ts
 @@ -208,8 +208,12 @@ export interface RequestUsage {
@@ -916,7 +918,7 @@ index 13b9e86c186669da7980342d278e9b9fd4a6d463..f4fe268f42a6afecaa89dde77c076068
      invalid: number; enabled: boolean; paused?: { reason: string; at: string }; notice?: string; budget_remaining: number };
    id: string;
 diff --git a/core/provenance.ts b/core/provenance.ts
-index 4f8ac842147ff679b635b3bbaaf514743901c76a..43e63b3bdd96f37f1e488f4b15d225bf96583b7a 100644
+index 4f8ac84..43e63b3 100644
 --- a/core/provenance.ts
 +++ b/core/provenance.ts
 @@ -87,6 +87,11 @@ function historyLabel(row: any, zone?: string) {
@@ -944,7 +946,7 @@ index 4f8ac842147ff679b635b3bbaaf514743901c76a..43e63b3bdd96f37f1e488f4b15d225bf
  export function historyTail(rows: any[], capacity: number, estimate: (text: string) => number, keep = 0, zone?: string, reference = false) {
 diff --git a/core/qx-bridge.ts b/core/qx-bridge.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..abfe20413b0fbe7506ecacddf47df930c11f859d
+index 0000000..abfe204
 --- /dev/null
 +++ b/core/qx-bridge.ts
 @@ -0,0 +1,110 @@
@@ -1059,7 +1061,7 @@ index 0000000000000000000000000000000000000000..abfe20413b0fbe7506ecacddf47df930
 +  return project!(rows, session);
 +}
 diff --git a/core/reasoning-compatibility.ts b/core/reasoning-compatibility.ts
-index 4bd8cc338ed28a39aa20a2ca0d03d7f6901f9ba9..6b51054c2e86163a917a7b444df61e6f8ba2a20a 100644
+index 4bd8cc3..6b51054 100644
 --- a/core/reasoning-compatibility.ts
 +++ b/core/reasoning-compatibility.ts
 @@ -2,8 +2,9 @@
@@ -1089,7 +1091,7 @@ index 4bd8cc338ed28a39aa20a2ca0d03d7f6901f9ba9..6b51054c2e86163a917a7b444df61e6f
    if (value.request_field !== undefined) result.request_field = field(value.request_field, false);
    if (value.fill_missing !== undefined && typeof value.fill_missing !== "boolean")
 diff --git a/core/runtime.ts b/core/runtime.ts
-index c0fdfdbd7f52ec2e7d12d22ee88a6e174089765b..811935200a3bec83012e3bd712596fbd9de428ee 100644
+index c0fdfdb..8119352 100644
 --- a/core/runtime.ts
 +++ b/core/runtime.ts
 @@ -317,7 +317,8 @@ export class Runtime {
@@ -1103,7 +1105,7 @@ index c0fdfdbd7f52ec2e7d12d22ee88a6e174089765b..811935200a3bec83012e3bd712596fbd
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96dc85fb1ab7400d6bbeaa163f97ecf5dae..19ce780f666aa92961f09411236b80feec398c26 100644
+index f520e96..19ce780 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,26 +3,29 @@
@@ -1935,7 +1937,7 @@ index f520e96dc85fb1ab7400d6bbeaa163f97ecf5dae..19ce780f666aa92961f09411236b80fe
          await consolidateLong({ services: this.services, id, key: summaryId,
            provider: p.provider, limit: limit.tokens, signal, timezone: zone,
 diff --git a/core/turn-input.ts b/core/turn-input.ts
-index 97a9b8a31def15a78db233d1e7845dc29dfa3cb0..de8aba910b6ea71ccb58c18c7b629f3da7ae4d82 100644
+index 97a9b8a..de8aba9 100644
 --- a/core/turn-input.ts
 +++ b/core/turn-input.ts
 @@ -27,6 +27,7 @@ export class TurnInput {
@@ -1947,7 +1949,7 @@ index 97a9b8a31def15a78db233d1e7845dc29dfa3cb0..de8aba910b6ea71ccb58c18c7b629f3d
    readonly messageId: string;
  
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55ca8c895bb7c07eb1c3fdd4da625463958a..cd85fe5aad83b12c07fd0ec4ba1ff7ac61971409 100644
+index 6a3f55c..cd85fe5 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -3445,7 +3447,7 @@ index 6a3f55ca8c895bb7c07eb1c3fdd4da625463958a..cd85fe5aad83b12c07fd0ec4ba1ff7ac
          ...(typeof row.external_message_id === "string" ? { external_message_id: row.external_message_id } : {}),
        };
 diff --git a/core/ui/context.js b/core/ui/context.js
-index a7e8a08a2180265bbdd8eb17ce45d3882fb260cd..62a2defd00b5f8827a7cf6fbb2dca9d0f325693d 100644
+index a7e8a08..62a2def 100644
 --- a/core/ui/context.js
 +++ b/core/ui/context.js
 @@ -39,7 +39,11 @@ export function renderContextMeter(value, compact = false) {
@@ -3489,7 +3491,7 @@ index a7e8a08a2180265bbdd8eb17ce45d3882fb260cd..62a2defd00b5f8827a7cf6fbb2dca9d0
            compression_target_percent: Number(data.get("compression_target_percent") ?? 50),
          };
 diff --git a/core/ui/models.js b/core/ui/models.js
-index 8fc063d5ffbab4cb80cd73a8f3f045419db5f839..ca774ae5dfd2d8e0ce431bb5d3e5b6d68a5ca10b 100644
+index 8fc063d..ca774ae 100644
 --- a/core/ui/models.js
 +++ b/core/ui/models.js
 @@ -292,6 +292,7 @@ function renderCompatibility(app, d) {
@@ -3532,7 +3534,7 @@ index 8fc063d5ffbab4cb80cd73a8f3f045419db5f839..ca774ae5dfd2d8e0ce431bb5d3e5b6d6
      lockCacheDraft(form, d);
      d.version++;
 diff --git a/core/ui/views.js b/core/ui/views.js
-index 230b44765ddfa15c12be2452b32d84e214be3c98..8202165f2044997cba707492e38dd10993ee21ba 100644
+index 230b447..8202165 100644
 --- a/core/ui/views.js
 +++ b/core/ui/views.js
 @@ -285,7 +285,7 @@ export function bindPlugins(app) {
@@ -3556,7 +3558,7 @@ index 230b44765ddfa15c12be2452b32d84e214be3c98..8202165f2044997cba707492e38dd109
      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
        event.preventDefault();
 diff --git a/core/web.ts b/core/web.ts
-index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6915fedaf 100644
+index 54347d3..ee71589 100644
 --- a/core/web.ts
 +++ b/core/web.ts
 @@ -12,6 +12,7 @@ import { WebSocketServer, WebSocket } from "ws";
@@ -3567,18 +3569,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
  import { toolContentSnapshot } from "./tool-content.ts";
  import { PluginWebRegistry } from "./plugin-web.ts";
  import { WebClientDisconnectedError } from "./web-errors.ts";
-@@ -243,7 +244,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
-           "Cache-Control": "no-cache",
-           "X-Content-Type-Options": "nosniff",
-         });
--        res.end(await readFile(new URL("./ui/" + asset, import.meta.url)));
-+        res.end(asset === "app.js" && services.qxMemoryConsoleScript ? services.qxMemoryConsoleScript
-+          : asset === "context.js" && services.qxMemoryContextScript ? services.qxMemoryContextScript
-+          : await readFile(new URL("./ui/" + asset, import.meta.url)));
-         return;
-       }
-       if (req.method === "GET" && req.url === "/") {
-@@ -386,6 +389,32 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -386,6 +387,32 @@ export async function startWeb(config: any, services: any, runtime: any) {
          finally { lastOfficial = undefined; }
        }
        const memoryUrl = new URL(req.url!, access.localUrl);
@@ -3611,7 +3602,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
        if (memoryUrl.pathname === "/api/session/list" && req.method === "GET") {
          const entries = await memory.listSessionMeta();
          return send(200, { items: Object.entries<any>(entries).filter(([, meta]) => !meta.deleted)
-@@ -468,7 +497,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -468,7 +495,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
        if (req.method === "GET" && memoryUrl.pathname === "/api/session/context")
          return send(
            200,
@@ -3620,7 +3611,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
          );
        if (req.method === "POST" && memoryUrl.pathname === "/api/memory/diary/retry")
          return send(200, await sessions.retryDiary((await body(req, 4096)).id));
-@@ -723,6 +752,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -723,6 +750,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
          await runtime.action(data.id, data.action);
          return send(200, { ok: true });
        }
@@ -3637,7 +3628,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
        if (await routes.serve(req.method!, memoryUrl.pathname, req, res)) return;
        send(404, { error: "接口不存在" });
      } catch (error: any) {
-@@ -777,6 +816,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -777,6 +814,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
        return;
      }
      let busy = false;
@@ -3645,7 +3636,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
      ws.on("message", async (raw) => {
        let data: any;
        try {
-@@ -785,8 +825,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -785,8 +823,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
          send({ type: "error", error: "请求不是合法 JSON" });
          return;
        }
@@ -3663,7 +3654,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
        if (data.append) {
          // 只认发起时那一轮的 id。以前没有就退回「本会话当前轮」，
          // 结果是另一个窗口排队时它的补充被塞进别人的回合。
-@@ -826,13 +875,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -826,13 +873,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
          return;
        }
        busy = true;
@@ -3687,7 +3678,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
          const images = await saveUploads(data.session, data.images);
          // 图落盘了，但这一轮还没算真正开始。清理的界是「用户消息有没有落库」，
          // 见下面 catch：落库之后不许擦。
-@@ -843,10 +900,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -843,10 +898,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
              })),
            );
          };
@@ -3699,7 +3690,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
            // 图片既落盘，也把路径写进本条文本：历史重开时仍看得到图，模型那头另有 image_url。
            const marked = images.length
              ? [typed.trim(), ...images.map((image) => "[[img:" + image.path + "]]")].filter(Boolean).join("\n")
-@@ -858,13 +914,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -858,13 +912,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
              text: marked,
              receivedAt: new Date().toISOString(),
              timezone: timezone(config.timezone),
@@ -3722,7 +3713,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
            await channels.web(
              data.session,
              marked,
-@@ -890,6 +953,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -890,6 +951,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
          }
          send({ type: "done", messageId: inbox.assistantMessageId, clientMessageId: inbox.messageId });
        } catch (error: any) {
@@ -3730,7 +3721,7 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
          logger.error("聊天失败", { error, entered });
          send({
            type: "error",
-@@ -899,9 +963,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -899,9 +961,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
            entered,
          });
        } finally {
@@ -3746,13 +3737,13 @@ index 54347d3b5732c1f3080575fc849fa1c681c8c827..f8cc50e41d9d61c630a8f73d8960d6e6
      ws.on("error", (error) => logger.warn("WebSocket 错误", { error }));
    });
    const access = new ConsoleAccess(config.web, services.modelConfig,
-@@ -928,3 +998,4 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -928,3 +996,4 @@ export async function startWeb(config: any, services: any, runtime: any) {
      },
    };
  }
 +
 diff --git a/tests/cache-context.test.ts b/tests/cache-context.test.ts
-index 1625038ebd39ead159d2607aaf666719c71cc12c..775b071723960ed16eb3076f30060c924f244f3f 100644
+index 1625038..775b071 100644
 --- a/tests/cache-context.test.ts
 +++ b/tests/cache-context.test.ts
 @@ -217,38 +217,51 @@ test("imported tool-role history remains quoted data and grows behind the same p
@@ -3825,7 +3816,7 @@ index 1625038ebd39ead159d2607aaf666719c71cc12c..775b071723960ed16eb3076f30060c92
  });
  
 diff --git a/tests/cache-usage-ui.test.ts b/tests/cache-usage-ui.test.ts
-index 1d9efe0aeb97cb1f77a7fc64be856cf9a1892093..e599e85d036af466a10bf9c2a56067d49f1131e3 100644
+index 1d9efe0..e599e85 100644
 --- a/tests/cache-usage-ui.test.ts
 +++ b/tests/cache-usage-ui.test.ts
 @@ -35,6 +35,25 @@ test("compact context keeps cache percentage and reference cost in one line with
@@ -3855,7 +3846,7 @@ index 1d9efe0aeb97cb1f77a7fc64be856cf9a1892093..e599e85d036af466a10bf9c2a56067d4
    const value = context();
    for (const [amount, currency] of [[0.000123456789, "USD"], [0, "CNY"]] as const) {
 diff --git a/tests/channel-image-session.test.ts b/tests/channel-image-session.test.ts
-index edb1afc6bbf70f838d12e8ddd966c41073c45c00..9f677e83b2120955f30afbc23ae4465b4e996ac9 100644
+index edb1afc..9f677e8 100644
 --- a/tests/channel-image-session.test.ts
 +++ b/tests/channel-image-session.test.ts
 @@ -83,6 +83,8 @@ test("native channel images share the user's message and remain outside later hi
@@ -3868,7 +3859,7 @@ index edb1afc6bbf70f838d12e8ddd966c41073c45c00..9f677e83b2120955f30afbc23ae4465b
    assert.equal(imageMessages(f.requests[1]).length, 0);
    assert.deepEqual(f.descriptions, []);
 diff --git a/tests/chat-reasoning-ui.test.ts b/tests/chat-reasoning-ui.test.ts
-index c9d248c4ab3a7d431bef60d9cdcb047b76333688..dbe05324244820f64897cc190c0ba432c8a2effe 100644
+index c9d248c..dbe0532 100644
 --- a/tests/chat-reasoning-ui.test.ts
 +++ b/tests/chat-reasoning-ui.test.ts
 @@ -5,6 +5,15 @@ import { runInNewContext } from "node:vm";
@@ -3897,7 +3888,7 @@ index c9d248c4ab3a7d431bef60d9cdcb047b76333688..dbe05324244820f64897cc190c0ba432
      $: (id: string) => id === "messages" ? box : null,
    }));
 diff --git a/tests/diary-context.test.ts b/tests/diary-context.test.ts
-index 3ae11a339b633a5042a2500be7df481b433d0e69..262ac4d3b71ea49d947a0498643252f53dc16979 100644
+index 3ae11a3..262ac4d 100644
 --- a/tests/diary-context.test.ts
 +++ b/tests/diary-context.test.ts
 @@ -120,6 +120,12 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
@@ -3914,7 +3905,7 @@ index 3ae11a339b633a5042a2500be7df481b433d0e69..262ac4d3b71ea49d947a0498643252f5
    f.config.channels.web.persona = "two";
    await f.sessions.chat("one", "换人格继续", () => {});
 diff --git a/tests/execution-archive.test.ts b/tests/execution-archive.test.ts
-index 15dd22939d6e564e3c7ea6d9b060e9a00d5d71e3..f2dce6e8ce6d83b97f3cdf548be97fbef64618b2 100644
+index 15dd229..f2dce6e 100644
 --- a/tests/execution-archive.test.ts
 +++ b/tests/execution-archive.test.ts
 @@ -54,6 +54,11 @@ test("unbounded rounds record one ordered execution with usage and real tool out
@@ -3960,7 +3951,7 @@ index 15dd22939d6e564e3c7ea6d9b060e9a00d5d71e3..f2dce6e8ce6d83b97f3cdf548be97fbe
    assert.equal(rows.at(-1).data.status, "failed");
  });
 diff --git a/tests/gemini-context-layout.test.ts b/tests/gemini-context-layout.test.ts
-index 80ae21e76650d02a965093385ab240d831984e76..b3a211c79f883c42da53c88030bc32ec07ff5120 100644
+index 80ae21e..b3a211c 100644
 --- a/tests/gemini-context-layout.test.ts
 +++ b/tests/gemini-context-layout.test.ts
 @@ -490,6 +490,8 @@ test("GLM Flash keeps the entire sent prefix across parallel tools, midnight and
@@ -3973,10 +3964,10 @@ index 80ae21e76650d02a965093385ab240d831984e76..b3a211c79f883c42da53c88030bc32ec
      { model: "glm-4.7" }, { model: "glm-5.3-flashx" }, { protocol: "custom" },
      { base_url: "https://open.bigmodel.cn/api/coding/paas/v4" }, { base_url: "https://relay.example/v1" },
 diff --git a/tests/model-compatibility-config.test.ts b/tests/model-compatibility-config.test.ts
-index 27b865e405ee8d96047a8b92dce55b9dd70ddad8..133bc3c4c72da68c68031099e2e9836084576963 100644
+index 27b865e..cae2aa1 100644
 --- a/tests/model-compatibility-config.test.ts
 +++ b/tests/model-compatibility-config.test.ts
-@@ -69,3 +69,21 @@ test("compatibility rejects non-chat models, other protocols, unsafe mappings an
+@@ -69,3 +69,25 @@ test("compatibility rejects non-chat models, other protocols, unsafe mappings an
    assert.throws(() => validateModelParameters({ reasoning_compatibility: mapping }));
    assert.equal(await readFile(f.file, "utf8"), before);
  });
@@ -3990,6 +3981,10 @@ index 27b865e405ee8d96047a8b92dce55b9dd70ddad8..133bc3c4c72da68c68031099e2e98360
 +  rename.models[0].name = "new display name";
 +  await f.manager.save(rename);
 +  assert.equal(f.manager.connection("a").reasoning_compatibility?.completed_history, "native");
++  const rotateKey: any = f.input();
++  rotateKey.providers[0].api_key = "SYNTHETIC_ROTATED_KEY";
++  await f.manager.save(rotateKey);
++  assert.equal(f.manager.connection("a").reasoning_compatibility?.completed_history, "native");
 +  const relay: any = f.input();
 +  Object.assign(relay.providers[0], { base_url: "https://new-gateway.invalid/v1", api_key: "SYNTHETIC_NEXT" });
 +  await f.manager.save(relay);
@@ -3999,7 +3994,7 @@ index 27b865e405ee8d96047a8b92dce55b9dd70ddad8..133bc3c4c72da68c68031099e2e98360
 +  await assert.rejects(f.manager.save(invalid), /历史协议/);
 +});
 diff --git a/tests/model-compatibility-ui.test.ts b/tests/model-compatibility-ui.test.ts
-index 38d4e41630bb614a0d1faace4d985859f11d858a..f7837c047547e78e0f185a8cdea6e65398f28053 100644
+index 38d4e41..f7837c0 100644
 --- a/tests/model-compatibility-ui.test.ts
 +++ b/tests/model-compatibility-ui.test.ts
 @@ -128,20 +128,21 @@ test("AI detection uses unsaved connection and chosen helper, applies verified m
@@ -4030,7 +4025,7 @@ index 38d4e41630bb614a0d1faace4d985859f11d858a..f7837c047547e78e0f185a8cdea6e653
  });
 diff --git a/tests/native-deepseek-history.test.ts b/tests/native-deepseek-history.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..cce934158a2acfac1e12b2a590e31adfaa740b30
+index 0000000..cce9341
 --- /dev/null
 +++ b/tests/native-deepseek-history.test.ts
 @@ -0,0 +1,178 @@
@@ -4213,7 +4208,7 @@ index 0000000000000000000000000000000000000000..cce934158a2acfac1e12b2a590e31adf
 +  assert.deepEqual(f.executed, [7]);
 +});
 diff --git a/tests/official-plugins.test.ts b/tests/official-plugins.test.ts
-index aa57087fa162e7f19a57b99ef98b67d98f494536..0dfbad74b3953e8aba89508cfa703f8308fcb15d 100644
+index aa57087..0dfbad7 100644
 --- a/tests/official-plugins.test.ts
 +++ b/tests/official-plugins.test.ts
 @@ -415,7 +415,7 @@ async function isolatedManager(root: string, plugins: unknown[], installedBuilds
@@ -4226,7 +4221,7 @@ index aa57087fa162e7f19a57b99ef98b67d98f494536..0dfbad74b3953e8aba89508cfa703f83
    }
    await writeFile(join(market, "official-releases.json"), JSON.stringify({ plugins, installedBuilds }));
 diff --git a/tests/session-context.test.ts b/tests/session-context.test.ts
-index 1effbeb51903b1b7dd9dc92f8b7c51875d7d4b35..73c2ae409946cd6625eb39a6d88d5e0dcf548cc3 100644
+index 1effbeb..73c2ae4 100644
 --- a/tests/session-context.test.ts
 +++ b/tests/session-context.test.ts
 @@ -1,9 +1,15 @@
@@ -4423,7 +4418,7 @@ index 1effbeb51903b1b7dd9dc92f8b7c51875d7d4b35..73c2ae409946cd6625eb39a6d88d5e0d
    const f = await fixture();
    await f.memory.saveSessionMeta("one", {
 diff --git a/tests/turn-input-persist.test.ts b/tests/turn-input-persist.test.ts
-index 0c5fc107c1aea2e8755a4d4568786804e7beeabc..3581af49249eab62bf85905c9fdc62bd3e595d81 100644
+index 0c5fc10..3581af4 100644
 --- a/tests/turn-input-persist.test.ts
 +++ b/tests/turn-input-persist.test.ts
 @@ -139,15 +139,22 @@ test("「未送达」条和消息容器是同一个节点时不动手", async ()
@@ -4452,7 +4447,7 @@ index 0c5fc107c1aea2e8755a4d4568786804e7beeabc..3581af49249eab62bf85905c9fdc62bd
    app.connect("chat");
    const send = (text: string) => { nodes["chat-input"].value = text; app.sendMessage(); return app.chatWS.sent.at(-1); };
 diff --git a/tests/web-error-entered.test.ts b/tests/web-error-entered.test.ts
-index e22511d44fb92e520539cd626a911485d8c85f78..c48c19f8e79764b62f13c0561d400558d349e33c 100644
+index e22511d..c48c19f 100644
 --- a/tests/web-error-entered.test.ts
 +++ b/tests/web-error-entered.test.ts
 @@ -2,14 +2,16 @@ import { test } from "node:test";

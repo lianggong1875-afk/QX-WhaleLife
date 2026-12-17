@@ -2,8 +2,8 @@
   "version": "0.13.10",
   "nativeDataFormat": "QX_WHALELIFE_NATIVE_HOST_V1",
   "trialDataFormat": "QX_WHALELIFE_TRIAL_V2",
-  "whaleLifeCommit": "4256ee76301dc81163970925771d4ece925d2b23",
+  "whaleLifeCommit": "3890f66f76cb9a0f76ccecf00fef7288cfbf6ad4",
   "updateChannel": "fix/qx-013-stability",
   "whaleLifeBase": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
-  "whaleLifeTree": "7e65a24d1ca558b3728318c641ed7900a04f2967"
+  "whaleLifeTree": "5f314672c1e17ea0334c94aa35041ca9e746a9b1"
 }

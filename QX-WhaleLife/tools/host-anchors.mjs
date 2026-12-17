@@ -38,7 +38,7 @@ if (existsSync(runtime)) {
     if (file !== 'start.mjs' && /\.[cm]?[jt]s$/.test(file)) inspect(runtime,file);
   }
 }
-for (const file of ['core/index.ts','core/qx-bridge.ts','core/session.ts']) inspect(hostRoot,file);
+for (const file of ['core/index.ts','core/qx-bridge.ts','core/session.ts','core/web.ts']) inspect(hostRoot,file);
 const pinMatchesHost = /^[a-f0-9]{40}$/.test(pin) && pin === hostHead;
 const summary = {legacyOverlayModules, startupRewriteTokens, missing};
 const ok = pinMatchesHost && !legacyOverlayModules.length && !startupRewriteTokens.length && !missing.length;
