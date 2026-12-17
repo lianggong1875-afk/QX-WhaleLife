@@ -70,8 +70,34 @@ if ($PSCmdlet.ParameterSetName -eq 'Audit') {
 }
 if ((OriginType 'origin') -ne 'public-product' -or (GitAt $repo @('cat-file','-t',$Commit)) -cne 'commit') { throw 'Use a pinned commit from the public product checkout.' }
 $target=PlainPath $(if ($PrepareAt) { $PrepareAt } else { $SourceZip })
+$repoWorktrees=@(foreach ($line in (GitAt $repo @('worktree','list','--porcelain'))) {
+  if ($line.StartsWith('worktree ')) { PlainPath $line.Substring(9) }
+})
+$inWorktree={
+  param([string]$candidate)
+  $norm=$candidate.TrimEnd('\','/')
+  foreach ($wt in $repoWorktrees) {
+    $w=$wt.TrimEnd('\','/')
+    if ($norm.Equals($w,[StringComparison]::OrdinalIgnoreCase) -or
+        $norm.StartsWith($w+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { return $true }
+  }
+  return $false
+}
+if (& $inWorktree $target) { throw 'Keep the destination outside worktrees and live installations.' }
 for ($p=[IO.Path]::GetDirectoryName($target); $p; $p=[IO.Path]::GetDirectoryName($p)) {
   foreach ($marker in '.git','.qx-desktop','native-runtime.format') {
+    if ($marker -eq '.git' -and !(Test-Path -LiteralPath (Join-Path $p $marker))) { continue }
+    if ($marker -eq '.git') {
+      # Allow unrelated ancestor .git outside this repository's worktrees (e.g. a temp root under a workspace repo)
+      # while strictly rejecting placing destinations inside any repository worktree or live installation.
+      $pNorm=$p.TrimEnd('\','/')
+      $isRepoGit=$false
+      foreach ($wt in $repoWorktrees) {
+        if ($pNorm.Equals($wt.TrimEnd('\','/'),[StringComparison]::OrdinalIgnoreCase)) { $isRepoGit=$true; break }
+      }
+      if ($isRepoGit) { throw 'Keep the destination outside worktrees and live installations.' }
+      continue
+    }
     if (Test-Path -LiteralPath (Join-Path $p $marker)) { throw 'Keep the destination outside worktrees and live installations.' }
   }
 }

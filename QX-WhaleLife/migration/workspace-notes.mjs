@@ -2,7 +2,7 @@ import {open,lstat,realpath,opendir,rm,writeFile,rename} from 'node:fs/promises'
 import {join,dirname,isAbsolute,resolve,relative,sep} from 'node:path';
 import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {noRecallText,recallTopic} from './recall.mjs';
+import {isNoRecallTurn,noRecallText,recallTopic} from './recall.mjs';
 
 const localNote=/^[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,115}\.md$/iu;
 const secrets=/(?:api[ _-]?key|access[ _-]?token|password|cookie|密钥|密码|验证码)\s*[:：=]|\bBearer\s|\bsk-[\w-]{12,}|-----BEGIN .*PRIVATE KEY-----/iu;
@@ -18,14 +18,19 @@ const letterSource=/(?:私人信[匣箱]|信匣|信件|(?:把|将)信(?=念给|�
 const allLetters=/(?:所有|全部)的?(?:来信|信件|信(?=[\s!?,。;呢吗吧请都再]|$))|(?:信匣|信件|来信)(?:里的?信?)?(?:全?都|全部(?=再|重新|继续|读|打开|看|念))/u;
 const letterBodyAction=/(?:打开|拆开|拆信|读(?!过(?!去))|念|翻开|翻阅|查阅|查看|看一?看|看一[下遍]|看(?=那|这|第|两|二|我(?:的|写的|给你写的)信|信)|读到|朗读|总结|回看|看看|(?:写|讲|说|提到)(?:了|的)?(?:什么|哪些)|(?:正文|原文|内容|结尾|开头)(?:是|有)(?:什么|哪些))/u;
 const letterCountOnly=/(?:只(?:确认|问|说|告诉我).{0,12}(?:有无|有没有|是否|存了)|封数|有?(?:几|多少)封|数量|标题|目录|(?:有没有|是否有|有无)(?:我|你|旧|新|原来|留的|写过的?|给你的?)*(?:的)?(?:信|来信)(?:[?。!吗呢\s]|$))/u;
+const positivePermissionClause=/(?:(?:别|不要)(?:忘了|忘记|漏了?|错过)|(?:不用|不必|不需要|无需|别)(?:再)?(?:问(?:我)?|征求|请示|等(?:我)?|经过我|我(?:说|提|提醒|点名|批准|同意)))/u;
 const letterStop=/(?:不要|不用|不必|不需要|不想|别|不许|请勿|无需|暂缓|没(?:有)?让|不)(?:让?你(?:自己)?)?(?:再|重新|继续|接着|帮我|给我|试着|去|要)*(?:(?:把|将)[^,。;]{0,28})?(?:重试|试试|念|看见|看到|读|查|翻|看|打开|拆开|(?:发送|发|传|交|提供)(?:给|到)(?:模型|供应商))/u;
-const ordinal=s=>{
-  if(/^[1-9]\d*$/u.test(s))return Number(s);
+export function parseOrdinal(s){
+  if(typeof s==='number')return Number.isSafeInteger(s)&&s>0?s:-1;
+  if(typeof s!=='string')return -1;
+  const raw=s.normalize('NFKC').trim();
+  if(/^[1-9]\d*$/u.test(raw))return Number(raw);
   const digit=v=>'零一二三四五六七八九十'.indexOf(v);
-  if(s.length===1)return digit(s);
-  const [left,right]=s.split('十');
-  return s.includes('十')?(left?digit(left):1)*10+(right?digit(right):0):-1;
-};
+  if(raw.length===1)return digit(raw);
+  const [left,right]=raw.split('十');
+  return raw.includes('十')?(left?digit(left):1)*10+(right?digit(right):0):-1;
+}
+const ordinal=parseOrdinal;
 function letterTarget(text){
   const ordinals=[...text.matchAll(/第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*(?:封(?!装|面|信号|信息)|(?=[、,和与及]第))/gu)]
     .map(m=>ordinal(m[1])).filter(n=>n>0);
@@ -80,6 +85,7 @@ export function letterRequest(query,recent=false){
   if(clauses.some(part=>letterCountOnly.test(part)&&!letterStop.test(part)&&asksForInfo(part)))
     return {mode:'inventory',direct,target:subject};
   const deferred=part=>{
+    if(positivePermissionClause.test(part))return false;
     if(letterStop.test(part)||/先放(?:一放|着|下)/u.test(part))return true;
     const when=part.search(/以后|回头|下次|稍后|晚点|等会|等一下|[明后改]天/u);
     return when>=0&&when<part.search(letterBodyAction);
@@ -98,7 +104,7 @@ export function letterRequest(query,recent=false){
     if(!requested.length||excluded.includes(null))return {mode:'stop',direct,target};
     if(!Array.isArray(target)||!excluded.every(Array.isArray)||target.some(n=>excluded.flat().includes(n)))return unclear;
   }
-  const repeat=text.search(/再|重新|继续|接着|重读|重看/u);
+  const repeat=text.replace(positivePermissionClause,' ').search(/再|重新|继续|接着|重读|重看/u);
   const again=requested.some(attempt)||repeat>=0&&letterBodyAction.test(text.slice(repeat));
   if((!direct&&target===null)||(again&&(target===null||target==='single')))return {mode:'resume',direct,target};
   // Re-opening "all" after a previous read must not grow with a newly imported
@@ -136,10 +142,14 @@ export function letterTurnAccess(text,request=null){
       const n=ordinal(match[1]);if(n>0)nums.add(n);
     }
     if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(clause)){nums.add(1);nums.add(2);}
+    // 正向提醒/放权分句（如「别忘了看信」「不用再问我就能看信」「不用我说你也能看信吧」）不是拒绝读信。
+    if(positivePermissionClause.test(clause)){
+      if(request&&/(?:读|翻开|翻阅|打开|拆开|念|查阅|看(?!见|到?标题))/u.test(clause))asks=true;
+      continue;
+    }
     if(/只(?:告诉|说|报|确认).{0,8}标题|(?:只|就)(?:要|看|问|听)?标题/u.test(clause)){stop=true;continue;}
     if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(clause)){stop=true;continue;}
-    const denial=/(?:不要|不用|不必|不需要|不想|别|不许|禁止|不准|没(?:有)?让|没叫|先不|暂缓|以后再说|等(?:一)?会儿?|等一下|稍后|下次|晚点|明天再)/u.test(clause)&&
-      /(?:读|看|翻|打开|拆|念|查|说|提|告诉|发|给|等|以后|明天|试)/u.test(clause);
+    const denial=/(?:不要|不用|不必|不需要|不想|别|不许|禁止|不准|没(?:有)?让|没叫|先不|暂缓)(?:让?你(?:自己)?)?(?:再|去|帮我|给我|试着|继续|接着|把|将)?[^，,。；;]{0,16}(?:读|看|翻|打开|拆|念|查|提|发给|传给|交给|试)|(?:以后再说|等(?:一)?会儿?再|等一下再|稍后再|下次再|晚点再|明天再)(?:读|看|翻|打开|拆|念|查|说|提)?/u.test(clause);
     if(denial){
       if(nums.size)for(const n of nums)blocked.add(n);
       else if(/(?:信匣|信件|书信|写信|读信|看信|翻信|那封|这封)|(?<![短微电])信(?!息|号|用)/u.test(clause))stop=true;
@@ -166,10 +176,20 @@ export function letterTurnAccess(text,request=null){
   if(!asks&&blocked.size&&!request)return {read:false,allowed:null,blocked,stop:false};
   return {read:true,allowed,blocked,stop:false};
 }
-export function letterPage(query,pins,readLetter,selfRead=false,access=null){
-  const match=query.match(/^(?:请)?(?:读|读取|打开|查看)?第\s*([一二三四五六七八九十]|[1-9]\d{0,3})\s*封信(?:\s*第\s*([一二三四五六七八九十]|[1-9]\d?)\s*页)?[?。!]*$/u);
+export function parseLetterRef(query){
+  if(typeof query!=='string')return null;
+  const clean=query.normalize('NFKC').trim();
+  const match=clean.match(/^(?:请)?(?:读|读取|打开|查看|翻开|看)?(?:一下)?第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封信?(?:\s*第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,2})\s*页)?[?。!！\s]*$/u);
   if(!match)return null;
-  const number=ordinal(match[1]),page=match[2]?ordinal(match[2]):1;
+  const number=parseOrdinal(match[1]);
+  const page=match[2]?parseOrdinal(match[2]):1;
+  if(number<1||number>9999||page<1||page>999)return null;
+  return {number,page};
+}
+export function letterPage(query,pins,readLetter,selfRead=false,access=null){
+  const ref=parseLetterRef(query);
+  if(!ref)return null;
+  const {number,page}=ref;
   const 来源='私人信匣 · 第'+number+'封信';
   const notRead=(status,说明)=>({content:{来源,状态:'没有读取正文',说明},receipt:{status}});
   if(access?.stop)return notRead('owner-opt-out','本轮不展开这封信。主人明确拒绝了当轮读信。');

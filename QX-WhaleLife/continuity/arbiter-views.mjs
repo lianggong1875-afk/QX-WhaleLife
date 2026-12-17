@@ -175,10 +175,33 @@ export function createArbiterViews(ctx){
         ...(proof&&{claim}),...(proof?.state.startsWith('evicted')&&{sourceEvicted:true})}];
     });
   }
+  // Process-local read cache keyed by SQLite data_version + total_changes + query flags.
+  // Any write through this connection bumps total_changes; any write from another connection
+  // bumps PRAGMA data_version. Read-only snapshots never mutate inside their transaction.
+  const dataVerStmt=ctx.sql('PRAGMA data_version');
+  const totalChgStmt=ctx.sql('SELECT total_changes() AS n');
+  const rowsCache=new Map();
+  const cacheStamp=()=>`${dataVerStmt.get().data_version}:${totalChgStmt.get().n}`;
   const records=({history=false,includeCandidates=false,offset=0,limit=-1}={})=>read(()=>{
     const t=now();
-    const rows=history||includeCandidates?stmts.allRows.all(owner):stmts.currentRows.all(owner,t,t,-1,0);
-    const selected=projectRows(rows,{history,includeCandidates,includeLegacy:includeCandidates});
+    const key=`${history?1:0}:${includeCandidates?1:0}`;
+    const stamp=cacheStamp();
+    const cached=rowsCache.get(key);
+    let selected;
+    if(cached&&cached.stamp===stamp&&cached.t===t){
+      selected=cached.selected;
+    }else if(cached&&cached.stamp===stamp&&t>=cached.t&&t<cached.nextBoundary){
+      selected=cached.selected;
+    }else{
+      const rows=history||includeCandidates?stmts.allRows.all(owner):stmts.currentRows.all(owner,t,t,-1,0);
+      selected=projectRows(rows,{history,includeCandidates,includeLegacy:includeCandidates});
+      // Check both selected rows AND future-scheduled rows (which were excluded by observedAt<=t)
+      // so advancing `now` past a future row's observedAt or an active row's expiresAt invalidates the cache.
+      const nextExp=stmts.nextBoundary.get(owner,t,owner,t)?.t;
+      const nextBoundary=nextExp??Infinity;
+      if(rowsCache.size>8)rowsCache.clear();
+      rowsCache.set(key,{stamp,t,nextBoundary,selected});
+    }
     return limit===-1?selected.slice(offset):selected.slice(offset,offset+limit);
   });
   const indexable=({audit=false}={})=>read(()=>{

@@ -228,7 +228,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
   });
   registerPrivateApi({ctx,dataRoot,memory,settings,cycle,previews,selection,toolTurns,trusted,changed,background,refreshMeaningTool,localArchivePreview});
   const {qqRecall,ownerRead,context}=createPrivateContext({ctx,dataRoot,world,memory,settings,rankSessionNotes,cycle,hip,selfKnowledge,selection,toolTurns,
-    recallLimit,pendingTargets,trusted,webSession,warn,assetSummary,letterShelf,readLetter,modelIdentity,pinsFor,pinLetters,forgetLetters});
+    recallLimit,pendingTargets,trusted,webSession,warn,assetSummary,letterShelf,readLetter,notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity,pinsFor,pinLetters,forgetLetters});
   return {
     semantic,
     sessionNotes:memory.sessionNotes,

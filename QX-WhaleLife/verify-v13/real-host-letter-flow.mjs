@@ -49,6 +49,9 @@ const server=createServer(async(req,res)=>{
   let phase='route';
   try{
     assert.equal(req.socket.remoteAddress,'127.0.0.1');
+    if(req.method==='GET'&&req.url==='/coopanion/status'){
+      return res.writeHead(404).end();
+    }
     if(req.method==='GET'&&req.url==='/v1/models'){
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({object:'list',data:[{id:'fixture-chat',object:'model'}]}));
     }

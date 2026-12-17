@@ -18,8 +18,12 @@ function buildTools({canNote,shared,recall,canSpend,normal,semantic}){
   const lifeTool=canNote&&shared&&canSpend()&&typeof normal.ownerRead==='function'?{type:'function',function:{
     name:'qx_read_owner_life',description:'按需只读查阅自己的过去：长期记忆、信件、日记、生活资料或已挂载的工作区笔记。平时可以从容调用；只有本轮需要时才读，不把原件整批倒进对话。',
     parameters:{type:'object',additionalProperties:false,properties:{
-      kind:{type:'string',enum:['auto','memory','letter','diary','workspace','works','assets','history']},
-      query:{type:'string',maxLength:200},letter:{type:'integer',minimum:1,maximum:999},page:{type:'integer',minimum:1,maximum:99},
+      kind:{type:'string',enum:['auto','memory','letter','letters','diary','workspace','works','gallery','artwork','assets','life','world','notebook','self','history']},
+      view:{type:'string',enum:['memory','letters','letter','diary','workspace','notebook','gallery','artwork','world','self','history']},
+      query:{type:'string',maxLength:200},id:{type:'string',maxLength:160},
+      letter:{type:'integer',minimum:1,maximum:4096},ordinal:{type:'integer',minimum:1,maximum:4096},
+      page:{type:'integer',minimum:1,maximum:999},offset:{type:'integer',minimum:0,maximum:4096},limit:{type:'integer',minimum:1,maximum:50},
+      before:{type:'string',maxLength:20},
       criteria:{type:'object',properties:{period:{type:'string'},subject:{type:'string'},world:{type:'string'},certainty:{type:'string'}}},
     }},
   }}:null;
@@ -77,19 +81,19 @@ export function createQQTurnRunner(env){
       if(!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
       const text=visibleText(next);
       if(!text)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next),recallCurrent:current}};
+      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,true),recallCurrent:current}};
     }
     if(readTool&&call.name===readTool.function.name){
       if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||!recall.stillActive())return {done:true,value:null};
       let request;
       try{request=recallQuery(JSON.parse(call.arguments));}catch{}
-      const selected=request?normal.qqRecall(request.query,request.criteria,recallTurn):null;
+      const selected=request?await normal.qqRecall(request.query,request.criteria,recallTurn,true,signal):null;
       const current=()=>recall.stillActive()&&(!selected||selected.stillActive());
       const next=await afterTool(result,call,{
         状态:selected?'已查询':'未查询',记忆条目:selected?.items??[],
       },[],messages.filter(m=>m!==semantic?.prompt));
       if(!same()||!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next),recallCurrent:current}};
+      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,true),recallCurrent:current}};
     }
     if(semantic&&call.name===semantic.tool.name){
       if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same())return {done:true,value:null};
@@ -98,16 +102,16 @@ export function createQQTurnRunner(env){
       catch{ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');}
       signal.throwIfAborted();
       if(!same())return {done:true,value:null};
-      const current=normal.qqRecall(msg.text,undefined,recallTurn);
+      const current=await normal.qqRecall(msg.text,undefined,recallTurn,false,signal);
       const text=visibleText(result);
       if(text&&!changed&&(!recall?.stillActive||recall.stillActive()))
-        return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result),recallCurrent:recall?.stillActive}};
+        return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result,true),recallCurrent:recall?.stillActive}};
       if(!hasBudget())return {done:true,value:null};
       const continuation=messages.filter(m=>m!==semantic.prompt&&m!==recalled);
       if(current?.texts.length)continuation.splice(1,0,memoryMessage(current.texts));
       const next=await afterTool(result,call,{status},[],continuation);
       if(next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next),recallCurrent:current?.stillActive}};
+      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,true),recallCurrent:current?.stillActive}};
     }
     if(!canNote||result.toolCalls.length!==1||call.name!==thoughtTool.name||result.finish_reason==='length')return {done:true,value:null};
     const note=JSON.parse(call.arguments);
@@ -127,7 +131,7 @@ export function createQQTurnRunner(env){
            decision.action==='merge'&&!supplied(decision.mergeId))return {done:true,value:null};
       }
       const text=visibleText(next);
-      return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:receipt(next),recallCurrent:()=>
+      return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:receipt(next,Boolean(text)),recallCurrent:()=>
         (!recall?.stillActive||recall.stillActive())&&JSON.stringify(visible)===JSON.stringify(normal.thoughts.ready(ownerScope))}};
     }
     return {done:false,note};
@@ -142,7 +146,7 @@ export function createQQTurnRunner(env){
       ?await readFile(process.env.QX_QQ_PERSONA,{encoding:'utf8',signal})
       :'你是千星。'+publicVoice;
     const recallTurn={scope:pictureKey(room.key),nativeId:msg.message};
-    const recall=privateChat&&shared?normal.qqRecall(msg.text,undefined,recallTurn):null;
+    const recall=privateChat&&shared?await normal.qqRecall(msg.text,undefined,recallTurn,false,signal):null;
     const evidence=recall?.texts??null;
     const active=!s.paused&&hasBudget()?currentModel(privateChat):null;
     if(!active)return null;

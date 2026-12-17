@@ -52,7 +52,7 @@ function database(root){
   }
   const db=new DatabaseSync(file);
   try{
-    db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000");
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000");
     transaction(db,true,()=>{
       const application=db.prepare("PRAGMA application_id").get().application_id;
       const version=db.prepare("PRAGMA user_version").get().user_version;
@@ -61,6 +61,7 @@ function database(root){
       }else if(application!==APP_ID||version!==1){
         problem("已有数据库不属于此版本的千星私人记忆，请保留原件核对");
       }
+      db.exec("CREATE INDEX IF NOT EXISTS qx_memory_created ON qx_memories(owner,createdAt DESC,line,id)");
     });
     return db;
   }catch(e){db.close();throw e;}
@@ -96,6 +97,9 @@ const statements=db=>({
     (SELECT max(seq) FROM qx_memory_changes c WHERE c.owner=m.owner AND c.id=m.id) AS version
     FROM qx_memories m LEFT JOIN qx_batches b USING(owner,batchId) WHERE m.owner=?
     ORDER BY m.createdAt DESC,m.line,m.id`),
+  searchCandidates:db.prepare(`SELECT m.*,b.origin${base}
+    AND (instr(lower(m.text),?)>0 OR instr(lower(m.source),?)>0 OR instr(lower(m.externalId),?)>0)
+    ORDER BY m.createdAt DESC,m.line,m.id LIMIT ?`),
   has:db.prepare("SELECT 1"+base+"AND "+activeSql+" LIMIT 1")
 });
 
@@ -342,12 +346,25 @@ function bindPartition(owner,{db,q,now,tx,read,records}){
       const needle=typeof query==="string"?folded(query):"";
       if(!needle||needle.length>512)return [];
       const results=[],t=now(),max=Number.isSafeInteger(limit)?Math.max(1,Math.min(limit,100)):20;
-      for(const row of q.visible.iterate(owner)){
-        if(!folded(row.text).includes(needle)&&!folded(row.source).includes(needle)&&!folded(row.externalId).includes(needle))continue;
+      // Fast path: SQLite instr(lower(...), needle) matches ASCII and exact Unicode without
+      // allocating JS objects for every row. Fall back to NFKC-folded full scan when fewer than
+      // `max` rows match and the query might rely on fullwidth/compat folding.
+      const seen=new Set();
+      const pushRow=row=>{
+        if(seen.has(row.id))return;
+        seen.add(row.id);
         const current=row.status==="current"&&within(row,t);
         const status=row.status==="current"&&!current?(row.expiresAt!=null&&row.expiresAt<=t?"expired":"future"):row.status;
         results.push({...external(row),status,active:current});
-        if(results.length>=max)break;
+      };
+      for(const row of q.searchCandidates.all(owner,needle,needle,needle,max))pushRow(row);
+      if(results.length<max){
+        for(const row of q.visible.iterate(owner)){
+          if(seen.has(row.id))continue;
+          if(!folded(row.text).includes(needle)&&!folded(row.source).includes(needle)&&!folded(row.externalId).includes(needle))continue;
+          pushRow(row);
+          if(results.length>=max)break;
+        }
       }
       return results;
     },

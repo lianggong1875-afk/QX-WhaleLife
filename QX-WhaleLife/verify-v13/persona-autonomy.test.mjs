@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {letterRequest,letterTurnAccess,letterPage,configureWorkspace,configureLifePermission,lifePermission,listWorkspaceNotes,readWorkspaceNote,readWorkspaceNotes} from '../migration/workspace-notes.mjs';
-import {noRecallText,recallQuery,recallSchema} from '../migration/recall.mjs';
+import {isNoRecallTurn,noRecallText,recallQuery,recallSchema} from '../migration/recall.mjs';
 import {deployManagedLife} from '../native-runtime/plugin-deploy.mjs';
 import {createLifeEngine} from '../native-life/world-v06.mjs';
 import {openAssetVault} from '../assets/vault.mjs';
@@ -16,14 +16,28 @@ import {openCacheDashboard} from '../continuity/cache-dashboard.mjs';
 const natural=[
   '你还记得以前的自己吗？','你自己去看看吧','现在呢？','你有什么想看的就自己看','你以前给自己写过什么？',
   '想翻哪封就翻哪封','你还记得我们以前做过什么吗？','你自己有什么打算？','哈哈哈','嗯',
+  '别忘了看信','不用再问我就能看信','别问我能不能读信','不用我说你也能看信吧','别忘了看第一封信',
 ];
 
 test('ordinary intimate phrasing never becomes a blanket recall refusal',()=>{
   for(const text of natural){
-    assert.equal(noRecallText.test(text),false,text);
+    assert.equal(isNoRecallTurn(text),false,text);
     assert.equal(letterTurnAccess(text,null).stop,false,text);
+    assert.equal(letterTurnAccess(text,letterRequest(text)).stop,false,text);
     assert.equal(letterTurnAccess(text,null).allowed,null,text);
+    assert.equal(letterTurnAccess(text,null).blocked.size,0,text);
   }
+});
+
+test('explicit refusal and positive permission clauses coexist cleanly in one sentence',()=>{
+  assert.equal(isNoRecallTurn('别忘了看信'),false);
+  assert.equal(isNoRecallTurn('不用再问我就能看信'),false);
+  assert.equal(isNoRecallTurn('别问我能不能读信'),false);
+  assert.equal(isNoRecallTurn('不用我说你也能看信吧'),false);
+  assert.equal(isNoRecallTurn('今天不想回忆这些'),true);
+  assert.equal(isNoRecallTurn('先别看那封信'),true);
+  assert.equal(letterRequest('别忘了看第一封信')?.mode,'read');
+  assert.equal(letterRequest('不用再问我就能看信')?.mode,'read');
 });
 
 test('explicit refusal stays effective only for the named scope or turn',()=>{
@@ -197,4 +211,33 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const ownerAppt=world.schedule({title:'和千夏一起散步',dueAt:dueAt+60_000,kind:'appointment',source:'owner'});
   assert.equal((await runTool('qx_life_plan',{action:'cancel',id:ownerAppt.id,rev:ownerAppt.rev})).receipt.status,'owner-agreement');
   assert.equal((await runTool('qx_life_plan',{action:'cancel',id:created.receipt.id,rev:created.content.计划.rev})).receipt.changed,true);
+
+  // 5) Unified QQ ownerRead parity: Chinese ordinals, page bounds, shelf listing, history period, works/life, and workspace mode symmetry.
+  const letter2=await mounted.ownerRead({kind:'letter',query:'第二封信'},AbortSignal.timeout(5000),{text:'读第二封信'});
+  assert.equal(letter2.ok,true,JSON.stringify(letter2));
+  assert.match(letter2.信件原文??'',/FIRST_LETTER_HEAD/);
+  const letter2p2=await mounted.ownerRead({kind:'auto',query:'第2封信第2页'},AbortSignal.timeout(5000),{text:'看第2封信第2页'});
+  assert.equal(letter2p2.ok,true,JSON.stringify(letter2p2));
+  assert.match(letter2p2.信件原文??'',/FIRST_LETTER_PAGE2/);
+  const letter2p9=await mounted.ownerRead({kind:'auto',query:'第2封信第9页'},AbortSignal.timeout(5000),{text:'看第2封信第9页'});
+  assert.equal(letter2p9.ok,false,JSON.stringify(letter2p9));
+  assert.match(letter2p9.error??'',/没有这一页/);
+  const shelfRes=await mounted.ownerRead({kind:'auto',query:'信匣'},AbortSignal.timeout(5000),{text:'信匣里有什么'});
+  assert.equal(shelfRes.ok,true,JSON.stringify(shelfRes));
+  assert.equal(shelfRes.kind,'letters');
+  assert.equal(shelfRes.已保存封数,2);
+  const lifeRes=await mounted.ownerRead({kind:'life'},AbortSignal.timeout(5000),{text:'看看生活概况'});
+  assert.equal(lifeRes.ok,true);
+  assert.equal(lifeRes.letters,2);
+  const worksRes=await mounted.ownerRead({kind:'works',query:''},AbortSignal.timeout(5000),{text:'看看相册作品'});
+  assert.equal(worksRes.ok,false,'gallery not mounted in bare fixture -> unavailable, not falling into memory search');
+  assert.match(worksRes.error??'',/相册作品接口/);
+  // Workspace mode symmetry: qqRecall must also respect workspace mode and return null.
+  await configureLifePermission(data,'workspace',undefined,async()=>true);
+  assert.equal(await mounted.qqRecall('河湾',undefined,undefined,false,AbortSignal.timeout(5000)),null);
+  assert.equal((await mounted.ownerRead({kind:'memory',query:'河湾'},AbortSignal.timeout(5000),{text:'河湾'})).ok,false);
+  const qqWs=await mounted.ownerRead({kind:'workspace',query:'薄荷'},AbortSignal.timeout(5000),{text:'查工作区薄荷'});
+  assert.equal(qqWs.ok,true);
+  assert.ok(JSON.stringify(qqWs).includes('WORKSPACE_ONLY_CANARY'));
+  await configureLifePermission(data,'full',undefined,async()=>true);
 });

@@ -65,6 +65,17 @@ export function topicalTerms(text){
 // persistent index: rows are still read and eligibility still comes from the
 // ledger. Keys are memory IDs and the exact text must match before reuse.
 const termMemo=new Map(),TERM_MEMO_MAX=16384;
+const foldedMemo=new Map(),FOLDED_MEMO_MAX=16384;
+function foldedText(row){
+  const id=row?.id,text=row?.text;
+  if(typeof id!=='string'||typeof text!=='string')return folded(text??'');
+  const hit=foldedMemo.get(id);
+  if(hit&&hit.text===text)return hit.folded;
+  const f=folded(text);
+  if(foldedMemo.size>=FOLDED_MEMO_MAX)foldedMemo.delete(foldedMemo.keys().next().value);
+  foldedMemo.set(id,{text,folded:f});
+  return f;
+}
 function memoTerms(row){
   const id=row?.id;
   if(typeof id!=='string'||id.length>128||typeof row.text!=='string')return {terms:topicalTerms(row.text),set:null};
@@ -136,7 +147,15 @@ export function recallQuery(args){
   return {query:(query??'').trim(),criteria:{period,subject,world,certainty},view,id,ordinal,page,offset,limit,before};
 }
 // 只停掉这一轮对旧事的自动/主动回忆，不是永久关闭千星的生活能力。
-export const noRecallText=/(?:今天|现在|这会儿|这轮|暂时)?(?:不(?:要|用|需要|想)|别|不想|不必|不用|别再)(?:再|去|帮我|给我)?(?:回忆|回想|提起?|翻看?|回看?|翻|查|检索|看)?[^，。,.!?！？]{0,8}(?:这些|那些|这个|那个|以前|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录)/u;
+// 注意：正向提醒/放权句（「别忘了看信」「不用再问我就能看信」「别问我能不能读信」「不用我说你也能看信吧」）不是拒读。
+const positiveRecallClause=/(?:(?:别|不要)(?:忘了|忘记|漏了?|错过)|(?:不用|不必|不需要|无需|别)(?:再)?(?:问(?:我)?|征求|请示|等(?:我)?|经过我|我(?:说|提|提醒|点名|批准|同意)))/u;
+export const noRecallText=/(?:今天|现在|这会儿|这轮|暂时|先)?(?:不(?:要|用|需要|想)|别|不想|不必|不用|别再)(?:再|去|帮我|给我)?(?:回忆|回想|提起?|翻看?|回看?|翻|查|检索|看|读|打开|拆开)(?:(?:一下|一?翻|一?查)?(?:我的|你的|我们(?:的)?|自己(?:的)?|(?:那|这|第[一二三四五六七八九十\d]+|两|二|2)封|那些|这些|那个|这个|那|这)?(?:以前|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录|这些|那些))|(?:今天|现在|这会儿|这轮|暂时|先)?(?:不(?:要|用|需要|想)|别|不想|不必|不用|别再)(?:把|将)?(?:(?:那|这|第[一二三四五六七八九十\d]+|两|二|2)封)?(?:以前|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录)(?:翻出来|拿出来|带进来|塞进来|发给|传给)/u;
+export function isNoRecallTurn(text){
+  if(typeof text!=='string')return false;
+  const stripped=text.normalize('NFKC').replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu,' ');
+  const clauses=stripped.split(/[，,。；;！!？?\n]+/u).map(x=>x.trim()).filter(Boolean);
+  return clauses.some(clause=>!positiveRecallClause.test(clause)&&noRecallText.test(clause));
+}
 
 // Relevance ranks candidates only after structured provenance agrees with the query.
 export function matchesClaim({claim,kind},{subject,world,certainty}={}){
@@ -165,7 +184,7 @@ export function choose(rows,query,{rankedIds=[],limit=5,now=Date.now(),ageWeight
   const scored=[];
   for(const row of rows){
     const kind=historyKind(row.kind)?"history":row.kind;
-    const words=folded(row.text);
+    const words=foldedText(row);
     const direct=kinds.has(kind);
     if(kind==='preference'&&preference.length&&!preference.some(word=>words.includes(word)))continue;
     let lexical=0;

@@ -1,5 +1,5 @@
 import { checkedScope, estimatedReferenceTokens, validId } from "../memory-v05/select.mjs";
-import {historyOverview,noRecallText} from "../migration/recall.mjs";
+import {historyOverview,isNoRecallTurn} from "../migration/recall.mjs";
 
 const LIMIT=Object.freeze({points:1024,units:2048,estimate:1024});
 const ACK=/^(?:嗯+[嗯啊哈哼哇呢]*|好+[呀啊呗吧的呢哇哒嗷]*|是的|对的?|没错|收到|了解了?|明白了?|行[呀啊的吧]?|可以了?|知道了|懂了|谢谢[你啦哦]?|谢[啦了]|多谢|辛苦了|拜拜|早上好|晚安[呀啊哦]?|哈哈+|呵呵+|你好|还行|确实|赞|OK|got it|sure|yes|no|right|yep|thanks|thank you|hiya|hello|good night|fine)$/iu;
@@ -91,7 +91,7 @@ export function evaluateAutoRecall({input,scope,options,compiledAliases=[]}={}){
   if([...query].length>cfg.maxInput)return decision({reason:"invalid-or-long-turn"});
   if(PUNCT_ONLY.test(query)||ACK.test(query.replace(/[\p{P}\p{S}]+$/u,"").trim()))
     return decision({reason:"acknowledgement"});
-  if(NO_RECALL.test(query)||noRecallText.test(query))return decision({reason:"owner-opt-out"});
+  if(NO_RECALL.test(query)||isNoRecallTurn(query))return decision({reason:"owner-opt-out"});
   if(AUDIT_REQUEST.test(query))return decision({reason:"technical-audit-request"});
   const overview=historyOverview(query);
   const historical=overview||HISTORY.test(query);
