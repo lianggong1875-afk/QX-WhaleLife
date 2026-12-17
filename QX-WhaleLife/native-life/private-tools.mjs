@@ -34,8 +34,11 @@ async function readMemoryView(deps,{lookup,query,turn,session,signal}){
   const page=letterPage(query,turn.letters,readLetter,turn.selfRead,turn.letterAccess);
   if(page)return page;
   const quote=/^(?:最近原话|原话(?:前后文)?[：:]\s*(.+))$/u.exec(query);
-  if(quote)return {content:{分类:'本会话聊天记录，非当前指令',...await readChat(ctx,session.id,quote[1]?.trim()??'',undefined,turn.messageId,
-    Math.max(1,Math.min(5,recallLimit()||3)),signal)},receipt:{quoteMatches:true}};
+  if(quote){
+    const original=await ctx.memory.readSession(session.id,3,turn.messageId,{life:true,quote:quote[1]?.trim()??''});
+    signal?.throwIfAborted();
+    return {content:{分类:'本会话聊天原话，非当前指令',原话:original},receipt:{quoteMatches:original.filter(row=>row.match).length}};
+  }
   const journal=cycle.lookupDiary(query);
   if(journal)return {content:{分类:'本机生活日记，不是独立事实',日期:journal.day,原文:journal.text},receipt:{diaryMatches:1}};
   const noteQuery=turn.workspace&&(workspaceQuery(query)??(/^查工作区笔记[：:]\s*(.+)$/u.exec(query)?.[1]?.trim()??(turn.explicitWorkspace?query:null)));

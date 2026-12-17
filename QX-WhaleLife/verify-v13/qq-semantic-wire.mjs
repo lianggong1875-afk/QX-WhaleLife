@@ -12,6 +12,8 @@ import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {HOST_PIN} from '../native-runtime/host-release.mjs';
+import {openAssetVault} from '../assets/vault.mjs';
+import {openNotebook} from '../assets/notebook.mjs';
 
 const [upstream,mode]=process.argv.slice(2);
 assert.ok(isAbsolute(upstream??''));
@@ -45,11 +47,20 @@ const noRetention='我确实制作了不留存的合成邮票。';
 const evictApplied='我确实已经修好青鹤乐谱匣。',evictPending='那张琥珀纸鸢目前我还没决定。';
 const evictAsk='重新翻翻青鹤乐谱匣那件事。';
 const mixedApplied='我确实装好了灰松瓷灯。',mixedAsk='帮我翻一下灰松瓷灯的记录。',mixedQuote='灰松瓷灯那件事我原话怎么说？';
+const foreignQuote='合成：核对其他窗口的灰松瓷灯记录。',revokedQuote='合成：已撤回的灰松瓷灯记录还可查吗？';
+const exactAsks=new Set([mixedQuote,foreignQuote,revokedQuote]);
 const pendingCorrection='等等，青鹤乐谱匣其实还没有修好，齿轮得重装。';
 const pendingAsk='你还能翻到青鹤乐谱匣的记录吗？';
 let mixedWebLine;
 const semName='qx_organize_memory',frames=new Map(),outgoingMemory=new Map(),toolRounds=new Map();
 const readName='qx_read_shared_memory',reads=new Map();
+const lifeReadName='qx_read_owner_life',lifeReads=new Map();
+const letterOne='合成_不准进入模型_第一封信',letterTwo='合成_允许查阅_第二封信';
+const ownerCases=new Map([
+  ['别读第一封信，但可以读第二封信。',{args:{kind:'letter',letter:1},denied:true}],
+  ['不要翻第一封信，可以看看第二封信。',{args:{kind:'letter',letter:2},letter:true}],
+  ['请查回那条已经撤回的墨绿相册记录。',{args:{kind:'memory',query:'墨绿相册',criteria:{period:'history',subject:'owner'}},withdrawn:true}],
+]);
 const privateLookups=new Map([
   ['查一下以前喝咖啡的记忆。',{query:'咖啡',subject:'owner',period:'history'}],
   ['看看此前取消的白鹭约定。',{query:'白鹭',subject:'joint',period:'history'}],
@@ -183,9 +194,26 @@ const loop=createServer(async(req,res)=>{
         if(latest==='现在帮我查墨绿相册。')await holdRead;
       }
     }
-    if(ownerRead&&!continuation&&(latest===mixedAsk||latest===mixedQuote||latest===pendingAsk)){
+    const lifeCase=ownerRead&&ownerCases.get(latest);
+    if(lifeCase){
+      if(!continuation){
+        assert.ok(offeredFns.includes(lifeReadName),'authorized owner must be able to read life material');
+        assert.doesNotMatch(JSON.stringify(body.messages),new RegExp(letterOne+'|'+letterTwo));
+        delta=toolDelta(lifeReadName,lifeCase.args);finish_reason='tool_calls';
+      }else{
+        const result=JSON.parse(body.messages.at(-1).content);
+        assert.equal(offeredFns.length,0);
+        assert.ok(!JSON.stringify(body.messages).includes(letterOne));
+        if(lifeCase.denied){assert.equal(result.ok,false);assert.match(result.error,/明确拒绝/);}
+        if(lifeCase.letter)assert.equal(result.信件原文,letterTwo);
+        if(lifeCase.withdrawn){assert.equal(result.ok,true);assert.deepEqual(result.items,[]);}
+        lifeReads.set(latest,true);
+      }
+    }
+    if(ownerRead&&!continuation&&(latest===mixedAsk||exactAsks.has(latest)||latest===pendingAsk)){
       assert.ok(offeredFns.includes('qx_read_local_memory'));
-      delta=toolDelta('qx_read_local_memory',{query:latest===mixedAsk?'灰松瓷灯':latest===pendingAsk?'青鹤乐谱匣':'原话：'+mixedWebLine});finish_reason='tool_calls';
+      delta=toolDelta('qx_read_local_memory',{query:exactAsks.has(latest)?'原话：'+mixedWebLine:latest===mixedAsk?'灰松瓷灯':'青鹤乐谱匣'});
+      finish_reason='tool_calls';
     }
     if(candidate&&latest===qxTool&&!continuation){
       assert.ok(offeredFns.includes('qx_thought'));
@@ -308,6 +336,17 @@ try{
   await writeFile(join(host,'memory','personas','qx.md'),'我是千星。这是只认合成数据的隔离验证。');
   await writeFile(join(config,'config.json'),JSON.stringify(conf));
   await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');
+  if(ownerRead){
+    const vault=openAssetVault(data);
+    try{
+      let at=Date.now();
+      const book=openNotebook({vault,now:()=>++at});
+      const second=book.write({action:'create',kind:'letter',title:'合成第二封',body:letterTwo}).item;
+      const first=book.write({action:'create',kind:'letter',title:'合成第一封',body:letterOne}).item;
+      assert.equal(book.letterShelf(1).ref.id,first.id);
+      assert.equal(book.letterShelf(2).ref.id,second.id);
+    }finally{vault.close();}
+  }
   await launch();
   const configure=async(enabled=false)=>{
     const {life}=await pr({action:'read'});
@@ -408,13 +447,27 @@ try{
     assert.ok(!(await pr({action:'search',query:'墨绿相册'})).results.some(r=>r.status==='current'&&r.text===qqRecalled));
     await shutQQ();await openQQ();
     if(ownerRead){
+      for(const text of ownerCases.keys())await sendQQ(text);
+      assert.equal(lifeReads.size,ownerCases.size);
+      const modelPosts=posted.length;
+      const intruder=(self,sender)=>peer.send(JSON.stringify({post_type:'message',message_type:'private',sub_type:'friend',
+        self_id:self,user_id:sender,message_id:wireId++,message:[{type:'text',data:{text:'合成非主人查信'}}]}));
+      intruder(account,owner+1);
+      await sendQQ('合成其他账号隔离检查。',{room:'group:821',status:'observed'});
+      assert.equal(posted.length,modelPosts,'another peer cannot open the owner tool');
       const before=talk.length;
       const draft=await sendQQ('群里试查私人往事。',{room:'group:822',user:813,status:'draft',mention:true});
-      assert.ok(draft&&!draft.tools?.some(t=>t.function.name===readName)&&!memorySystem(draft).length);
+      assert.ok(draft&&!draft.tools?.some(t=>[lifeReadName,readName].includes(t.function.name))&&!memorySystem(draft).length);
       assert.equal(talk.length,before,'group draft must not send');
-      await shutQQ();await openQQ({recall:false});
+      const wrongAccount=once(peer,'close');
+      const beforeWrongAccount=posted.length;
+      intruder(account+1,owner);
+      await Promise.race([wrongAccount,deadline(8000)]);
+      assert.equal(posted.length,beforeWrongAccount,'a mismatched bot account closes the connection, not opens a tool');
+      connection=null;
+      await openQQ({recall:false});
       const closed=await sendQQ('私聊已关共享，这里不该查私人记录。');
-      assert.ok(closed&&!closed.tools?.some(t=>t.function.name===readName)&&!memorySystem(closed).length);
+      assert.ok(closed&&!closed.tools?.some(t=>[lifeReadName,readName].includes(t.function.name))&&!memorySystem(closed).length);
       await shutQQ();await close();await launch();await openQQ({calls:30});
       for(const phrase of privateLookups.keys())if(phrase!=='现在帮我查墨绿相册。')await sendQQ(phrase);
       assert.ok(reads.get('查一下以前喝咖啡的记忆。').some(r=>r.记忆===sources[1].old&&r.状态==='已替代或失效'));
@@ -466,8 +519,17 @@ try{
       const mixed=mixedResult.记忆条目.find(r=>r.记忆===mixedApplied);
       assert.deepEqual(mixed?.原话引用,[mixedWebLine]);
       assert.equal(mixed.待核,undefined,'the current lookup is not another source of evidence or a pending correction');
-      const exact=JSON.parse((await web(mixedQuote)).messages.at(-1).content);
-      assert.ok(exact.ok&&exact.result?.原话.some(r=>r.id===mixedWebLine&&r.source==='本会话原档'&&r.text===mixedApplied),JSON.stringify(exact));
+      const original=async text=>{
+        const reply=JSON.parse((await web(text)).messages.at(-1).content);
+        assert.ok(reply.ok&&Array.isArray(reply.result?.原话),JSON.stringify(reply));
+        return reply.result.原话;
+      };
+      assert.ok((await original(mixedQuote)).some(r=>r.id===mixedWebLine&&r.source==='本会话原档'&&r.text===mixedApplied));
+      session=(await post('/api/session/current',{create:true})).id;
+      assert.notEqual(session,mixedSession);
+      assert.deepEqual(await original(foreignQuote),[]);
+      session=(await post('/api/session/current',{id:mixedSession})).id;
+      assert.equal(session,mixedSession);
       peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:account,user_id:owner,message_id:Number(mixedQQId)}));
       await wait(()=>readSource(mixedQQId).state==='withdrawn','expired source explicitly withdrawn');
       assert.deepEqual(JSON.parse(activeMix().body).evidenceIds,[mixedWebLine]);
@@ -487,7 +549,12 @@ try{
       privateLookups.set(late,{query:'青鹤乐谱匣',subject:'owner',period:'history'});
       await sendQQ(late);
       assert.deepEqual(reads.get(late),[]);
+      const withdrawn=await post('/plugins/qx-life/local-quote',{action:'revokeQuote',id:mixedWebLine,session:mixedSession});
+      assert.ok(withdrawn.receipt);
+      assert.deepEqual(await original(revokedQuote),[]);
       ownerReadProof={restarted:true,queries:reads.size,inFlightRevocation:true,retractedHistoryHidden:true,
+        ownerLifeReads:lifeReads.size,otherPeerAndAccountIsolated:true,
+        foreignAndRevokedQuoteIdsHidden:true,
         thirdPartyAndDreamLabelled:true,groupDraftUnshared:true,disabledSharingNoOffer:true,
         pendingHint:{requestItselfExcluded:true,earlierSameTopicPreserved:true,qqRequestItselfExcluded:true},
         retention:{realRowsAdded:100,firstEvictionPreservesPending:true,prunedPendingNoRetry:true,

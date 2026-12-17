@@ -67,15 +67,17 @@ export function createQQTurnRunner(env){
       let args={};try{args=JSON.parse(call.arguments);}catch{return {done:true,value:null};}
       if(!args||typeof args!=='object'||Array.isArray(args))return {done:true,value:null};
       let found;
-      try{found=await normal.ownerRead(args,signal);}catch(error){if(signal.aborted)throw error;found={ok:false,error:'暂时无法读取，原件未改动'};}
+      try{found=await normal.ownerRead(args,signal,{...recallTurn,text:msg.text});}
+      catch(error){if(signal.aborted)throw error;found={ok:false,error:'暂时无法读取，原件未改动'};}
       signal.throwIfAborted();
-      if(!same()||recall?.stillActive&&!recall.stillActive())return {done:true,value:null};
-      const next=await afterTool(result,call,found,[],messages);
-      if(!same()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+      const {stillActive,...content}=found;
+      const current=()=>same()&&(!recall?.stillActive||recall.stillActive())&&(!stillActive||stillActive());
+      if(!current())return {done:true,value:null};
+      const next=await afterTool(result,call,content,[],messages);
+      if(!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
       const text=visibleText(next);
       if(!text)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,!evidence?.length),
-        recallCurrent:evidence?.length?recall.stillActive:undefined}};
+      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next),recallCurrent:current}};
     }
     if(readTool&&call.name===readTool.function.name){
       if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||!recall.stillActive())return {done:true,value:null};

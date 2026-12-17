@@ -1,6 +1,6 @@
 /** Private chat context assembly, QQ recall, and on-demand ownerRead for mountPrivate. */
 import {noteTurnEvidence} from './continuity/turn-scope.mjs';
-import {appendRecallItems,recallValue} from './memory/cloud.mjs';
+import {appendRecallItems} from './memory/cloud.mjs';
 import {appointmentContext} from './chat-appointments.mjs';
 import {evaluateAutoRecall} from './memory-v08/auto-recall.mjs';
 import {noRecallText} from './migration/recall.mjs';
@@ -139,13 +139,14 @@ export function createPrivateContext(deps){
     });
   }
 
-  function qqRecall(query,criteria,turn){
+  function qqRecall(query,criteria,turn,explicit=false){
     if(cycle.recallPaused())return null;
-    const gate=evaluateAutoRecall({input:{channel:'qq',personaId:'qx',sessionId:'qq-owner',text:query},
+    const gate=explicit?{enabled:true,query}:evaluateAutoRecall({input:{channel:'qq',personaId:'qx',sessionId:'qq-owner',text:query},
       scope:{kind:'private',id:'qq-owner',persona:'qx'},options:{webChannel:'qq'}});
     if(!gate.enabled)return null;
-    const picks=recallOwner(gate.query,{...criteria,limit:criteria?3:2});
-    const selected=appendRecallItems([],picks,{mode:criteria?'explicit':'ambient',max:criteria?480:230,
+    const precise=explicit||!!criteria;
+    const picks=recallOwner(gate.query,{...criteria,explicitTopic:explicit,limit:explicit?6:precise?3:2});
+    const selected=appendRecallItems([],picks,{mode:precise?'explicit':'ambient',max:precise?480:230,
       pendingTargets:pendingTargets(turn&&{...turn,channel:'qq'})});
     const items=selected.map(item=>item.value);
     const delivered=new Set(selected.map(item=>item.id));
@@ -160,11 +161,17 @@ export function createPrivateContext(deps){
   // Explicit, on-demand access for the same master from QQ. Ordinary chat
   // still receives only the small ambient recall; the model chooses when it
   // needs a letter, a diary page, a workspace note, or older remembered life.
-  async function ownerRead(input={},signal){
+  async function ownerRead(input={},signal,turn){
     const kind=typeof input.kind==='string'?input.kind:'auto';
     const query=typeof input.query==='string'?input.query.trim().slice(0,400):'';
     signal?.throwIfAborted();
     const wantsLetter=kind==='letter'||(kind==='auto'&&/(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query));
+    const workspace=workspaceQuery(query),wantsWorkspace=!wantsLetter&&(kind==='workspace'||workspace);
+    if(await lifePermission(dataRoot,signal)==='workspace'&&!wantsWorkspace)
+      return {ok:false,kind,error:'当前只开放已指定的生活工作区。'};
+    const letterAsk=wantsLetter?letterRequest(turn.text):null;
+    if(!wantsWorkspace&&(cycle.recallPaused()||(!letterAsk&&noRecallText.test(turn.text))))
+      return {ok:false,kind,error:'本轮不查看旧事。'};
     if(wantsLetter){
       if(typeof readLetter!=='function'||typeof letterShelf!=='function')return {ok:false,kind:'letter',error:'信匣暂不可读'};
       const letter=Number(input.letter??query.match(/第\s*([一二三四五六七八九十]|[1-9]\d{0,3})\s*封信/u)?.[1]??1);
@@ -173,22 +180,23 @@ export function createPrivateContext(deps){
       try{
         const shelf=letterShelf(letter);
         if(!shelf?.count)return {ok:false,kind:'letter',error:'信匣里还没有这封信'};
-        const result=letterPage('第'+letter+'封信第'+page+'页',new Map(),readLetter,true);
+        if(letterAsk?.mode==='inventory')return {ok:false,kind:'letter',error:'本轮只查看信匣信息。'};
+        const result=letterPage('第'+letter+'封信第'+page+'页',new Map(),readLetter,true,letterTurnAccess(turn.text,letterAsk));
         return result?.content?.信件原文?{ok:true,kind:'letter',...result.content}:{ok:false,kind:'letter',error:result?.content?.说明??'这封信暂时不可读'};
       }catch(error){
         if(signal?.aborted)throw error;
         return {ok:false,kind:'letter',error:'这封信暂时不可读，原件没有改动'};
       }
     }
-    const diary=cycle.lookupDiary(query);
-    if(diary)return {ok:true,kind:'diary',...diary};
-    const workspace=workspaceQuery(query);
-    if(kind==='workspace'||workspace){
+    if(wantsWorkspace){
+      if(!workspacePermission(turn.text).allowed)return {ok:false,kind:'workspace',error:'本轮不查工作区。'};
       try{
         const result=await readWorkspaceNotes(dataRoot,workspace??(query||'生活'),signal,'local');
         return result?{ok:true,kind:'workspace',...result}:{ok:false,kind:'workspace',error:'还没有挂载可读的生活工作区'};
       }catch(error){if(signal?.aborted)throw error;return {ok:false,kind:'workspace',error:'工作区暂时不可读'};}
     }
+    const diary=cycle.lookupDiary(query);
+    if(diary)return {ok:true,kind:'diary',...diary};
     if(kind==='diary'){
       const journal=cycle.journal();
       return {ok:true,kind:'diary',entries:journal.entries.map(({day,text})=>({day,text})),nextBefore:journal.nextBefore};
@@ -200,10 +208,9 @@ export function createPrivateContext(deps){
         letters,recentDiaries:cycle.journal().entries.map(({day,text})=>({day,text}))};
     }
     if(!query)return {ok:false,kind:'memory',error:'请带上想查的主题、人物或时间段'};
-    if(cycle.recallPaused())return {ok:false,kind:'memory',error:'回忆已暂停'};
-    signal?.throwIfAborted();
-    const picks=recallOwner(query,{...input.criteria,explicitTopic:true,limit:6});
-    return {ok:true,kind:'memory',items:picks.map(row=>recallValue(row,{max:480}))};
+    const found=qqRecall(query,input.criteria,turn,true);
+    return found?{ok:true,kind:'memory',items:found.items,stillActive:found.stillActive}:
+      {ok:false,kind:'memory',error:'回忆已暂停'};
   }
 
   async function context(input){
