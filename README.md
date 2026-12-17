@@ -1,5 +1,7 @@
 # QX-WhaleLife · 千星生活
 
+**从这里了解项目**　[开发路线图与验收目标](QX-WhaleLife/docs/ROADMAP.md) · [模块责任](QX-WhaleLife/docs/RESPONSIBILITY-MAP.md) · [维护约定](QX-WhaleLife/MAINTENANCE.md)
+
 基于 [WhaleLife](https://github.com/iinukami/whalelife) 的个人桌面助手，包含生活记忆、档案、私聊、QQ 接入和 Windows 桌面端。这份公开开发快照按 2026-12-17 的日用版整理。原工作区、私人数据和原仓库提交历史均未随附。
 
 [项目说明](QX-WhaleLife/README.md) · [架构](QX-WhaleLife/ARCHITECTURE.md) · [维护约定](QX-WhaleLife/MAINTENANCE.md) · [排障](QX-WhaleLife/TROUBLESHOOTING.md)
