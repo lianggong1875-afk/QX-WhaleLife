@@ -122,7 +122,7 @@ export function retiredSubstrings(needles){
 }
 
 // Fragments such as “好” or “OK” do not establish a second provenance link.
-export const substantialLiteral=text=>typeof text==='string'&&[...text.replace(/[\s\p{P}]/gu,'')].length>=12;
+const substantialLiteral=text=>typeof text==='string'&&[...text.replace(/[\s\p{P}]/gu,'')].length>=12;
 export const nativeNoteMessage=(row,session)=>row?.type==='message'&&row.session===session&&row.persona_id==='qx'&&
   row.account==='local'&&row.channel==='web'&&row.origin?.plugin==='core'&&row.origin.channel==='web';
 export const hasNoteSources=row=>Array.isArray(row.qx_note_sources)&&row.qx_note_sources.length>0;

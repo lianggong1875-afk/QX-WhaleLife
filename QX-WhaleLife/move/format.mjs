@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 
 export const format="qx-move-jsonl-v1";
 export const maxBytes=2*1024*1024;
-export const maxRecords=500;
+const maxRecords=500;
 export const selector=(x)=>typeof x==="string"&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(x);
 const kinds=new Set(["identity","relationship","preference","state","commitment","event","history"]);
 const statuses=new Set(["candidate","current","superseded","expired","uncertain"]);

@@ -8,7 +8,7 @@ export const CLOUD_DEFAULTS = Object.freeze({
   dimensions:4096, rerank:true, autoSync:true, syncMinutes:30, dailyLimit:100, fullChunks:true,
 });
 export const CLOUD_APP_ID = 0x51584353;
-export const BLOCK_SIZE = 4000;
+const BLOCK_SIZE = 4000;
 export const digest = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 export const integer = (x,min,max) => Number.isSafeInteger(x) && x >= min && x <= max;
 export const day = time => Math.floor(time / 86400000);

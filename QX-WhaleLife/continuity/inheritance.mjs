@@ -195,4 +195,4 @@ export function preflightInheritance(files,{existing=[]}={}){
     categories:[...new Set(items.map(x=>x.category))],items,needsConfirmation,possibleDuplicates,conflicts,missingSource,unsupported,existingCurrent,existingHistory};
 }
 
-export const inheritanceTypes=Object.keys(typeMap);
+const inheritanceTypes=Object.keys(typeMap);

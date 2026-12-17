@@ -2,7 +2,7 @@ import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
-export const QQ_SETTINGS_FILE='qx-qq-settings.json';
+const QQ_SETTINGS_FILE='qx-qq-settings.json';
 
 /** Local-only connection preferences. A discovered token is never stored here:
  * the local OneBot registry remains its single owner and is re-read on restore.

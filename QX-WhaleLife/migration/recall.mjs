@@ -46,13 +46,13 @@ const namedPreference=topic=>[...segmenter.segment(topic.replace(cues.preference
   .filter(x=>x.isWordLike&&x.segment.length>1&&!stop.test(x.segment)).map(x=>x.segment);
 const ack=/^(?:[嗯好啊哦哈呀行啦]+|谢谢|多谢|收到|可以了|知道了|早安|晚安|你好|hello|thanks|ok)[\s\p{P}\p{S}]*$/iu;
 const optOut=/(?:不(?:要|用|需要)|别)(?:使用|查|提起?|回忆|检索|翻)(?:我|以前|过去|之前|私人|旧|的)*?(?:记忆|历史|往事|聊天|资料|记录)|^\s*(?:```|\{|\[\{|工程日志|system:|tool:)/iu;
-export const claimSubjects=Object.freeze(['owner','persona','joint','third-party']);
-export const claimWorlds=Object.freeze(['real','virtual','dream','creative']);
+const claimSubjects=Object.freeze(['owner','persona','joint','third-party']);
+const claimWorlds=Object.freeze(['real','virtual','dream','creative']);
 // Formation compares a new turn with facts that may change. Common words
 // already excluded by this module's recall stop list do not identify a slot;
 // rarer topical words do. Only rank the offered slots — the model decides
 // whether they coexist, change or retire. No new lexicon or model call.
-export function topicalTerms(text){
+function topicalTerms(text){
   const words=[];const seen=new Set();
   for(const piece of segmenter.segment(folded(text)))if(piece.isWordLike){
     const word=piece.segment;
@@ -110,7 +110,7 @@ export function rankTargets(rows,query,recent=[],{limit=10}={}){
     .sort((a,b)=>b.score-a.score||b.topical-a.topical||(b.row.observedAt??b.row.createdAt)-(a.row.observedAt??a.row.createdAt)||a.row.id.localeCompare(b.row.id));
   return ranked.slice(0,limit).map(item=>item.row);
 }
-export const recallViews=Object.freeze(['memory','letters','letter','diary','workspace','notebook','gallery','artwork','world','self','models','chat']);
+const recallViews=Object.freeze(['memory','letters','letter','diary','workspace','notebook','gallery','artwork','world','self','models','chat']);
 const recallFields={
   query:{type:'string',maxLength:160},
   period:{type:'string',enum:['current','history']},

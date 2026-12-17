@@ -193,7 +193,7 @@ function validAudio(b,mime){
   }
   return false;
 }
-export function validateMedia(data,mime){
+function validateMedia(data,mime){
   // Fast signature, geometry and boundary checks, NOT a general-purpose decoder.
   if(mime.startsWith('image/')){
     const [w,h]=dimensions(data,mime)??[];

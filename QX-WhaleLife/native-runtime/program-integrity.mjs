@@ -77,6 +77,7 @@ export const managedProgramFiles=Object.freeze([
   'migration/index.mjs',
   'migration/format.mjs',
   'migration/recall.mjs',
+  'migration/letter-access.mjs',
   'migration/workspace-notes.mjs',
   'migration/whalelife-import.mjs',
   'life/private-cycle.mjs',

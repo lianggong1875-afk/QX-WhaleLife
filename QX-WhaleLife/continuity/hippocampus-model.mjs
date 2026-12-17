@@ -89,7 +89,7 @@ export function addRoots(roots,ids){
   return true;
 }
 
-export function subjectKind(x){
+function subjectKind(x){
   if(x.claim)return x.claim.subject;
   if(x.kind==='identity')return 'persona';
   if(x.kind==='relationship'||x.facet==='shared')return 'shared';

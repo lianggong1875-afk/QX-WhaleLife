@@ -87,7 +87,7 @@ const cancellation=/(?:撤销|撤回|收回|取消|改口|不同意|没同意|�
 const future=/(?:同意|确认|决定|答应|承诺|安排|约定|会去|先去|预订|准备|打算|约好|计划|今晚|稍晚|下次|要去|想要|想去|想看|想试|想吃|想听|想喝|要不|明天|后天|下周|到时|待办|提醒|记得|还没|未决定|回头|稍后|打个算|考虑)/u;
 const unsure=/(?:可能|或许|大概|猜|估计|说不准|说不定|不确定|似乎|假如|也许|好像|不一定|万一|如果|要是)/u;
 export const question=/[?？]|[吗么嘛][。！!…~～\s]*$/u;
-export const unrealized=/(?:以为|差点(?:儿)?(?:以为|就|把))/u;
+const unrealized=/(?:以为|差点(?:儿)?(?:以为|就|把))/u;
 export const virtual=/(?:虚拟|游戏[里中内]|梦[里中]|剧本中|房间里模拟|模拟世界|模拟活动|虚构|扮演|角色活动|World[内中里])/iu;
 const reported=/(?:已经|刚才|做完|完成了|去过|看过|买了|去[了过]|吃[了过]|听了|收到[了过]|做[了过])/u;
 const classify=text=>virtual.test(text)?'virtual':unsure.test(text)?'uncertain':
@@ -469,4 +469,3 @@ export function openHandoffs(db,scope,{now=Date.now}={}){
     },
   };
 }
-

@@ -4,8 +4,8 @@ import {evaluateAutoRecall} from '../memory/auto-recall.mjs';
 import {inventoryIntent,letterRequest,workspacePermission} from '../migration/workspace-notes.mjs';
 
 export const crossCue=/上(?:次|回).{0,10}(?:聊|说|谈)|接着(?:聊|说)|继续刚才的话题/u;
-export const statusFollowUp=text=>/^(?:那[, ]*)?(?:现在|目前)(?:(?:情况)?(?:怎么样|如何)(?:了|呢|吗)?|呢)[?。!]*$/u.test(text.normalize('NFKC').trim());
-export const continuingLetter=text=>{
+const statusFollowUp=text=>/^(?:那[, ]*)?(?:现在|目前)(?:(?:情况)?(?:怎么样|如何)(?:了|呢|吗)?|呢)[?。!]*$/u.test(text.normalize('NFKC').trim());
+const continuingLetter=text=>{
   const request=letterRequest(workspacePermission(text).text,true);
   return request?.mode==='resume'||request?.mode==='read'&&!request.direct;
 };
@@ -46,7 +46,7 @@ export function noteSources(notes,reference,messages){
   return [...sources];
 }
 
-export function recentMemoryTopic(rows,turn,hidden,revision,owner){
+function recentMemoryTopic(rows,turn,hidden,revision,owner){
   const now=Date.now();
   let selection,historyOnly=false;
   const scope={kind:'private',id:turn.sessionId,persona:'qx'};
