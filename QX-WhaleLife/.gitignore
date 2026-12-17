@@ -1,0 +1,36 @@
+node_modules/
+qx-trial.marker
+gateway.lock
+*.sqlite*
+*.local.json
+.env*
+whale-*/
+logs/
+test.tap
+__pycache__/
+
+desktop/bin/
+desktop/obj/
+desktop/publish/
+gateway.endpoint.json
+gateway.source.lock
+upstream-compat-*.txt
+
+# 仓库卫生：一次性交接、任务书、工作计划与子代理提示词不进公开仓
+/CODEX-HANDOFF*.md
+/*HANDOFF*.md
+/*handoff-*.md
+/*交接*.md
+/子代理*提示词*.md
+/CHAT-TRIAL.md
+/DOT-TASK.md
+/MEMORY-EXECUTION.md
+/WORKPLAN.md
+/DAILY-READINESS.md
+/FULL-SCOPE-*.md
+/audit/HANDOFF-*.md
+
+# 本机私有材料
+.secrets/
+*cookie*.txt
+qq-bridge.json

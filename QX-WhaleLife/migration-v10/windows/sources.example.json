@@ -1,0 +1,18 @@
+{
+  "format": "qx-inventory-source-list-v1",
+  "root": "D:\\QX-独立验收\\staged-exports",
+  "sources": [
+    {
+      "type": "diary",
+      "path": "D:\\QX-独立验收\\staged-exports\\demo-diary.jsonl"
+    },
+    {
+      "type": "hard-fact",
+      "path": "D:\\QX-独立验收\\staged-exports\\demo-facts.json",
+      "shape": "records-envelope"
+    },
+    {
+      "type": "horon"
+    }
+  ]
+}

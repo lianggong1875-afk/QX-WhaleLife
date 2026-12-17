@@ -1,0 +1,495 @@
+{
+  "chat-appointments.mjs": {
+    "raw": "9b7402da73c7c9682ac2ecbe2bd890b1b341cb62808aaf11dbe51ef82c4a3e81",
+    "lf": "9b7402da73c7c9682ac2ecbe2bd890b1b341cb62808aaf11dbe51ef82c4a3e81"
+  },
+  "self-cognition.mjs": {
+    "raw": "c0ab8528ca2cdedcb176968c87fd4e70dd425e28da20f0e8324d33e8ea29feda",
+    "lf": "c0ab8528ca2cdedcb176968c87fd4e70dd425e28da20f0e8324d33e8ea29feda"
+  },
+  "inheritance-format.mjs": {
+    "raw": "9264ee9e95e17f7052b4ebc11684d9f9a18daaf0adc996e274439ed174061798",
+    "lf": "9264ee9e95e17f7052b4ebc11684d9f9a18daaf0adc996e274439ed174061798"
+  },
+  "continuity-native.ts": {
+    "raw": "e243a6821f760812976791f11ca371983c236f8393ca06c8882674db767f914d",
+    "lf": "e243a6821f760812976791f11ca371983c236f8393ca06c8882674db767f914d"
+  },
+  "continuity-ui.js": {
+    "raw": "9a8cc6376e4b128d369bbee2b5ed9a15b003b122a27becf9bc59bb8cf8980b26",
+    "lf": "9a8cc6376e4b128d369bbee2b5ed9a15b003b122a27becf9bc59bb8cf8980b26"
+  },
+  "continuity-tools-ui.js": {
+    "raw": "9baf1fe50bee5d087dea36d82049ffb9275b649133d20782bf615a8fadad8e96",
+    "lf": "9baf1fe50bee5d087dea36d82049ffb9275b649133d20782bf615a8fadad8e96"
+  },
+  "continuity/hippocampus.mjs": {
+    "raw": "cb82e7ef79077517d61ec1942e05930f64e187413c80d45e3ca414133601869f",
+    "lf": "cb82e7ef79077517d61ec1942e05930f64e187413c80d45e3ca414133601869f"
+  },
+  "continuity/cache-dashboard.mjs": {
+    "raw": "497dc51ff6c814b06e00f06f240ea170418109d9bb04fe43f31024424ecdd362",
+    "lf": "497dc51ff6c814b06e00f06f240ea170418109d9bb04fe43f31024424ecdd362"
+  },
+  "continuity/cache.mjs": {
+    "raw": "0e5b0e17717cde4ef706c55d33ede20d44e629428ddbb80ddd0ea2edf8b7afee",
+    "lf": "0e5b0e17717cde4ef706c55d33ede20d44e629428ddbb80ddd0ea2edf8b7afee"
+  },
+  "continuity/dialogue-model.mjs": {
+    "raw": "d76e59912e377e91b34b0e726fc84f13dfcdc432bbadcbd6c27cf06b75106b8f",
+    "lf": "d76e59912e377e91b34b0e726fc84f13dfcdc432bbadcbd6c27cf06b75106b8f"
+  },
+  "continuity/turn-scope.mjs": {
+    "raw": "9efd1e28043eab7b149289c4c19a00f59caf3d16e762094caa5c39dca42af4d9",
+    "lf": "9efd1e28043eab7b149289c4c19a00f59caf3d16e762094caa5c39dca42af4d9"
+  },
+  "continuity/quote.mjs": {
+    "raw": "ca1b486efc1baf124209d401e15bcabafea37134e026ef1323d5eb84464bbbad",
+    "lf": "ca1b486efc1baf124209d401e15bcabafea37134e026ef1323d5eb84464bbbad"
+  },
+  "continuity/world-home.mjs": {
+    "raw": "f747a9fe36301c5edb95f4c800ee5fd902f2978f8f90e363f3a0da761999bd9c",
+    "lf": "f747a9fe36301c5edb95f4c800ee5fd902f2978f8f90e363f3a0da761999bd9c"
+  },
+  "continuity/settings.mjs": {
+    "raw": "68080caa7496bc642baab7d6f49fd9e9950b8463820b264db5868678a87372aa",
+    "lf": "68080caa7496bc642baab7d6f49fd9e9950b8463820b264db5868678a87372aa"
+  },
+  "continuity/lean.mjs": {
+    "raw": "78566c5c7396753b70d8b8caa85f88f08c9a52f4f127025450d96b7baa082551",
+    "lf": "78566c5c7396753b70d8b8caa85f88f08c9a52f4f127025450d96b7baa082551"
+  },
+  "continuity/arbiter.mjs": {
+    "raw": "c57967f5fa936e852a390d8563f796ee5fd5fd48b7015978789dd98648333097",
+    "lf": "c57967f5fa936e852a390d8563f796ee5fd5fd48b7015978789dd98648333097"
+  },
+  "continuity/semantic-memory.mjs": {
+    "raw": "f69a5794d8bc56deaef4fb25b17a62351889fe63a73533c74db8ac011da0ff22",
+    "lf": "f69a5794d8bc56deaef4fb25b17a62351889fe63a73533c74db8ac011da0ff22"
+  },
+  "continuity/inheritance.mjs": {
+    "raw": "8975168003e0550613b57cc479c1338ed33431bd21ec35d9de287e04914e9eec",
+    "lf": "8975168003e0550613b57cc479c1338ed33431bd21ec35d9de287e04914e9eec"
+  },
+  "continuity/extract.mjs": {
+    "raw": "85f810f9513a29b5afccc06afc66de39b32fcc5741aec1c472530afaad1920d7",
+    "lf": "85f810f9513a29b5afccc06afc66de39b32fcc5741aec1c472530afaad1920d7"
+  },
+  "continuity/samples.mjs": {
+    "raw": "76a6623b088bd77d4f12c07ada212bdb16dbb456ec0fc5f3c0799b530b6e3d5c",
+    "lf": "76a6623b088bd77d4f12c07ada212bdb16dbb456ec0fc5f3c0799b530b6e3d5c"
+  },
+  "continuity/handoff.mjs": {
+    "raw": "ffc2b7f9a9970e9c0117251a94190d33b0f75841a988e213877b620e5eaff89d",
+    "lf": "ffc2b7f9a9970e9c0117251a94190d33b0f75841a988e213877b620e5eaff89d"
+  },
+  "diagnostics/memory-evidence.mjs": {
+    "raw": "44a63d39ca8ee00333e5010a3774f4b4d9414920aadea7d1f5fb98283acbe6d2",
+    "lf": "44a63d39ca8ee00333e5010a3774f4b4d9414920aadea7d1f5fb98283acbe6d2"
+  },
+  "index.ts": {
+    "raw": "f42348fd8f8e1f79b8dc5eee71f99280000b13617356ecf5e5f05cbff0bb1445",
+    "lf": "f42348fd8f8e1f79b8dc5eee71f99280000b13617356ecf5e5f05cbff0bb1445"
+  },
+  "assets-native.ts": {
+    "raw": "af06e4b4bcb228171e222bb0e850c077dcf1d6fec22240bfa3968792321781ab",
+    "lf": "af06e4b4bcb228171e222bb0e850c077dcf1d6fec22240bfa3968792321781ab"
+  },
+  "starmap-native.ts": {
+    "raw": "274bd459927dfaa92fc56c43842039baf5b6c1ba63d7841ba9e99b011d7c3e79",
+    "lf": "274bd459927dfaa92fc56c43842039baf5b6c1ba63d7841ba9e99b011d7c3e79"
+  },
+  "starmap/starmap.html": {
+    "raw": "f0521c850ac0419f27c19629cf7ba66a3723a4213fc5769f7b9234ae77141a97",
+    "lf": "f0521c850ac0419f27c19629cf7ba66a3723a4213fc5769f7b9234ae77141a97"
+  },
+  "starmap/starmap.js": {
+    "raw": "a3c4cc5cf5e3e5ec0849142aa5e841377d05b266b7ed7bdb2d2574152e60df74",
+    "lf": "a3c4cc5cf5e3e5ec0849142aa5e841377d05b266b7ed7bdb2d2574152e60df74"
+  },
+  "starmap/starmap.css": {
+    "raw": "f64bdfc03a1c4204fc16abb39fc546143150811813e415ef4fc8019c914663f2",
+    "lf": "f64bdfc03a1c4204fc16abb39fc546143150811813e415ef4fc8019c914663f2"
+  },
+  "starmap/LICENSE.txt": {
+    "raw": "3d3b32448a0e13047418bcd64cbe2f9ab8e0f5207f3da2342008296e9a320b5e",
+    "lf": "a13cdfcf40bae4adf0a4f1441ebc87ff36dcf3e64c0572080da6ae92c7053414"
+  },
+  "assets.html": {
+    "raw": "ac35db255fbdfed6a1acccde23d71d65b435611a9a946942940424a739d45325",
+    "lf": "ac35db255fbdfed6a1acccde23d71d65b435611a9a946942940424a739d45325"
+  },
+  "assets.js": {
+    "raw": "91f0b1bee0d0fd8ac1684776428e123ea6eaaa3263dbf8ff1fbb65d52100fee3",
+    "lf": "91f0b1bee0d0fd8ac1684776428e123ea6eaaa3263dbf8ff1fbb65d52100fee3"
+  },
+  "assets.css": {
+    "raw": "b4a47b80974741a3a2ead8f2ba38e7a6d09a5cce2a2e23cd7c5950fa41c60cf5",
+    "lf": "b4a47b80974741a3a2ead8f2ba38e7a6d09a5cce2a2e23cd7c5950fa41c60cf5"
+  },
+  "cottage-persona.png": {
+    "raw": "7a4b9effaccd689b093e135805c711c7245829a833540ece29ad47fd1c8db6a2"
+  },
+  "cottage-walk.png": {
+    "raw": "0ffe60bbf2aa28778b7a8381521a196acee39d02b76d957c2a560aff1344f143"
+  },
+  "cottage-poses.png": {
+    "raw": "97cc226d4bdbf1c2c62ab598530f0a013be3ad5eeaa07b47f1476ec4148e113f"
+  },
+  "gallery-ui.js": {
+    "raw": "9f5eca910ae0a93fa8db93ce1ee22efb11c0f37994b9b81483ca03b599c44cbd",
+    "lf": "9f5eca910ae0a93fa8db93ce1ee22efb11c0f37994b9b81483ca03b599c44cbd"
+  },
+  "portrait-ui.js": {
+    "raw": "02626a81113345e723589ef86eb004cc9f7e8087bc369811d040eedce2329c14",
+    "lf": "02626a81113345e723589ef86eb004cc9f7e8087bc369811d040eedce2329c14"
+  },
+  "wallpaper-ui.js": {
+    "raw": "6a1b84fe7dc104c71dae6bba49c711d13ad308f8f29ad6011692dfe0bb3b9468",
+    "lf": "6a1b84fe7dc104c71dae6bba49c711d13ad308f8f29ad6011692dfe0bb3b9468"
+  },
+  "assets/wallpaper.mjs": {
+    "raw": "2fa97aaa6a54a8ab325346bb48ee0a81aa4a1873e90243ebb4208467a31db417",
+    "lf": "2fa97aaa6a54a8ab325346bb48ee0a81aa4a1873e90243ebb4208467a31db417"
+  },
+  "assets/vault.mjs": {
+    "raw": "bce7116f375b9d9ca74cf041e559fd0ab2af105419be6af9503322eef5e0d7bb",
+    "lf": "bce7116f375b9d9ca74cf041e559fd0ab2af105419be6af9503322eef5e0d7bb"
+  },
+  "assets/asset-format.mjs": {
+    "raw": "4cec64d1b747a73e054f812453d7f99910f9d90f56bcae41546a23314de6a7e6",
+    "lf": "4cec64d1b747a73e054f812453d7f99910f9d90f56bcae41546a23314de6a7e6"
+  },
+  "assets/sqlite-snapshot.mjs": {
+    "raw": "c2c406891b2e84ce126025ab8344fd5b52023041aeeeed08f9e9693d3978dedc",
+    "lf": "c2c406891b2e84ce126025ab8344fd5b52023041aeeeed08f9e9693d3978dedc"
+  },
+  "assets/notebook.mjs": {
+    "raw": "32aea369cca229a9b61749ef4b93064f2d6808f79f7e194c2b21e422ade3e022",
+    "lf": "32aea369cca229a9b61749ef4b93064f2d6808f79f7e194c2b21e422ade3e022"
+  },
+  "assets/rhythm.mjs": {
+    "raw": "0be334382038e5d33b130a6a815e752d1259d4fa6f21b9bd014849402283943f",
+    "lf": "0be334382038e5d33b130a6a815e752d1259d4fa6f21b9bd014849402283943f"
+  },
+  "assets/private-store.mjs": {
+    "raw": "56fcbc2d4aef428f83e0141865caf96b590651e0590e77772d05c771fcb170c6",
+    "lf": "56fcbc2d4aef428f83e0141865caf96b590651e0590e77772d05c771fcb170c6"
+  },
+  "assets/gallery.mjs": {
+    "raw": "d7c0a36a5063e66886639017689ca634172e046139e16993dcf8f30c27182550",
+    "lf": "d7c0a36a5063e66886639017689ca634172e046139e16993dcf8f30c27182550"
+  },
+  "assets/portrait.mjs": {
+    "raw": "23d4a5b4ad5ba32bebc0aca7f0c9221b1abc158ca00607a43b3e69985037287c",
+    "lf": "23d4a5b4ad5ba32bebc0aca7f0c9221b1abc158ca00607a43b3e69985037287c"
+  },
+  "assets/gallery-meta.mjs": {
+    "raw": "04e35e4401145fb6c5ecab79452cc5153026bd7cc02bda445a0f40ba96f75faa",
+    "lf": "04e35e4401145fb6c5ecab79452cc5153026bd7cc02bda445a0f40ba96f75faa"
+  },
+  "assets/gallery-media.mjs": {
+    "raw": "63240d6a3246028ce28280695cf551abb9eaff34e96525fee44093ce57ef1ec9",
+    "lf": "63240d6a3246028ce28280695cf551abb9eaff34e96525fee44093ce57ef1ec9"
+  },
+  "assets/gallery.css": {
+    "raw": "df7ae701837342a4a0205e7fe2072c4c6e37f18928c3b708a3cfd2c98e756e97",
+    "lf": "df7ae701837342a4a0205e7fe2072c4c6e37f18928c3b708a3cfd2c98e756e97"
+  },
+  "assets/world-import.mjs": {
+    "raw": "776dffcf8ee55b4363edf7c21303ac8d5dc802e73cee05901bebe4275f1442f4",
+    "lf": "776dffcf8ee55b4363edf7c21303ac8d5dc802e73cee05901bebe4275f1442f4"
+  },
+  "assets/world-schema.mjs": {
+    "raw": "b22d43edebd0358ec944dfda9034304795ef8c092c7176d0ad847716c6785ecf",
+    "lf": "b22d43edebd0358ec944dfda9034304795ef8c092c7176d0ad847716c6785ecf"
+  },
+  "capabilities/catalog.mjs": {
+    "raw": "1c9cc89106210ff7e9de800f413e250a472daa837094c139757a4503fac849b7",
+    "lf": "1c9cc89106210ff7e9de800f413e250a472daa837094c139757a4503fac849b7"
+  },
+  "capabilities/bookmarks/index.mjs": {
+    "raw": "6d3bc83474051577d7c7e5228e26ebbd1880d3c42ab5b7955a4866de5c9a0ac1",
+    "lf": "6d3bc83474051577d7c7e5228e26ebbd1880d3c42ab5b7955a4866de5c9a0ac1"
+  },
+  "capabilities/bookmarks/store.mjs": {
+    "raw": "03a3d71d256b625df21d518647ce9732f5123875214cb47b69a2fe2a9b750b08",
+    "lf": "03a3d71d256b625df21d518647ce9732f5123875214cb47b69a2fe2a9b750b08"
+  },
+  "private-native.ts": {
+    "raw": "d5ba32172126cdf11c6672a270dac266ef25237611db2ed22424f2dd9800a69d",
+    "lf": "d5ba32172126cdf11c6672a270dac266ef25237611db2ed22424f2dd9800a69d"
+  },
+  "migration/index.mjs": {
+    "raw": "fe2cc367221c3acb86e905349abcce73533618279971dd090b9f1f2f3c56a74c",
+    "lf": "fe2cc367221c3acb86e905349abcce73533618279971dd090b9f1f2f3c56a74c"
+  },
+  "migration/format.mjs": {
+    "raw": "60b0891eac0cbd9647001455036d5f4cbcdcbd19b00c05139b4cbc965fc98cce",
+    "lf": "60b0891eac0cbd9647001455036d5f4cbcdcbd19b00c05139b4cbc965fc98cce"
+  },
+  "migration/recall.mjs": {
+    "raw": "d43ef6e75c50e48fc24065252588ab52bc7d8fa0fc648f4e71f33b54a730d439",
+    "lf": "d43ef6e75c50e48fc24065252588ab52bc7d8fa0fc648f4e71f33b54a730d439"
+  },
+  "migration/workspace-notes.mjs": {
+    "raw": "dda3d0c55976417ce068df8bb7dd7c1ee9522f4fdc48c0b4abd6c1f2dc6031d5",
+    "lf": "dda3d0c55976417ce068df8bb7dd7c1ee9522f4fdc48c0b4abd6c1f2dc6031d5"
+  },
+  "migration/whalelife-import.mjs": {
+    "raw": "82da2575eb121219e2e1bb83b9c40ca55c96178303d5f40eef4f9e201d8c366e",
+    "lf": "82da2575eb121219e2e1bb83b9c40ca55c96178303d5f40eef4f9e201d8c366e"
+  },
+  "life/private-cycle.mjs": {
+    "raw": "9cf75af5493115bcd9e4e00a0a6fd4e55f49b4f49218e444b5d503bbbb65e543",
+    "lf": "9cf75af5493115bcd9e4e00a0a6fd4e55f49b4f49218e444b5d503bbbb65e543"
+  },
+  "life/public-lookup.mjs": {
+    "raw": "a8d5864578fb69a488bd92cc89bf732e9deb3d07408c67f1ca48cd21e2dd925c",
+    "lf": "a8d5864578fb69a488bd92cc89bf732e9deb3d07408c67f1ca48cd21e2dd925c"
+  },
+  "memory/cloud.mjs": {
+    "raw": "959276876a5cdc81274104b71043373aec73b2e5a48706d2e4ef50edd63724b3",
+    "lf": "959276876a5cdc81274104b71043373aec73b2e5a48706d2e4ef50edd63724b3"
+  },
+  "move-native-v10.ts": {
+    "raw": "3244a1ca78414b261ece772657549a462478112c92c10a82653ef6bc315f7ff2",
+    "lf": "3244a1ca78414b261ece772657549a462478112c92c10a82653ef6bc315f7ff2"
+  },
+  "move-v10/reference.mjs": {
+    "raw": "3b395958607a99c3d6fac8ab4f3618f0e760f8d2f3aae5d5d113559491563a19",
+    "lf": "3b395958607a99c3d6fac8ab4f3618f0e760f8d2f3aae5d5d113559491563a19"
+  },
+  "move-v10/trial-gate.mjs": {
+    "raw": "f50ad846261c41eabfbc41d7794e3a1b298385191d43028be4e1f62f4040eb17",
+    "lf": "f50ad846261c41eabfbc41d7794e3a1b298385191d43028be4e1f62f4040eb17"
+  },
+  "move-v10/ledger.mjs": {
+    "raw": "3387a4a52bc96f70fdf6a8d5b96ce259eb4ec820137dbdb3c586e51679f12bab",
+    "lf": "3387a4a52bc96f70fdf6a8d5b96ce259eb4ec820137dbdb3c586e51679f12bab"
+  },
+  "move-v10/format.mjs": {
+    "raw": "bae14a6b6a055d581de0f2d19fc19293ee2b8c2ec1abe915c05087acb81d933a",
+    "lf": "bae14a6b6a055d581de0f2d19fc19293ee2b8c2ec1abe915c05087acb81d933a"
+  },
+  "onebot.mjs": {
+    "raw": "33e4e135ed85736045090eedcb06e32a637de798275004e3e588e9b082d943f7",
+    "lf": "33e4e135ed85736045090eedcb06e32a637de798275004e3e588e9b082d943f7"
+  },
+  "qq-native.ts": {
+    "raw": "7d0585d4cb8a177c24138e4f3e3ab4d40d9c82bfaea94ac997c680d9940de740",
+    "lf": "7d0585d4cb8a177c24138e4f3e3ab4d40d9c82bfaea94ac997c680d9940de740"
+  },
+  "qq-tide.mjs": {
+    "raw": "b7a0434c62b82ac2a7d2471fb09d8ea54d5e092c6e94fa85eeb9dcb3031d7313",
+    "lf": "b7a0434c62b82ac2a7d2471fb09d8ea54d5e092c6e94fa85eeb9dcb3031d7313"
+  },
+  "qq-discovery.mjs": {
+    "raw": "b8a783b28e07d60c30d9ec956d547af7a7dff69394a8ee79918a4cea02ca99ea",
+    "lf": "b8a783b28e07d60c30d9ec956d547af7a7dff69394a8ee79918a4cea02ca99ea"
+  },
+  "qq.html": {
+    "raw": "125623db6dd1157ada16ef72ccedf1a0af9e7a4cf48e5e2eede3ed9f75eb7d00",
+    "lf": "125623db6dd1157ada16ef72ccedf1a0af9e7a4cf48e5e2eede3ed9f75eb7d00"
+  },
+  "qq.css": {
+    "raw": "1f0ad84f4a832a68c8ab1d29bcb038cc40f315ae0739ed206e6c66ea33691cf7",
+    "lf": "1f0ad84f4a832a68c8ab1d29bcb038cc40f315ae0739ed206e6c66ea33691cf7"
+  },
+  "qq.js": {
+    "raw": "f0a754a0899f3d093d6bf1d0433b31d3613836426e82c0e93c9b16b0c70d73db",
+    "lf": "f0a754a0899f3d093d6bf1d0433b31d3613836426e82c0e93c9b16b0c70d73db"
+  },
+  "registry-ui.js": {
+    "raw": "53c0e42b4957b36385d6a6d16ad279a3029ac974ab0b2388cfb72addf1aece51",
+    "lf": "53c0e42b4957b36385d6a6d16ad279a3029ac974ab0b2388cfb72addf1aece51"
+  },
+  "registry-v10.ts": {
+    "raw": "8cad795e96b3f2d7a342fda46ec95fbf0c1b9d44932ae765eec5c631d22c0ed3",
+    "lf": "8cad795e96b3f2d7a342fda46ec95fbf0c1b9d44932ae765eec5c631d22c0ed3"
+  },
+  "registry-v10/sdk.mjs": {
+    "raw": "06883aff8d576a21e65545fc0e487328681a65032d1920826ef080e89d0740f2",
+    "lf": "06883aff8d576a21e65545fc0e487328681a65032d1920826ef080e89d0740f2"
+  },
+  "registry-v10/store.mjs": {
+    "raw": "3911f14ce6fe4bcd1ffb567a7b7de87915b7ee1528f0d012fe27fa96b53396d3",
+    "lf": "3911f14ce6fe4bcd1ffb567a7b7de87915b7ee1528f0d012fe27fa96b53396d3"
+  },
+  "registry-v10/package.mjs": {
+    "raw": "604bbd578faf2f5fa8c1c8004ae3c4ef278e5c4eab153255d366782c20f283b7",
+    "lf": "604bbd578faf2f5fa8c1c8004ae3c4ef278e5c4eab153255d366782c20f283b7"
+  },
+  "home-v10/mount.mjs": {
+    "raw": "0cb30a77b485082efc619de583da26caf983ffae60473e798ec3d85c548f4620",
+    "lf": "0cb30a77b485082efc619de583da26caf983ffae60473e798ec3d85c548f4620"
+  },
+  "home-v10/ledger.mjs": {
+    "raw": "1d7d3bd0bdfdad77ef815be59d5345fa851e86afc43d1614cac5644b2cab93ee",
+    "lf": "1d7d3bd0bdfdad77ef815be59d5345fa851e86afc43d1614cac5644b2cab93ee"
+  },
+  "home-v10/native-api.mjs": {
+    "raw": "39a047160f3495625f2c959ce56a71cfc11fc50f3f3bee5c82f0eaf78504749c",
+    "lf": "39a047160f3495625f2c959ce56a71cfc11fc50f3f3bee5c82f0eaf78504749c"
+  },
+  "home-v10/home.html": {
+    "raw": "1e2763343a911008bac668f45d97258618469740930741095cac8d1a23dbf879",
+    "lf": "1e2763343a911008bac668f45d97258618469740930741095cac8d1a23dbf879"
+  },
+  "home-v10/home.js": {
+    "raw": "863c3f4d54d1b05dade2a192ea80d052247519a1dbd031858f6bc145e3f97684",
+    "lf": "863c3f4d54d1b05dade2a192ea80d052247519a1dbd031858f6bc145e3f97684"
+  },
+  "home-v10/home.css": {
+    "raw": "f4c6001eb4eae0e4df13695c87d02f521de83e51e9eba6270b850d90ed0dc5b0",
+    "lf": "f4c6001eb4eae0e4df13695c87d02f521de83e51e9eba6270b850d90ed0dc5b0"
+  },
+  "life.css": {
+    "raw": "135d9863f1ac4af2705004d76d8085f2757cedb8bf1a915847055b04db7f0200",
+    "lf": "135d9863f1ac4af2705004d76d8085f2757cedb8bf1a915847055b04db7f0200"
+  },
+  "life.html": {
+    "raw": "0792ef911f251eeca7d7261fe479a70135be86064023ce35a0c436c90c5f2491",
+    "lf": "0792ef911f251eeca7d7261fe479a70135be86064023ce35a0c436c90c5f2491"
+  },
+  "life.js": {
+    "raw": "182ba5f8cbde8fb7813af64fa299322b55da60a331dbfc15ed07ecf71bbbe002",
+    "lf": "182ba5f8cbde8fb7813af64fa299322b55da60a331dbfc15ed07ecf71bbbe002"
+  },
+  "private-ui.js": {
+    "raw": "02c0820905c187a4fc2cb633d9bb97c05ae6f7ff30dcc28acc1bb22d0572eb44",
+    "lf": "02c0820905c187a4fc2cb633d9bb97c05ae6f7ff30dcc28acc1bb22d0572eb44"
+  },
+  "novel-ui.js": {
+    "raw": "8425d68bc34a6a09f0aadce7e73004ed6d3c5bb957ea8e7deaa58b6bde576368",
+    "lf": "8425d68bc34a6a09f0aadce7e73004ed6d3c5bb957ea8e7deaa58b6bde576368"
+  },
+  "memory-v05/select.mjs": {
+    "raw": "070d915b41a3a4e55d633b37f043730a3c431b490d927138506eaf07b16f1f70",
+    "lf": "070d915b41a3a4e55d633b37f043730a3c431b490d927138506eaf07b16f1f70"
+  },
+  "memory-v05/store.mjs": {
+    "raw": "b80b66a4834c2877fdb5df96dbf098d964865b9fb0c5dbf79040a4d877cb94df",
+    "lf": "b80b66a4834c2877fdb5df96dbf098d964865b9fb0c5dbf79040a4d877cb94df"
+  },
+  "memory-v06/lifecycle.mjs": {
+    "raw": "a8fcd03bdd1738038919cd69519011a95c698474c5b33c388d512d4a4fb4b144",
+    "lf": "a8fcd03bdd1738038919cd69519011a95c698474c5b33c388d512d4a4fb4b144"
+  },
+  "memory-v06/store.mjs": {
+    "raw": "91a175695a126273f57f27ba2e2f605f91df04a342250fd00d175e712d859b61",
+    "lf": "91a175695a126273f57f27ba2e2f605f91df04a342250fd00d175e712d859b61"
+  },
+  "memory-v07/hybrid.mjs": {
+    "raw": "e5eb76c2a84e9d562bec15ac85c8970936e7ba6a4c3e3fbe48693c58d0b35994",
+    "lf": "e5eb76c2a84e9d562bec15ac85c8970936e7ba6a4c3e3fbe48693c58d0b35994"
+  },
+  "memory-v07/index.mjs": {
+    "raw": "94d4e6c8a3b6c97bb66e086fce487b2109c09b2c7ae9b6f1ecac392a023231ba",
+    "lf": "94d4e6c8a3b6c97bb66e086fce487b2109c09b2c7ae9b6f1ecac392a023231ba"
+  },
+  "memory-v07/providers.mjs": {
+    "raw": "9c4c924083f37165207e11ca0688a140200e9704679163fb8df13988e99dff51",
+    "lf": "9c4c924083f37165207e11ca0688a140200e9704679163fb8df13988e99dff51"
+  },
+  "memory-v08/auto-recall.mjs": {
+    "raw": "4202fea80e0a31cb83fa1c4f618f8630d67e1ae35fc46f43a00e01a547c71fc3",
+    "lf": "4202fea80e0a31cb83fa1c4f618f8630d67e1ae35fc46f43a00e01a547c71fc3"
+  },
+  "native-v07.ts": {
+    "raw": "9068546ecf3e88b39a45474cffe3def567cd5fd41178125dedcd5473242da8db",
+    "lf": "9068546ecf3e88b39a45474cffe3def567cd5fd41178125dedcd5473242da8db"
+  },
+  "novel-native-v08.ts": {
+    "raw": "1205bf5aabb31c713cc2ef12d338869ed6709fece3e9b84c2faf4017418c8a85",
+    "lf": "1205bf5aabb31c713cc2ef12d338869ed6709fece3e9b84c2faf4017418c8a85"
+  },
+  "planner-v07/UPSTREAM-MIT.txt": {
+    "raw": "9f61bfa619b1a9463741b79aa68e76663c46a69b876a1a76160983980a90a74e",
+    "lf": "81ae735a79ab475beb953b952a17f4c017d902a4a9b354f1b38e39c06dd2c68a"
+  },
+  "planner-v07/alarm-timer.mjs": {
+    "raw": "6444cc78baa4edf8a469cdf671aeb7dd619c14e34ceacc5b46b51cd966deef36",
+    "lf": "6444cc78baa4edf8a469cdf671aeb7dd619c14e34ceacc5b46b51cd966deef36"
+  },
+  "planner-v07/index.mjs": {
+    "raw": "f316e67770cc7c1704e66a805a1da831f477b5c04b72eb2277402a714583e3be",
+    "lf": "f316e67770cc7c1704e66a805a1da831f477b5c04b72eb2277402a714583e3be"
+  },
+  "planner-v07/scheduler.mjs": {
+    "raw": "51479d58f689d65e72f24f6e63974731c7c4c6a8786703d9f36df04d6ccdf6e1",
+    "lf": "51479d58f689d65e72f24f6e63974731c7c4c6a8786703d9f36df04d6ccdf6e1"
+  },
+  "plugin.yaml": {
+    "raw": "0d67b06502cb8d3b9318239a12fecafbfe7960f0dd905b632aa5671a803b9a4e",
+    "lf": "0d67b06502cb8d3b9318239a12fecafbfe7960f0dd905b632aa5671a803b9a4e"
+  },
+  "room-v07/room.bundle.js": {
+    "raw": "90ec79fcb63c461150dd8623de6ef780b4a5490cec9ba837cce6ded6eea025a6",
+    "lf": "90ec79fcb63c461150dd8623de6ef780b4a5490cec9ba837cce6ded6eea025a6"
+  },
+  "room-v07/room.css": {
+    "raw": "d512e4000a123324ef43693b8cb601654f1a1e42cbfd9d45c5ce900bb1ac699b",
+    "lf": "d512e4000a123324ef43693b8cb601654f1a1e42cbfd9d45c5ce900bb1ac699b"
+  },
+  "room-v07/room.html": {
+    "raw": "0a1828e3d51508146b72b4055ec9ab2067454ece12d2bf2bec044cfea8d856cd",
+    "lf": "0a1828e3d51508146b72b4055ec9ab2067454ece12d2bf2bec044cfea8d856cd"
+  },
+  "semantic-native-v07.ts": {
+    "raw": "281c2bc49e5a8ec5f1c08fb21f46156ce12c312f6faa3af2fc0264b542e3ce07",
+    "lf": "281c2bc49e5a8ec5f1c08fb21f46156ce12c312f6faa3af2fc0264b542e3ce07"
+  },
+  "services-v07/bili.mjs": {
+    "raw": "00aae725539bafdd4c27e58309d20577150ee67bede97e96c4e6622af1f1517a",
+    "lf": "00aae725539bafdd4c27e58309d20577150ee67bede97e96c4e6622af1f1517a"
+  },
+  "services-v07/runner-http.mjs": {
+    "raw": "c26299b00458947889f539acb239dfc76a9e3b8f7f5c82dbcb1f07c2c445f0c7",
+    "lf": "c26299b00458947889f539acb239dfc76a9e3b8f7f5c82dbcb1f07c2c445f0c7"
+  },
+  "services-v07/task-exchange.mjs": {
+    "raw": "07fc588540336dc31074e3dca8fd7451d07e82a7274b077fbc5fefc808ae53fd",
+    "lf": "07fc588540336dc31074e3dca8fd7451d07e82a7274b077fbc5fefc808ae53fd"
+  },
+  "services-v08/novel-protocol.mjs": {
+    "raw": "45229e47a25eeb0bb9f06c0260188fa47eb4dae62af81487675243231b8d4bef",
+    "lf": "45229e47a25eeb0bb9f06c0260188fa47eb4dae62af81487675243231b8d4bef"
+  },
+  "services-v08/novel-library.mjs": {
+    "raw": "b7ea4f3fbef880d8edef344ef28256bd3994e044baf33aae5977a51aaa3b8629",
+    "lf": "b7ea4f3fbef880d8edef344ef28256bd3994e044baf33aae5977a51aaa3b8629"
+  },
+  "tools-v06/index.mjs": {
+    "raw": "25ee072c63e793f21beb39eca15dcc130e3b975bacbb38ab07d7880f2189f06b",
+    "lf": "25ee072c63e793f21beb39eca15dcc130e3b975bacbb38ab07d7880f2189f06b"
+  },
+  "world-v06.mjs": {
+    "raw": "9eb75957849b9ecd66161a10f2f6690e5bbb1316e180c39894885affda93ec27",
+    "lf": "9eb75957849b9ecd66161a10f2f6690e5bbb1316e180c39894885affda93ec27"
+  },
+  "thoughts.mjs": {
+    "raw": "af293fb851a23298d6e47328eac7babdb47f999812d9558eea276fff4ad63352",
+    "lf": "af293fb851a23298d6e47328eac7babdb47f999812d9558eea276fff4ad63352"
+  },
+  "thought-native.ts": {
+    "raw": "3c321aab042cf433cb05a45448e60b3aa57ddb0a5df7fa25ef70e9b64904591e",
+    "lf": "3c321aab042cf433cb05a45448e60b3aa57ddb0a5df7fa25ef70e9b64904591e"
+  },
+  "thought-ui.js": {
+    "raw": "a149cb0fd5097613f64c97ba6fcbac4b8444996838b71f5623a17495e2d434bf",
+    "lf": "a149cb0fd5097613f64c97ba6fcbac4b8444996838b71f5623a17495e2d434bf"
+  },
+  "initiative.mjs": {
+    "raw": "19476af8c247bb176421ae62bd3f8a9ce0718803fc032be1e74ee79fcc7fa72b",
+    "lf": "19476af8c247bb176421ae62bd3f8a9ce0718803fc032be1e74ee79fcc7fa72b"
+  },
+  "LICENSE-drop-by.txt": {
+    "raw": "c7487c086801f8f0dc98ad96f6aebdd25621812cb9eb0322947ae7f3cf51123f",
+    "lf": "1fc279f7415006fe470acc127cc826269e78c87392b63dea8a55e0cca1ad3f8b"
+  },
+  "world.mjs": {
+    "raw": "615d0b151aa308c90539206ac6c71093a6719c33c252bba121944c89fb8f4701",
+    "lf": "615d0b151aa308c90539206ac6c71093a6719c33c252bba121944c89fb8f4701"
+  }
+}

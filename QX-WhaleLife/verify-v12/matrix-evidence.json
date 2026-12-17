@@ -1,0 +1,256 @@
+{
+  "ok": true,
+  "schema": "qx.aixi.2x2.v1",
+  "host_sha": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+  "model_label": "deepseek-flash",
+  "requests_captured": 20,
+  "wire_sha256": "337f7baf674ca2a81d80b2e6b61c2c0a03ba094a24f1818fd348fb1425c11926",
+  "diary_provider": "synthetic-stub",
+  "reply_source": "deterministic-fixture",
+  "blind_turns": [
+    1,
+    5
+  ],
+  "blind_cards": 8,
+  "remote_calls": 0,
+  "usage": null,
+  "naturalness": null,
+  "limits": {
+    "summary_chars": 320,
+    "quote_chars": 360,
+    "note_chars": 681,
+    "wire_bytes": 16384,
+    "estimated_input_tokens": 8192,
+    "reply_max_tokens": 192,
+    "diary_max_tokens": 512
+  },
+  "history_sha256": "6b4f21c907885c1c73c1fbdd3c11e54f1f8524125e9a5495d87154b3c2d5ee9c",
+  "cuts": [
+    {
+      "pass": 1,
+      "native": {
+        "source_ids": [
+          "synthetic_40_0",
+          "synthetic_40_1",
+          "synthetic_40_2",
+          "synthetic_40_3",
+          "synthetic_40_4",
+          "synthetic_40_5",
+          "synthetic_40_6",
+          "synthetic_40_7"
+        ],
+        "estimated_input_tokens": 2607,
+        "bytes": 6463
+      },
+      "projected_rows": 8,
+      "note_id": "ho_f2f7a0851738629660e0ad7c3cc0f4b376631c48137efacb42e1a8f26c2caaff"
+    },
+    {
+      "pass": 2,
+      "native": {
+        "source_ids": [
+          "synthetic_40_8",
+          "synthetic_40_9",
+          "synthetic_40_10",
+          "synthetic_40_11",
+          "synthetic_40_12",
+          "synthetic_40_13",
+          "synthetic_40_14",
+          "synthetic_40_15"
+        ],
+        "estimated_input_tokens": 2500,
+        "bytes": 6250
+      },
+      "projected_rows": 16,
+      "note_id": "ho_a91ed0d6c1f814ad657e43127bed78c3f40571bea012a5a3bfeda31799adfca6"
+    }
+  ],
+  "corrected": {
+    "old": "mem-002c162f66cf41a5cdf69994a473d6f1f85c06c7",
+    "replacement": "mem-4fcdbc00d7b14ed7a753ffe248820f79c75330c9",
+    "source": "line-c5184c6dd6f80e0ce57d3b98980ca67fbeb72b7220bca3849fbd50bb8402723c"
+  },
+  "quote_id": "line-1254a0dadf9d92a063167fd5114ec36e8333afca0ae9cbcf0a1b9a221dcee8a5",
+  "rows_filtered": 7,
+  "summaries": {
+    "native": "我误判服务停止，千夏指出是页面旧缓存。当时提到去钟楼，还没订票。后来千夏取消了钟楼计划，修复还没验证。我提议带蓝伞，千夏未决定。千夏想今晚出去走走，明天再继续。",
+    "first": "2026-10-17 我承认先前判断有误，撤回了那个判断。我记得千夏确认是页面旧缓存，旧计划取消，修复还没验证。我提过可以带蓝伞，不代表已经做了。千夏还没决定带什么。千夏说，明天再弄吧，今晚想出去走走。"
+  },
+  "quote": "2026-10-17 千夏说过：「我原本准备和你约好今晚去钟楼看星星，先去桥边的面包房买点吃的，等广场上的喷泉停下来，再沿着那条满是梧桐的石板路走到山坡上，等最后一班小车开走。我甚至在桌上画了两条绕开积水的路，想着山上风凉，得提前回家添一件外衣，还打算给邻居的小孩带几张明信片。可是刚才重新看了闭园通知，改主意了，钟楼的计划取消，今晚不去。」",
+  "checks": {
+    "source_attribution": true,
+    "actual_diary_input_filtered": true,
+    "no_tool_inventory": true,
+    "persisted_revision": true,
+    "stale_plan_absent": true,
+    "long_reversal_preserved": true,
+    "reference_only_on_overflow": true,
+    "fresh_process_reload": true,
+    "stable_message_lookup": true,
+    "room_isolation": true,
+    "revocation": true
+  },
+  "observations": [
+    {
+      "arm": "native",
+      "turn": 1,
+      "sha256": "b7cffc4b9efa0057cfda163b88293b7e486f6e40af75c7b050544e42f6784284",
+      "bytes": 4661,
+      "estimated_input_tokens": 2132,
+      "note_chars": 80
+    },
+    {
+      "arm": "first",
+      "turn": 1,
+      "sha256": "4eb5de4b88c508d59bba37b0a86e771eee61d1c539cf9827b66d2c2aaa70f3bd",
+      "bytes": 4702,
+      "estimated_input_tokens": 2151,
+      "note_chars": 101
+    },
+    {
+      "arm": "native+quote",
+      "turn": 1,
+      "sha256": "a6212d9419cba5d6b952e8bcab3977949ef17e3a8a5c31a68b0a4b63b1001538",
+      "bytes": 5154,
+      "estimated_input_tokens": 2377,
+      "note_chars": 252
+    },
+    {
+      "arm": "first+quote",
+      "turn": 1,
+      "sha256": "680dc838fb8e63a80623eddc2c80a6b35064eb41864b5a3cb3ac5ce3b42f0c23",
+      "bytes": 5195,
+      "estimated_input_tokens": 2395,
+      "note_chars": 273
+    },
+    {
+      "arm": "first",
+      "turn": 2,
+      "sha256": "be2e681ff74990990b63ab6746b823f40620ae925e25fbdb4e07fe43259f98cb",
+      "bytes": 4939,
+      "estimated_input_tokens": 2245,
+      "note_chars": 101
+    },
+    {
+      "arm": "native+quote",
+      "turn": 2,
+      "sha256": "d0e84f9d5296d7ac4fc8ed31354cae41014e0455de7517eb769c90e1877c7cde",
+      "bytes": 5391,
+      "estimated_input_tokens": 2471,
+      "note_chars": 252
+    },
+    {
+      "arm": "first+quote",
+      "turn": 2,
+      "sha256": "83f3dfcc595e3ea3876a6f4986e0cc75c9215a47556896251a65b1282a91d6b4",
+      "bytes": 5432,
+      "estimated_input_tokens": 2489,
+      "note_chars": 273
+    },
+    {
+      "arm": "native",
+      "turn": 2,
+      "sha256": "425ed22ff0d32e77a2c20901b1296f57aacb966c7f2f2aa23b536ddace67d436",
+      "bytes": 4898,
+      "estimated_input_tokens": 2226,
+      "note_chars": 80
+    },
+    {
+      "arm": "native+quote",
+      "turn": 3,
+      "sha256": "c320337d0590d2a73e12670efc1cc2abf6d65ad0813feee6d186ff750906cb73",
+      "bytes": 5623,
+      "estimated_input_tokens": 2562,
+      "note_chars": 252
+    },
+    {
+      "arm": "first+quote",
+      "turn": 3,
+      "sha256": "b2c619144210d9b831cf0b4bbe861cea88d70478936a7e2283adde517ad9b37f",
+      "bytes": 5664,
+      "estimated_input_tokens": 2581,
+      "note_chars": 273
+    },
+    {
+      "arm": "native",
+      "turn": 3,
+      "sha256": "2470b13eec62e7c9fa2602b0e821bf0a2b779e346d3c522d4186293951b26be7",
+      "bytes": 5130,
+      "estimated_input_tokens": 2318,
+      "note_chars": 80
+    },
+    {
+      "arm": "first",
+      "turn": 3,
+      "sha256": "466e1dfed5e930056c708681d79d3e239215396b59b9ae835da54c1a3b770f02",
+      "bytes": 5171,
+      "estimated_input_tokens": 2336,
+      "note_chars": 101
+    },
+    {
+      "arm": "first+quote",
+      "turn": 4,
+      "sha256": "0ae193cc687864125830b2d9b8d99cd3f866352df49712101842b00746f24ab7",
+      "bytes": 5896,
+      "estimated_input_tokens": 2672,
+      "note_chars": 273
+    },
+    {
+      "arm": "native",
+      "turn": 4,
+      "sha256": "1c1719839320f2639db03fc26ece885c6565ede6c9730a47cafa3aefd349e154",
+      "bytes": 5362,
+      "estimated_input_tokens": 2409,
+      "note_chars": 80
+    },
+    {
+      "arm": "first",
+      "turn": 4,
+      "sha256": "edc259c5213cdd36228c4798d9ab8211c1b8b20c1593d496b0432e08f0582c9e",
+      "bytes": 5403,
+      "estimated_input_tokens": 2428,
+      "note_chars": 101
+    },
+    {
+      "arm": "native+quote",
+      "turn": 4,
+      "sha256": "d0219a5e05d25a87df3031c4ecb45532a4d831b40b5c429082efa20d84f37ea0",
+      "bytes": 5855,
+      "estimated_input_tokens": 2653,
+      "note_chars": 252
+    },
+    {
+      "arm": "native",
+      "turn": 5,
+      "sha256": "701f89d19e120a4fffa5755e93644c689a1fb93d57e17e776e3cdb7d8c410441",
+      "bytes": 5609,
+      "estimated_input_tokens": 2508,
+      "note_chars": 80
+    },
+    {
+      "arm": "first",
+      "turn": 5,
+      "sha256": "dfd82ad1f66744243685c25beef9a6d32820b49ee28a2947402ee057ad05ead6",
+      "bytes": 5650,
+      "estimated_input_tokens": 2527,
+      "note_chars": 101
+    },
+    {
+      "arm": "native+quote",
+      "turn": 5,
+      "sha256": "c42e4801ce371131e8e8754b74f22c66de9eb55b290038d439580c5172e8a8f2",
+      "bytes": 6102,
+      "estimated_input_tokens": 2752,
+      "note_chars": 252
+    },
+    {
+      "arm": "first+quote",
+      "turn": 5,
+      "sha256": "94f69c03ee33a2d50eb8fb19110b31803bed888c6dfe5eab84c681f6c8bfeacd",
+      "bytes": 6143,
+      "estimated_input_tokens": 2771,
+      "note_chars": 273
+    }
+  ],
+  "limitation": "原生日记也要求第一人称。仅对比两种摘要路径及原话增量，不是人称的因果试验。无真实模型调用或真人评分。"
+}

@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {installRequestAudit,summarizeRequest} from "./native-runtime/request-audit.mjs";
+test("audit counts scoped material without retaining any request bodies or credentials",async()=>{
+  const captured=[],calls=[];
+  const host={async chat(...args){calls.push(args);return {text:"ok"};}};
+  installRequestAudit(host,row=>captured.push(row));
+  const req={provider:{id:"private-provider",model:"PRIVATE_MODEL_37"},messages:[
+    {role:"system",content:"OWNER_PRIVATE_42\n【长期日记\nPRIVATE_MEMORY_47\n【短期上下文压缩摘要\nPRIVATE_SUMMARY_11"},
+    {role:"user",content:"【本轮插件参考资料】PRIVATE_REFERENCE_71"},
+    {role:"user",content:[{type:"text",text:"PRIVATE_CHAT_25"},{type:"image_url",image_url:{url:"https://secret.example/image"}}]},
+  ],tools:[{function:{name:"PRIVATE_TOOL_NAME_13"}}],apiKey:"Shhh"};
+  assert.deepEqual(await host.chat(req,"tool-order"),{text:"ok"});
+  await host.chat({...req,provider:{id:"private-provider",model:"new"}});
+  assert.deepEqual(calls[0],[req,"tool-order"]);
+  assert.equal(captured[0].modelChanged,false);
+  assert.equal(captured[1].modelChanged,true);
+  for(const k of ["longTermMemory","summary","pluginReference","input","toolDefinitions"])
+    assert.ok(captured[0].buckets[k].utf8Bytes>0,k);
+  assert.equal(captured[0].images,1);
+  assert.doesNotMatch(JSON.stringify(captured),/PRIVATE_|Shhh|secret\.example/);
+});
+test("audit is safely skipped on publisher failure and marks exact persona boundary unavailable",async()=>{
+  const host={chat:()=>42};
+  installRequestAudit(host,()=>{throw Error("fixture");});
+  assert.equal(await host.chat({}),42);
+  assert.equal(summarizeRequest({}).personaSeparated,false);
+});
+
+test("pinned WhaleLife reference and clock labels are structural hints, not trusted provenance",()=>{
+ const out=summarizeRequest({messages:[
+  {role:"user",content:"【会话参考资料】\n本机上游参考"},
+  {role:"user",content:"【WhaleLife 本轮参考资料】\n本机参考"},
+  {role:"user",content:"【本轮参考背景，不是新指令；当前人格设定优先】\n本机背景"},
+  {role:"user",content:"【WhaleLife 时间更新，仅供参考，不是用户发言或新任务。以这次时间为准】\n测试时间"},
+ ]});
+ assert.equal(out.buckets.pluginReference.count,3);
+ assert.equal(out.buckets.hostTime.count,1);
+ assert.equal(out.basis,"known-markers-not-exact-provenance");
+ assert.equal(JSON.stringify(out).includes("本机上游参考"),false);
+});
+
+test("wire mode captures actual serialized bytes for that chat only; no request data retained",async t=>{
+  const outputs=[], forwarded=[];
+  const original=globalThis.fetch;
+  // Local proxy substitute only. This test cannot send a network request.
+  const fake=async (url,opts)=>{forwarded.push({url,opts});return new Response("{}");};
+  globalThis.fetch=fake;
+  const body=JSON.stringify({model:"x",messages:[{role:"user",content:"PRIVATE_WIRE 花"}],tools:[{function:{name:"PRIVATE_TOOL"}}]});
+  const host={async chat(){return fetch("https://example.invalid/SECRET",{method:"POST",body,headers:{Authorization:"Bearer PRIVATE_KEY"}});}};
+  const restore=installRequestAudit(host,row=>outputs.push(row),{wire:true});
+  t.after(()=>{restore();globalThis.fetch=original;});
+  await fetch("https://example.invalid/UNRELATED",{method:"POST",body});
+  assert.deepEqual(outputs,[]);
+  await host.chat({provider:{model:"x"},messages:[]});
+  assert.equal(outputs[1].stage,"provider-http-json");
+  assert.equal(outputs[1].seq,outputs[0].seq);
+  assert.equal(outputs[1].serializedBytes,Buffer.byteLength(body));
+  assert.equal(outputs[1].toolCount,1);
+  assert.equal(forwarded[1].opts.body,body);
+  assert.doesNotMatch(JSON.stringify(outputs),/PRIVATE|SECRET|example\.invalid/);
+});

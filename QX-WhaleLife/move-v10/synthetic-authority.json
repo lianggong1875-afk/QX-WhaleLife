@@ -1,0 +1,13 @@
+{
+  "ownerId": "qx-synthetic-owner",
+  "sessionId": "qx-fixture-room",
+  "sources": [
+    {
+      "id": "synthetic-01",
+      "namespace": "qx-synthetic-move",
+      "scope": "private",
+      "verified": true,
+      "evidence": ["user_confirmed", "recorded"]
+    }
+  ]
+}

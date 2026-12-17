@@ -1,0 +1,69 @@
+#gallery-panel{overflow-wrap:anywhere;--qg-radius:13px}
+#gallery-panel :is(input,select,textarea){min-width:0}
+#gallery-panel :is(button,summary):not(:disabled):hover{color:var(--brand);border-color:var(--brand)}
+#gallery-panel .qg-primary{background:var(--brand);border-color:var(--brand);color:var(--card);font-weight:600}
+#gallery-panel .qg-primary:hover{color:var(--card);filter:brightness(.93)}
+#gallery-panel .qg-note:empty{display:none}
+.qg-search,.qg-filters,.qg-line,.qg-player{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.qg-search{flex:1 1 15rem;flex-wrap:nowrap;max-width:100%}
+.qg-search input{flex:1 1 auto}
+.qg-search button{flex:none}
+.qg-count{font-size:.9rem;margin:.65rem 0 .4rem}
+.qg-count button{background:none;border-color:transparent}
+.qg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13.4rem),1fr));gap:1rem}
+.qg-month{font-variant-numeric:tabular-nums;font-size:1rem;color:var(--brand);margin:1.1rem 0 .5rem;letter-spacing:.06em}
+.qg-card{position:relative;padding:0;border-radius:var(--qg-radius);overflow:hidden}
+.qg-preview{display:grid;place-items:center;aspect-ratio:4/3;width:100%;padding:0;border:none;border-radius:0;color:var(--brand);
+  background:linear-gradient(135deg,var(--soft),var(--bg));overflow:hidden}
+.qg-preview:focus-visible{outline-offset:-4px}
+.qg-preview img{display:block;width:100%;height:100%;object-fit:cover;min-width:0;min-height:0}
+@media(prefers-reduced-motion:no-preference){
+  .qg-preview img{transition:transform .18s ease-out}
+  .qg-preview:hover img{transform:scale(1.03)}
+}
+.qg-note-icon{font-size:2.5rem;color:var(--brand)}
+.qg-caption{padding:.55rem .8rem .8rem}
+.qg-line{flex-wrap:nowrap;justify-content:space-between}
+.qg-title{flex:1 1 auto;min-width:0;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;font-weight:650;padding:.2rem 0;border:none;border-radius:0;background:none}
+.qg-star{flex:none;font-size:1.28rem;padding:.08rem .42rem;border-color:transparent;line-height:1.5}
+.qg-caption .muted{display:block;margin-top:.18rem;font-size:.84rem}
+.qg-empty{text-align:center;padding:clamp(2rem,7vw,6rem) 1rem;background:var(--card);border:1px dashed var(--line);border-radius:var(--qg-radius)}
+.qg-pager{justify-content:center;margin-top:1.25rem}
+.qg-detail{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(17rem,1fr);gap:1.5rem;margin-top:1rem;align-items:start}
+.qg-large,.qg-meta{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--qg-radius)}
+.qg-large{display:grid;place-items:center;min-height:14rem;background:var(--soft);overflow:hidden}
+.qg-large img{width:100%;display:block;object-fit:contain;max-height:75vh}
+.qg-large .actions{justify-content:center;padding-bottom:1rem}
+.qg-meta{padding:1rem}
+.qg-meta h2{margin:0;font-size:1.3rem}
+.qg-meta .muted{font-size:.9rem}
+.qg-meta p{margin:.62rem 0}
+.qg-body{white-space:pre-wrap}
+.qg-tags{color:var(--brand)}
+.qg-meta details{border-top:1px solid var(--line);margin-top:1rem;padding-top:.7rem}
+.qg-form details{margin-top:0}
+.qg-portrait-editor form{margin-top:.75rem;max-width:24rem}
+.qg-portrait-preview{width:6rem;height:6rem;overflow:hidden;border-radius:50%;background:var(--soft);border:1px solid var(--line)}
+.qg-portrait-editor label input[type=range]{width:100%;min-height:1.8rem}
+.qg-form .actions{margin-bottom:.65rem}
+.qg-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.65rem}
+.qg-fields label{min-width:0}
+.qg-player{margin:0 0 1rem}
+.qg-player audio{max-width:100%;min-width:0;flex:1 1 14rem}
+.qg-player :is(ol,p){margin:0;font-size:.9rem}
+.qg-player ol:not(:empty){width:100%}
+@media(max-width:760px){
+  .qg-detail{grid-template-columns:minmax(0,1fr)}
+  .qg-grid{gap:.6rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr))}
+  .qg-search{flex-basis:100%}
+  .qg-player audio{flex-basis:100%}
+}
+body[data-tab=gallery] #status:empty{display:none}
+.qg-zoom{display:block;padding:0;border:none;width:100%;background:transparent}
+.qg-zoom:not(:disabled){cursor:zoom-in}
+.qg-overlay{max-height:97vh;width:min(95vw,90rem);overflow:hidden;padding:.6rem}
+.qg-overlay::backdrop{background:#101517ad}
+.qg-overlay .section-line{flex-wrap:nowrap;margin-bottom:.4rem}
+.qg-overlay .section-line strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qg-overlay .section-line button{flex:none}
+.qg-overlay img{height:calc(96vh - 5rem);max-height:calc(96vh - 5rem)}

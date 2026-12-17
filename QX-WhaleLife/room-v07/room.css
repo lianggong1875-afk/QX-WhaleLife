@@ -1,0 +1,45 @@
+:root{color-scheme:light dark;font:15px/1.45 "Microsoft YaHei","Segoe UI","Noto Sans CJK SC",Arial,sans-serif;--text:#292344;--sheet:#fffaf2;--quiet:#64556a;--edge:#dbccbb;--brand:#205b60;--soft:#e2efea;--bg:#f7eee2}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;overflow:hidden;color:var(--text);background:var(--sheet)}
+.cottage{height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:.28rem}
+.scene{position:relative;min-height:0;overflow:hidden;border-radius:12px;background:var(--bg)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.status,#fault,#place-card{position:absolute;background:var(--sheet);color:var(--text);border:1px solid var(--edge);border-radius:.72rem}
+.status{top:.45rem;left:.45rem;padding:.24rem .52rem;display:flex;gap:.4rem;flex-wrap:wrap;max-width:calc(100% - .9rem);pointer-events:none;font-size:.82rem;box-shadow:0 2px 9px #39243f18}
+.status>span:not(:empty):not(:first-child){border-left:1px solid var(--edge);padding-left:.4rem}
+.status>span:empty{display:none}
+.room-buttons{position:absolute;bottom:.46rem;right:.46rem;display:flex;gap:.3rem;flex-wrap:wrap;justify-content:end;max-width:calc(100% - .9rem)}
+button,select{font:inherit;color:var(--text);background:var(--sheet);border:1px solid var(--edge);border-radius:.53rem;padding:.32rem .65rem}
+button{cursor:pointer;min-height:2.1rem}
+button:disabled,.motion-toggle:has(input:disabled){opacity:.54;cursor:default}
+:is(button,select,input):focus-visible,.motion-toggle:focus-within{outline:2px solid #2e797b;outline-offset:2px}
+#fault{margin:0;top:36%;left:6%;width:88%;padding:.8rem;line-height:1.5}
+#place-card{left:.46rem;right:.46rem;bottom:3.1rem;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.45rem .54rem;box-shadow:0 5px 16px #39243f2a}
+#place-name{display:block;font-size:.96rem}
+#place-near{display:block;color:var(--quiet);font-size:.76rem;max-width:41ch}
+.place-actions{display:flex;gap:.3rem;flex-shrink:0}
+#save-place:not(:disabled){background:var(--brand);border-color:var(--brand);color:white}
+.cottage-dock{display:flex;align-items:center;justify-content:space-between;gap:.5rem .9rem;padding:.36rem .56rem .48rem;border-block-start:1px solid var(--edge)}
+.dock-actions{display:flex;align-items:center;gap:.32rem;min-width:0;flex-wrap:wrap}
+.dock-actions button,.motion-toggle{font-size:.87rem;white-space:nowrap}
+.motion-toggle{display:flex;align-items:center;gap:.35rem;min-height:2.1rem;padding:.27rem .48rem;border-radius:.53rem;border:1px solid var(--edge);cursor:pointer}
+.motion-toggle input{margin:0;accent-color:var(--brand);width:1rem;height:1rem}
+.motion-toggle:has(input:checked){background:var(--soft);border-color:#92b5aa}
+#activity-state{margin:0;color:var(--quiet);font-size:.76rem;line-height:1.35}
+dialog{background:var(--sheet);color:var(--text);border:1px solid var(--edge);border-radius:12px;padding:.68rem .75rem;width:min(27rem,calc(100% - 1.1rem));max-height:calc(100dvh - 1rem);box-shadow:0 12px 28px #281c3b4a}
+#places-menu[open]{display:flex;flex-direction:column;overflow:hidden}
+.dialog-heading{flex:none}
+.dialog-body{min-height:0;overflow:auto;scrollbar-width:thin;padding-inline:3px}
+dialog::backdrop{background:#261c3470}
+dialog p{font-size:.84rem;color:var(--quiet);margin:.38rem 0 .56rem}
+.dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:.3rem}
+.dialog-heading h2{font-size:1.08rem;margin:0}
+.places{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.28rem}
+.places button{font-size:.84rem;padding:.3rem .23rem}
+.place-group h3{font-size:.84rem;margin:.55rem 0 .28rem;color:var(--quiet)}
+.pose-label{display:grid;gap:.4rem;margin-top:.4rem;font-size:.89rem}
+@media(max-width:610px){.cottage-dock{flex-direction:column;align-items:flex-start;gap:.27rem}.status{font-size:.75rem}#place-near{display:none}}
+@media(max-width:285px){.places{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:355px){.dock-actions{gap:.23rem}.dock-actions button{padding-inline:.43rem}.motion-toggle{padding-inline:.36rem}.place-actions button{padding-inline:.38rem}}
+@media(prefers-color-scheme:dark){:root{--text:#eee2f3;--sheet:#272438;--quiet:#d5c8df;--edge:#514564;--brand:#245c65;--soft:#324958;--bg:#24202d}.motion-toggle:has(input:checked){border-color:#608b8a}}

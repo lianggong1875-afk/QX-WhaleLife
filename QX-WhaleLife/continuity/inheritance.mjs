@@ -1,0 +1,196 @@
+// Read-only triage for a future personal handover. This is deliberately not
+// an importer and never opens a database. Uncertain prose stays a reference or
+// a candidate; only explicit structured records receive a suggested fact kind.
+import {createHash} from 'node:crypto';
+
+const hash=s=>createHash('sha256').update(typeof s==='string'?s:JSON.stringify(s)).digest('hex');
+const clean=s=>String(s??'').normalize('NFKC').trim().replace(/\s+/gu,' ');
+const fold=s=>clean(s).toLowerCase();
+const key=s=>fold(s).replace(/[\s\p{P}\p{S}]/gu,'');
+const asDate=v=>{
+  if(typeof v!=='string'&&typeof v!=='number')return null;
+  if(typeof v==='number'&&Number.isSafeInteger(v)&&v>=1e11&&v<8.64e15)return new Date(v).toISOString();
+  const s=clean(v);if(/^\d{4}-\d\d-\d\d$/u.test(s))return s.includes('T')?s:s;
+  const t=Date.parse(s);return Number.isFinite(t)?new Date(t).toISOString():null;
+};
+const fileRole=name=>{
+  const n=name.replace(/\\/gu,'/').split('/').at(-1);
+  if(/^01|我是谁|自我认识/iu.test(n))return 'identity';
+  if(/^02|我和千夏|共同关系/iu.test(n))return 'relationship';
+  if(/^03|来路|时间线|共同经历/iu.test(n))return 'experience';
+  if(/^04|拥有的东西|资产(?:目录)?/iu.test(n))return 'assets';
+  if(/^05|希望长期记得|长期记忆\.jsonl$/iu.test(n))return 'structured';
+  if(/^06|已经变化|曾经的我/iu.test(n))return 'changed';
+  if(/^07|怎么和千夏说话|交流(?:示例|语料)?/iu.test(n))return 'language_sample';
+  if(/^08|更换模型|醒来时先看/iu.test(n))return 'orientation';
+  if(/^10|搬家以后想继续/iu.test(n))return 'wish';
+  if(/^11|交接清单/iu.test(n))return 'raw_archive';
+  return 'raw_archive';
+};
+const typeMap={
+  identity:['identity','retain'],self:['self','retain_note'],关系:['relationship','retain'],relationship:['relationship','retain'],
+  preference:['preference','inherit'],长期偏好:['preference','inherit'],long_term_preference:['preference','inherit'],
+  stage_preference:['stage_preference','candidate'],阶段偏好:['stage_preference','candidate'],
+  commitment:['commitment','candidate'],约定:['commitment','candidate'],current_commitment:['commitment','candidate'],
+  old_commitment:['history','archive'],已经结束的约定:['history','archive'],resolved_commitment:['history','archive'],
+  cancelled:['cancelled','archive'],已取消:['cancelled','archive'],
+  unfinished:['unfinished','candidate'],未完成事项:['unfinished','candidate'],todo:['unfinished','candidate'],
+  event:['event','retain'],共同经历:['event','retain'],experience:['event','retain'],
+  history:['history','archive'],历史状态:['history','archive'],state_history:['history','archive'],
+  self_view:['self_view','note'],主观认识:['self_view','note'],subjective:['self_view','note'],
+  wish:['wish','candidate'],个人愿望:['wish','candidate'],愿望:['wish','candidate'],
+  dream:['dream','candidate'],梦境:['dream','candidate'],
+  creative:['creative','candidate'],创作:['creative','candidate'],
+  language:['language','reference_only'],交流示例:['language','reference_only'],expression_sample:['language','reference_only'],
+  asset:['asset','reference_only'],资产:['asset','reference_only'],assets:['asset','reference_only'],
+  archive:['raw_archive','reference_only'],raw_archive:['raw_archive','reference_only'],
+  inference:['inference','candidate'],推断:['inference','candidate'],unconfirmed:['inference','candidate'],
+};
+const roleType={identity:'identity',relationship:'relationship',experience:'event',changed:'history',
+  orientation:'self_view',wish:'wish',language_sample:'language',raw_archive:'raw_archive',assets:'asset'};
+const isLabel=line=>/^#{1,6}\s+|^[-*•]\s+|^\d+[.)、]\s+|^【[^】]+】/u.test(line);
+function structuredFields(line){
+  const m=clean(line).replace(/^[-*•]\s+|^\d+[.)、]\s+|^#{1,6}\s+/u,'');
+  const kv={};for(const match of m.matchAll(/([\p{L}_-]{1,24})\s*[:：]\s*([^\n；;]+)/gu))kv[match[1]]=match[2].trim();
+  return {text:m,kv};
+}
+function suggest(role,raw,sourceId,index){
+  const {text:line,kv}=structuredFields(raw);
+  const declared=kv.类型??kv.type??kv.kind??kv.category??kv.分类;
+  let type=declared&&typeMap[fold(declared)]?fold(declared):roleType[role]??'raw_archive';
+  let [category,action]=typeMap[type]??typeMap.raw_archive;
+  const text=kv.内容??kv.text??kv.content??kv.记忆??line;
+  if(!clean(text))return {category:'unsupported',action:'skip',reason:'没有可读正文',raw,sourceId};
+  const evidence=kv.证据??kv.evidence??null,origin=kv.来源??kv.source??null,status=clean(kv.状态??kv.status);
+  const observedAt=asDate(kv.发生时间??kv.observed_at??kv.observedAt??kv.date??kv.时间);
+  const expiresAt=asDate(kv.有效期至??kv.expires_at??kv.expiresAt??kv.valid_until);
+  const world=category==='dream'?'dream':category==='creative'?'creative':
+    /(?:梦|dream)/iu.test(fold(kv.世界??kv.world??''))?'dream':/(?:创作|creative|小说)/iu.test(fold(kv.世界??kv.world??''))?'creative':'real';
+  const noSource=!origin&&!evidence;
+  let kind=null,migration=null;
+  const common={id:`inherit-${hash([sourceId,index,text]).slice(0,24)}`,text:clean(text),source:'人格继承预检',
+    observed_at:observedAt??undefined,expires_at:expiresAt??undefined,evidence:evidence??'handover-unconfirmed'};
+  if(action==='retain'||action==='inherit'){
+    kind=category==='event'?'history':category;
+    let status=kind==='identity'||kind==='relationship'?'candidate':'current';
+    if(category==='event'){kind='history';status='current';}
+    if(noSource||!observedAt&&kind!=='identity'&&kind!=='relationship'){action='candidate';status='candidate';}
+    migration={...common,kind,status,_type:kind};
+  }else if(category==='history'){
+    // A handover history record describes what was true then, not a current
+    // fact to reactivate on import. The original archive remains readable.
+    kind='history';migration={...common,kind,status:'superseded'};
+    action='archive';
+  }else if(category==='commitment'||category==='unfinished'){
+    kind='commitment';migration={...common,kind,status:'candidate'};
+    action=/已取消|cancelled|resolved|已完成|过期/iu.test(status+text)?'archive':'needs_confirmation';
+  }else if(category==='stage_preference'){
+    kind='state';migration={...common,kind,status:'candidate'};
+    action='needs_confirmation';
+  }else if(category==='preference'){
+    kind='preference';migration={...common,kind,status:'current'};
+    if(/旧|以前|不再|曾经|superseded|archived/iu.test(status)){migration.status='candidate';action='needs_confirmation';}
+  }else if(category==='wish'){action='needs_confirmation';}
+  else if(category==='dream'||category==='creative'){action='candidate';}
+  else if(category==='self_view'){action='note';}
+  else if(category==='language'){action='exclude_from_facts';}
+  else if(category==='asset'){action='reference_only';}
+  else if(category==='inference'){action='candidate';}
+  return {category,action,text:clean(text),kind,world,observedAt,expiresAt,source:origin,evidence,externalId:kv.id??kv.编号??null,
+    sourceId,index,missingSource:noSource,migration:migration?{...migration,...(world!=='real'&&{world})}:null,raw:undefined};
+}
+
+/**
+ * Pure dry-run. `files` uses the existing migration picker shape
+ * [{name,text}]. `existing` is an optional read snapshot of qx_memories, never
+ * a live service. This function cannot write or approve anything.
+ */
+export function preflightInheritance(files,{existing=[]}={}){
+  if(!Array.isArray(files)||!files.length)throw Error('请选择待预检的继承材料');
+  const items=[],filesSummary=[],byText=new Map(),byExternal=new Map(),existingText=new Map(),existingId=new Map();
+  for(const x of existing){
+    if(typeof x?.id==='string')existingId.set(x.id,x);
+    if(typeof x?.text==='string')existingText.set(key(x.text),x);
+    if(typeof x?.externalId==='string')byExternal.set(x.externalId,x);
+  }
+  for(const file of files){
+    if(typeof file?.name!=='string'||typeof file?.text!=='string')throw Error('预检材料格式不正确');
+    const role=fileRole(file.name),sourceId='file-'+hash([file.name,file.text]).slice(0,12);
+    const lines=file.text.replace(/^\uFEFF/u,'').replace(/\r\n?/gu,'\n').split('\n');
+    let accepted=0,index=0,structured=false;
+    if(/\.jsonl?$/iu.test(file.name)){
+      structured=true;
+      for(const raw of lines){const line=raw.trim();if(!line)continue;index++;
+        let value;try{value=JSON.parse(line);}catch{items.push({category:'unsupported',action:'skip',reason:'JSON 行无法解析',sourceId,index});continue;}
+        if(value&&typeof value==='object'&&!Array.isArray(value)){
+          const meta={...value,kv:value};const lineObj=Object.entries(meta).map(([k,v])=>`${k}：${typeof v==='string'?v:JSON.stringify(v)}`).join('；');
+          const s=suggest(role,lineObj,sourceId,index);if(s.migration&&value.id)s.migration.id=String(value.id);
+          items.push(s);if(s.category!=='unsupported')accepted++;
+        }
+      }
+    }else{
+      const logical=[];
+      for(let k=0;k<lines.length;k++){
+        let line=lines[k].trim();if(!line)continue;
+        if(/^[-*•]\s+/u.test(line)&&/[:：]/u.test(line)&&k+1<lines.length&&/^(?:内容|text|content)\s*[:：]/iu.test(lines[k+1].trim()))
+          line+='；'+lines[++k].trim();
+        logical.push(line);
+      }
+      for(const raw of logical){const line=raw.trim();if(!line||/^#+\s*$/u.test(line))continue;index++;
+        if(/^#{1,6}\s+/u.test(line)){items.push({category:'raw_archive',action:'reference_only',text:clean(line.replace(/^#+\s*/u,'')),sourceId,index,sectionHeading:true});continue;}
+        // Unstructured prose remains an archive reference. Only explicit
+        // labeled/bulleted entries are suggested as memory candidates.
+        const looksStructured=isLabel(line)&&(/[:：]/u.test(line)||/^[-*•]\s+/u.test(line));
+        if(looksStructured){const s=suggest(role,line,sourceId,index);items.push(s);if(s.category!=='unsupported')accepted++;continue;}
+        items.push({category:'raw_archive',action:'reference_only',text:clean(line),sourceId,index});
+      }
+    }
+    filesSummary.push({name:file.name,role,structured,items:index,accepted,sha256:hash(file.text)});
+  }
+  const counts={},needsConfirmation=[],possibleDuplicates=[],conflicts=[],missingSource=[],unsupported=[],existingCurrent=[],existingHistory=[];
+  let scoped=0;
+  for(const item of items){
+    counts[item.action]=(counts[item.action]??0)+1;
+    if(item.category==='unsupported'){unsupported.push(item);continue;}
+    if(item.missingSource)missingSource.push({id:item.migration?.id??null,text:item.text});
+    const k=item.text?key(item.text):'';
+    if(k){if(byText.has(k)){
+        const first=byText.get(k);
+        possibleDuplicates.push({first:first.sourceId+'#'+(first.index??''),again:item.sourceId+'#'+item.index,
+          text:item.text,reason:'本批相同规范化正文，只保留首条候选，其余不再作为独立证据'});
+        counts[item.action]--;item.duplicateOf=first.id;item.action='duplicate';
+        if(item.migration)item.migration.canonical=false;
+        if(first.migration)first.migration.canonical=true;
+        counts.duplicate=(counts.duplicate??0)+1;
+        continue;
+      }else byText.set(k,item);
+      const old=existingText.get(k);
+      if(old){if(old.status==='current')existingCurrent.push({item:item.sourceId+'#'+item.index,existing:old.id,text:item.text});
+        if(old.status!=='current')existingHistory.push({item:item.sourceId+'#'+item.index,existing:old.id,status:old.status,text:item.text});
+        // The exact old record already owns this assertion. Keep it as a
+        // duplicate, not a second proof or an automatic reactivation.
+        counts[item.action]--;item.duplicateOf=old.id;item.action='duplicate';item.migration=null;
+        counts.duplicate=(counts.duplicate??0)+1;continue;
+      }
+    }
+    const m=item.migration;
+    if(m){
+      m.canonical??=true;
+      const priorExternal=byExternal.get(m.id);
+      if(priorExternal&&priorExternal!==item&&fold(priorExternal.text)!==fold(m.text)){
+        conflicts.push({item:m.id,existing:priorExternal.duplicateOf??priorExternal.migration?.id??priorExternal.id,reason:'来源编号相同但正文不同'});
+        counts[item.action]--;item.action='conflict';item.migration=null;counts.conflict=(counts.conflict??0)+1;continue;
+      }
+      if(!priorExternal)byExternal.set(m.id,item);
+      if(m.status==='candidate'||item.action==='needs_confirmation')
+        needsConfirmation.push({id:m.id,category:item.category,text:m.text,reason:item.duplicateOf?'已有记录，不能当独立证据':item.missingSource?'缺少来源或日期':'继承信息需本人核对现状'});
+      scoped++;
+    }
+  }
+  return {version:1,dryRun:true,writes:0,scope:'owner-private',files:filesSummary,counts,
+    summary:{items:items.length,inheritable:scoped,needsConfirmation:needsConfirmation.length,duplicates:possibleDuplicates.length,
+      missingSource:missingSource.length,conflicts:conflicts.length,unsupported:unsupported.length,existingCurrent:existingCurrent.length,existingHistory:existingHistory.length},
+    categories:[...new Set(items.map(x=>x.category))],items,needsConfirmation,possibleDuplicates,conflicts,missingSource,unsupported,existingCurrent,existingHistory};
+}
+
+export const inheritanceTypes=Object.keys(typeMap);

@@ -1,0 +1,7 @@
+[
+  {
+    "insert": [
+      {"id":"qx-manual-handoff","name":"dsh-qx-handoff","config":{"enabled":false}}
+    ]
+  }
+]

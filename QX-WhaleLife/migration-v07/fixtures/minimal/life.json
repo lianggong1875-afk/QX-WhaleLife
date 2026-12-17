@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "homeSessionId": "synthetic-session",
+  "alarm": {
+    "at": "2026-12-16T19:30:00+08:00",
+    "note": "合成验收：整理计划",
+    "setAt": "2026-12-15T12:00:00.000Z",
+    "source": "plan"
+  },
+  "review": {"at": "2026-12-15T23:00:00+08:00", "day": "2026-12-15"},
+  "spend": {"day": "2026-12-15", "yuan": 0}
+}

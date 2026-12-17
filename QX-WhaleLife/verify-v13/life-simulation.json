@@ -1,0 +1,70 @@
+{
+  "clock": "Asia/Shanghai",
+  "synthetic": true,
+  "cadenceMinutes": 1,
+  "checkpoints": [
+    {
+      "days": 30,
+      "ticks": 43200,
+      "primary": 12,
+      "followUp": 12,
+      "expired": 3,
+      "completed": 9,
+      "crossDay": 3,
+      "interestChanges": 2,
+      "quiet": 14400,
+      "peakContextBytes": 148,
+      "receiptCount": 49,
+      "distinctPrimaryTitles": 2,
+      "availableInterests": 2,
+      "thoughts": 4,
+      "diaries": 3,
+      "directoryBytes": 135168,
+      "growthBytes": 8192
+    },
+    {
+      "days": 90,
+      "ticks": 129600,
+      "primary": 53,
+      "followUp": 50,
+      "expired": 13,
+      "completed": 37,
+      "crossDay": 11,
+      "interestChanges": 6,
+      "quiet": 43200,
+      "peakContextBytes": 179,
+      "receiptCount": 207,
+      "distinctPrimaryTitles": 6,
+      "availableInterests": 3,
+      "thoughts": 12,
+      "diaries": 9,
+      "directoryBytes": 159744,
+      "growthBytes": 32768
+    },
+    {
+      "days": 365,
+      "ticks": 525600,
+      "primary": 193,
+      "followUp": 180,
+      "expired": 45,
+      "completed": 134,
+      "crossDay": 38,
+      "interestChanges": 21,
+      "quiet": 175200,
+      "peakContextBytes": 191,
+      "receiptCount": 753,
+      "distinctPrimaryTitles": 6,
+      "availableInterests": 3,
+      "thoughts": 43,
+      "diaries": 30,
+      "directoryBytes": 278528,
+      "growthBytes": 151552
+    }
+  ],
+  "idle": {
+    "days": 60,
+    "fromDay": 91,
+    "throughDay": 150,
+    "sqlChanges": 0
+  }
+}

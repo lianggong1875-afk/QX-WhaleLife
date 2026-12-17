@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千星 · QQ</title><link rel="stylesheet" href="qq.css"><script type="module" src="qq.js"></script></head>
+<body data-pane="list"><main>
+<header class="mast">
+  <div class="brand">
+    <svg viewBox="0 0 44 44" aria-hidden="true" width="44" height="44"><rect width="44" height="44" rx="14" fill="currentColor"/><path d="M10 13a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4h-8l-7 5v-5h-1a4 4 0 0 1-4-4Zm6 4h12m-12 6h8" fill="none" stroke="white" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div><span class="eyebrow">千星 · 渠道</span><h1>QQ 消息</h1></div>
+  </div>
+  <div class="actions"><span id="state" class="badge" role="status">读取中</span>
+    <div class="segments switch" aria-label="页面">
+      <button id="show-messages" type="button" aria-pressed="true">消息</button>
+      <button id="show-settings" type="button" aria-pressed="false">连接设置</button>
+    </div>
+  </div>
+</header>
+<div id="notice" class="notice error" hidden><p id="error" role="alert"></p><button type="button" id="retry" hidden>重新读取</button></div>
+<dialog id="confirm-clear" aria-labelledby="clear-title">
+  <h2 id="clear-title">清除本机 QQ 留存？</h2>
+  <p>这会断开千星在本机的 QQ 连接，清除已保存的消息正文、拟稿及本机头像。不会撤回已发送的消息，也不会删去防重复发送的回执。</p>
+  <div class="actions"><button type="button" id="cancel-clear" autofocus>取消</button><button type="button" id="apply-clear" class="danger">断开并清除</button></div>
+</dialog>
+<dialog id="edit-picture" aria-labelledby="picture-title">
+  <div class="portrait-edit"><div id="picture-preview" class="avatar" aria-hidden="true"></div><div><h2 id="picture-title">会话头像</h2><p class="help">选一张你已保存的头像。这张图只在本机为此会话显示，不发给 QQ 或模型。</p></div></div>
+  <label>选择图片<input id="picture-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+  <p id="picture-error" role="status" class="help"></p>
+  <div class="actions"><button type="button" id="remove-picture">恢复默认</button><button type="button" id="cancel-picture">取消</button><button type="button" id="apply-picture" class="primary">保存头像</button></div>
+</dialog>
+<template id="private-mark"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><circle cx="12" cy="8" r="3.3"/><path d="M5.4 19c.33-3.05 3-5.2 6.6-5.2 3.55 0 6.29 2.08 6.6 5.2"/></svg></template>
+<template id="group-mark"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9.5" cy="8" r="3.05"/><path d="M3.4 18.8c.32-3.15 2.8-5.25 6.1-5.25 3.24 0 5.8 2.1 6.12 5.25M15.8 5.3a2.75 2.75 0 0 1 0 5.42m1.65 3.1a4.47 4.47 0 0 1 3.15 4.2"/></svg></template>
+<section id="settings" hidden aria-label="连接设置">
+  <div class="setting-head"><div><h2>连接设置</h2><p>在这里选接入方式和收件范围。连上之前不会接收任何消息。</p></div><button id="stop" type="button" hidden>断开连接</button></div>
+  <div class="card active-settings" id="active-settings" hidden><h3>本次连接</h3><p id="connected-status"></p><p class="help">要更改账号或范围，请先断开。不会自动登录，原有记录和设置可以分别查看。</p></div>
+  <section class="card" id="private-model" hidden aria-labelledby="private-model-title">
+    <div class="split"><h3 id="private-model-title">主人私聊模型</h3><span id="private-model-badge"></span></div>
+    <p id="private-model-current"></p>
+    <p id="private-model-latest" class="help"></p>
+    <div class="actions" id="private-model-actions" hidden>
+      <select id="private-model-select" aria-label="切换本次私聊的模型"></select>
+      <button class="primary" id="private-model-apply" type="button">切换</button>
+    </div>
+    <p id="private-model-note" class="help"></p>
+  </section>
+  <section class="card tide" id="tide" aria-labelledby="tide-title" hidden>
+    <div class="split">
+      <h3 id="tide-title"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+        <circle cx="16" cy="16" r="16" fill="currentColor"/>
+        <path d="M5 18q3-3 7 0t8 0t7 0M7 22q2-2 5 0t8 0t5 0" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M17 6a6 6 0 0 0 6 7 6 6 0 0 1-10-4q1-2 4-3Z" fill="white"/>
+      </svg>潮汐 <span>主人私聊</span></h3>
+      <label class="tide-toggle">私聊联动<input type="checkbox" role="switch" data-tide="enabled"></label>
+    </div>
+    <div class="tide-body">
+      <div class="tide-curve">
+        <div class="split">
+          <p><strong id="tide-score"></strong> / 100 <b id="tide-tier"></b></p>
+          <span id="tide-season"></span>
+        </div>
+        <svg id="tide-chart" viewBox="0 0 720 108" preserveAspectRatio="none" role="img" aria-label="最近 72 小时的潮汐趋势">
+          <defs><linearGradient id="wave" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/>
+          </linearGradient></defs>
+          <path d="M0 6H720M0 54H720M0 102H720" fill="none" stroke="currentColor" opacity=".22" stroke-dasharray="4 6"/>
+          <path id="tide-area" fill="url(#wave)"/>
+          <path id="tide-line" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+          <circle id="tide-latest" cx="714" r="5" fill="currentColor"/>
+        </svg>
+        <div class="split help"><span>72 小时前</span><span>36 小时前</span><span>现在</span></div>
+      </div>
+      <div class="tide-options">
+        <label class="tide-toggle"><span>QQ 回复动作描写<small>让动作随文字一起发出</small></span><input type="checkbox" role="switch" data-tide="actions"></label>
+        <label class="tide-toggle"><span>面板互动明细<small>在这里看动作和增减值</small></span><input type="checkbox" role="switch" data-tide="details"></label>
+        <p class="help" id="tide-status"></p>
+      </div>
+    </div>
+    <ul id="tide-events" aria-label="最近五次变化" hidden></ul>
+    <div class="split tide-tools">
+      <div class="actions">
+        <button type="button" data-tide="wake">睡醒</button>
+        <button type="button" data-tide="viewed">看过相关内容</button>
+        <button type="button" data-tide="reset">重置</button>
+      </div>
+      <div class="actions">
+        <input type="number" id="tide-value" min="0" max="100" step="1" required placeholder="0–100" aria-label="手动设定潮汐值">
+        <button type="button" data-tide="value">设定数值</button>
+      </div>
+    </div>
+  </section>
+  <div id="setup-area">
+    <section class="card discovery" aria-labelledby="find-title">
+      <div class="split"><div><h3 id="find-title">本机接入点</h3><p id="discover-note" class="help">查看 SnowCat 或 NapCat 的已知本机配置，不查询在线状态。</p></div><button id="discover" type="button">重新查找</button></div>
+      <ul id="choices" aria-label="发现的本机接入点"></ul>
+      <p class="help">选中有令牌的入口后，填好想收的私聊或群，点「一键连接 · 只听」。不用找令牌，也不会自动登录 QQ。</p>
+      <details id="local-help" hidden>
+        <summary>本机入口未配置令牌，怎么接入？</summary>
+        <p>在 SnowCat 或 NapCat 的控制台打开「网络配置 → 新建 → WebSocket 服务器」。用 OneBot v11，地址填 127.0.0.1，选一个空闲端口，消息格式选分段数组，设置至少 12 个字符的独立随机令牌。保留已在用的旧入口。</p>
+        <p>保存并启用后，回来点「重新查找」。千星从选中的本机配置读取令牌，不用把令牌复制到这里。</p>
+      </details>
+    </section>
+    <form id="connect" autocomplete="off">
+      <div class="card local-selection" id="local-selection" hidden>
+        <div><strong id="selected-source">本机授权</strong><p class="help">只看你选的聊天；不回复、不调用模型、不保存消息正文。</p></div>
+        <button type="button" id="manual-mode">改为手动连接</button>
+      </div>
+      <div class="setup">
+        <section class="card form-section" aria-labelledby="address-title"><h3 id="address-title">连接信息</h3>
+          <label>本机 WebSocket 地址<input name="url" required placeholder="ws://127.0.0.1:3003" maxlength="200"></label>
+          <label>连接账号的 QQ 号<input name="account" inputmode="numeric" pattern="[1-9][0-9]{0,19}" required></label>
+          <label id="manual-token">独立令牌<input name="accessToken" type="password" autocomplete="new-password" required minlength="12" maxlength="256" placeholder="手动输入，不保存"></label>
+        </section>
+        <section class="card form-section" aria-labelledby="scopes-title"><h3 id="scopes-title">想接收哪些会话</h3>
+          <label>我的 QQ 号<input name="owner" inputmode="numeric" pattern="[1-9][0-9]{0,19}" placeholder="留空则不收私聊"><span class="help">连接后可在这里调整主人私聊的潮汐。</span></label>
+          <label>只听不回的群<input name="listen" placeholder="多个群号用空格分隔"></label>
+          <label id="mention-field">允许被 @ 后拟稿的群<input name="mention" placeholder="仅生成建议，不自动发群"></label>
+        </section>
+      </div>
+      <section class="card form-section" id="reply-controls" aria-labelledby="reply-title"><h3 id="reply-title">回复方式</h3>
+        <label class="check"><input name="reply" type="checkbox">启用指定好友私聊回复和群 @ 拟稿</label>
+        <p class="help">默认只听，不调用模型。群从不自动发送。</p>
+        <fieldset id="reply-setup" hidden disabled aria-label="回复授权">
+          <div class="setup">
+            <label>对话模型<select name="model" required></select></label>
+            <label>本次最多调用<input type="number" required min="1" max="200" value="20" name="calls"></label>
+          </div>
+          <label>群内公开介绍<input name="publicVoice" maxlength="300" placeholder="只填写可以在群内公开的设定"></label>
+          <label class="check"><input name="recall" type="checkbox">允许我的好友私聊参考已生效的千星记忆</label>
+          <label class="check"><input name="fixed" type="checkbox" required>已确认其他程序不会回复这一账号的会话</label>
+          <label>允许所选模型处理已授权的消息、人设、选定记忆和明确 @，可能产生费用。近期留存怎么续接？
+            <select name="transfer" required>
+              <option value="">选择续接范围</option>
+              <option value="model">仅同模型续接</option>
+              <option value="conversation">跨模型续接此私聊（不带入仅同模型的记录）</option>
+            </select>
+          </label>
+        </fieldset>
+      </section>
+      <section class="card form-section" id="history-controls"><h3>聊天记录</h3>
+        <label class="check"><input name="keepHistory" type="checkbox">在本机保留每个会话最近 100 条文字</label>
+        <p class="help">默认不保存正文。去重回执和私聊潮汐状态单独保留。主动保存的记录可在「消息 → 本机留存」查看。</p>
+      </section>
+      <footer><p id="scope-needed" class="help" role="status" hidden>先填写你的 QQ 号，或选一个想收消息的群。</p><button class="primary" type="submit">开始监听</button></footer>
+    </form>
+  </div>
+  <div class="card retention"><div><h3>管理已有留存</h3><p class="help">这里管本机副本，不影响 QQ 里的消息。</p></div><button type="button" id="clear">清除留存…</button></div>
+</section>
+
+<section id="live" aria-label="QQ 消息">
+  <div class="panels">
+    <aside class="inbox card" aria-labelledby="inbox-title">
+      <div class="heading"><h2 id="inbox-title">会话</h2><span id="room-total" class="count"></span></div>
+      <div class="segments sources" aria-label="消息来源">
+        <button id="source-live" type="button" aria-pressed="true">当前连接</button>
+        <button id="source-saved" type="button" aria-pressed="false">本机留存</button>
+      </div>
+      <label class="search"><span class="sr-only">查找会话</span><input type="search" id="search" placeholder="查找 QQ 号或群号"></label>
+      <div class="filters" aria-label="筛选会话类型">
+        <button data-kind="all" type="button" aria-pressed="true">全部</button>
+        <button data-kind="private" type="button" aria-pressed="false">私聊</button>
+        <button data-kind="group" type="button" aria-pressed="false">群聊</button>
+      </div>
+      <nav aria-label="QQ 会话"></nav>
+      <div class="list-empty" id="room-empty" hidden><p id="list-note"></p><button type="button" id="choose">选择接入点</button></div>
+      <p id="left-foot" class="help"></p>
+    </aside>
+    <section class="chat card" aria-labelledby="room">
+      <div class="chat-head"><div class="actions"><button type="button" id="back">会话</button><div id="room-avatar" class="avatar" aria-hidden="true" hidden></div><div><h2 id="room" tabindex="-1">消息记录</h2><p id="room-mode" class="help"></p></div></div><div class="chat-actions actions"><button type="button" id="avatar-settings" hidden>头像</button><button type="button" id="popup" hidden>另开分窗</button></div></div>
+      <div id="conversation-empty" class="conversation-empty">
+        <div class="chat-illustration" aria-hidden="true"><span></span><span></span></div>
+        <h3 id="empty-title">还没有连接 QQ</h3><p id="empty-note">在连接设置中选择接入点，或者查看已保留在这台电脑上的记录。</p>
+        <button type="button" id="empty-action" class="primary">连接设置</button>
+      </div>
+      <ol id="feed" aria-live="polite" aria-label="本会话最近消息" hidden></ol>
+      <p class="chat-foot" id="mode"></p>
+    </section>
+  </div>
+  <div id="windows"></div>
+</section>
+</main></body></html>

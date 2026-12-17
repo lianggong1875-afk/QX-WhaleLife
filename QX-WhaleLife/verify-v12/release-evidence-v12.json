@@ -1,0 +1,117 @@
+{
+  "allPassed": true,
+  "results": {
+    "blind-ui": 0,
+    "cache-growth": 0,
+    "cache-wire": 0,
+    "isolated-move-1": 0,
+    "isolated-move-2": 0,
+    "isolated-move-3": 0,
+    "long-term": 0,
+    "matrix": 0,
+    "native-diary-chain": 0,
+    "native-ui-1": 0,
+    "native-ui-2": 0,
+    "native-ui-3": 0,
+    "node-1": 0,
+    "node-2": 0,
+    "node-3": 0,
+    "old-continuity-1": 0,
+    "old-continuity-2": 0,
+    "old-continuity-3": 0,
+    "plugin-conformance-1": 0,
+    "plugin-conformance-2": 0,
+    "plugin-conformance-3": 0,
+    "private-regression-1": 0,
+    "private-regression-2": 0,
+    "private-regression-3": 0,
+    "raw-and-revocation-1": 0,
+    "raw-and-revocation-2": 0,
+    "raw-and-revocation-3": 0
+  },
+  "hostPin": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+  "paidRequests": 0,
+  "actualWindowsTested": false,
+  "productionUpdated": false,
+  "blindHumanGrades": null,
+  "regressions": [
+    {
+      "round": 1,
+      "tests": 331,
+      "pass": 331,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "round": 2,
+      "tests": 331,
+      "pass": 331,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "round": 3,
+      "tests": 331,
+      "pass": 331,
+      "fail": 0,
+      "skipped": 0
+    }
+  ],
+  "archiveRuntimeRecheck": {
+    "ok": true,
+    "native": true,
+    "originalByteForByte": true,
+    "localLookupNoProvider": true,
+    "stableAfterRestart": true,
+    "revocation": true,
+    "privateScope": true,
+    "privateAudit": true,
+    "withdrawalBlocksRawWire": true,
+    "explicitReviewLocalOnly": true
+  },
+  "powershellLinux": {
+    "suite": "All",
+    "synthetic": true,
+    "paidRequests": 0,
+    "steps": [
+      {
+        "exitCode": 0,
+        "name": "memory-tests"
+      },
+      {
+        "exitCode": 0,
+        "name": "long-run"
+      },
+      {
+        "exitCode": 0,
+        "name": "cache-growth"
+      },
+      {
+        "exitCode": 0,
+        "name": "compaction-matrix"
+      }
+    ],
+    "success": true,
+    "platform": "Unix"
+  },
+  "pinnedNativeDiary": {
+    "ok": true,
+    "upstream": "1e68207",
+    "nativeCycles": 2,
+    "reopens": 2,
+    "originalCoverage": true,
+    "inputFiltered": true,
+    "lateRevokeBlocked": true,
+    "faultRetries": true,
+    "provider": "synthetic",
+    "external": 0
+  },
+  "longCheckpoints": [
+    7,
+    30,
+    90,
+    180,
+    365,
+    1095
+  ]
+}

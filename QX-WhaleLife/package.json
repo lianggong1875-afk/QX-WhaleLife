@@ -1,0 +1,16 @@
+{
+  "name":"qx-whalelife-trial",
+  "version":"0.13.10",
+  "private":true,
+  "type":"module",
+  "engines":{"node":">=24"},
+  "scripts":{
+    "test":"node --test --test-concurrency=1 *.test.mjs capabilities/*.test.mjs capabilities/bookmarks/*.test.mjs diagnostics/*.test.mjs memory/*.test.mjs migration/*.test.mjs life/*.test.mjs memory-v05/*.test.mjs memory-v06/*.test.mjs memory-v07/*.test.mjs memory-v08/*.test.mjs tools-v06/*.test.mjs services-v07/*.test.mjs services-v08/*.test.mjs language-v08/*.test.mjs planner-v07/*.test.mjs room-v07/*.test.mjs migration-v07/*.test.mjs move-v10/*.test.mjs migration-v10/windows/*.test.mjs registry-v10/*.test.mjs home-v10/*.test.mjs context-audit-v10/*.test.mjs memory-bench-v10/*.test.mjs continuity/tests/*.test.mjs verify-v11/*.test.mjs verify-v12/*.test.mjs assets/tests/*.test.mjs verify-v13/*.test.mjs",
+    "start":"node native-runtime/start.mjs",
+    "diagnostics":"node gateway.mjs",
+    "resources":"node verify-v05/resources.mjs",
+    "audit:arch":"node tools/arch-audit.mjs",
+    "test:bookmarks":"node --test capabilities/bookmarks/bookmarks.test.mjs",
+    "test:diagnostics":"node --test diagnostics/memory-evidence.test.mjs"
+  }
+}

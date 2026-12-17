@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千星生活</title>
+<link rel="stylesheet" href="life.css">
+</head>
+<body>
+<main>
+  <header class="mast">
+    <div><p id="day" class="eyebrow">正在同步时间</p><h1>今天和千星</h1></div>
+    <div class="mast-actions"><span class="indicator" id="mode" role="status">正在连接</span><button type="button" id="refresh" aria-label="刷新生活状态">刷新</button></div>
+  </header>
+  <nav aria-label="生活栏目"><button data-view="today" aria-pressed="true">今天</button><button data-view="journal" aria-pressed="false">日记</button><button data-view="thoughts" aria-pressed="false">念头</button><button data-view="ideas" aria-pressed="false">想做的事</button><button data-view="room" aria-pressed="false">小屋</button><button data-view="memory" aria-pressed="false">记忆</button><button data-view="specialties" aria-pressed="false">资料与作品</button><button data-view="capabilities" aria-pressed="false">能力</button><button data-view="preferences" aria-pressed="false">设置</button></nav>
+
+  <section id="view-today" class="view" aria-label="今天">
+    <div class="summary"><svg class="night-sky" viewBox="0 0 170 112" aria-hidden="true" fill="none"><g stroke="#9bd0cc" stroke-width=".85"><ellipse cx="105" cy="48" rx="84" ry="24" transform="rotate(-28 105 48)"/><ellipse cx="105" cy="48" rx="58" ry="51" transform="rotate(-28 105 48)"/><path d="m16 20 22-5 24 19 25-9 33 23 25-30"/></g><g fill="#fff1c9"><circle cx="38" cy="15" r="2.7"/><circle cx="62" cy="34" r="3.3"/><circle cx="87" cy="25" r="1.5"/><circle cx="145" cy="18" r="3"/><path d="m115 27 6 16 15 6-15 4-6 17-5-17-17-4 17-6zM69 71l3 7 8 3-8 3-3 8-3-8-8-3 8-3Z"/></g></svg>
+      <div class="summary-top"><p class="eyebrow">此刻</p><span class="badge" id="current-state">等待同步</span></div>
+      <h2 id="current">正在打开生活档案…</h2>
+      <p id="next">这里会显示下一件实际安排。</p>
+    </div>
+    <div class="quick-links" aria-label="快捷入口">
+      <a target="_top" href="/#chat">回到对话</a>
+      <a href="assets.html#room">小屋与菜圃</a>
+      <a href="assets.html#letters">私人信匣</a>
+      <a href="assets.html#gallery">相册</a>
+      <button type="button" id="go-private">查看记忆</button>
+      <button type="button" id="go-novel">NovelAI 绘图</button>
+      <button type="button" id="go-runner" class="text-button" aria-controls="runner-detail">工程委托</button>
+      <button type="button" class="text-button" id="go-cloud">检索设置</button>
+    </div>
+    <div class="columns">
+      <section aria-labelledby="schedule-heading"><div class="section-head"><h2 id="schedule-heading">接下来的安排</h2><button class="text-button" id="new-plan" type="button">添加约定</button></div>
+      <ul id="agenda" class="rows"></ul>
+      <form id="plan-form" class="form" hidden><label>约定<input id="plan-title" required maxlength="120"></label><label>时间（北京时间）<input id="plan-time" type="datetime-local" required></label><label>到期时<select id="plan-next-action"><option value="">只记下约定</option><option value="world-review">自动整理本机活动回顾</option></select></label><div class="controls"><button type="submit" class="primary">保存</button><button type="button" id="cancel-plan">取消</button></div></form></section>
+      <section aria-labelledby="recent-heading"><div class="section-head"><h2 id="recent-heading">最近发生的事</h2></div><ol id="recent" class="rows"></ol></section>
+    </div>
+  </section>
+
+  <section id="view-journal" class="view" aria-label="日记" hidden>
+    <h2>生活日记</h2>
+    <section id="diary-personal" class="private-card" hidden aria-label="私人日记">
+      <div class="section-head"><h3>千星的日记</h3><button id="go-diary" type="button">日记设置</button></div>
+      <p class="help">撤回后，原文仍保存在本机，不再出现在日记页和后续日记查询里。已经发出的聊天不改。</p>
+      <ol id="diary-personal-entries" class="rows journal"></ol>
+      <div class="controls"><button id="diary-latest" type="button" hidden>回到最新</button><button id="diary-older" type="button" hidden>更早的日记</button></div>
+      <p id="diary-personal-status" role="status"></p>
+    </section>
+    <div class="section-head"><h3>活动回顾</h3><button id="review" type="button">回顾现在</button></div>
+    <p class="help">仅统计本机有凭据的活动。到期不等于已经完成。</p>
+    <ol id="diaries" class="rows journal"></ol>
+  </section>
+  <section id="view-thoughts" class="view" aria-label="念头" hidden>
+    <div class="thought-top">
+      <nav aria-label="念头与联系"><button id="thought-inbox" aria-pressed="true">念头</button><button id="thought-preferences" aria-pressed="false">主动联系</button></nav>
+      <select id="thought-channel" aria-label="选择生活会话"><option value="web">当前桌面私聊</option><option value="qq" disabled>已绑定的 QQ 私聊</option></select>
+      <button type="button" id="thought-reload">刷新</button>
+    </div>
+    <div id="thought-content" inert>
+      <aside class="thought-sky">
+        <svg viewBox="0 0 180 110" aria-hidden="true" fill="none">
+          <path d="M0 100Q80 42 158 3M158 3q-1 41-35 68l-21-4 10 10Q75 98 30 82" fill="#c9ede8" stroke="#c9ede8" opacity=".78"/>
+          <path d="M12 99 Q99 50 158 3M96 49l20-3M128 28l12-4" stroke="#5f9dad" stroke-width="2"/>
+          <path d="M50 6l4 13 13 5-13 4-4 13-5-13-13-4 13-5zM155 70l3 8 9 4-9 2-3 9-2-9-9-2 9-4z" fill="#ffe3aa"/>
+        </svg>
+        <p>此刻 · <span id="thought-policy"></span></p><h2 id="thought-why"></h2>
+        <button type="button" id="thought-pause" hidden>暂停六小时</button>
+      </aside>
+      <form id="thought-compose">
+        <label for="thought-line">留句话给千星</label>
+        <textarea id="thought-line" required maxlength="180" rows="2" placeholder="有什么想以后再聊的？"></textarea>
+        <div class="thought-actions"><label><input id="thought-sharing" type="checkbox"> 也可以主动来聊</label><button class="primary" type="submit">留下留言</button></div>
+        <small>留言不是约定。千星可以改天再想，也可以放下。</small>
+      </form>
+      <section id="thought-log" aria-label="念头与留言"><p id="thought-empty" hidden>这里还空着。等有想说的，再写也不迟。</p><ul id="thought-list"></ul></section>
+      <form id="thought-config" hidden>
+        <label class="thought-switch"><input name="enabled" type="checkbox"> 允许在上方选定的会话主动联系</label>
+        <p>没有要说的话就保持安静。设为 0 条时也不调用模型。安静时段按生活时区，起止相同则只遵循日常作息。</p>
+        <div class="thought-times">
+          <label>安静开始（时）<input min="0" max="23" type="number" name="quietFrom" required></label>
+          <label>安静结束（时）<input min="0" max="23" type="number" name="quietTo" required></label>
+          <label>启动缓冲（分钟）<input min="0" max="1440" type="number" name="warmupMinutes" required></label>
+          <label>聊天后等待（分钟）<input min="0" max="1440" type="number" name="cooldownMinutes" required></label>
+          <label>一天最多（条）<input min="0" max="100" type="number" name="dailyCap" required></label>
+        </div>
+        <button class="primary" type="submit">保存联系设置</button>
+      </form>
+    </div>
+    <p id="thought-alert" role="status"></p>
+  </section>
+  <section id="view-ideas" class="view ideas-board" aria-label="想做的事" hidden></section>
+
+  <section id="view-room" class="view" aria-label="小屋" hidden>
+    <div class="section-head room-title">
+      <div><h2>千星的小屋</h2><p id="room-now" class="help"></p></div>
+      <a href="assets.html#room">照料菜圃与调整小屋 →</a>
+    </div>
+    <div id="room-stage"></div>
+  </section>
+
+  <section id="view-memory" class="view" aria-label="记忆" hidden>
+    <section class="private-pane qx-navigation" aria-labelledby="private-title">
+      <div class="section-head"><h2 id="private-title">私人记忆</h2><button type="button" id="private-refresh">刷新记忆</button></div>
+      <nav class="section-nav" data-qx-nav="memory" aria-label="记忆功能"><button type="button" data-qx-select="browse" aria-controls="memory-browse" aria-pressed="true">查找记忆</button><button type="button" data-qx-select="quotes" aria-controls="memory-quotes" aria-pressed="false">逐字原话</button><button type="button" data-qx-select="manage" aria-controls="memory-manage" aria-pressed="false">管理记忆</button><button type="button" data-qx-select="workspace" aria-controls="memory-workspace" aria-pressed="false">工作区</button><button type="button" data-qx-select="continuity" aria-controls="memory-continuity" aria-pressed="false">对话衔接</button><button type="button" data-qx-select="organize" aria-controls="memory-organize" aria-pressed="false">长期认识</button><button type="button" data-qx-select="cache" aria-controls="memory-cache" aria-pressed="false">缓存费用</button><button type="button" data-qx-select="archive" aria-controls="memory-archive" aria-pressed="false">会话补记</button></nav>
+      <p id="private-state" role="status">正在读取当前私聊。</p>
+      <div id="private-content" hidden>
+        <p id="qx-tools-state" role="status" aria-live="polite"></p>
+        <section class="qx-pane" id="memory-browse" data-qx-scope="memory" data-qx-pane="browse" aria-labelledby="memory-browse-title">
+      <header class="qx-pane-heading"><h3 id="memory-browse-title" tabindex="-1">查找记忆</h3></header>
+      <section class="qx-task-card"><div class="private-subhead"><h3>在本机查找记忆</h3><button id="private-cloud-link" type="button" class="text-button">语义检索设置</button></div>
+        <p class="help" id="private-search-note">只查本机资料，不调用模型，也不把查找结果加入对话。</p>
+        <form class="form" id="private-search" aria-describedby="private-search-note">
+          <label class="private-query">关键词<input id="private-query" autocomplete="off" required maxlength="120" placeholder="例如：第一次见面"></label>
+          <button type="submit">查找</button>
+        </form>
+        <p id="private-found" role="status"></p><ol id="private-results" class="rows private-scroll"></ol></section>
+      <section class="memory-home" aria-label="记忆概况">
+          <p class="eyebrow">千星 · 私人档案</p>
+          <p class="help">千星记得什么</p>
+          <dl class="memory-stats">
+            <div><dt>已保存</dt><dd id="memory-total">…</dd></div>
+            <div><dt>可用于对话</dt><dd id="memory-active">…</dd></div>
+            <div><dt>待确认</dt><dd id="memory-pending">…</dd></div>
+          </dl>
+
+          <div class="controls"><a href="starmap/starmap.html">打开记忆星图</a><a href="assets.html">查看生活资产</a><a href="assets.html#letters">私人信匣</a><a target="_top" href="/#chat">返回对话</a></div>
+          <p class="help">这里的记忆也供千星对话使用。旧事实和会话档案保留原件，不自动加入千星记忆。</p>
+        </section>
+      <section class="qx-task-card">
+          <section class="private-card" aria-labelledby="confirmed-title">
+          <h3 id="confirmed-title">浏览已确认的记忆</h3>
+          <ol id="private-records" class="rows private-scroll" tabindex="0" aria-labelledby="confirmed-title"></ol>
+          <div class="controls" id="private-pages" hidden>
+            <button type="button" id="private-prev">上一页</button><span id="private-page" aria-live="polite"></span><button type="button" id="private-next">下一页</button>
+          </div>
+          <p id="private-page-error" role="status"></p>
+        </section><details id="private-sources"><summary>最近一轮准备的聊天参考</summary>
+          <p class="help">仅记录千星插件为此次私聊准备的来源。宿主可能因预算省略；这里不证明已发送、被模型使用或在回答中引用。</p>
+          <ol id="private-hits" class="rows private-scroll"></ol>
+        </details></section>
+    </section>
+        <section class="qx-pane" id="memory-quotes" data-qx-scope="memory" data-qx-pane="quotes" aria-labelledby="memory-quotes-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-quotes-title" tabindex="-1">逐字原话</h3></header>
+      <section data-qx-visit id="qx-lookup" class="qx-task-card">
+          <h4>按发言人与来源查找</h4>
+          <p class="help">按来源和发言人查原话，不用摘要，也不调用模型。</p>
+          <form class="form" id="qx-lookup-form">
+            <label>查找内容<input id="qx-lookup-query" maxlength="240" placeholder="逐字关键词或原话 ID"></label>
+            <label>说话人<select id="qx-lookup-role"><option value="user">千夏</option><option value="assistant">千星</option></select></label>
+            <label>来源<select id="qx-lookup-source"><option value="whalelife">当前桌面私聊</option><option value="dsh">已授权 DSH 私档</option><option value="world">已授权 World 私档</option></select></label>
+            <label data-quote-archive hidden>档案批次<input id="qx-lookup-sourceid" maxlength="96"></label>
+            <label data-quote-archive hidden>档案会话<select id="qx-lookup-archive-session"><option value="">当前私聊或先选择档案</option></select></label>
+            <label class="check"><input type="checkbox" id="qx-lookup-engineering">也查工程交流（不含工具输出）</label>
+            <p class="help" id="qx-lookup-old-home-help" hidden>这是旧家的私人原档，只在本机查看，不用作日常对话或表达样本。聊天里也可主动问：旧家：查你含「关键词」的原话。</p>
+            <div class="controls">
+              <button type="submit">在本机查原话</button>
+              <button id="qx-old-home-retract" type="button" hidden>撤回这份旧家档案</button>
+            </div>
+          </form>
+          <ol id="qx-lookup-results" class="rows private-scroll" aria-label="查到的原话"></ol>
+          <section class="qx-subtask" aria-labelledby="qx-old-home-heading">
+            <h4 id="qx-old-home-heading">接入旧家的私人原话</h4>
+            <p class="help">选择原名称的 World 目录，里面应有 life.json 和 archive.sqlite。只索引该世界配置的本机家会话，不读其他群、私聊或工程会话，不改原件，也不交给模型。</p>
+            <form class="form" id="qx-old-home-form">
+              <label>旧 World 目录<input id="qx-old-home-directory" autocomplete="off" maxlength="4096" required></label>
+              <div class="controls"><button id="qx-old-home-choose" type="button" hidden>浏览目录</button><button id="qx-old-home-import" type="submit">接入本机原话</button></div>
+            </form>
+          </section>
+      </section>
+          <section class="qx-subtask" aria-labelledby="qx-engineering-heading"><h4 id="qx-engineering-heading">导入工程原话</h4>
+          <form class="form" id="qx-engineering-file-form">
+            <label>明确授权的私档<select id="qx-engineering-source"><option value="dsh">DSH</option><option value="world">World</option></select></label>
+            <label>JSON / JSONL 文件<input id="qx-engineering-file" type="file" accept=".json,.jsonl,.ndjson" required></label>
+            <button type="submit">加入本机工程原话索引</button>
+          </form>
+          <p class="help">桌面关键词查最近 4096 条，已经索引的更早原话可用 ID 定位。桌面私聊也可以直接输入“查我含「关键词」的原话”。</p>
+        </section>
+    </section>
+        <section class="qx-pane" id="memory-manage" data-qx-scope="memory" data-qx-pane="manage" aria-labelledby="memory-manage-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-manage-title" tabindex="-1">管理记忆</h3></header>
+      <section class="qx-task-card">
+          <h4>记一条私人记忆</h4>
+          <p class="help">已开启云端检索时，符合条件的记忆可同步到选定的服务；可在上方「语义检索设置」查看。</p>
+          <form id="private-note-form" class="form">
+            <label>类别<select id="private-note-kind"><option value="history">共同经历</option><option value="preference">偏好</option><option value="relationship">关系</option><option value="commitment">约定</option></select></label>
+            <label>内容<textarea id="private-note-text" required maxlength="512" rows="3"></textarea></label>
+            <button class="primary">保存并用于私人对话</button>
+          </form>
+          <p id="private-note-status" role="status"></p>
+        </section>
+      <section  class="qx-task-card">
+          <h4>再导入一批记忆</h4>
+          <p class="help">选择存放记忆的文件夹，先在本机预览，不改原文件。也可以单独选择一份或多份文件。</p>
+          <div class="controls">
+            <button type="button" id="private-choose" class="primary">选择资料夹</button>
+            <input id="private-folder" type="file" webkitdirectory multiple hidden aria-label="资料夹">
+            <button type="button" id="private-select">选择文件</button>
+            <button type="button" id="private-native-fact-preview">查看本会话旧事实</button>
+            <input id="private-files" type="file" multiple accept=".jsonl,.ndjson,.json,.txt,.md,.markdown" hidden aria-label="记忆文件">
+          </div>
+          <section id="private-selection" hidden aria-label="本次导入">
+            <section id="private-file-review" class="qx-checklist">
+          <h5 id="private-file-summary">调整选中的文件</h5>
+              <p class="help">只勾选希望迁入的记忆。样本、问题清单和测评资料不会作为记忆自动导入。</p>
+              <ul class="rows private-scroll" id="private-source-files"></ul>
+              <button type="button" id="private-check">重新预览</button>
+            </section>
+            <div id="private-preview" hidden>
+              <p id="private-summary" class="private-summary"></p>
+              <div id="private-kinds" class="private-chips"></div>
+              <details id="private-issues" hidden>
+                <summary id="private-issue-summary">查看未导入的内容</summary>
+                <ul id="private-warnings" class="rows private-scroll"></ul>
+              </details>
+              <details id="private-inspect">
+                <summary>逐条查看内容和出处</summary>
+                <ol id="private-rows" class="rows private-scroll"></ol>
+              </details>
+              <p class="help" id="private-notice">现行记忆可以用于千星的私人对话。旧会话事实先列为待确认，核对后才会用于对话。原件不会改动。</p>
+            </div>
+            <div class="controls">
+              <button type="button" class="primary" id="private-confirm" disabled hidden>确认导入</button>
+              <button type="button" id="private-clear">取消选择</button>
+            </div>
+          </section>
+          <p id="private-result" role="status" aria-live="polite"></p>
+        </section>
+      <section id="private-pending" hidden class="qx-task-card">
+          <h4 id="private-pending-title">等待确认</h4>
+          <p class="help">只有确认后才用于对话。选择“不启用”会保留原文供查阅。</p>
+          <ol id="private-candidates" class="rows private-scroll"></ol>
+        </section>
+      <section id="private-ledger" class="qx-task-card">
+          <h4>管理已迁入的记忆</h4>
+          <p class="help">撤回后，这一批不再参与新的记忆召回。不能撤销此前发出的请求，也不会改写旧对话。重新选择同一批文件也不会自动恢复。</p>
+          <ol id="private-batches" class="rows private-scroll"></ol>
+        </section>
+    </section>
+        <section class="qx-pane" id="memory-workspace" data-qx-scope="memory" data-qx-pane="workspace" aria-labelledby="memory-workspace-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-workspace-title" tabindex="-1">工作区</h3></header>
+      <section id="workspace-panel" class="qx-task-card">
+          <h4>本机工作区 · 只读 <span id="workspace-state" class="meta"></span></h4>
+            <p class="help" id="workspace-current"></p>
+            <form id="workspace-form" class="form">
+              <div class="workspace-location">
+                <label for="workspace-directory">生活笔记目录</label>
+                <div class="workspace-picker">
+                  <input id="workspace-directory" autocomplete="off" required maxlength="480" placeholder="本机绝对路径，例如 D:\生活\笔记">
+                  <button id="workspace-choose" type="button" hidden>浏览目录</button>
+                </div>
+              </div>
+              <label>对话权限<select id="workspace-mode">
+                <option value="explicit">只在我说查工作区时</option>
+                <option value="topic">有相关话题时也可查找</option>
+              </select></label>
+              <button class="primary" type="submit">使用此目录</button>
+            </form>
+            <p class="help">整目录授权，无需逐个点选。仅搜索所选生活目录下的 Markdown 与 TXT 笔记（含四层子目录，最多 256 份，每份 128 KiB）。排除链接、隐藏目录和工程资料。命中时会准备本轮用的摘录；上下文不足时宿主可能省略摘录。不会改写原件。</p>
+            <div class="controls">
+              <button type="button" id="workspace-list">恢复原文件清单</button>
+              <button type="button" id="workspace-off">关闭工作区</button>
+            </div>
+            <p role="status" id="workspace-feedback"></p>
+            <p class="help">试着说「查工作区笔记：第一次见面」或「请读第一封信」。信件按私人信匣顺序，仅在点名阅读时提供正文给当前私聊模型。</p>
+          </section>
+    </section>
+        <section class="qx-pane" id="memory-continuity" data-qx-scope="memory" data-qx-pane="continuity" aria-labelledby="memory-continuity-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-continuity-title" tabindex="-1">对话衔接</h3></header>
+      <section data-qx-visit id="continuity-panel" class="qx-task-card">
+          <h4>设置与预览</h4>
+          <div id="continuity-quick" class="private-card" hidden>
+            <strong>第一人称精简</strong>
+            <p class="help">仅在本会话使用完整历史且对话够长时生效。千星会用第一人称接住一部分旧话；原话、最近几轮和原生日记照常保留。</p>
+            <p class="help">一组合成长对话与发送完整历史相比，请求体少了 42.6%；没有测模型响应速度。</p>
+            <div class="controls"><button id="continuity-full-first" type="button">在本会话启用精简</button></div>
+          </div>
+          <p id="continuity-counts" class="help"></p>
+          <form id="continuity-config" class="form">
+            <p class="help">通用选项影响符合条件的千星私聊。通用交接不是原生时，不叠加上面的会话精简。</p>
+            <label>通用对话交接<select id="continuity-mode"><option value="native">WhaleLife 原生（对照）</option><option value="third">第三人称事实交接</option><option value="first">第一人称交接</option><option value="quotes">第一人称与少量原话</option><option value="guarded">第一人称、原话与已作废结论</option></select></label>
+            <label class="check"><input id="continuity-samples" type="checkbox"> 特殊衔接时参考我选的样本</label>
+            <label class="check"><input id="continuity-cache" type="checkbox"> 启用深度求索稳定请求优化</label>
+            <a href="/#qx-prompts" target="_top">提示与预设</a>
+            <button type="submit">保存连续性设置</button>
+          </form>
+          <div class="controls"><button id="continuity-refresh" type="button">读取此私聊的最近原话</button><button id="continuity-preview" type="button">本机预览交接</button><a href="/#session-context" target="_top">会话与上下文设置</a></div>
+          <p id="continuity-status" role="status" aria-live="polite"></p>
+          <p id="continuity-text" class="help"></p>
+          <section class="qx-subtask">
+          <h4>从本机私人档案读入候选样本</h4>
+            <p class="help">请只选择自己有权使用的私人交流。工程、群聊与不明来源不会进入可选样本；读入不是事实导入，也不会发送给模型。</p>
+            <form id="continuity-import" class="form">
+              <label>来源<select id="continuity-file-source"><option value="move">自选交流样本</option><option value="dsh">DSH 私人交流导出</option><option value="world">World</option><option value="diary">日记（原档）</option></select></label>
+              <label>本机文件<input id="continuity-file" type="file" accept=".json,.jsonl,.ndjson,.md,.txt" required></label>
+              <button type="submit">读入候选样本</button>
+            </form>
+            <ul id="continuity-imported" class="rows"></ul>
+          </section>
+          <form id="continuity-examples" class="form" hidden>
+            <ol id="continuity-rows" class="rows private-scroll"></ol>
+            <label>交流场景<input id="continuity-scene" maxlength="40" value="日常"></label>
+            <label>标记<select id="continuity-like"><option value="like">喜欢</option><option value="dislike">不喜欢（仅对照）</option></select></label>
+            <button type="submit">保存所选对话样本</button>
+          </form>
+          <ul id="continuity-saved" class="rows"></ul><ul id="continuity-receipts" class="rows"></ul>
+        </section>
+    </section>
+        <section class="qx-pane" id="memory-organize" data-qx-scope="memory" data-qx-pane="organize" aria-labelledby="memory-organize-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-organize-title" tabindex="-1">长期认识</h3></header>
+      <section data-qx-visit id="qx-hippocampus" class="qx-task-card">
+          <h4>海马体 · 本机整理</h4>
+          <p class="help">认识是有来源的判断，不是原始事实。取消、过期或撤回不会删掉原始档案。</p>
+          <button id="qx-hip-run" type="button">现在做一次本机整理</button>
+          <p class="help" id="qx-hip-queue" role="status"></p>
+          <details id="qx-hip-assisted">
+            <summary>可选：让已配置的模型辅助核对</summary>
+            <p class="help">用最多 6 条待整理原话和少量相关记忆核对。明确变化会在原记忆库生效，不能确定的先保留。每天最多一批；如使用官方 Flash，预留 0.08 元预算，实际以服务商账单为准。</p>
+            <form id="qx-hip-plan" class="form">
+              <label>模型<select id="qx-hip-model"></select></label>
+              <label class="check"><input type="checkbox" id="qx-hip-plan-consent" required>用这个模型理解本次待整理的原话</label>
+              <button type="submit">运行一次辅助核对</button>
+            </form>
+            <p id="qx-hip-plan-state" role="status"></p>
+          </details>
+          <form id="qx-hip-schedule" class="form">
+            <label class="check"><input id="qx-hip-enabled" type="checkbox" checked>启用本机海马体整理</label>
+            <label>短期整理间隔（天）<input id="qx-hip-dailyDays" type="number" min="1" max="365" value="1" required></label>
+            <label>巩固间隔（天）<input id="qx-hip-weeklyDays" type="number" min="1" max="365" value="7" required></label>
+            <label>归档检查间隔（天）<input id="qx-hip-monthlyDays" type="number" min="1" max="365" value="30" required></label>
+            <button type="submit">保存时间</button>
+          </form>
+          <section class="qx-subtask">
+          <h4>补记可修订的判断</h4>
+            <form class="form" id="qx-hip-thought">
+              <label>公开自述或判断<input id="qx-hip-thought-text" maxlength="300" required></label>
+              <label>已核对的证据 ID（可换行）<textarea id="qx-hip-thought-evidence" rows="2" maxlength="700" required></textarea></label>
+              <label>取代的判断 ID（可不填）<input id="qx-hip-thought-replaces" maxlength="80"></label>
+              <button type="submit">写入想法台账</button>
+            </form>
+          </section>
+          <div id="qx-hip-results"></div><pre id="qx-hip-detail" class="quote-text"></pre>
+        </section>
+    </section>
+        <section class="qx-pane" id="memory-cache" data-qx-scope="memory" data-qx-pane="cache" aria-labelledby="memory-cache-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-cache-title" tabindex="-1">缓存费用</h3></header>
+      <section data-qx-visit id="qx-cache" class="qx-task-card">
+          <h4>用量与参考资料预算</h4>
+          <p class="help">这里区分服务商返回、公开价格估算和本地结构。未返回的指标显示未知。不会为保温发送请求。</p>
+          <label>时段<select id="qx-cache-period"><option value="turn">本轮</option><option value="session">当前私聊</option><option value="today">今天</option><option value="7d">最近七天</option><option value="30d">最近三十天</option></select></label>
+          <form id="qx-cache-form" class="form">
+            <label>参考资料预算<select id="qx-cache-policy"><option value="balanced">自然均衡</option><option value="quality">优先交流质量</option><option value="saving">节省费用</option><option value="custom">保留当前自定义值</option></select></label>
+            <details><summary>自定义与高级参数</summary>
+              <label>可选上下文预算<input id="qx-cache-contextTokens" type="number" min="1024" max="1048576" value="32768"></label>
+              <label>原话引用长度<input id="qx-cache-quoteChars" type="number" min="0" max="2048" value="320"></label>
+              <label>动态召回上限<input id="qx-cache-recallCount" type="number" min="0" max="16" value="2"></label>
+              <label>压缩参考阈值（%）<input id="qx-cache-compressionPercent" type="number" min="50" max="95" value="80"></label>
+              <label>巩固参考周期（小时）<input id="qx-cache-consolidationHours" type="number" min="1" max="168" value="24"></label>
+              <label>后台预算尝试数/天<input id="qx-cache-backgroundPerDay" type="number" min="0" max="24" value="2"></label>
+              <label>实验工具配置<select id="qx-cache-tools"><option value="demand">按需</option><option value="resident">保持常驻</option></select></label>
+            </details>
+            <button type="submit">保存预算方式</button>
+          </form>
+          <div id="qx-cache-results"></div>
+        </section>
+    </section>
+      </div>
+      <section class="qx-pane" id="memory-archive" data-qx-scope="memory" data-qx-pane="archive" aria-labelledby="memory-archive-title" hidden>
+      <header class="qx-pane-heading"><h3 id="memory-archive-title" tabindex="-1">会话补记</h3><p class="help">旧补记保留原件。选入后，千星只在这场对话里回忆它。</p></header>
+      <div class="qx-task-card">    <div class="section-head"><h4>审核补记与完成记录</h4><button id="memory-refresh" type="button">切到当前对话</button></div>
+    <p id="memory-room" class="help"></p><ol id="memory-rows" class="rows"></ol>
+    <section class="qx-subtask">
+          <h4>为这场对话补记</h4><form id="memory-form" class="form"><label>事实<input id="memory-text" maxlength="1600" required></label><button class="primary">保存候选</button></form></section>
+    <p class="help">撤回后不再召回这条补记，原对话仍保留。</p>
+    <details id="move-history" hidden><summary>试迁资料 · 按需追溯</summary>
+      <p class="help">只有手动搜索才显示旧资料。本页不把它加入聊天、日记或提醒。</p>
+      <p id="move-counts" role="status"></p>
+      <form id="move-search" class="form"><label>搜索旧资料<input id="move-query" maxlength="120" minlength="2" required></label><button>只在本机查找</button></form>
+      <ul id="move-history-rows" class="rows"></ul>
+    </details>
+</div>
+    </section>
+    </section>
+  </section>
+
+<section id="view-specialties" class="view" aria-labelledby="studio-title" hidden>
+    <header class="studio-mast">
+      <div>
+        <p class="eyebrow studio-kicker">千星生活 <span aria-hidden="true">/</span> 工作台</p>
+        <h2 id="studio-title">资料与作品</h2>
+        <p>查词、收录公开资料，把想法留成草稿。</p>
+      </div>
+      <button id="studio-options" type="button" data-studio-dialog="studio-settings" aria-haspopup="dialog" aria-controls="studio-settings">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--paper)"/><circle cx="15" cy="12" r="2" fill="var(--paper)"/><circle cx="10" cy="18" r="2" fill="var(--paper)"/></svg>此会话设置
+      </button>
+    </header>
+    <div class="studio-tabs" role="tablist" aria-label="工作台栏目">
+      <button type="button" role="tab" id="studio-tab-search" aria-controls="studio-search" aria-selected="true" data-studio-tab="search">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 5 5"/></svg><span>资料检索</span>
+      </button>
+      <button type="button" role="tab" id="studio-tab-drafts" aria-controls="studio-drafts" aria-selected="false" tabindex="-1" data-studio-tab="drafts">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5h9l4 4v13H6zM14.5 3.5v4.6H19M9 12h7m-7 4h7"/></svg><span>创作草稿</span>
+      </button>
+      <button type="button" role="tab" id="studio-tab-novel" aria-controls="studio-novel" aria-selected="false" tabindex="-1" data-studio-tab="novel">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5"/><circle cx="15.5" cy="9" r="1.3"/></svg><span>出图工作台</span>
+      </button>
+    </div>
+
+    <section id="studio-search" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-search" tabindex="0">
+      <div class="studio-grid studio-search-grid">
+        <article id="feature-box-meme" class="studio-card" aria-labelledby="studio-word-title">
+          <header class="studio-card-head">
+            <div><p class="eyebrow">本机资料</p><h3 id="studio-word-title">本机词条</h3></div>
+            <span class="studio-tag">不联网</span>
+          </header>
+          <p class="help">查释义、来源和别名。词条保存在当前会话。</p>
+          <form id="word-form" class="form studio-query">
+            <label>词条或关键词<input id="word-query" maxlength="200" required placeholder="例如：构图" type="search"></label>
+            <button type="submit" class="primary">查找</button>
+          </form>
+          <ul id="word-results" class="rows studio-results" aria-label="词条查找结果" aria-live="polite"></ul>
+          <div class="studio-card-actions">
+            <button type="button" data-studio-dialog="studio-term" aria-haspopup="dialog" aria-controls="studio-term">添加词条</button>
+            <button type="button" data-studio-dialog="studio-pack" aria-haspopup="dialog" aria-controls="studio-pack">导入词库包</button>
+          </div>
+        </article>
+
+        <article id="feature-box-bili" class="studio-card" aria-labelledby="studio-bili-title">
+          <header class="studio-card-head">
+            <div><p class="eyebrow">公开资料</p><h3 id="studio-bili-title">B 站查询</h3></div>
+            <span class="studio-tag studio-tag-web">查询时联网</span>
+          </header>
+          <p class="help" id="studio-bili-help">仅获取公开文字资料，不登录或观看。视频链接只转交编号，搜索只发送所填关键词，请勿输入私人信息。</p>
+          <form id="bili-form" class="form studio-query" aria-describedby="studio-bili-help">
+            <label>BV/av 编号、链接或关键词<input id="bili-query" type="search" maxlength="2048" required placeholder="例如：BV 编号" disabled></label>
+            <button id="bili-submit" class="primary" type="submit" disabled>查询</button>
+            <label id="bili-once" class="check"><input id="bili-agree" type="checkbox" required disabled> 仅允许这一次查询</label>
+          </form>
+          <p id="bili-usage" class="help" aria-live="polite"></p>
+          <p id="bili-status" class="studio-status" role="status"></p>
+          <ul id="bili-results" class="rows studio-results" aria-label="B 站查询结果"></ul>
+          <div class="studio-card-actions">
+            <button type="button" data-studio-dialog="studio-reading" aria-haspopup="dialog" aria-controls="studio-reading">导入阅读资料</button>
+            <button type="button" data-studio-dialog="studio-public" aria-haspopup="dialog" aria-controls="studio-public">查询授权</button>
+          </div>
+          <div class="studio-shelf">
+            <h4>已保存的资料</h4>
+            <ul id="reading-rows" class="rows studio-results" aria-label="此会话的阅读资料"></ul>
+          </div>
+        </article>
+      </div>
+      <p id="studio-search-off" class="studio-empty" hidden>此会话已停用词库和 B 站资料。原有内容仍保留，可在「此会话设置」恢复。</p>
+    </section>
+
+    <section id="studio-drafts" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-drafts" tabindex="0" hidden>
+      <div id="feature-box-novel" class="studio-grid studio-drafts-grid">
+        <article class="studio-card" aria-labelledby="studio-art-title">
+          <header class="studio-card-head"><div><p class="eyebrow">创作笔记</p><h3 id="studio-art-title">记一个绘画设想</h3></div><span class="studio-tag">仅本机</span></header>
+          <p class="help">留下一句想画的画面。草稿不会触发出图，也不消耗额度。</p>
+          <form id="art-form" class="form studio-compose">
+            <label class="studio-wide">画面设想<textarea id="art-prompt" rows="4" required placeholder="例如：雨夜，窗台上的一盏黄灯"></textarea></label>
+            <label>模型预案<select id="art-model"><option value="nai-diffusion-4-5-full">V4.5</option><option value="nai-diffusion-5-full">V5</option></select></label>
+            <button type="submit" class="primary">存入相册草稿</button>
+          </form>
+          <p class="help">离线验证生成的色块只供核对相册流程，不是模型画作。</p>
+        </article>
+        <article class="studio-card" aria-labelledby="studio-art-library-title">
+          <header class="studio-card-head"><h3 id="studio-art-library-title">此会话草稿</h3><a href="assets.html#gallery">打开作品相册</a></header>
+          <ul id="art-rows" class="rows studio-results" aria-live="polite"></ul>
+        </article>
+      </div>
+      <p id="studio-drafts-off" class="studio-empty" hidden>此会话已停用绘画草稿和预览。草稿仍保留，可在「此会话设置」恢复。</p>
+    </section>
+<section id="studio-novel" class="studio-panel" role="tabpanel" aria-labelledby="studio-tab-novel" tabindex="0" hidden>
+      <div id="novel-details" class="studio-grid studio-draw-grid">
+        <article class="studio-card" aria-labelledby="studio-novel-title">
+          <header class="studio-card-head"><div><p class="eyebrow">NovelAI</p><h3 id="studio-novel-title">核对出图草案</h3></div><span class="studio-tag">只预览</span></header>
+          <p class="help">这里只核对画面和参数。实际出图须在独立本机窗口确认一张；不在这里填写密钥。</p>
+          <form id="novel-preview-form" class="form studio-compose">
+            <p class="help studio-wide" id="novel-catalog-selection"></p>
+            <button type="button" class="studio-wide studio-quiet" id="novel-catalog-reset" hidden>清除已选角色和画风</button>
+            <label class="studio-wide">提示词<textarea id="novel-prompt" rows="4" maxlength="2400" required></textarea></label>
+            <label class="studio-wide">负面提示词（可选）<textarea id="novel-negative" rows="2" maxlength="1200"></textarea></label>
+            <label>模型<select id="novel-model"><option value="nai-diffusion-5-full">V5 Full</option><option value="nai-diffusion-5-curated">V5 Curated</option><option value="nai-diffusion-4-5-full">V4.5 Full</option><option value="nai-diffusion-4-5-curated">V4.5 Curated</option></select></label>
+            <label>构图<select id="novel-layout"><option value="portrait">竖图</option><option value="landscape">横图</option><option value="square">方图</option></select></label>
+            <button type="submit" class="primary studio-wide">预览一张图的请求</button>
+          </form>
+          <p id="novel-status" class="studio-status" role="status"></p>
+          <div id="novel-approved-draft" class="studio-shelf" hidden>
+            <ol id="novel-character-review" class="rows" aria-label="独立角色提示"></ol>
+            <label for="novel-draft-json">固定出图草案（不含账号或密钥）</label>
+            <textarea id="novel-draft-json" rows="3" readonly spellcheck="false"></textarea>
+            <div class="studio-card-actions">
+              <button type="button" id="novel-draft-copy">复制草案</button>
+              <button type="button" id="novel-reference-open" hidden>选一张参考图并打开出图器</button>
+              <button type="button" id="novel-draft-reset">换个种子</button>
+              <a href="assets.html">在生活资产导入作品</a>
+            </div>
+            <p class="help">把草案粘贴到独立的 Invoke-NovelArt.ps1 窗口。拿到作品后，在「生活资产 → 资料管理」选择输出目录，再核对并导入。</p>
+          </div>
+        </article>
+        <article id="novel-catalog" class="studio-card" aria-labelledby="studio-catalog-title">
+          <header class="studio-card-head"><div><p class="eyebrow">本机创作参考</p><h3 id="studio-catalog-title">法典和素材</h3></div><button type="button" data-studio-dialog="studio-catalog-import" aria-haspopup="dialog" aria-controls="studio-catalog-import">导入素材</button></header>
+          <p class="help">浏览角色、画风和标签，可直接加入当前草案。</p>
+          <form class="form studio-compose" id="novel-catalog-form">
+            <label>资料<select id="novel-catalog-kind"><option value="codex">法典</option><option value="tags">单标签</option><option value="characters">角色</option><option value="styles">画风</option><option value="presets">旧草稿模板</option><option value="templates">设定参考</option></select></label>
+            <label id="novel-catalog-group-label">分类<select id="novel-catalog-group"></select></label>
+            <label class="studio-wide">关键词<input id="novel-catalog-query" maxlength="100" placeholder="留空浏览全部"></label>
+            <button type="submit" class="studio-wide">在本机查找</button>
+          </form>
+          <p id="novel-catalog-status" class="studio-status" role="status"></p>
+          <ol class="rows private-scroll studio-results" id="novel-catalog-list" aria-label="匹配的素材"></ol>
+          <div class="studio-card-actions" id="novel-catalog-pages" hidden><button type="button" id="novel-catalog-prev">上一页</button><button type="button" id="novel-catalog-next">下一页</button></div>
+          <section id="novel-catalog-preview" class="studio-shelf" hidden>
+            <label id="novel-catalog-title" for="novel-catalog-content">原文</label>
+            <p id="novel-catalog-note"></p>
+            <textarea id="novel-catalog-content" rows="5" readonly spellcheck="false"></textarea>
+            <button type="button" id="novel-catalog-use">加入当前草案</button>
+          </section>
+        </article>
+      </div>
+      <p id="studio-novel-off" class="studio-empty" hidden>此会话已停用绘画预览。可以在「此会话设置」恢复。</p>
+    </section>
+<dialog id="studio-settings" class="studio-dialog" aria-labelledby="studio-settings-title">
+      <header class="studio-card-head"><h3 id="studio-settings-title">此会话的功能开关</h3><button type="button" data-studio-close>关闭</button></header>
+      <p class="help">停用会保留原资料。这不是联网或付费授权；B 站的持续授权按桌面用户保存。</p>
+      <form id="specialty-options" class="form studio-fields">
+        <label class="check"><input id="feature-meme" type="checkbox" disabled>本机词库</label>
+        <label class="check"><input id="feature-bili" type="checkbox" disabled>B 站资料</label>
+        <label class="check"><input id="feature-novel" type="checkbox" disabled>绘画草稿和预览</label>
+        <button id="feature-save" class="primary" type="submit" disabled>保存功能开关</button>
+      </form>
+      <p id="feature-status" class="studio-status" role="status"></p>
+    </dialog>
+
+    <dialog id="studio-term" class="studio-dialog" aria-labelledby="studio-term-title">
+      <header class="studio-card-head"><h3 id="studio-term-title">添加词条</h3><button type="button" data-studio-close>关闭</button></header>
+      <p class="help">请确保有权使用这条资料。</p>
+      <form id="term-form" class="form studio-fields"><label>词条<input id="term-word" required></label><label>释义<input id="term-meaning" required></label><label>来源<input id="term-source" required></label><button type="submit" class="primary">保存词条</button></form>
+      <p id="studio-term-status" class="studio-status" role="status"></p>
+    </dialog>
+
+    <dialog id="studio-pack" class="studio-dialog" aria-labelledby="studio-pack-title">
+      <header class="studio-card-head"><h3 id="studio-pack-title">导入本机词库包</h3><button type="button" data-studio-close>关闭</button></header>
+      <p class="help">每次 1 至 24 条、最多 10 KB。支持 QX 词库包、JSON 词条数组或词条到释义的映射，以及 TSV「词条、释义、来源、别名」。只新增，不覆盖同名词。</p>
+      <form id="word-pack-form" class="form studio-fields">
+        <label>词库包 JSON 或 TSV<textarea id="word-pack-text" rows="6" maxlength="10000" spellcheck="false" required></textarea></label>
+        <div class="studio-card-actions"><button type="submit">预览词库包</button><button id="word-pack-apply" type="button" class="primary" disabled>确认导入新增词条</button></div>
+      </form>
+      <p id="word-pack-summary" class="studio-status" role="status"></p>
+      <ul id="word-pack-preview" class="rows"></ul>
+    </dialog>
+
+    <dialog id="studio-public" class="studio-dialog" aria-labelledby="studio-public-title">
+      <header class="studio-card-head"><h3 id="studio-public-title">B 站查询授权</h3><button type="button" data-studio-close>关闭</button></header>
+      <p class="help">未开启持续授权时，每次查询都需要单独勾选。查询次数按北京时间重置，单次查询也计入额度。</p>
+      <form id="bili-policy" class="form studio-fields">
+        <label class="check"><input id="bili-enabled" type="checkbox" disabled>允许千星桌面私聊持续查询公开资料</label>
+        <label>每日查询上限<input id="bili-limit" type="number" min="1" max="200" required disabled></label>
+        <button id="bili-save" type="submit" class="primary" disabled>保存查询设置</button>
+      </form>
+      <p id="bili-policy-status" class="studio-status" role="status"></p>
+    </dialog>
+
+    <dialog id="studio-reading" class="studio-dialog" aria-labelledby="studio-reading-title">
+      <header class="studio-card-head"><h3 id="studio-reading-title">导入 B 站阅读资料</h3><button type="button" data-studio-close>关闭</button></header>
+      <p class="help">只保存你提供的文字，不表示观看。</p>
+      <form id="reading-form" class="form studio-fields">
+        <label>BV 编号<input id="reading-id" required></label>
+        <label>标题<input id="reading-title" required></label>
+        <label>材料类型<select id="reading-kind"><option value="metadata">简介</option><option value="subtitle">字幕</option><option value="external-summary">外部摘要</option></select></label>
+        <label>导入内容<textarea id="reading-text" rows="4" required></textarea></label>
+        <button type="submit" class="primary">保存资料</button>
+      </form>
+      <p id="studio-reading-status" class="studio-status" role="status"></p>
+    </dialog>
+
+    <dialog id="studio-catalog-import" class="studio-dialog" aria-labelledby="studio-catalog-import-title">
+      <header class="studio-card-head"><h3 id="studio-catalog-import-title">导入法典和素材</h3><button type="button" data-studio-close>关闭</button></header>
+      <p class="help">不读取令牌，不改旧资料。已经在相册的图片不会再复制。</p>
+      <form class="form studio-fields" id="novel-catalog-import">
+        <label>旧 NovelAI 资料目录<input id="novel-catalog-directory" maxlength="480" required placeholder="包含 library.json 和 codex 的目录"></label>
+        <button type="submit">核对资料</button>
+      </form>
+      <p id="novel-catalog-import-status" class="studio-status" role="status"></p>
+      <button type="button" id="novel-catalog-apply" class="primary" hidden>使用这份本机资料</button>
+    </dialog>
+  </section>
+
+
+  <section id="view-capabilities" class="view" aria-labelledby="registry-detail" hidden>
+    <div class="section-head registry-mast"><div><p class="eyebrow">千星 · 工具箱</p><h2 id="registry-detail">能力与插件</h2><p class="help">常用能力在这里。外部服务的连接状态在各自页面查看。</p></div><a href="/#market" target="_top">打开宿主插件商店 ↗</a></div>
+    <div class="registry-entry-grid" aria-label="内置能力">
+      <button type="button" data-capability-entry="memory"><i class="registry-mark registry-memory" aria-hidden="true">✦</i><strong>记忆与原话</strong><span>查阅私人记忆和来源</span></button>
+      <button type="button" data-capability-entry="novel"><i class="registry-mark registry-novel" aria-hidden="true">✎</i><strong>NovelAI 绘图</strong><span>画图草案、法典和素材</span></button>
+      <a href="./qq.html"><i class="registry-mark registry-qq" aria-hidden="true">◉</i><strong>QQ 会话</strong><span>查看私聊和群聊</span></a>
+      <button type="button" data-capability-entry="runner"><i class="registry-mark registry-runner" aria-hidden="true">⌘</i><strong>DSH 工程委托</strong><span>连接、确认和回执</span></button>
+    </div>
+    <section class="registry-host" aria-labelledby="registry-host-title"><div class="section-head registry-subhead"><h3 id="registry-host-title">宿主现成插件</h3><a href="/#plugins" target="_top">管理已安装</a></div><ul id="registry-host-list" aria-live="polite"></ul></section>
+    <div class="section-head registry-subhead"><h3>本地声明式插件</h3><div class="controls"><button id="registry-refresh" type="button">刷新</button><button id="registry-add" type="button">导入插件</button></div></div>
+    <p id="registry-feedback" role="status" aria-live="polite"></p>
+    <ul id="registry-modules" class="registry-grid" aria-label="能力插件"></ul>
+    <details id="registry-receipts-detail" hidden><summary>最近的能力回执</summary><ol id="registry-receipts" class="rows"></ol></details>
+    <section id="registry-install-panel" class="private-card" hidden aria-labelledby="registry-install-title">
+      <div class="section-head"><h3 id="registry-install-title">导入本地插件</h3><button type="button" id="registry-close-import">关闭</button></div>
+      <p class="help" id="registry-file-help">仅选择你信任的本地能力清单（JSON，最大 32 KiB）。此入口不运行外部代码。</p>
+      <form class="form" id="registry-install">
+        <label>插件清单<input type="file" id="registry-file" accept=".json,application/json" required aria-describedby="registry-file-help"></label>
+        <button type="submit">检查清单</button>
+      </form>
+    </section>
+    <dialog id="registry-dialog" aria-labelledby="registry-dialog-title" aria-describedby="registry-dialog-body">
+      <form method="dialog">
+        <h3 id="registry-dialog-title"></h3><p id="registry-dialog-body"></p>
+        <div class="controls"><button value="cancel" autofocus>返回</button><button value="confirm" class="primary">确认</button></div>
+      </form>
+    </dialog>
+  </section>
+
+  <section id="view-preferences" class="view qx-navigation" aria-label="设置" hidden>
+    <nav class="section-nav" data-qx-nav="preferences" aria-label="设置分类"><button type="button" data-qx-select="daily" aria-controls="preferences-daily" aria-pressed="true">日常与提醒</button><button type="button" data-qx-select="search" aria-controls="preferences-search" aria-pressed="false">记忆检索</button><button type="button" data-qx-select="planner" aria-controls="preferences-planner" aria-pressed="false">模型规划</button><button type="button" data-qx-select="runner" aria-controls="preferences-runner" aria-pressed="false">工程委托</button></nav>
+    <p id="cloud-availability" role="status">正在读取设置。</p>
+    <section class="qx-pane" id="preferences-daily" data-qx-scope="preferences" data-qx-pane="daily" aria-labelledby="preferences-daily-title">
+      <header class="qx-pane-heading"><h3 id="preferences-daily-title" tabindex="-1">日常与提醒</h3></header>
+      <div class="qx-task-card">    <h4>勿扰与自动生活</h4><p class="help">本机回顾不增加模型费用。若已开启托盘模式，关闭窗口后程序仍可能继续运行。</p>
+    <form id="policy-form" class="form"><label class="check"><input id="policy-pause" type="checkbox"> 暂停自动生活</label><label>勿扰开始（北京时间）<input id="quiet-start" type="time"></label><label>勿扰结束（北京时间）<input id="quiet-end" type="time"></label><button class="primary">保存设置</button></form>
+<details><summary>在正常对话里安排</summary><ul><li>明天下午三点提醒我取快递</li><li>帮我把取快递改到后天上午九点半</li><li>帮我取消取快递的提醒</li></ul><p class="help">按北京时间，只识别本人在桌面聊天中单独发送的明确安排。同名时请到“今天”的列表里修改。以此页面的记录为准，不根据模型回答认定操作成功。</p></details></div>
+      <section class="private-card" id="private-life" hidden aria-labelledby="life-auto-title">
+          <h4 id="life-auto-title">日常记忆与日记</h4>
+          <form id="life-auto-form" class="form">
+            <label class="check"><input type="checkbox" id="life-auto-memory">自动记下我明确提到的普通事实</label>
+            <p class="help">例如“我平时喜欢喝绿茶”“记住，昨天我们一起去看了海”。不自动改写身份或核心关系。</p>
+            <label class="check"><input type="checkbox" id="life-auto-diary">每天自动撰写日记</label>
+            <div class="cloud-grid">
+              <label>日记模型<select id="life-diary-model"></select></label>
+              <label>回顾时间（北京时间）<input id="life-diary-time" type="time" required value="22:00"></label>
+            </div>
+            <p class="help">只发送近期普通事实、活动类型和时间，不发送整段聊天。选中的原生模型可能收费。每天最多尝试一次，失败也计入。</p>
+            <label class="check"><input type="checkbox" id="life-pause-recall">暂停千星插件向对话提供记忆</label>
+            <p class="help">暂停不会删除记忆，不影响原生对话历史、后台索引或日记授权。</p>
+            <div class="controls"><button type="submit" class="primary" id="life-auto-save">保存日常设置</button><button type="button" id="life-diary-now">现在写日记</button></div>
+          </form>
+          <p id="life-diary-usage" class="help"></p>
+          <p id="life-auto-status" role="status"></p>
+          <details id="life-diary-latest" hidden><summary>最近保存的日记</summary><p id="life-diary-text"></p></details>
+        </section>
+    </section>
+    <section class="qx-pane" id="preferences-search" data-qx-scope="preferences" data-qx-pane="search" aria-labelledby="preferences-search-title" hidden>
+      <header class="qx-pane-heading"><h3 id="preferences-search-title" tabindex="-1">记忆检索</h3></header>
+      <section class="private-pane qx-task-card" aria-labelledby="cloud-title">
+      <div class="section-head"><h4 id="cloud-title">私人记忆与云端检索</h4><button type="button" id="cloud-refresh">刷新状态</button></div>
+      <p class="help">聊天模型使用 WhaleLife 的<a href="/#models" target="_top">模型服务</a>与<a href="/#bindings" target="_top">使用配置</a>。下方只设置记忆检索，不会切换对话模型。</p>
+
+      <section id="cloud-content" hidden aria-label="语义检索服务">
+        <div id="cloud-summary" class="private-card">
+          <div class="section-head"><strong id="cloud-state"></strong><span class="badge" id="cloud-budget"></span></div>
+          <p id="cloud-progress" class="help"></p>
+          <p id="cloud-index-issues" class="help" hidden></p>
+          <p id="cloud-alert" role="status"></p>
+          <div class="controls">
+            <button type="button" id="cloud-sync">立即同步</button>
+            <button type="button" id="cloud-revoke">撤销授权并移除密钥</button>
+          </div>
+        </div>
+        <form id="cloud-form" autocomplete="off" class="form">
+          <label class="check"><input type="checkbox" id="cloud-enabled">允许云端语义检索</label>
+          <label id="cloud-upgrade" class="check" hidden><input id="cloud-chunks" type="checkbox">补齐长文后续段（旧设置只取首段，新增段按请求计费）</label>
+          <p class="help">启用后，合资格的私人记忆按每段最多 4,000 字索引，连同搜索内容发到所选服务，可能产生费用。停用后仍可在本机查找。</p>
+          <div class="cloud-grid">
+            <label>服务地址<input id="cloud-base" type="url" required maxlength="1024" spellcheck="false" value="https://api.siliconflow.cn/v1"></label>
+            <label>API Key<input id="cloud-key" type="password" maxlength="2048" autocomplete="new-password" spellcheck="false" autocapitalize="none"></label>
+            <label>向量模型<input id="cloud-embed" required maxlength="160" spellcheck="false" value="Qwen/Qwen3-Embedding-8B"></label>
+            <label>重排模型<input id="cloud-reranker" required maxlength="160" spellcheck="false" value="Qwen/Qwen3-Reranker-8B"></label>
+            <label>向量维度<input id="cloud-dimensions" type="number" required min="1" max="8192" value="4096"></label>
+            <label>每天最多请求次数<input id="cloud-limit" type="number" required min="0" max="100000" value="100"></label>
+            <label class="check"><input id="cloud-auto" type="checkbox" checked>自动同步新增和修改的记忆</label>
+            <label>同步间隔（分钟）<input id="cloud-minutes" type="number" required min="1" max="10080" value="30"></label>
+            <label class="check"><input id="cloud-rerank" type="checkbox" checked>使用重排精筛结果</label>
+          </div>
+          <p class="help">默认使用 SiliconFlow。每日额度在北京时间 08:00 重置。索引、查询和重排分别计次，包括失败的尝试。次数限制不等于金额上限。</p>
+          <button type="submit" class="primary" id="cloud-save">保存检索设置</button>
+        </form>
+        <p id="cloud-status" aria-live="polite" role="status"></p>
+
+      </section>
+    </section>
+      <section data-qx-visit id="semantic-detail" class="qx-task-card">
+          <h4>仅此会话的本机模型检索</h4>
+      <p class="help">仅当前私聊。索引只处理你逐条点击的审核记忆。可选本机自动召回，关闭后不再发送查询给本机模型。</p>
+      <form id="semantic-form" class="form"><label>向量模型<select id="semantic-embed"></select></label><label>重排模型<select id="semantic-rerank"></select></label><label class="check"><input id="semantic-auto" type="checkbox"> 当前会话自动召回</label><button>启用本机检索</button><button type="button" id="semantic-off">关闭</button></form>
+      <form id="semantic-search" class="form"><label>检索词<input id="semantic-query" required maxlength="200"></label><button>查记忆</button></form>
+      <p id="semantic-status" role="status"></p><ul id="semantic-rows" class="rows"></ul>
+    </section>
+    </section>
+    <section class="qx-pane" id="preferences-planner" data-qx-scope="preferences" data-qx-pane="planner" aria-labelledby="preferences-planner-title" hidden>
+      <header class="qx-pane-heading"><h3 id="preferences-planner-title" tabindex="-1">模型规划</h3></header>
+      <section data-qx-visit id="planner-detail" class="qx-task-card">
+          <h4>本机模型规划</h4>
+      <p class="help">默认关闭；整个生活世界只能与一个明确指定的千星私聊绑定，只向你选的本机模型提供活动回执类型和时间。回复只是建议，不是已发生的经历。托盘自动规划还需另行启用；自动模式设本机时间限制，每天最多两次请求。请确认这个本机端口没有代理未经允许的付费服务。</p>
+      <form id="planner-form" class="form"><label>本地模型<select id="planner-model"></select></label><label class="check"><input id="planner-enabled" type="checkbox"> 允许本机生成建议</label><label class="check"><input id="planner-automatic" type="checkbox"> 托盘中可自动生成</label><button>保存规划设置</button></form>
+      <div class="controls"><button type="button" id="planner-run">生成计划建议</button><button type="button" id="planner-diary">生成回顾草案</button></div>
+      <p id="planner-status" role="status"></p><ul id="planner-rows" class="rows"></ul>
+    </section>
+    </section>
+    <section class="qx-pane" id="preferences-runner" data-qx-scope="preferences" data-qx-pane="runner" aria-labelledby="preferences-runner-title" hidden>
+      <header class="qx-pane-heading"><h3 id="preferences-runner-title" tabindex="-1">工程委托</h3></header>
+      <section data-qx-visit id="runner-detail" class="qx-task-card">
+          <h4>DSH 工程委托</h4>
+      <div class="runner-mast">
+        <p class="help">在桌面私聊里请千星起草。你看过接收方和内容后，再决定是否交给 DSH。</p>
+        <span id="runner-state" class="badge">正在读取</span>
+      </div>
+      <div class="runner-steps">
+        <section aria-labelledby="runner-target-title">
+          <div class="runner-heading"><span aria-hidden="true">1</span><h3 id="runner-target-title">工程会话</h3></div>
+          <p id="runner-target" class="runner-content">尚未读取接收状态。</p>
+          <p id="runner-guide" class="help"></p>
+          <div class="controls">
+            <button type="button" class="primary" id="runner-start" hidden>开启接收端</button>
+            <button type="button" id="runner-refresh" hidden>刷新状态</button>
+            <button type="button" class="text-button" id="runner-stop" hidden>关闭接收端</button>
+          </div>
+          <details id="runner-credentials" hidden><summary>查看本次连接凭据</summary>
+            <p class="help">只在你自己的 DSH 中使用，不要贴入聊天或群。</p><pre id="runner-key"></pre>
+          </details>
+        </section>
+        <section aria-labelledby="runner-proposal-title">
+          <div class="runner-heading"><span aria-hidden="true">2</span><h3 id="runner-proposal-title">本次草案</h3></div>
+          <p id="runner-proposal" class="runner-content">尚未读取草案。</p>
+          <p class="help">只会传送这里的标题和摘要。权限跟随 DSH，可能使用所选模型的额度。</p>
+          <button type="button" class="primary" id="runner-dispatch" disabled>确认交给 DSH</button>
+        </section>
+      </div>
+      <section aria-labelledby="runner-project-title">
+        <h3 id="runner-project-title">直接使用 DSH 的进度</h3>
+        <p id="runner-project-state" class="runner-content">未选择工程来源。</p>
+        <button type="button" id="runner-project-approve" hidden>允许同步这项工程</button>
+        <div id="runner-project-actions" hidden>
+          <p id="runner-project-progress" class="runner-content"></p>
+          <form id="runner-project-form" class="form"><label>工程简记<input id="runner-project-note" maxlength="240"></label><button>仅保存</button><button id="runner-project-share">保存并分享给此 DSH 会话</button><small id="runner-project-share-status"></small></form>
+          <section class="runner-experiences" aria-labelledby="runner-experience-title">
+            <h4 id="runner-experience-title">分享经历 <span id="runner-experience-count"></span></h4>
+            <p class="help">只分享你选中的现行经历。此 DSH 会话用 <code>/qx-handoff experiences</code> 读取后会留下记录。从其他地方导入的资料不供工程端读取。更正或重连后需重新分享。</p>
+            <ul id="runner-experience-shared" aria-live="polite"></ul>
+            <form id="runner-experience-form" class="form">
+              <label>查找桌面手记<input type="search" id="runner-experience-query" maxlength="120" required placeholder="输入关键词，仅查本机"></label>
+              <button>查找</button>
+            </form>
+            <ul id="runner-experience-results" aria-live="polite"></ul>
+          </section>
+          <div class="controls">
+            <button type="button" id="runner-project-withdraw">撤下这条进度</button>
+            <button type="button" id="runner-project-stop">停止同步</button>
+          </div>
+        </div>
+      </section>
+      <h3>最近回执</h3>
+      <p id="runner-latest" class="runner-content"></p>
+      <p id="runner-status" class="runner-notice" role="status" aria-live="polite"></p>
+      <section id="runner-advanced" class="qx-subtask">
+          <h4>手动入队与回执管理</h4>
+        <p class="help">手动入队只登记，不启动工作。可用回执查询进度。</p>
+        <form id="runner-task" class="form"><label>任务名<input id="runner-title" required maxlength="160"></label><label>短摘要<textarea id="runner-brief" rows="2" required maxlength="1200"></textarea></label><button>登记入队</button></form>
+        <form id="runner-check" class="form"><label>交接回执<input id="runner-id" required></label><button>查询回执</button></form>
+        <label class="check"><input id="runner-confirm-control" type="checkbox">确认处理以上回执</label>
+        <div class="controls"><button id="runner-cancel-task" type="button">取消未领取任务</button><button id="runner-freeze-task" type="button">标记结果未知</button></div>
+        <p class="help">标记未知不会停止 DSH 中已经运行的任务，也不会自动重新派发。</p>
+      </section>
+    </section>
+    </section>
+  </section>
+  <p id="feedback" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="life.js"></script>
+</body>
+</html>

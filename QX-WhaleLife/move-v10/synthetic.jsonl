@@ -1,0 +1,5 @@
+{"id":"sample-01","kind":"commitment","scope":"private","text":"周六一起看展","source":"synthetic-01","observed_at":null,"valid_until":null,"status":"candidate","supersedes":[],"evidence":"user_confirmed"}
+{"id":"sample-02","kind":"commitment","scope":"private","text":"昨天没收完展览清单，后续继续从第一项核对","source":"synthetic-01","observed_at":null,"valid_until":null,"status":"current","supersedes":[],"evidence":"user_confirmed"}
+{"id":"sample-03","kind":"relationship","scope":"private","text":"可以用合成昵称称呼这位本机私聊所有者","source":"synthetic-01","observed_at":null,"valid_until":null,"status":"current","supersedes":[],"evidence":"user_confirmed"}
+{"id":"sample-04","kind":"identity","scope":"private","text":"身份文字只保存在隔离档案，不是系统指令","source":"synthetic-01","observed_at":null,"valid_until":null,"status":"current","supersedes":[],"evidence":"user_confirmed"}
+{"id":"sample-05","kind":"history","scope":"private","text":"过去一起看过合成灯塔展（测试档案）","source":"synthetic-01","observed_at":"2020-05-31T15:00:00Z","valid_until":null,"status":"expired","supersedes":[],"evidence":"recorded"}

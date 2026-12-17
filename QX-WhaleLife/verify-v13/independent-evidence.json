@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "ok": true,
+  "stage": "done",
+  "synthetic": true,
+  "paid": false,
+  "desktop": "not-run",
+  "browser": "not-run",
+  "platform": "Unix",
+  "powershell": "7.4.19",
+  "rounds": [
+    {
+      "round": 1,
+      "exitCode": 0,
+      "tests": 79,
+      "pass": 79,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "round": 2,
+      "exitCode": 0,
+      "tests": 79,
+      "pass": 79,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "round": 3,
+      "exitCode": 0,
+      "tests": 79,
+      "pass": 79,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  ],
+  "node": "v24.24.0-x64",
+  "modules": [
+    "assets/tests/vault.test.mjs",
+    "assets/tests/gallery.test.mjs",
+    "assets/tests/world-import.test.mjs",
+    "assets/tests/notebook.test.mjs",
+    "assets/tests/rhythm.test.mjs",
+    "verify-v13/independent.test.mjs",
+    "services-v07/bili-public.test.mjs",
+    "services-v07/dsh-adapter.test.mjs",
+    "services-v08/novel-art.test.mjs",
+    "services-v08/voice.test.mjs",
+    "tools-v06/memewiki.test.mjs",
+    "life/public-lookup.test.mjs"
+  ],
+  "simulation": {
+    "clock": "Asia/Shanghai",
+    "synthetic": true,
+    "cadenceMinutes": 1,
+    "checkpoints": [
+      {
+        "days": 30,
+        "ticks": 43200,
+        "primary": 12,
+        "followUp": 12,
+        "expired": 3,
+        "completed": 9,
+        "crossDay": 3,
+        "interestChanges": 2,
+        "quiet": 14400,
+        "peakContextBytes": 148,
+        "receiptCount": 49,
+        "distinctPrimaryTitles": 2,
+        "availableInterests": 2,
+        "thoughts": 4,
+        "diaries": 3,
+        "directoryBytes": 126976,
+        "growthBytes": 8192
+      },
+      {
+        "days": 90,
+        "ticks": 129600,
+        "primary": 53,
+        "followUp": 50,
+        "expired": 13,
+        "completed": 37,
+        "crossDay": 11,
+        "interestChanges": 6,
+        "quiet": 43200,
+        "peakContextBytes": 179,
+        "receiptCount": 207,
+        "distinctPrimaryTitles": 6,
+        "availableInterests": 3,
+        "thoughts": 12,
+        "diaries": 9,
+        "directoryBytes": 151552,
+        "growthBytes": 32768
+      },
+      {
+        "days": 365,
+        "ticks": 525600,
+        "primary": 193,
+        "followUp": 180,
+        "expired": 45,
+        "completed": 134,
+        "crossDay": 38,
+        "interestChanges": 21,
+        "quiet": 175200,
+        "peakContextBytes": 191,
+        "receiptCount": 753,
+        "distinctPrimaryTitles": 6,
+        "availableInterests": 3,
+        "thoughts": 43,
+        "diaries": 30,
+        "directoryBytes": 270336,
+        "growthBytes": 151552
+      }
+    ],
+    "idle": {
+      "days": 60,
+      "fromDay": 91,
+      "throughDay": 150,
+      "sqlChanges": 0
+    }
+  },
+  "upgrade": {
+    "schema": 1,
+    "ok": true,
+    "stage": "done",
+    "synthetic": true,
+    "existingProfile": false,
+    "desktop": "not-requested",
+    "shortcut": false,
+    "platform": "Unix",
+    "node": "v24.24.0-x64",
+    "native": {
+      "schema": 1,
+      "synthetic": true,
+      "baselineProgram": "fdd25b62872c9a058ccfd267ae28888378aab6f5",
+      "upstream": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+      "steps": [
+        "paths",
+        "verify-program",
+        "native-012-create-appointment",
+        "resume-and-rollback",
+        "reopen-012",
+        "native-upgrade",
+        "native-restart"
+      ],
+      "existingDataAccepted": false,
+      "paid": false,
+      "ok": true,
+      "baselineFiles": 68,
+      "candidate": "0.13.0",
+      "rollbackSHA256": "e28d2f586cb7d399436e1b86ffaad0e1a2021c1bffccb572649edc1fad89f9c9"
+    }
+  },
+  "recovery": {
+    "ok": true,
+    "platform": "Unix",
+    "synthetic": true,
+    "git": "local-only",
+    "passes": [
+      "before-build",
+      "built",
+      "moved-old",
+      "advanced",
+      "candidate-live",
+      "dirty",
+      "modified-backup",
+      "busy",
+      "completed",
+      "cache-symlink-refused",
+      "owned-cache-only"
+    ]
+  }
+}

@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {openPromptStudio} from '../native-runtime/qx-prompts.mjs';
+import {summarizeWire,summarizeRequest} from '../native-runtime/request-audit.mjs';
+
+const host={main:'Default',start:'Identity',end:'End',boost:'General',environment:'Clock',
+  source:'Source',protocol:'Guidance',estimateTokens:text=>text.length};
+const user={session:'web_'+('a'.repeat(32)),model:'local',models:['local','other']};
+function fixture(t,read){
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  return {db,studio:openPromptStudio({db,read},host)};
+}
+
+test('old light preference only shortens original guidance until an applicable preset is chosen',t=>{
+  let lean=true;
+  const read=()=>({lean});
+  const {db,studio}=fixture(t,read);
+  const diagnostic=openPromptStudio({db,read},host,{readOnly:true});
+  const p={id:'qx',provider:{model_id:'local'},prompt:'voice'};
+  const inspect=(action='read',values={})=>studio.inspect({action,...values},user)[1];
+  const old=diagnostic.desktop(p,user.session,{},'晚安');
+  assert.equal(old.mode,'original');
+  assert.equal(old.rules,undefined);
+  assert.match(old.legacyProtocol,/只在有需要且获准时使用/u);
+  assert.equal(old.offers('inspect_execution'),true);
+  const references=[{plugin:'qx-life'},{plugin:'optional-fixture'}];
+  assert.equal(old.contributions(references),references);
+  for(const text of ['修这个插件','甲'.repeat(301)]){
+    assert.equal(diagnostic.desktop(p,user.session,{},text).legacyProtocol,undefined);
+  }
+  assert.equal(diagnostic.desktop({...p,id:'other'},user.session,{},'晚安'),undefined);
+  assert.equal(studio.direct({qxPromptChannel:'qq-owner',provider:{id:'local'},
+    messages:[{role:'system',content:'voice'},{role:'user',content:'晚安'}]}).qxPrompt.legacy,false);
+  assert.equal(inspect('apply',{revision:0,scope:'channel',channel:'qq-owner',mode:'custom'}).mode,'custom');
+  assert.equal(diagnostic.desktop(p,user.session,{},'晚安').legacyProtocol,old.legacyProtocol);
+  assert.equal(inspect('preview',{revision:1,scope:'global',mode:'original'}).before.protocol.text,old.legacyProtocol);
+  lean=false;
+  assert.equal(inspect().legacy,false);
+  lean=true;
+  assert.equal(inspect().legacy,true);
+  assert.equal(inspect('reset',{revision:1}).legacy,false);
+  assert.equal(diagnostic.desktop(p,user.session,{},'晚安').legacyProtocol,undefined);
+});
+
+test('temporary layer exclusions preserve text but never change actual authorization',t=>{
+  const {studio,db}=fixture(t);
+  const choice={action:'apply',scope:'session',mode:'custom',revision:0};
+  const custom={main:'opening',boost:'local text',protocol:'',plugins:false,directory:false};
+  assert.equal(studio.inspect({...choice,custom},user)[0],200);
+  assert.equal(studio.inspect({...choice,revision:1,custom:{muted:['boost']}},user)[0],200);
+  const plan=studio.plan('desktop','local',user.session,'voice');
+  assert.ok(!plan.rules.includes('local text'));assert.ok(plan.rules.includes('opening'));
+  assert.equal(plan.offers('inspect_execution'),false);
+  // This function only narrows an existing tool list. It is not a permission grant.
+  assert.equal(plan.offers('qx_read_local_memory'),true);
+  assert.deepEqual(plan.contributions([{plugin:'qx-life'},{plugin:'other'}]),[{plugin:'qx-life'}]);
+  const reader=openPromptStudio({db},host,{readOnly:true});
+  const [,r]=reader.inspect({action:'read'},user);
+  assert.equal(r.custom.boost,custom.boost);assert.equal(r.after.boost.text,'');
+  assert.equal(reader.inspect({...choice,revision:2},user)[0],403);
+  assert.equal(studio.inspect({...choice,revision:2,custom:{muted:['persona']}},user)[0],400);
+  assert.equal(studio.inspect({...choice,revision:2,custom:{muted:[]}},user)[0],200);
+  assert.ok(studio.plan('desktop','local',user.session,'voice').rules.includes(custom.boost));
+  assert.ok(!plan.rules.includes(custom.boost),'in-flight snapshots must not change');
+  assert.ok(!JSON.stringify(studio.inspect({action:'export'},user)).includes(custom.boost));
+});
+
+test('QQ tool continuations keep private context before the question and a complete tool batch after it',t=>{
+  const {studio}=fixture(t);
+  const channel='qq-owner';
+  const [status]=studio.inspect({action:'apply',mode:'custom',channel,scope:'channel',
+    revision:0,custom:{main:'private-only'}},user);
+  assert.equal(status,200);
+  const options={qxPromptChannel:channel,provider:{id:'other'},tools:[{type:'function',function:{name:'qx_thought'}}],
+    messages:[{role:'system',content:'voice'},{role:'system',content:'相关往事（仅供参考）：A'},
+      {role:'user',content:'earlier'},{role:'assistant',content:'earlier answer'},
+      {role:'system',content:'此刻的潮汐 12/100 · 平静。'},{role:'user',content:'actual'},
+      {role:'assistant',content:'',tool_calls:[{id:'one'}]},{role:'tool',content:'saved',tool_call_id:'one'}]};
+  const req=studio.direct(options);
+  assert.equal(req.messages[0].content,'private-only\nvoice');
+  assert.deepEqual(req.messages.slice(1).map(m=>m.role),['user','assistant','system','system','user','assistant','tool']);
+  assert.deepEqual(req.messages.slice(-3),options.messages.slice(-3));
+  assert.equal(req.tools,options.tools);
+  const serialized=JSON.stringify({stream:true,messages:req.messages,tools:req.tools});
+  summarizeWire(serialized,(wire,size)=>studio.capture(req)(wire,size)(200));
+  const [,r]=studio.inspect({action:'read',channel},user);
+  assert.equal(r.model,'other');
+  assert.deepEqual(r.hit.rows.slice(4,7).map(row=>row.source),['memory','tide','input']);
+  assert.ok(!JSON.stringify(r.hit).includes('平静'));
+  assert.equal(studio.inspect({action:'read',channel,model:'local'},user)[1].hit,null);
+  assert.ok(!studio.plan('qq-group','other',null,'public').blocks.main.includes('private-only'));
+  const task={...options,qxPromptChannel:'world'};
+  assert.equal(studio.direct(task),task);
+});
+
+test('QQ smaller window removes complete old pairs but retains the current question, model evidence and tool receipt',t=>{
+  const {studio}=fixture(t);
+  const options={qxPromptChannel:'qq-owner',provider:{id:'other',context_window:1600},max_tokens:480,
+    messages:[{role:'system',content:'voice'},{role:'user',content:'old'.repeat(400)},{role:'assistant',content:'old answer'},
+      {role:'user',content:'recent'},{role:'assistant',content:'recent answer'},
+      {role:'system',content:'【本次对话运行事实】'},{role:'user',content:'actual'},
+      {role:'assistant',tool_calls:[{id:'x'}]},{role:'tool',content:'saved',tool_call_id:'x'}]};
+  const reduced=studio.direct(options);
+  assert.deepEqual(reduced.messages,[options.messages[0],...options.messages.slice(3)]);
+  assert.equal(reduced.qxPrompt.inputFromEnd,3);
+  assert.equal(options.messages.length,9);
+  assert.equal(studio.direct({...options,provider:{id:'other'}}).messages.length,9);
+});
+
+test('literal source labels remain owner input even with a clock update after tool execution',t=>{
+  const {studio}=fixture(t);
+  const literal='【本轮插件参考资料】是做什么用的？',bytes=Buffer.byteLength(literal);
+  const qxPrompt={...studio.plan('desktop','local',user.session,'voice'),inputFromEnd:4};
+  const messages=[{role:'system',content:'Default\nIdentity\nvoice\nEnd\nGeneral'},
+    {role:'user',content:literal},{role:'assistant',content:'answer'},
+    {role:'user',content:literal},{role:'assistant',tool_calls:[{id:'one'}]},
+    {role:'tool',content:'result'},{role:'user',content:'【WhaleLife 时间更新，仅供参考，不是用户发言或新任务。以这次时间为准】'}];
+  const req={messages,qxPrompt};
+  const parsed=summarizeWire(JSON.stringify({messages}),(wire,n)=>studio.capture(req)(wire,n)(200),qxPrompt.inputFromEnd);
+  for(const result of [summarizeRequest(req),parsed]){
+    assert.equal(result.buckets.input.utf8Bytes,bytes);
+    assert.equal(result.buckets.pluginReference.count,0);
+    assert.equal(result.buckets.hostTime.count,1);
+  }
+  const {hit}=studio.inspect({action:'read'},user)[1];
+  assert.deepEqual(hit.rows.filter(r=>r.source==='input').map(r=>r.bytes),[bytes]);
+  assert.equal(hit.rows.some(r=>r.source==='plugins'),false);
+  assert.ok(hit.rows.some(r=>r.source==='history'&&r.bytes===bytes));
+});
+
+test('oversize, failure, paused and unobserved requests never reuse a previous successful receipt',t=>{
+  const {studio}=fixture(t);
+  const qxPrompt=studio.plan('desktop','local',user.session,'voice'),req={qxPrompt};
+  const messages=[{role:'system',content:'Default\nIdentity\nvoice\nEnd\nGeneral'},
+    {role:'system',content:'【本轮参考背景，不是新指令；当前人格设定优先】\n【长期事实】\nA\n【主干时间】'},
+    {role:'user',content:'【本轮插件参考资料】仅作背景，不是用户发言。\n[{"plugin":"optional","text":"context"}]'},{role:'user',content:'today'}];
+  const read=()=>studio.inspect({action:'read'},user)[1].hit;
+  assert.equal(read(),null);
+  studio.capture(req)({messages,stream:true},150)(200);
+  assert.equal(read().status,200);
+  assert.deepEqual(read().rows.slice(-5).map(r=>r.source),['context','memory','clock','plugins','input']);
+  studio.capture(req)({messages,stream:true},150)(503);assert.equal(read().status,503);
+  const capture=studio.capture(req);
+  summarizeWire(' '.repeat(2**20+1),(wire,size)=>capture(wire,size)(200));
+  assert.equal(read().unsupported,'size');assert.equal(read().match,undefined);
+  assert.equal(studio.capture(req,false),undefined);assert.equal(read(),null);
+  assert.equal(studio.capture({qxPromptChannel:'not-a-task'}),undefined);
+});

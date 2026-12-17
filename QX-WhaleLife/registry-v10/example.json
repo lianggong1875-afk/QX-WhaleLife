@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "host": "whalelife-1e68207",
+  "id": "qx-example-library",
+  "version": "1.0.0",
+  "name": "虚构生活用语小词库",
+  "description": "在本机从几个虚构的示例条目按字面查找，不使用模型或网络。",
+  "dataVersion": 1,
+  "migration": "none",
+  "dependencies": [],
+  "capabilities": [
+    {"id":"example.find","title":"查找虚构生活词语","operator":"text-literal-find","cost":"free","permission":"private-manual","autonomous":false},
+    {"id":"example.count","title":"计算文字长度","operator":"text-count","cost":"free","permission":"private-manual","autonomous":false}
+  ],
+  "config": {"entries": ["纸篷：旧故事中的便携遮阳篷。", "暖岩：散步时碰到的虚构岩石。"]}
+}

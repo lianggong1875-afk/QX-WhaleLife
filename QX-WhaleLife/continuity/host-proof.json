@@ -1,0 +1,502 @@
+{
+  "stock": {
+    "identicalRuns": 3,
+    "observed": {
+      "schema": "qx.host-probe.v1",
+      "baseline": "stock",
+      "pin": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+      "synthetic": true,
+      "provider": "127.0.0.1 mock SSE",
+      "paidRequests": 0,
+      "layout": {
+        "stockMode": "full",
+        "autoDiary": false,
+        "officialNonLegacy": "stable",
+        "officialLegacy": "standard"
+      },
+      "plugin": {
+        "separateProcess": true,
+        "fields": [
+          "channel",
+          "personaId",
+          "sessionId",
+          "signal",
+          "text"
+        ],
+        "web": {
+          "bytes": 6116,
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "proof_probe",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": 1
+        },
+        "transientContributionInArchive": false,
+        "stopped": {
+          "bytes": 6892,
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": -1
+        },
+        "storedBackgroundAfterStop": true
+      },
+      "task": {
+        "taskAloneReadsWeb": true,
+        "isolatedReadsWeb": false,
+        "isolatedHasPersona": true,
+        "isolatedToolCount": 0
+      },
+      "scope": {
+        "defaultDistinctPeers": true,
+        "defaultGroupSeesWeb": false,
+        "groupSeesSharedFacts": true,
+        "pluginRunsEvenWithToolsOff": true,
+        "explicitWebBindingSharesHistory": true
+      },
+      "stable": {
+        "initial": {
+          "bytes": 5802,
+          "roles": [
+            "system",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 1,
+          "providersAt": -1
+        },
+        "after": {
+          "bytes": 6023,
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 3,
+          "providersAt": -1
+        },
+        "sameFirstSystem": true
+      },
+      "diary": {
+        "automaticRequests": 2,
+        "firstPerson": true,
+        "secondSummarizesFirst": false,
+        "rawPreserved": true,
+        "includedAfterDisable": true,
+        "firstArchiveRows": 10,
+        "secondArchiveRows": 10,
+        "after": {
+          "bytes": 9857,
+          "roles": [
+            "system",
+            "system",
+            "user",
+            "assistant",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 4,
+          "providersAt": -1
+        }
+      },
+      "mockRequests": 14,
+      "ok": true
+    }
+  },
+  "withGate": {
+    "identicalRuns": 3,
+    "observed": {
+      "schema": "qx.host-probe.v1",
+      "baseline": "stock",
+      "pin": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+      "synthetic": true,
+      "provider": "127.0.0.1 mock SSE",
+      "paidRequests": 0,
+      "layout": {
+        "stockMode": "full",
+        "autoDiary": false,
+        "officialNonLegacy": "stable",
+        "officialLegacy": "standard"
+      },
+      "plugin": {
+        "separateProcess": true,
+        "fields": [
+          "channel",
+          "personaId",
+          "sessionId",
+          "signal",
+          "text"
+        ],
+        "web": {
+          "bytes": 6116,
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "proof_probe",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": 1
+        },
+        "transientContributionInArchive": false,
+        "stopped": {
+          "bytes": 6892,
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": -1
+        },
+        "storedBackgroundAfterStop": true
+      },
+      "task": {
+        "taskAloneReadsWeb": true,
+        "isolatedReadsWeb": false,
+        "isolatedHasPersona": true,
+        "isolatedToolCount": 0
+      },
+      "scope": {
+        "defaultDistinctPeers": true,
+        "defaultGroupSeesWeb": false,
+        "groupSeesSharedFacts": true,
+        "pluginRunsEvenWithToolsOff": true,
+        "explicitWebBindingSharesHistory": true
+      },
+      "gate": {
+        "optIn": true,
+        "beforeEnabledRetainsStock": true,
+        "privatePrimaryRounds": 2,
+        "thirdPartyContextVisible": true,
+        "storedPluginContextVisible": true,
+        "globalFactsVisible": true,
+        "toolsPreserved": true,
+        "blockedTwoTransientModes": true,
+        "protectedBoundWeb": true,
+        "ordinaryOtherChannelUnchanged": true,
+        "thirdPartyReadApiNotBlocked": true,
+        "control": {
+          "bytes": 6100,
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "proof_probe",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": 1
+        },
+        "shape": {
+          "bytes": 5861,
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "proof_probe",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": 1
+        },
+        "leanSystemReductionBytes": 239
+      },
+      "stable": {
+        "initial": {
+          "bytes": 5802,
+          "roles": [
+            "system",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 1,
+          "providersAt": -1
+        },
+        "after": {
+          "bytes": 6023,
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 3,
+          "providersAt": -1
+        },
+        "sameFirstSystem": true
+      },
+      "diary": {
+        "automaticRequests": 2,
+        "firstPerson": true,
+        "secondSummarizesFirst": false,
+        "rawPreserved": true,
+        "includedAfterDisable": true,
+        "firstArchiveRows": 10,
+        "secondArchiveRows": 10,
+        "after": {
+          "bytes": 9857,
+          "roles": [
+            "system",
+            "system",
+            "user",
+            "assistant",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 4,
+          "providersAt": -1
+        }
+      },
+      "mockRequests": 19,
+      "ok": true
+    }
+  },
+  "withRaces": {
+    "identicalRuns": 3,
+    "observed": {
+      "schema": "qx.host-probe.v1",
+      "baseline": "stock",
+      "pin": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+      "synthetic": true,
+      "provider": "127.0.0.1 mock SSE",
+      "paidRequests": 0,
+      "layout": {
+        "stockMode": "full",
+        "autoDiary": false,
+        "officialNonLegacy": "stable",
+        "officialLegacy": "standard"
+      },
+      "plugin": {
+        "separateProcess": true,
+        "fields": [
+          "channel",
+          "personaId",
+          "sessionId",
+          "signal",
+          "text"
+        ],
+        "web": {
+          "bytes": 6116,
+          "roles": [
+            "system",
+            "user",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "proof_probe",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": 1
+        },
+        "transientContributionInArchive": false,
+        "stopped": {
+          "bytes": 6892,
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 0,
+          "providersAt": -1
+        },
+        "storedBackgroundAfterStop": true
+      },
+      "task": {
+        "taskAloneReadsWeb": true,
+        "isolatedReadsWeb": false,
+        "isolatedHasPersona": true,
+        "isolatedToolCount": 0
+      },
+      "scope": {
+        "defaultDistinctPeers": true,
+        "defaultGroupSeesWeb": false,
+        "groupSeesSharedFacts": true,
+        "pluginRunsEvenWithToolsOff": true,
+        "explicitWebBindingSharesHistory": true
+      },
+      "races": {
+        "rejectedBeforeWire": [
+          "late-revoke",
+          "late-policy-change",
+          "late-recall-pause"
+        ],
+        "resumed": true,
+        "rawPreserved": true,
+        "controlRecalled": true,
+        "priorPersonaSuppressed": true,
+        "contiguousHistoryOnly": true,
+        "disabledStopsBridge": true,
+        "restartResumesBridge": true
+      },
+      "stable": {
+        "initial": {
+          "bytes": 5802,
+          "roles": [
+            "system",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 1,
+          "providersAt": -1
+        },
+        "after": {
+          "bytes": 6023,
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 3,
+          "providersAt": -1
+        },
+        "sameFirstSystem": true
+      },
+      "diary": {
+        "automaticRequests": 2,
+        "firstPerson": true,
+        "secondSummarizesFirst": false,
+        "rawPreserved": true,
+        "includedAfterDisable": true,
+        "firstArchiveRows": 10,
+        "secondArchiveRows": 10,
+        "after": {
+          "bytes": 9857,
+          "roles": [
+            "system",
+            "system",
+            "user",
+            "assistant",
+            "system",
+            "user"
+          ],
+          "tools": [
+            "edit_facts",
+            "inspect_execution",
+            "recall_memory",
+            "remember_fact"
+          ],
+          "clockAt": 4,
+          "providersAt": -1
+        }
+      },
+      "mockRequests": 33,
+      "ok": true
+    }
+  }
+}

@@ -1,0 +1,25 @@
+# 数据归属（按现有源码）
+
+位置默认是数据根目录（`native-life/index.ts` 用 `dataRoot` 指向部署布局的父级数据区；日用安装目录不是试验场）。表名来自 `native-life/index.ts`、`continuity/native-bridge.mjs` 与 Codex 文档；更细的字段以各自 store 为准。
+
+| 数据 | 物理归属（已核实） | 写入/更新 | 读取 | 撤回/清理 | 可重建？ |
+| --- | --- | --- | --- | --- | --- |
+| 人格设定 | 宿主数据根 `memory/personas/*.md`（`start.mjs` 校验路径在 personas 内且非链接） | 主人/人格编辑入口 | 宿主每轮 | 主人；不是插件缓存 | 否 |
+| 长期事实、关系、偏好、约定 | `qx-memory.sqlite`（统一账本；经 `ctx.memory`、仲裁） | 宿主记忆工具+`continuity/arbiter.mjs` 裁定版本 | `native-bridge`/`auto-recall`/`private-native` | `arbiter` 版本更新、撤回/失效；旧版本留历史 | 否 |
+| 记忆原始来源 | `qx-memory.sqlite` 及宿主会话存储（原始聊天由宿主拥有） | 宿主落盘/迁移导入 | `ctx.memory.readSession`、摘要/核验 | 宿主会话删除/原生撤回 | 否 |
+| 候选、海马体整理、日记、审核 | `qx-hip_runs`、`qx_private_diary`、`qx_cache_metrics` 等（见 `ARCHITECTURE.md`）；日记 by `life/private-cycle.mjs` | 整理/日记/审核后台 | 会话与上下文页、`normal.starReview` 等 | 按各自保留/撤回规则 | 否 |
+| 旧信/迁移信件 | 迁移资产导入，经 `assets`/`migration/workspace-notes.mjs` 读取；工具由 `native-life/assets-native.ts` 暴露 | 迁移导入；读信路径只读 | 信件专用业务路径 | 迁移/资产模块或主人确认后的处理；不因插件停用删除 | 否 |
+| 图片、画作、相册 | `assets/vault.mjs` 的资产库及其 SQLite/元数据；`services-v08/novel-*` 负责出图协议 | 导入/上传/绘画结果 | 画廊/资产接口、生活摘要 | 画廊删除/资产库规则 | 原图否；缩略缓存可重建 |
+| 念头池、小屋、菜圃、世界、日程 | `qx-world-v06.sqlite`（`createLifeEngine`、`thought-native.ts` 等） | 生活引擎、念头/日程动作 | 生活界面、主动联系 | 对应世界模块；关闭引擎不删库 | 否 |
+| 工具结果/活动 | 宿主工具活动与会话历史；`qx-tool-activity.mjs` 只做展示/挂接 | 宿主 | 会话/本轮详情 | 宿主会话规则 | 否（属于历史） |
+| 向量/重排缓存 | `memory/cloud.mjs` 在既有记忆库上的索引/缓存；SiliconFlow/Qwen/Reranker 是外部服务 | 同步任务 | 语义检索 | 可按索引重建；撤回事实不得依赖旧向量复活 | 是（索引）；事实源否 |
+| 本机收藏夹样例 | `qx-capability-bookmarks.json`（仅 `QX_ENABLE_BOOKMARKS_SAMPLE=1`，小 JSON 文件，不是新数据库） | `capabilities/bookmarks` 工具 | 同左 | `bookmark_remove` 或主人确认后删文件；停用不删 | 否（主人自存内容） |
+| 模型配置/密钥 | 宿主配置与既有设置（不在 QX 诊断文本/Git） | 主人在设置处配置 | 适配器按需 | 主人；诊断只留公开模型名/哈希 | 否 |
+| 请求/回合统计 | `qx_cache_metrics`，按保留期清理（`cache-dashboard.mjs`） | `request-audit` → `dashboard.record` | contextView/统计页 | 容量/30 天窗口由模块管理 | 是（统计），不是聊天正文 |
+| 运行日志/审计事件 | 现有进程输出与宿主日志；审计事件无独立聊天正文库 | 运行时 | 排障 | 按宿主日志策略 | 否 |
+
+## 跨会话共享规则
+
+- 私聊/群聊、不同群、不同 persona 默认隔离；memory/工具/上下文在负责的边界按 `kind`、`sessionId`、渠道与 `owner` 校验。`native-bridge` 在 `decorateSession` 再核对撤回/过期，因为异步期间状态可能改变。
+- 主人范围的统计/收藏夹只服务 `channel=web, personaId=qx, account=local`；不能注入群聊或工程会话。
+- 日记、信件是独立材料类型，不等于当前长期事实；只有统一仲裁认可的当前事实才能当"现在成立"回答。

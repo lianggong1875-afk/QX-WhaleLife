@@ -1,0 +1,20 @@
+{
+  "commit": "f1185b97c49a92789333bc72e0977942b2d551c4",
+  "files": {
+    "qq-native.ts": "eb100811a6a9cf82844394d4d469470a6d2bf9fc57e3425104036206c203c8fc",
+    "qq-tide.mjs": "1e44cd163117794227de47aa3a1b3e21251de70ab92712bf3e77bec518c29903",
+    "qq-tide-engine.mjs": "17072e3d62ff9fafaae7022b8e6ac9134b4290c7df080e734a274f4077e3e50c",
+    "qq.html": "91036ddc3b60e89e8942dcbc55b7e22e7f4ac955079c5ed2c74bd62032ff4176",
+    "qq.css": "d39b1eda61f68df034b5d8a8e5396006d0d0d00c32e7ea03d3ed0c18b3d593a4",
+    "qq.js": "e21cbafe0caf3b2290dd855d1f26af9769af384c47e223ab6aa04f099367a624"
+  },
+  "localEol": {
+    "qq-tide.mjs": "2c8357ae9a379b728641970caacfe27490ffc6cc101bf6b3ad37aa6d815ccc7e",
+    "qq.css": "3e6baa9748e87d08df06c59d17ef67fa69ef20ceeff06ce846f05659c7e850a9"
+  },
+  "loader": {
+    "plugin-deploy.mjs": "4e5fdefe93b8d3a11d907fedc63c942b3839b3cc81f7f4aa54de0c1b08373acf",
+    "program-integrity.mjs": "009941e6828a8d9493b299a0a84739b350262a45e6131bfa294a33cd1fa0ea65",
+    "qx-life-v01310-files.json": "5224135fb91155f2d0c14accb0c1a0b34682115857a050a084eae2016d5873c7"
+  }
+}

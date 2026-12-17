@@ -1,0 +1,121 @@
+{
+  "allPassed": true,
+  "results": {
+    "blind-ui": 0,
+    "cache-wire-real-host": 0,
+    "continuity-native-1": 0,
+    "continuity-native-2": 0,
+    "continuity-native-3": 0,
+    "continuity-ui-1": 0,
+    "continuity-ui-2": 0,
+    "continuity-ui-3": 0,
+    "guarded-control": 0,
+    "isolated-move-1": 0,
+    "isolated-move-2": 0,
+    "isolated-move-3": 0,
+    "node-1": 0,
+    "node-2": 0,
+    "node-3": 0,
+    "plugin-conformance-1": 0,
+    "plugin-conformance-2": 0,
+    "plugin-conformance-3": 0,
+    "private-regression-1": 0,
+    "private-regression-2": 0,
+    "private-regression-3": 0,
+    "study-dry": 0,
+    "upstream-control": 0
+  },
+  "hostPin": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+  "offline": true,
+  "productionUpdated": false,
+  "paidRequests": 0,
+  "regressions": [
+    {
+      "round": 1,
+      "tests": 280,
+      "pass": 280,
+      "fail": 0,
+      "skipped": 0,
+      "independentLateRace": {
+        "rejectedBeforeWire": [
+          "late-revoke",
+          "late-policy-change",
+          "late-recall-pause"
+        ],
+        "resumed": true,
+        "rawPreserved": true,
+        "controlRecalled": true,
+        "priorPersonaSuppressed": true,
+        "contiguousHistoryOnly": true,
+        "disabledStopsBridge": true,
+        "restartResumesBridge": true
+      },
+      "raceMockRequests": 33
+    },
+    {
+      "round": 2,
+      "tests": 280,
+      "pass": 280,
+      "fail": 0,
+      "skipped": 0,
+      "independentLateRace": {
+        "rejectedBeforeWire": [
+          "late-revoke",
+          "late-policy-change",
+          "late-recall-pause"
+        ],
+        "resumed": true,
+        "rawPreserved": true,
+        "controlRecalled": true,
+        "priorPersonaSuppressed": true,
+        "contiguousHistoryOnly": true,
+        "disabledStopsBridge": true,
+        "restartResumesBridge": true
+      },
+      "raceMockRequests": 33
+    },
+    {
+      "round": 3,
+      "tests": 280,
+      "pass": 280,
+      "fail": 0,
+      "skipped": 0,
+      "independentLateRace": {
+        "rejectedBeforeWire": [
+          "late-revoke",
+          "late-policy-change",
+          "late-recall-pause"
+        ],
+        "resumed": true,
+        "rawPreserved": true,
+        "controlRecalled": true,
+        "priorPersonaSuppressed": true,
+        "contiguousHistoryOnly": true,
+        "disabledStopsBridge": true,
+        "restartResumesBridge": true
+      },
+      "raceMockRequests": 33
+    }
+  ],
+  "archiveRuntimeRecheck": {
+    "ok": true,
+    "sameNativeTools": true,
+    "privateAuthenticated": true,
+    "compactProjectionCount": 2,
+    "stableCompositionControlled": true,
+    "rawOriginalsRetained": true,
+    "pluginStopTested": true,
+    "crossSessionOnCue": true,
+    "historyDisabledVerified": true,
+    "reversible": true,
+    "localOnly": true
+  },
+  "powershellSyntax": {
+    "files": 46,
+    "errors": 0,
+    "platform": "Unix",
+    "version": "7.4.19"
+  },
+  "actualWindowsTested": false,
+  "humanBlindGrades": null
+}

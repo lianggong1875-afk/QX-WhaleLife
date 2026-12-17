@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {migrateNovelLibrary,openNovelLibrary,libraryDirectory} from './novel-library.mjs';
+import {previewNovelArt} from './novel-protocol.mjs';
+
+test('old NovelAI files migrate once, preserve original complete terms and compose named characters separately',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'qx-novel-library-test-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const old=join(root,'legacy'),target=join(root,'native');
+  await mkdir(join(old,'codex'),{recursive:true});await mkdir(join(old,'templates'));await mkdir(target);
+  const put=(p,data)=>writeFile(join(old,p),JSON.stringify(data));
+  await writeFile(join(target,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1');
+  const giant='watercolor, '+('flower, '.repeat(900));
+  await put('library.json',{styles:[{id:'water',name:'水彩',tags:'fine watercolor',note:'preserve detail'}],
+    characters:[{id:'paper',name:'纸灯侠',tags:'small paper lantern, blue scarf'}],templates:[],activeStyleId:'water'});
+  await put('codex/index.json',{total:1,uniqueTags:1,groups:[{slug:'场景',name:'场景',count:1}]});
+  await put('codex/场景.json',{group:'场景',items:[{title:'长原文',tags:giant}]});
+  await put('codex/08-画师词典.json',{categories:[{name:'备用',entries:[{title:'词典条目',tags:'illustrator'}]}]});
+  await put('codex/index-r18.json',{groups:[{slug:'不存在的历史别名',name:'未挂载',count:1}]});
+  await put('codex/tags.json',{total:1,items:[{tag:'watercolor',count:1}]});
+  await put('config.json',{token:'NEVER_IMPORT'});
+  await put('codex/config.json',{token:'NEVER_IMPORT'});
+  await put('templates/config.json',{token:'NEVER_IMPORT'});
+  await put('templates/reference.json',{purpose:'本地查阅，不送模型'});
+  const before=await readFile(join(old,'library.json'));
+  const plan=await migrateNovelLibrary(old,target);
+  assert.equal(plan.applied,false);
+  await assert.rejects(readFile(join(target,libraryDirectory,'library.json')),{code:'ENOENT'});
+  assert.equal((await migrateNovelLibrary(old,target,{apply:true})).digest,plan.digest);
+  assert.equal((await migrateNovelLibrary(old,target,{apply:true})).reused,true);
+  assert.deepEqual(await readFile(join(target,libraryDirectory,'library.json')),before);
+  for(const p of ['config.json','codex/config.json','templates/config.json'])
+    await assert.rejects(readFile(join(target,libraryDirectory,p)),{code:'ENOENT'});
+  const library=openNovelLibrary(target),meta=await library.view({action:'catalog'});
+  assert.deepEqual([meta.counts.codex,meta.counts.supplemental], [1,1]);
+  assert.equal((await library.view({action:'catalogSearch',kind:'codex',group:'0',query:'watercolor'})).total,1);
+  assert.equal((await library.view({action:'catalogItem',kind:'codex',group:'0',item:0})).text,giant);
+  const draft=await library.compose({model:'nai-diffusion-5-full',seed:137,prompt:'quiet river, @纸灯侠, @纸灯侠'});
+  const {input,serialized}=previewNovelArt(draft);
+  assert.equal(input,'fine watercolor, quiet river');
+  const wire=JSON.parse(serialized).parameters;
+  const [positive]=wire.v4_prompt.caption.char_captions,[negative]=wire.v4_negative_prompt.caption.char_captions;
+  assert.equal(positive.char_caption,'small paper lantern, blue scarf');
+  assert.deepEqual(negative.centers,positive.centers);
+  assert.equal(wire.characterPrompts.length,1);
+  await put('library.json',{styles:[],characters:[],templates:[]});
+  await assert.rejects(migrateNovelLibrary(old,target,{apply:true}),/没有覆盖/);
+});

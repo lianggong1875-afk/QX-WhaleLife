@@ -1,0 +1,11 @@
+#Requires -Version 7.4
+[CmdletBinding()]
+param(
+  [string]$Root='D:\0QX-WhaleLife-Trial',
+  [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Commit,
+  [switch]$Apply,
+  [switch]$NoShortcut
+)
+$ErrorActionPreference='Stop'
+& (Join-Path (Split-Path $PSScriptRoot -Parent) 'install-v05/Install-QX.ps1') -Root $Root -Commit $Commit -ExpectedVersion '0.8.0' -Apply:$Apply -NoShortcut:$NoShortcut
+exit $LASTEXITCODE

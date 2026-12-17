@@ -1,0 +1,154 @@
+import {createHash} from 'node:crypto';
+import {TextDecoder} from 'node:util';
+
+// Only these reviewed files ship in the managed plugin. Bare names live
+// in native-life; all other paths are relative to the project directory.
+export const managedProgramFiles=Object.freeze([
+  'chat-appointments.mjs',
+  'self-cognition.mjs',
+  'inheritance-format.mjs',
+  'continuity-native.ts',
+  'continuity-ui.js',
+  'continuity-tools-ui.js',
+  'continuity/hippocampus.mjs',
+  'continuity/cache-dashboard.mjs',
+  'continuity/cache.mjs',
+  'continuity/dialogue-model.mjs',
+  'continuity/turn-scope.mjs',
+  'continuity/quote.mjs',
+  'continuity/world-home.mjs',
+  'continuity/settings.mjs',
+  'continuity/lean.mjs',
+  'continuity/arbiter.mjs',
+  'continuity/semantic-memory.mjs',
+  'continuity/inheritance.mjs',
+  'continuity/extract.mjs',
+  'continuity/samples.mjs',
+  'continuity/handoff.mjs',
+  'diagnostics/memory-evidence.mjs',
+  'index.ts',
+  'assets-native.ts',
+  'starmap-native.ts',
+  'starmap/starmap.html',
+  'starmap/starmap.js',
+  'starmap/starmap.css',
+  'starmap/LICENSE.txt',
+  'assets.html',
+  'assets.js',
+  'assets.css',
+  'cottage-persona.png',
+  'cottage-walk.png',
+  'cottage-poses.png',
+  'gallery-ui.js',
+  'portrait-ui.js',
+  'wallpaper-ui.js',
+  'assets/wallpaper.mjs',
+  'assets/vault.mjs',
+  'assets/asset-format.mjs',
+  'assets/sqlite-snapshot.mjs',
+  'assets/notebook.mjs',
+  'assets/rhythm.mjs',
+  'assets/private-store.mjs',
+  'assets/gallery.mjs',
+  'assets/portrait.mjs',
+  'assets/gallery-meta.mjs',
+  'assets/gallery-media.mjs',
+  'assets/gallery.css',
+  'assets/world-import.mjs',
+  'assets/world-schema.mjs',
+  'capabilities/catalog.mjs',
+  'capabilities/bookmarks/index.mjs',
+  'capabilities/bookmarks/store.mjs',
+
+  'private-native.ts',
+  'migration/index.mjs',
+  'migration/format.mjs',
+  'migration/recall.mjs',
+  'migration/workspace-notes.mjs',
+  'migration/whalelife-import.mjs',
+  'life/private-cycle.mjs',
+  'life/public-lookup.mjs',
+  'memory/cloud.mjs',
+  'move-native-v10.ts',
+  'move-v10/reference.mjs',
+  'move-v10/trial-gate.mjs',
+  'move-v10/ledger.mjs',
+  'move-v10/format.mjs',
+  'onebot.mjs','qq-native.ts','qq-tide.mjs','qq-discovery.mjs','qq.html','qq.css','qq.js',
+  'registry-ui.js',
+  'registry-v10.ts',
+  'registry-v10/sdk.mjs',
+  'registry-v10/store.mjs',
+  'registry-v10/package.mjs',
+  'home-v10/mount.mjs',
+  'home-v10/ledger.mjs',
+  'home-v10/native-api.mjs',
+  'home-v10/home.html',
+  'home-v10/home.js',
+  'home-v10/home.css',
+  'life.css',
+  'life.html',
+  'life.js',
+  'private-ui.js',
+  'novel-ui.js',
+  'memory-v05/select.mjs',
+  'memory-v05/store.mjs',
+  'memory-v06/lifecycle.mjs',
+  'memory-v06/store.mjs',
+  'memory-v07/hybrid.mjs',
+  'memory-v07/index.mjs',
+  'memory-v07/providers.mjs',
+  'memory-v08/auto-recall.mjs',
+  'native-v07.ts',
+  'novel-native-v08.ts',
+  'planner-v07/UPSTREAM-MIT.txt',
+  'planner-v07/alarm-timer.mjs',
+  'planner-v07/index.mjs',
+  'planner-v07/scheduler.mjs',
+  'plugin.yaml',
+  'room-v07/room.bundle.js',
+  'room-v07/room.css',
+  'room-v07/room.html',
+  'semantic-native-v07.ts',
+  'services-v07/bili.mjs',
+  'services-v07/runner-http.mjs',
+  'services-v07/task-exchange.mjs',
+  'services-v08/novel-protocol.mjs',
+  'services-v08/novel-library.mjs',
+  'tools-v06/index.mjs',
+  'world-v06.mjs',
+  'thoughts.mjs','thought-native.ts','thought-ui.js','initiative.mjs','LICENSE-drop-by.txt',
+  'world.mjs',
+]);
+const EOL_REVIEWED_PATHS=new Set(['qq-tide-engine.mjs',...managedProgramFiles.filter(path=>!path.endsWith('.png'))]);
+const decode=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+
+export function fingerprintProgramFile(path,bytes){
+  return EOL_REVIEWED_PATHS.has(path)?fingerprintReviewedText(bytes):{raw:sha(bytes)};
+}
+export function fingerprintReviewedText(bytes){
+  const raw=sha(bytes);
+  let text;
+  try{text=decode.decode(bytes);}catch{return {raw};}
+  if(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u.test(text))return {raw};
+  if(!text.includes('\r'))return {raw,lf:raw};
+  // Git autocrlf converts a uniformly LF file to uniformly CRLF.
+  // Preserve BOM, UTF-8 bytes, final-newline presence and all other content.
+  const normalized=text.replace(/\r\n/gu,'\n');
+  if(normalized.includes('\r')||/((?:^|[^\r])\n)/u.test(text))return {raw};
+  return {raw,lf:sha(Buffer.from(normalized,'utf8'))};
+}
+export function sameProgramTree(actual,expected){
+  if(!actual||!expected)return false;
+  const keys=Object.keys(expected);
+  if(Object.keys(actual).length!==keys.length)return false;
+  return keys.every(key=>{
+    if(!Object.hasOwn(actual,key))return false;
+    const a=actual[key],b=expected[key];
+    if(!a||!b)return false;
+    if(a.raw===(typeof b==='string'?b:b.raw))return true;
+    if(!EOL_REVIEWED_PATHS.has(key)||!a.lf)return false;
+    return a.lf===(typeof b==='string'?b:b.lf);
+  });
+}

@@ -1,0 +1,70 @@
+import {join} from 'node:path';
+import {openBookmarks} from './store.mjs';
+import {registerTransientTool} from '../catalog.mjs';
+
+const OWNER_SCOPE = 'native-desktop-owner';
+// Only the local desktop private chat owns this store. A route bound to QQ
+// carries its own channel/origin (and often a sender), so it never qualifies.
+const isOwnerChat = session => session?.channel === 'web' && session?.personaId === 'qx' &&
+  session?.account === 'local' && (!session.origin || session.origin.channel === 'web') && !session.sender;
+
+const TOOL_NAMES = ['bookmark_save', 'bookmark_list', 'bookmark_remove'];
+
+export const bookmarksCapability = {
+  id: 'bookmarks', name: '本地收藏夹',
+  description: '保存、查询和移除主人私聊里的本地书签；数据保存在独立的本机 JSON 文件中。',
+  config: {enabled: true, storage: 'qx-capability-bookmarks.json'},
+  tools: TOOL_NAMES,
+  mount(ctx, {dataRoot}) {
+    const store = openBookmarks(join(dataRoot, 'qx-capability-bookmarks.json'));
+    const disposers = [];
+    const register = tool => { disposers.push(registerTransientTool(ctx, tool)); };
+    const deny = {ok: false, error: '收藏夹只在主人的桌面私聊里可用。'};
+    try {
+      register({
+        name: 'bookmark_save', danger: 'safe', description: '把一条书签保存在本机收藏夹。',
+        schema: {type: 'object', additionalProperties: false, required: ['title'], properties: {
+          title: {type: 'string'}, url: {type: 'string'}, note: {type: 'string'}}},
+        run(args, session) {
+          if (!isOwnerChat(session)) return deny;
+          return {ok: true, item: store.add(OWNER_SCOPE, args ?? {})};
+        }
+      });
+      register({
+        name: 'bookmark_list', danger: 'safe', description: '列出或按关键词查询本机收藏夹。',
+        schema: {type: 'object', additionalProperties: false, properties: {
+          query: {type: 'string'}, limit: {type: 'integer'}}},
+        run(args, session) {
+          if (!isOwnerChat(session)) return deny;
+          return {ok: true, items: store.list(OWNER_SCOPE, args ?? {})};
+        }
+      });
+      register({
+        name: 'bookmark_remove', danger: 'safe', description: '按 id 移除本机收藏夹中的一条书签。',
+        schema: {type: 'object', additionalProperties: false, required: ['id'], properties: {id: {type: 'string'}}},
+        run(args, session) {
+          if (!isOwnerChat(session)) return deny;
+          if (!args?.id) throw Error('缺少书签 id');
+          return store.remove(OWNER_SCOPE, args.id)
+            ? {ok: true, id: args.id}
+            : {ok: false, error: '没有找到这条书签'};
+        }
+      });
+    } catch (error) {
+      for (const remove of disposers.reverse()) remove?.();
+      store.close();
+      throw error;
+    }
+    let closed = false;
+    return {
+      tools: TOOL_NAMES,
+      diagnostics: () => ({storage: 'qx-capability-bookmarks.json', count: store.size(OWNER_SCOPE)}),
+      dispose() {
+        if (closed) return;
+        closed = true;
+        for (const remove of disposers.reverse()) remove?.();
+        store.close();
+      }
+    };
+  }
+};

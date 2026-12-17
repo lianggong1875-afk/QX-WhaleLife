@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千星的家</title><link rel="stylesheet" href="assets.css"><link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<main>
+<header class="mast">
+  <h1>
+    <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><path d="M4 20Q4 4 20 4Q36 4 36 20Q36 36 20 36Q4 36 4 20" fill="var(--brand)"/><path d="m20 8 2.2 8.2L30 19l-7.8 2.2L20 30l-2.7-8.8L10 19l7.3-2.8Z" fill="#ffdd93"/><path d="M7 25q7 9 19 2q4-2 6-6" fill="none" stroke="var(--card)" stroke-width="1.7" stroke-linecap="round"/></svg>
+    千星的家
+  </h1>
+  <nav aria-label="生活空间">
+    <button type="button" data-tab="today" disabled aria-current="page">首页</button>
+    <button type="button" data-tab="room" disabled>小屋与菜圃</button>
+    <button type="button" data-tab="gallery" disabled>作品与相册</button>
+    <button type="button" data-tab="notebook" disabled>私人记录</button>
+    <button type="button" data-tab="move" disabled>资料管理</button>
+  </nav>
+  <a href="/#chat" target="_top">回到对话 ↗</a>
+</header>
+<p role="status" aria-live="polite" id="status"></p>
+<section data-panel="today" aria-labelledby="today-title">
+<div class="cards home-cards">
+  <article class="welcome">
+    <div class="section-line"><h2 id="today-title">今天的生活</h2><button id="refresh" type="button">刷新</button></div>
+    <h3 id="today-state">等待本机状态</h3><p id="today-crop"></p>
+    <button type="button" class="primary" data-tab="room" disabled>去小屋看看 →</button>
+  </article>
+  <article class="constellation"><span class="overline">回忆</span><h3 id="memory-state">正在核对记忆</h3><p id="memory-caption"></p>
+    <div class="actions"><a href="life.html#memory">找一条记忆</a><a href="starmap/starmap.html">打开记忆星图 ↗</a></div>
+  </article>
+  <article><span class="overline">收藏</span><h3 id="assets-inventory">正在查看作品</h3><p id="assets-caption"></p><button type="button" data-tab="gallery" disabled>作品与相册 →</button>
+    <details class="stack compact"><summary>打开作品回执</summary>
+      <form id="art-receipt" class="stack compact">
+        <label>作品回执 <input id="art-receipt-code" maxlength="133" autocomplete="off" spellcheck="false" placeholder="粘贴入库后给出的 art=…"></label>
+        <button type="submit">查看这件作品</button>
+      </form>
+    </details></article>
+  <article><span class="overline">手记</span><h3 id="today-thought">想做的事</h3><ul id="today-ideas"></ul>
+    <div class="actions"><a href="./life.html#ideas">打开想做的事 →</a><a href="#letters">私人信匣 →</a></div>
+  </article>
+</div>
+<section class="panel" aria-labelledby="rhythm-heading">
+<div class="section-line"><h3 id="rhythm-heading">接下来</h3><span id="rhythm-badge" class="badge">自主安排已关闭</span></div>
+<ul id="today-plans"></ul>
+<p id="rhythm-caption"></p>
+<form id="rhythm-plan" class="stack compact">
+<label>想安排的活动 <input id="rhythm-title" maxlength="100" required placeholder="如：为番茄画一页生长图"></label>
+<label>计划时间（北京时间） <input id="rhythm-when" type="datetime-local" required></label>
+<button>记下计划</button></form>
+<p id="rhythm-note-row" class="stack compact" hidden>
+<label>做到哪了？ <input id="rhythm-note" maxlength="200" placeholder="暂停或完成时，写下实际进展"></label>
+<label>暂停后提醒我（选填，北京时间）<input id="rhythm-next" type="datetime-local"></label></p>
+<div class="actions" aria-label="当前活动">
+<button data-rhythm="start" type="button" hidden>开始</button>
+<button data-rhythm="pause" type="button" hidden>暂停</button>
+<button data-rhythm="continue" type="button" hidden>继续</button>
+<button data-rhythm="finish" type="button" hidden>确认实际完成</button>
+<button data-rhythm="cancel" type="button" hidden>放下这项安排</button>
+<button data-rhythm="rest" type="button" hidden>休息六小时</button>
+<button data-rhythm="resume" type="button" hidden>结束休息</button></div>
+<p id="rhythm-latest" class="muted"></p>
+<div class="rhythm-tools" aria-label="生活管理">
+<button type="button" data-rhythm-view="receipts" aria-pressed="true" aria-controls="rhythm-view-receipts">近期记录</button>
+<button type="button" data-rhythm-view="settings" aria-pressed="false" aria-controls="rhythm-view-settings">日常设置</button>
+<button type="button" data-rhythm-view="interests" aria-pressed="false" aria-controls="rhythm-view-interests">兴趣</button>
+</div>
+<div id="rhythm-view-receipts" class="rhythm-view"><h4>近期记录</h4><ol id="rhythm-receipts"></ol></div>
+<div id="rhythm-view-settings" class="rhythm-view" hidden><h4>日常设置</h4>
+<form id="rhythm-settings" class="stack compact"><label><input type="checkbox" id="rhythm-enabled"> 启用本机自主安排</label>
+<label>每日主要时间（北京时间）<input type="time" id="rhythm-at" required value="09:00"></label><button>保存设置</button></form>
+<p class="muted">每天最多一次主要安排。安静时段、休息或已有活动时跳过。不会调用模型或自动完成活动；已有约定仍按原日程提醒。</p>
+<p id="rhythm-last" class="muted"></p>
+<form id="rhythm-cue-form" class="stack compact"><label>上次聊到哪了（选填）<input id="rhythm-cue" maxlength="120" placeholder="只写一条本机简记，留空清除"></label><button>保存简记</button></form>
+</div>
+<div id="rhythm-view-interests" class="rhythm-view" hidden><h4>关注的兴趣</h4><ul id="rhythm-interests"></ul>
+<form id="rhythm-interest-form" class="stack compact"><label>兴趣 <input id="rhythm-interest" maxlength="100" required></label><button>关注</button></form>
+<p class="muted">兴趣可在空闲时变成一项建议。连续两次没有回应，就不再主动安排，直到重新关注。</p></div>
+</section>
+</section>
+<section data-panel="room" hidden>
+<div class="section-line room-heading">
+  <div><h2>小屋与菜圃</h2><small id="world-source" class="muted">正在读取小屋存档…</small></div>
+  <div class="actions"><label><select id="world-select" aria-label="选择小屋" disabled></select></label><button id="world-refresh" type="button">刷新小屋</button></div>
+</div>
+<div id="world-empty" class="panel" hidden>
+  <p id="world-empty-reason">这里还没有小屋存档。</p>
+  <div class="actions"><button type="button" data-tab="move" disabled>管理资料</button><button type="button" data-world="create">创建空白本机小屋</button></div>
+</div>
+<div id="world-present" hidden>
+  <div class="courtyard">
+    <figure id="world-scene" class="room-scene" hidden>
+      <div id="asset-room-frame"></div>
+      <figcaption>
+        <div><strong id="room-spot"></strong><small id="room-since"></small></div>
+        <span class="badge" id="room-weather"></span>
+      </figcaption>
+    </figure>
+    <article id="crop-panel" aria-labelledby="crop-name">
+      <div class="section-line"><span class="overline">我的菜圃</span><span id="plant-art" class="badge"></span></div>
+      <div class="garden-summary">
+        <div><h3 id="crop-name">暂无植物</h3><p id="crop-start" class="muted"></p></div>
+        <svg id="seedling" width="94" height="88" viewBox="0 0 100 92" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="51" cy="80" rx="41" ry="7" fill="#3e585a" opacity=".12"/>
+          <path d="M10 67 26 56h51l14 11-6 11-20 6H33l-17-6Z" fill="#995c41" stroke="#664639" stroke-width="2"/>
+          <path d="M10 67 26 56h51l14 11-20 6H31Z" fill="#c08a62" stroke="#805039" stroke-width="2"/>
+          <path d="m20 66 7-5m6 7 9-8m15 9 9-9m6 8 7-5" stroke="#91583d" stroke-width="2.6"/>
+          <g class="seed"><path d="M49 66v-10Q48 39 32 41q-5 14 16 15M50 55q1-17 18-18Q68 52 50 55" fill="#85be63" stroke="#356c4d" stroke-width="2.5"/>
+            <g class="stem"><path d="M50 51q8-12 1-29" stroke="#376c4c" stroke-width="3"/>
+              <path d="M54 38Q59 18 82 20Q77 39 54 38ZM52 32Q43 11 21 16Q22 35 52 32Z" fill="#6ca358" stroke="#326546" stroke-width="2.3"/>
+              <path d="m29 21 19 9m12 5 15-10" stroke="#bdd989" stroke-width="1.8"/>
+              <path d="M52 24Q39 17 45 5Q59 9 52 24M54 25Q55 9 71 9Q68 21 54 25" fill="#a4c963" stroke="#3e7744" stroke-width="2"/>
+            </g>
+            <g class="fruit" stroke="#96523f" stroke-width="2"><path d="M30 33c3-5 9-3 12-1 12-4 16 11 2 17-9 4-20-7-14-16Z" fill="#ef925a"/><path d="M62 44c4-3 8-5 10-1 9-4 17 4 9 14-6 9-26 4-19-13Z" fill="#e36850"/><path d="m41 32-6 2m6-2 1-4m-1 4 4 2m27 9-5 1m5-1-1-4m1 4 4 2" stroke="#4a7344" stroke-width="3"/><path d="m35 38 2-1m31 12 2-1" stroke="#ffebca" stroke-width="3"/></g>
+          </g>
+          <path class="raindrops" d="m16 14-4 6m22-14-4 6m55 24-3 5M89 8l-5 8M19 40l-5 8" stroke="#62a6cd" stroke-width="3"/>
+        </svg>
+      </div>
+      <progress id="crop-progress" max="48" value="0" aria-label="生长时数（共 48 小时）"></progress>
+      <p id="crop-growth"></p><p id="crop-help" aria-live="polite"></p>
+      <div class="actions garden-actions">
+        <button type="button" class="primary" data-world-destination="garden" hidden>去菜圃</button>
+        <button data-world="water" type="button" class="primary">浇水</button>
+        <button data-world="harvest" type="button" class="primary">收获</button>
+      </div>
+      <div id="crop-sow" class="room-row">
+        <label>想种什么<input id="world-species" maxlength="40" value="番茄"></label><button class="primary" type="button" data-world="sow">播种</button>
+      </div>
+    </article>
+  </div>
+  <div class="cards room-controls">
+    <article><span class="overline">小屋天气</span>
+      <h3 id="world-sky"></h3>
+      <div id="world-location-row" class="room-row"><label>存档位置<select id="world-where"></select></label><button data-world="go" type="button">前往并保存</button></div>
+      <div class="room-row"><label>天气<select id="world-weather"><option value="sunny">晴</option><option value="cloudy">阴</option><option value="rain">雨</option></select></label><button data-world="weather" type="button">设置场景</button></div>
+    </article>
+    <article><div class="section-line"><span class="overline">厨房</span><button type="button" data-world-destination="kitchen">去厨房</button></div>
+      <h3 id="world-pot">灶台空着</h3><p id="pot-help" class="muted"></p>
+      <div class="room-row" id="cook-row"><label>菜名<input id="world-dish" maxlength="50" placeholder="想做什么菜"></label><button data-world="cook" type="button">做菜</button></div>
+      <button data-world="eat" type="button">用餐</button>
+    </article>
+    <article><div class="section-line"><span class="overline">晾衣绳</span><button type="button" data-world-destination="line">去晾衣</button></div>
+      <h3 id="world-laundry"></h3><p id="laundry-help" class="muted"></p>
+      <div class="actions"><button data-world="hang" type="button">晾衣</button><button data-world="collect" type="button">收衣</button></div>
+    </article>
+  </div>
+  <section class="panel" id="cupboard">
+          <h3>物品与家具 <span id="inventory-count" class="muted"></span></h3>
+    <ul id="world-inventory"></ul>
+    <div class="room-row"><label>名称<input id="world-item" maxlength="50" placeholder="点选上面的物品，或输入名称"></label><div class="actions"><button data-world="store" type="button">收入</button><button data-world="use" type="button">取用</button><button data-world="decorate" type="button">摆放家具</button></div></div>
+  </section>
+</div>
+<details class="panel"><summary>历史安排</summary><p class="muted">这里的记录不再触发提醒。</p><ul id="world-plans"></ul></details>
+<details class="panel"><summary>小屋活动与存档提示</summary><ul id="world-history"></ul><div class="actions"><button id="world-history-prev" type="button" hidden>上一页活动</button><button id="world-history-next" type="button" hidden>下一页活动</button></div><ul id="world-issues"></ul></details>
+</section>
+<section data-panel="gallery" hidden aria-label="作品与相册"><div id="gallery-panel"></div></section>
+<section data-panel="notebook" hidden>
+<h2>私人记录</h2><p>正文仅在本机打开。私聊可以知道有几封信，不会自动收到正文。</p>
+<div class="actions" aria-label="选择记录类别">
+<button type="button" data-book="thought" aria-pressed="true">念头池</button><button type="button" data-book="wish">愿望信箱</button>
+<button type="button" data-book="letter">私人信匣</button><button type="button" data-book="diary">私人日记</button>
+</div>
+<div class="actions book-navigation" role="group" aria-label="记录操作">
+<button type="button" data-book-pane="write" aria-controls="book-form" aria-pressed="true">写与编辑</button>
+<button type="button" data-book-pane="archive" aria-controls="book-archive" aria-pressed="false">引用已有文字</button>
+</div>
+<form class="panel stack" id="book-form" autocomplete="off">
+<div class="section-line"><h3 id="book-mode">记一个念头</h3><small id="book-tip" class="muted">想法可以先留着，三十天没碰会淡出，不会自动变成任务。</small></div>
+<label>标题 <input id="book-title" required maxlength="160"></label>
+<label id="book-source-row" hidden>来源备注（选填，记录后保留） <input id="book-source" maxlength="240" placeholder="如：整理小屋时发现光线太暗"></label>
+<label>内容 <textarea id="book-body" maxlength="12000" rows="4"></textarea></label>
+<div class="actions"><button id="book-save">保存</button><button id="book-reset" type="button" hidden>结束编辑</button></div>
+</form>
+<section class="panel" id="book-archive" hidden>
+          <h3>引用已有文字</h3>
+<form id="book-inherit" class="stack">
+<label>选择本机文本或 Markdown <select id="inherit-id" required></select></label>
+<div class="actions"><button id="inherit-submit" disabled>保留在当前分类</button>
+<button id="inherit-prev" type="button" hidden>上一页</button><button id="inherit-next" type="button" hidden>下一页</button></div>
+</form>
+<p class="muted">原档保存在本机资产库，不复制正文。撤回原批次会取消相应引用。一次只展示一页文件名。</p></section>
+<div id="book-items" class="item-list"></div>
+<button id="book-more" type="button" hidden>显示更多</button>
+<dialog id="book-dialog" aria-labelledby="book-share-title"><h3 id="book-share-title">只在本机预览</h3>
+<p>想分享时可以选中文字，自己复制到要发送的地方。这里不会替你发出。</p>
+<pre id="book-preview"></pre><div class="actions"><button id="book-select" type="button">选中信件文字</button><button id="book-dialog-close" type="button">关闭</button></div></dialog>
+</section>
+<section data-panel="move" hidden>
+<h2>导入资料</h2><p>选择目录，预览图片、声音或文字，然后确认导入。原件会留在原处。</p>
+<div class="panel stack">
+<input id="asset-files" type="file" webkitdirectory multiple hidden>
+<div class="actions"><button id="asset-choose" type="button">选择资料目录</button><button id="asset-stop" type="button" hidden>暂停传输</button></div>
+<label>这份目录的别名 <input id="asset-source" maxlength="80" value="本机资料"></label>
+<progress id="upload-progress" max="1" value="0" aria-label="文件暂存进度"></progress><p id="upload-note"></p>
+<div class="actions"><button id="asset-artwork" type="button" class="primary" hidden>打开已入库的图片 →</button><button id="asset-copy-artwork" type="button" hidden>复制作品回执</button></div>
+<label id="asset-artwork-receipt" hidden>作品回执 <input id="asset-artwork-code" readonly spellcheck="false"></label>
+<div id="preview" hidden><h3>预览与选择</h3><p id="preview-summary"></p><ul id="preview-files" class="file-list"></ul><div class="actions"><button id="preview-prev" type="button">上一页</button><button id="preview-next" type="button">下一页</button><button id="asset-confirm" type="button">确认导入所选</button><button id="asset-cancel" type="button">取消暂存</button></div></div>
+</div>
+<div class="panel"><h3>资料记录</h3><ul id="migration-batches"></ul></div>
+</section>
+</main>
+<script type="module" src="assets.js"></script>
+</body>
+</html>

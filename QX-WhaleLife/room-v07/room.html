@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千星小屋</title>
+<link rel="stylesheet" href="./room.css">
+</head>
+<body>
+<main class="cottage">
+  <div class="scene">
+    <canvas id="room" aria-label="三维小屋，点家具取景，可拖动及缩放" role="img"></canvas>
+    <div class="status"><span id="state" role="status">正在读取状态</span><span id="alarm"></span><span id="location"></span><span id="crop"></span><span id="portrait-error"></span></div>
+    <div class="room-buttons" aria-label="取景">
+      <button id="avatar-turn" type="button" hidden>转一面</button>
+      <button id="focus-persona" type="button" disabled>看千星</button><button id="reset" type="button">还原视角</button>
+    </div>
+    <section id="place-card" hidden aria-label="选中的地点">
+      <div class="place-copy"><strong id="place-name"></strong><span id="place-near"></span></div>
+      <div class="place-actions"><button id="save-place" type="button" hidden>前往并保存</button>
+        <button id="leave-place" type="button" aria-label="关闭地点">关闭</button></div>
+    </section>
+    <p id="fault" role="status" hidden></p>
+  </div>
+  <div id="cottage-dock" class="cottage-dock" aria-label="小屋互动">
+    <div class="dock-actions">
+      <button id="open-places" type="button" aria-haspopup="dialog" disabled>地点</button>
+      <label class="motion-toggle"><input id="avatar-wander" type="checkbox" aria-describedby="activity-state" disabled><span>自由走动</span></label>
+      <button id="open-avatar" type="button" aria-haspopup="dialog" disabled>动作</button>
+      <button id="leave-preview" type="button" hidden>结束预览</button>
+    </div>
+    <p id="activity-state" role="status">正在检测小屋…</p>
+  </div>
+</main>
+<dialog id="places-menu" aria-labelledby="places-title">
+  <div class="dialog-heading"><h2 id="places-title">看看小屋</h2><form method="dialog"><button aria-label="关闭地点选择">关闭</button></form></div>
+  <div class="dialog-body"><p>选地点取景，也可以直接点家具。</p><div id="place-options"></div></div>
+</dialog>
+<dialog id="avatar-menu" aria-labelledby="avatar-title">
+  <div class="dialog-heading"><h2 id="avatar-title">动作预览</h2><form method="dialog"><button aria-label="关闭动作选择">关闭</button></form></div>
+  <label class="pose-label">想看哪个动作？
+    <select id="avatar-pose" aria-label="千星动作预览" disabled>
+      <option value="">正常小屋</option><option value="turn">看看侧面与背面</option>
+      <option value="reading">扶手椅读书</option><option value="sitting">长椅坐坐</option><option value="sleeping">床上小憩</option>
+    </select>
+  </label>
+  <p>这里只换画面。不保存站位，也不记为千星做过的事。</p>
+</dialog>
+<script type="module" src="./room.bundle.js"></script>
+</body>
+</html>

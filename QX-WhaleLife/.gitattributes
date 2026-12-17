@@ -1,0 +1,12 @@
+# Keep program text from new checkouts stable; legacy packages still require validated CRLF handling.
+*.mjs text eol=lf
+*.ts text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.yaml text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.py text eol=lf
+*.cmd text eol=crlf
+room-v07/LICENSE-*.txt text eol=lf

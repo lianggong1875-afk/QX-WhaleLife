@@ -1,0 +1,29 @@
+**/node_modules/
+**/.env
+**/.env.*
+**/*.sqlite*
+**/*.db
+**/*.log
+**/credential.dpapi
+**/native-life/host/
+**/bin/
+**/obj/
+
+# 仓库卫生：一次性交接、任务书、工作计划与子代理提示词不进公开仓（原稿只留私人备份）
+/QX-WhaleLife/CODEX-HANDOFF*.md
+/QX-WhaleLife/*HANDOFF*.md
+/QX-WhaleLife/*handoff-*.md
+/QX-WhaleLife/*交接*.md
+/QX-WhaleLife/子代理*提示词*.md
+/QX-WhaleLife/CHAT-TRIAL.md
+/QX-WhaleLife/DOT-TASK.md
+/QX-WhaleLife/MEMORY-EXECUTION.md
+/QX-WhaleLife/WORKPLAN.md
+/QX-WhaleLife/DAILY-READINESS.md
+/QX-WhaleLife/FULL-SCOPE-*.md
+/QX-WhaleLife/audit/HANDOFF-*.md
+
+# 本机私有材料
+**/.secrets/
+**/*cookie*.txt
+**/qq-bridge.json
