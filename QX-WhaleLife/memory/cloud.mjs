@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {closeSync, lstatSync, mkdirSync, openSync} from 'node:fs';
 import {isAbsolute, join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {vectorCosine} from '../memory-v07/providers.mjs';
+import {vectorCosine} from './hybrid/providers.mjs';
 import {matchesClaim} from '../migration/recall.mjs';
 import {
   CLOUD_DEFAULTS, CLOUD_APP_ID, digest, integer, day, unsafeText,

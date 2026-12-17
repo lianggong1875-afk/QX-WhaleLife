@@ -4,8 +4,8 @@ import {existsSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {compileRecallAliases,evaluateAutoRecall,createAutoRecallPolicy} from "./auto-recall.mjs";
-import {createLifecycleProvider} from "../memory-v06/lifecycle.mjs";
-import {createHybridContextProvider} from "../memory-v07/hybrid.mjs";
+import {createLifecycleProvider} from "./lifecycle/lifecycle.mjs";
+import {createHybridContextProvider} from "./hybrid/hybrid.mjs";
 
 const current={kind:"private",id:"roomA",persona:"qx"};
 const input=(text,options={})=>({text,channel:"web",sessionId:"roomA",personaId:"qx",...options});

@@ -2,7 +2,7 @@
 import {noteTurnEvidence} from './continuity/turn-scope.mjs';
 import {appendRecallItems} from './memory/cloud.mjs';
 import {appointmentContext} from './chat-appointments.mjs';
-import {evaluateAutoRecall} from './memory-v08/auto-recall.mjs';
+import {evaluateAutoRecall} from './memory/auto-recall.mjs';
 import {isNoRecallTurn,recallQuery} from './migration/recall.mjs';
 import {inventoryIntent,readWorkspaceNotes,readWorkspaceNote,listWorkspaceNotes,lifePermission,workspaceQuery,letterRequest,letterNumbers,letterPreview,letterPage,letterTurnAccess,workspacePermission,parseOrdinal,parseLetterRef} from './migration/workspace-notes.mjs';
 

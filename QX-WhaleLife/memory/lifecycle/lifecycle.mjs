@@ -1,4 +1,4 @@
-import {checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../memory-v05/select.mjs";
+import {checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../core/select.mjs";
 
 const day=86_400_000;
 export const halfLifeDays=Object.freeze({

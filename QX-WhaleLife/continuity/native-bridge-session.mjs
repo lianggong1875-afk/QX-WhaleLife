@@ -1,6 +1,6 @@
 /** Pure helpers and provenance / follow-up-topic inspection for QX native-bridge. */
 import {admitOwnerTurn} from './arbiter.mjs';
-import {evaluateAutoRecall} from '../memory-v08/auto-recall.mjs';
+import {evaluateAutoRecall} from '../memory/auto-recall.mjs';
 import {inventoryIntent,letterRequest,workspacePermission} from '../migration/workspace-notes.mjs';
 
 export const crossCue=/上(?:次|回).{0,10}(?:聊|说|谈)|接着(?:聊|说)|继续刚才的话题/u;

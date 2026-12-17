@@ -1,7 +1,7 @@
 import {DatabaseSync} from "node:sqlite";
 import {createHash} from "node:crypto";
 import {closeSync,lstatSync,openSync} from "node:fs";
-import {checkedScope,scopeAllows,validId} from "../memory-v05/select.mjs";
+import {checkedScope,scopeAllows,validId} from "../core/select.mjs";
 import {normalizeVector,vectorCosine} from "./providers.mjs";
 import {eligibleRecords} from "./hybrid.mjs";
 

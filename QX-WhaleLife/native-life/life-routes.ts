@@ -1,7 +1,7 @@
 /** Core HTTP page and legacy life/world/specialties/memory API routes for qx-life. */
 import {readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
-import {validId} from "./memory-v05/select.mjs";
+import {validId} from "./memory/core/select.mjs";
 
 const base = "/plugins/qx-life/";
 const scope = Object.freeze({kind:"private",partition:"native-desktop-owner"});

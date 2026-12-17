@@ -1,4 +1,4 @@
-import { checkedScope, estimatedReferenceTokens, validId } from "../memory-v05/select.mjs";
+import { checkedScope, estimatedReferenceTokens, validId } from "./core/select.mjs";
 import {historyOverview,isNoRecallTurn} from "../migration/recall.mjs";
 
 const LIMIT=Object.freeze({points:1024,units:2048,estimate:1024});

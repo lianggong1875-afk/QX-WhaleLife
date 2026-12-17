@@ -12,14 +12,14 @@ import {fileURLToPath} from 'node:url';
 import {QX_OWNER as owner,openContinuitySettings} from '../continuity/settings.mjs';
 import {admitOwnerTurn,openArbiter} from '../continuity/arbiter.mjs';
 import {openMemory} from '../migration/index.mjs';
-import {createScopedMemory} from '../memory-v05/store.mjs';
+import {createScopedMemory} from '../memory/core/store.mjs';
 import {openHippocampus} from '../continuity/hippocampus.mjs';
 import {openDialogue} from '../continuity/extract.mjs';
 import {openCacheDashboard} from '../continuity/cache-dashboard.mjs';
 import {openPrivateCycle} from '../life/private-cycle.mjs';
-import {createLifecycleLedger} from '../memory-v06/store.mjs';
-import {openScopedVectorIndex} from '../memory-v07/index.mjs';
-import {createMemoryProvider,localSemanticModel} from '../memory-v07/providers.mjs';
+import {createLifecycleLedger} from '../memory/lifecycle/store.mjs';
+import {openScopedVectorIndex} from '../memory/hybrid/index.mjs';
+import {createMemoryProvider,localSemanticModel} from '../memory/hybrid/providers.mjs';
 import {openCloudMemory} from '../memory/cloud.mjs';
 
 const upstream=process.argv[2];

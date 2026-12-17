@@ -1,12 +1,12 @@
 import {createHash} from "node:crypto";
 import {pathToFileURL} from "node:url";
 import {performance} from "node:perf_hooks";
-import {estimatedReferenceTokens, selectMemory} from "../memory-v05/select.mjs";
-import {lifecycleState,selectLifecycle} from "../memory-v06/lifecycle.mjs";
-import {createLifecycleLedger} from "../memory-v06/store.mjs";
-import {formatHybridReference,indexDocument,searchHybrid} from "../memory-v07/hybrid.mjs";
-import {openScopedVectorIndex} from "../memory-v07/index.mjs";
-import {createAutoRecallPolicy} from "../memory-v08/auto-recall.mjs";
+import {estimatedReferenceTokens, selectMemory} from "../memory/core/select.mjs";
+import {lifecycleState,selectLifecycle} from "../memory/lifecycle/lifecycle.mjs";
+import {createLifecycleLedger} from "../memory/lifecycle/store.mjs";
+import {formatHybridReference,indexDocument,searchHybrid} from "../memory/hybrid/hybrid.mjs";
+import {openScopedVectorIndex} from "../memory/hybrid/index.mjs";
+import {createAutoRecallPolicy} from "../memory/auto-recall.mjs";
 import {DAY,START,checkpoints,historicalDay,scope,rows,queries,scenarioFor,expected} from "./fixtures.mjs";
 
 const budget=590;

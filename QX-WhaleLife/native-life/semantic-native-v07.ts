@@ -1,9 +1,9 @@
 import {closeSync,lstatSync,openSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {createMemoryProvider,localSemanticModel} from './memory-v07/providers.mjs';
-import {openScopedVectorIndex} from './memory-v07/index.mjs';
-import {indexDocument,searchHybrid} from './memory-v07/hybrid.mjs';
+import {createMemoryProvider,localSemanticModel} from './memory/hybrid/providers.mjs';
+import {openScopedVectorIndex} from './memory/hybrid/index.mjs';
+import {indexDocument,searchHybrid} from './memory/hybrid/hybrid.mjs';
 import {readJson} from './native-v07.ts';
 
 const id=(value:any)=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(value);

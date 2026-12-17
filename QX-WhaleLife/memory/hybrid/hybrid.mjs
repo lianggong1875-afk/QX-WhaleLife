@@ -1,5 +1,5 @@
-import {checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../memory-v05/select.mjs";
-import {lexicalScore,lifecycleState} from "../memory-v06/lifecycle.mjs";
+import {checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../core/select.mjs";
+import {lexicalScore,lifecycleState} from "../lifecycle/lifecycle.mjs";
 import {normalizeVector} from "./providers.mjs";
 
 const maxSource=2000, maxOutput=8, maxDocuments=20;

@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {performance} from "node:perf_hooks";
 import {pathToFileURL} from "node:url";
-import {selectMemory,scopeAllows,checkedScope,fingerprint,estimatedReferenceTokens} from "../memory-v05/select.mjs";
+import {selectMemory,scopeAllows,checkedScope,fingerprint,estimatedReferenceTokens} from "../core/select.mjs";
 import {selectLifecycle,lexicalScore} from "./lifecycle.mjs";
 import {NOW,scope,records,queries} from "./fixtures.mjs";
 

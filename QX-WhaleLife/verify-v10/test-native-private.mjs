@@ -606,9 +606,9 @@ async function runSessionNotes(){
   const oldRows=await history();
   assert.ok(oldRows.some(r=>r.role==='assistant'&&r.text.includes(archivedMarker)&&!r.qx_note_sources));
   assert.ok(oldRows.some(r=>r.role==='assistant'&&r.text.endsWith(oldShortText)&&!r.qx_note_sources));
-  const {createScopedMemory}=await import('../memory-v05/store.mjs');
-  const {openScopedVectorIndex}=await import('../memory-v07/index.mjs');
-  const {createMemoryProvider}=await import('../memory-v07/providers.mjs');
+  const {createScopedMemory}=await import('../memory/core/store.mjs');
+  const {openScopedVectorIndex}=await import('../memory/hybrid/index.mjs');
+  const {createMemoryProvider}=await import('../memory/hybrid/providers.mjs');
   const file=join(data,'host','qx-reviewed-memory.sqlite'),archive=createScopedMemory(file);
   const vectors=openScopedVectorIndex(join(data,'host','qx-vectors-v07.sqlite'));
   try{

@@ -8,7 +8,7 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 import {identity,id,route,scope,snippet} from "./policy.mjs";
 import {createWorld} from "./native-life/world.mjs";
 import {createNotes} from "./notes.mjs";
-import {selectLegacyMemory} from "./memory-v05/select.mjs";
+import {selectLegacyMemory} from "./memory/core/select.mjs";
 import {mountQQ,parseQQConfig} from "./native-life/onebot.mjs";
 import {createJobs} from "./jobs.mjs";
 import {HOST_PIN} from "./native-runtime/host-release.mjs";

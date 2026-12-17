@@ -10,7 +10,7 @@ import {dailyBudget} from './daily-budget.mjs';
 import {backgroundHistory,hipProgress} from './hippocampus.mjs';
 import {installPrivateCache} from './cache.mjs';
 import {currentPrivateTurn} from './turn-scope.mjs';
-import {createScopedMemory} from '../memory-v05/store.mjs';
+import {createScopedMemory} from '../memory/core/store.mjs';
 import {openCacheDashboard} from './cache-dashboard.mjs';
 import {chatDocumentsOf} from '../native-runtime/qx-chat-documents.mjs';
 import {noteSources,createSessionDecorator} from './native-bridge-session.mjs';

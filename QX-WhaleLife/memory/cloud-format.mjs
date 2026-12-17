@@ -1,6 +1,6 @@
 // Pure catalogue, index-diff, excerpt, and recall-value formatting helpers for cloud semantic memory.
 import {createHash, randomUUID} from 'node:crypto';
-import {normalizeVector, vectorCosine} from '../memory-v07/providers.mjs';
+import {normalizeVector, vectorCosine} from './hybrid/providers.mjs';
 
 export const CLOUD_DEFAULTS = Object.freeze({
   enabled:false, baseUrl:'https://api.siliconflow.cn/v1',

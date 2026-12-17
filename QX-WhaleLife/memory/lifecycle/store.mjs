@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { lstatSync, openSync, closeSync } from "node:fs";
-import { checkedScope, scopeAllows, validId, fingerprint } from "../memory-v05/select.mjs";
+import { checkedScope, scopeAllows, validId, fingerprint } from "../core/select.mjs";
 import { halfLifeDays } from "./lifecycle.mjs";
 const ranges=new Set(["identity","relationship","private","group","engineering","task"]);
 const realEvidence=new Set(["user-confirmed","user-stated","activity-completed"]);

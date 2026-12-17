@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLifecycleLedger} from '../memory-v06/store.mjs';
+import {createLifecycleLedger} from '../memory/lifecycle/store.mjs';
 import {recallValue,appendRecallItems} from '../memory/cloud.mjs';
 import {choose,matchesClaim} from '../migration/recall.mjs';
 
