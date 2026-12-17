@@ -116,11 +116,10 @@ def assert_index(endpoint,args):
     for route,name in [('/','index.html'),('/ui/memory.js','memory.js'),('/ui/styles.css','styles.css')]:
         with urllib.request.urlopen(endpoint['url']+route,timeout=5) as f:
             assert f.read() == (args.upstream/'core'/'ui'/name).read_bytes()
-    authority=Path(__file__).with_name('qx-memory-authority.mjs').resolve().as_uri()
-    command=f"const p=await import({json.dumps(authority)});const a=await p.prepareMemoryAuthority(process.argv[1]);a.close();process.stdout.write(a.consoleScript);"
-    patched=subprocess.check_output([args.node,'--input-type=module','-e',command,str(args.upstream)])
+    # The owned host carries the console and context UI in its own sources; no
+    # startup rewrite is applied to these files.
     with urllib.request.urlopen(endpoint['url']+'/ui/app.js',timeout=5) as f:
-        assert f.read() == patched
+        assert f.read() == (args.upstream/'core'/'ui'/'app.js').read_bytes()
     try: urllib.request.urlopen(endpoint['url']+'/api/status',timeout=5)
     except urllib.error.HTTPError as error: assert error.code == 401
     else: raise AssertionError('Native console unexpectedly authenticated unauthenticated request')

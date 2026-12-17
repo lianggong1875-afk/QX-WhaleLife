@@ -30,7 +30,7 @@ if (process.env.QX_ENABLE_BOOKMARKS_SAMPLE === '1') {
 
 `mountCapabilities` 同时注册 `capability_list` 临时工具，返回当前启用的 id、名称、一句话说明和工具名；初始化失败的条目不进 `capabilities`，只进 `unavailable` 供排查。模型只有在需要确认能力时才查这一条清单；每轮不加载任何功能的完整 schema。默认不设环境变量时不注册样例工具，日用会话不会多出工具定义。
 
-**真实宿主契约（固定宿主 `5bd86346` 的 `core/tools.ts`）**：`registerTransient` 注册的工具，`run()` 必须返回 `{content, receipt}`。真实 `Tools.invoke` 把 `content` 作为模型拿到的工具结果，把 `receipt` 快照单独留给历史持久化；返回普通业务对象会在校验处失败（`临时工具必须返回content和receipt`）。`content` 是业务数据，`receipt` 为 `null` 表示不另存可重放回执，不是把业务结果塞进 `receipt`。`capabilities/catalog.mjs` 的 `registerTransientTool(ctx, tool)` 只做这一项转换，所有新能力统一用它，不另建工具代理层。工具抛错时宿主返回 `ok:false`，且为了不把临时参数/错误写入历史，错误文本会被替换成宿主的固定提示；需要让模型知道的业务失败应作为 `content` 里的 `{ok:false,error}` 返回。
+**真实宿主契约（当前 [desktop-release.json](../desktop-release.json) 锁定宿主的 `core/tools.ts`）**：`registerTransient` 注册的工具，`run()` 必须返回 `{content, receipt}`。真实 `Tools.invoke` 把 `content` 作为模型拿到的工具结果，把 `receipt` 快照单独留给历史持久化；返回普通业务对象会在校验处失败（`临时工具必须返回content和receipt`）。`content` 是业务数据，`receipt` 为 `null` 表示不另存可重放回执，不是把业务结果塞进 `receipt`。`capabilities/catalog.mjs` 的 `registerTransientTool(ctx, tool)` 只做这一项转换，所有新能力统一用它，不另建工具代理层。工具抛错时宿主返回 `ok:false`，且为了不把临时参数/错误写入历史，错误文本会被替换成宿主的固定提示；需要让模型知道的业务失败应作为 `content` 里的 `{ok:false,error}` 返回。
 
 ### 新增一个功能要碰哪些文件
 
@@ -42,7 +42,7 @@ if (process.env.QX_ENABLE_BOOKMARKS_SAMPLE === '1') {
 | `native-runtime/program-integrity.mjs` 的 `managedProgramFiles` | **漏掉这一项，安装到宿主插件目录时文件不会被复制**，运行即缺模块 |
 | `capabilities/**/…test.mjs` | 功能自测；已纳入默认 `npm test`（`capabilities/*.test.mjs capabilities/bookmarks/*.test.mjs diagnostics/*.test.mjs`） |
 
-新能力不需要改聊天入口、`private-native.ts` 的上下文组装、`qx-memory-authority.mjs` 或数据库迁移脚本。只有当它真要进入聊天上下文/改变宿主行为时，才改对应责任模块。
+新能力不需要改聊天入口、`private-native.ts` 的上下文组装、WhaleLife 宿主源码或数据库迁移脚本。QX 已没有 `qx-memory-authority.mjs` 之类的启动覆盖层；只有当能力真要进入聊天上下文/改变宿主行为时，才在宿主自维护分支的对应责任模块实现窄接口，并同步配对 SHA。
 
 ### 停用与清理
 

@@ -1,45 +1,52 @@
-# WhaleLife 宿主接入清单（固定版本 5bd86346）
+# WhaleLife 自主宿主接入现状
 
-`desktop-release.json` 锁定 `whaleLifeCommit=5bd86346aeaa93957298c38fc0720bf7f2de3afb`、版本 `0.13.10`。`native-runtime/start.mjs` 启动前检查上游提交等于该值、已安装依赖且工作树干净。不要用日常安装目录做试验。
+## 配对与唯一事实源
 
-## 仍存在的源码覆盖
+- [desktop-release.json](../desktop-release.json) 锁定 `whaleLifeCommit = 91d4f7b3ea93b715a1c5a4e1dcff3eb0e3b8d87e`。QX 包版本仍沿用 `0.13.10`，运行配对只看宿主提交，不看分支名或包版本。
+- 宿主来源是 WhaleLife `1e68207`，经自带聊天修改到 `5bd86346`，再接入自主化宿主变更。公开仓只交付 [宿主源码补丁](../../host/whalelife.patch)，由准备脚本重建配对提交。旧 `5bd86346` 只用于历史回归。
+- `native-runtime/start.mjs` 启动前核对宿主 `HEAD` 等于 pin、`core`/`market`/依赖清单等受跟踪程序无本地改动且已执行 `npm ci`；不一致时以退出码 3 拒绝启动。
 
-`native-runtime/qx-memory-authority.mjs` 通过 `module.registerHooks` 在导入阶段改写宿主源码；`rewrite(source, edits, file)` 对每个锚点要求“恰好出现一次”，否则抛出 `Pinned WhaleLife entry changed`。`hostEditGroups()` 是生产覆盖与盘点工具共用的唯一分组来源：同文件按该数组顺序拼接 edits，`prepareMemoryAuthority` 再按文件顺序改写。归类为下列八个覆盖模块：
+## 自主宿主：零热替换
 
-| 覆盖模块 | 负责的宿主面 | 锚点数（`tools/host-anchors.mjs` 实测） |
-| --- | --- | ---: |
-| `qx-memory-authority` | 人格入口说明、上下文时钟、日记预算/压缩标记、会话/记忆/管理端核心接线与浏览器展示 | 102 |
-| `qx-chat-documents` | 聊天文档/附件在浏览器、会话、服务端的挂接 | 25 |
-| `qx-chat-rewind` | 回退：浏览器、记忆、引擎、管理端、Web | 19 |
-| `qx-model-host` | 回复、传输、会话的模型接线 | 19 |
-| `qx-prompt-host` | 上下文、会话、插件、Web 的提示词接线 | 16 |
-| `qx-tool-activity` | 工具活动输入、会话、Web、浏览器展示 | 12 |
-| `qx-shell-console` | 浏览器命令控制页 | 7 |
-| `qx-prompt-console` | 浏览器提示词控制台 | 2 |
+**当前为 0 处源码热替换。** 宿主本身就是可维护的运行环境，聊天附件、模型实报身份、提示层、输入恢复、回退、工具活动与控制台页面已经进入宿主自己的 `core/` 和界面源码。`native-runtime/start.mjs` 直接导入 `core/index.ts` 并调用 `core.boot(host, disabledUpdates, ...)`，不安装 `module.registerHooks`，没有 `hostEditGroups()`，也不对宿主源码做启动时字符串改写。
 
-2026-12-17 合并最新聊天提交（含 `persona.ts` 记忆入口措辞修正）后，对固定宿主 `5bd86346` 实跑 `node tools/host-anchors.mjs --host <pinned-checkout>`：**202 条替换操作全部应用成功（202 applied / 0 failed / 0 not attempted）**，分布在 8 个模块、32 个 `hostEditGroups` 分组，涉及 15 个宿主文件；按来源 classify 为 externalExportedEdits 100、internalDefinedEdits 91、dynamicGeneratedEdits 11。原始字符串去重后 194 条，按应用时唯一性统计 192 条；报告的 duplicateAnchors 4、orderDependencies 10、sharedOriginalPositions 4 是诊断项，不等同于失败。该次摘要存于本机审计证据（`audit/evidence/host-anchors-after-merge.json`，未随公开快照附带）。另有 `archiveConsole`、`contextConsole`、样式字符串等整段注入，未被计入操作数。无 `--host` 时请设置 `WHALELIFE_ROOT`，否则工具只能报告目标文件不可读，不应把那种“not attempted”当锚点缺失。
+以下八个旧启动覆盖文件不再随 QX 交付，独立清单工具也会检查它们是否被重新加入：
 
-### 风险判断
+| 已退役的覆盖模块 | 原职责 | 当前归属 |
+| --- | --- | --- |
+| `qx-memory-authority.mjs` | 人格入口、上下文、记忆与生活插件接线 | 宿主原生源码与 QX 插件/窄桥 |
+| `qx-tool-activity.mjs` | 工具活动展示与通知 | 宿主会话、输入和界面 |
+| `qx-shell-console.mjs` | 浏览器命令控制页 | 宿主控制台页面 |
+| `qx-prompt-console.mjs` | 浏览器提示词控制台 | 宿主提示词页面 |
+| `qx-archive-console.mjs` | 浏览器归档控制台 | 宿主原生归档与控制台 |
+| `qx-chat-rewind.mjs` | 历史回退 | 宿主会话 |
+| `qx-model-host.mjs` | 模型回执 | 宿主模型请求 |
+| `qx-prompt-host.mjs` | 提示组装 | 宿主上下文 |
 
-- 每个数组虽单独计数，但同一宿主文件的改写会在 `qx-memory-authority.mjs` 的组合处相互依赖；改一个按钮/输入栏可能挪动另一个模块的 `from` 字符串。日用环境已经出现过“宿主加停止按钮导致附件记忆挂接失效”。
-- 这 202 条操作并非都适合改成原生插件：有的属于宿主核心回合/落盘顺序（停止、回退、工具活动），需要宿主正式 Hook；纯观感按钮（CSS/静态文案）可以留在覆盖层。
-- 本轮没有改 WhaleLife 宿主分支，没有提交匹配的宿主候选 SHA；只完成盘点工具与说明。任何后续宿主改动必须同时在独立宿主分支产出 SHA，并在 QX 里记录配套关系。
+旧审计中的 202 条是过去针对 `5bd86346` 的替换操作数，反映 8 个覆盖模块、32 个分组的历史实现；它不是 202 个独立业务接口，也不是当前启动步骤。对应记录只保留在 [历史架构审计](archive/ARCHITECTURE-AUDIT.md) 和 [旧责任地图](archive/RESPONSIBILITY-MAP.md)。
 
-## 方案比较
+## 当前启动链与桥接
 
-| 方案 | 维护/升级 | 主要代价 | 本轮结论 |
-| --- | --- | --- | --- |
-| 保持现行源码覆盖 | 宿主每次改同文件都要重对锚点；失败是启动即抛错，不会静默带病运行 | 锚点多、维护集中 | 现状；不得再往同一文件堆无关功能 |
-| 全部改用原生插件接口 | 宿主升级最省心 | 停止/回退/附件/上下文等核心链路缺少对应 Hook，遮不住 | 只适用于纯插件能力（本轮的收藏夹样例） |
-| 自维护宿主分支加少量正式 Hook | 长期最优；Hook 稳定后 QX 覆盖减少 | 需维护宿主分支并提交匹配 SHA、可重复构建 | **推荐方向**；优先输入栏、气泡操作区、停止、附件、回退、工具状态、本轮详情 |
-| 把稳定修改合入宿主分支 | 适合已长期稳定的按钮/展示 | 上游每次升级合并成本；不能塞入整个上游 | 对稳定纯前端修改逐项评估，禁止整仓复制 |
+1. 桌面壳或命令行运行 `native-runtime/start.mjs --upstream <HOST_DIR> --data <DATA_DIR>`；设置 `QX_RUNTIME_ROOT` 指向 QX 根，校验 pin 与受管依赖，建立/验证数据根和插件部署。
+2. 直接 `import` 宿主 `core/index.ts`，调用 `core.boot(host, disabledUpdates, ...)`。`disabledUpdates` 使宿主原地自动更新接口返回 409；升级只靠维护者显式移植并更新 pin。
+3. 宿主原生的 `core/web.ts`、`session.ts`、`llm.ts`、界面与 `core/qx-bridge.ts` 处理聊天回合和展示。`qx-bridge.ts` 是窄策略桥：只有设置了 `QX_RUNTIME_ROOT` 时才动态加载 QX 的 `continuity/cache.mjs`、`daily-budget.mjs`、`handoff-host.mjs`、`extract.mjs` 与 `native-runtime/qx-chat-documents.mjs`；普通 WhaleLife 宿主没有该环境变量时保持中性默认行为。
+4. QX 侧 `native-runtime/start.mjs` 再挂载生活插件 `native-life/index.ts`、请求审计、连续性 bridge 和受管插件部署。策略在 QX，通用回合与展示语义在宿主；不增加代理进程、第二套聊天库或第二套记忆事实库。
+5. `native-runtime/qx-chat-documents.mjs` 只是宿主和 `continuity/native-bridge.mjs` 共享的纯编解码/内存绑定辅助，不包含 UI 或宿主源码补丁。
 
-## 固定版本与插件部署
+## 盘点命令与结果
 
-- `native-runtime/program-integrity.mjs` 的 `managedProgramFiles` 是唯一插件发货清单；`native-runtime/plugin-deploy.mjs` 按它从项目复制到宿主 `plugins/qx-life`，同时验证回退目录属于已知基线。新增裸名文件在 `native-life/`，带子目录的相对项目根。
-- 因此新能力文件若不入清单，源码测试能过、真实部署会缺文件。本轮已把三个 capability 文件加入清单，并通过 `assets/tests/vault.test.mjs` 的部署路径回归。
-- 插件升级失败时会保留无法验证的目录，不覆盖主人自改文件；数据放在数据根，不在插件程序目录。
+QX 目录内运行（`--host` 可换成已设置的 `WHALELIFE_ROOT`）：
 
-## 本轮新增能力对宿主耦合的影响
+```powershell
+node tools/host-anchors.mjs --host C:\path\to\whalelife-qx --json
+```
 
-收藏夹样例走原生 `ctx.tools.registerTransient` + `capabilities/` 模块；**不改任何宿主文件、不新增锚点**，只改 `native-life/index.ts` 挂载、`managedProgramFiles` 清单和独立能力文件。默认不开启环境变量时不注册，所以正常日用工具表不变。
+通过时 JSON 返回 `ok: true` 和 `pinMatchesHost: true`，summary 中三个数组为空。缺少宿主、版本不匹配、缺关键文件、发现旧覆盖模块或改写标记都会返回非零退出码。静态检查覆盖 native-runtime 顶层脚本及宿主 core 下的 index、qx-bridge、session，不计算运行时替换次数。仍需运行聊天回归。
+
+修改宿主与回退流程见 [HOST-MAINTENANCE.md](HOST-MAINTENANCE.md)。
+
+## 受管插件部署
+
+- `native-runtime/program-integrity.mjs:6` 的 `managedProgramFiles` 是插件发货清单唯一来源；`native-runtime/plugin-deploy.mjs` 按它复制到宿主 `plugins/qx-life`，并核对回退基线。
+- 插件源在 `native-life/` 与项目内被清单引用的相对路径；只改 QX 源码而不登记清单会得到“源码测试通过、真实部署缺文件”。
+- 插件程序与数据分根；升级失败保留可恢复旧目录，不覆盖主人修改或未知文件。新增能力走 `ctx.tools.registerTransient` 和显式范围，详见 [EXTENSION-GUIDE.md](EXTENSION-GUIDE.md)。

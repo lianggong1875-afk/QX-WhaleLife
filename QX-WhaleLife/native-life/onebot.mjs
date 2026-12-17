@@ -185,7 +185,7 @@ export function clearQQHistory(database){
   }finally{db.close();}
 }
 
-export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onRevoked,onRecall,onEvict,beforeDeliver,beforeReconnect,keepHistory=false,groupDrafts=false,timeout=2500,reconnectDelay=1000}){
+export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onRevoked,onRecall,onEvict,beforeDeliver,beforeReconnect,keepHistory=false,groupDrafts=false,retryOffline=false,timeout=2500,reconnectDelay=1000}){
   const db=new DatabaseSync(database);
   try{db.exec(`CREATE TABLE IF NOT EXISTS qq_receipts (
     account TEXT NOT NULL, kind TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL,
@@ -205,7 +205,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
   const update=db.prepare("UPDATE qq_receipts SET status=?, receipt=?, updated=? WHERE account=? AND kind=? AND peer=? AND id=?");
   let receiptCount=db.prepare("SELECT COUNT(*) AS n FROM qq_receipts").get().n;
   const tally=db.prepare("SELECT status,COUNT(*) AS count FROM qq_receipts GROUP BY status");
-  let socket, reconnectTimer, closing=false, paused=false, state="connecting";
+  let socket, reconnectTimer, closing=false, paused=false, state="connecting", reconnectAttempts=0;
   const busy=new Set(), pending=new Map(), turns=new Map();
   const actions=()=>Object.fromEntries(tally.all().map(({status,count})=>[status,count]));
   const stat=(msg,status,receipt=null,result=null)=>{
@@ -231,10 +231,10 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       try {ws.send(JSON.stringify({action,params,echo}),e=>{if(e)finish(null);});}catch{finish(null);}
     });
   }
-  function markDisconnected(ws){
-    for(const p of [...pending.values()])if(p.ws===ws)p.finish(null);
-    if(ws!==socket||closing)return;
+  function scheduleReconnect(ws){
+    clearTimeout(reconnectTimer);
     state="disconnected";
+    const wait=Math.min(reconnectDelay*2**Math.min(reconnectAttempts++,5),30000);
     reconnectTimer=setTimeout(async()=>{
       if(beforeReconnect){
         let allowed=false;
@@ -242,9 +242,15 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
         if(ws!==socket||closing)return;
         if(!allowed){rejectBinding(ws,"local-config-changed");return;}
       }
+      if(ws!==socket||closing)return;
       connect();
-    },reconnectDelay);
+    },wait);
     reconnectTimer.unref();
+  }
+  function markDisconnected(ws){
+    for(const p of [...pending.values()])if(p.ws===ws)p.finish(null);
+    if(ws!==socket||closing)return;
+    scheduleReconnect(ws);
   }
   function rejectBinding(ws,reason) {
     if(ws!==socket||closing)return;
@@ -282,8 +288,15 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       try{
         const fault=await bindingFault(ws);
         if(ws!==socket||closing)return;
-        if(fault){rejectBinding(ws,fault);return;}
+        if(fault){
+          // Offline/status-unverified can be a temporary network loss. In
+          // production it enters the same reconnect loop as a closed socket;
+          // an account mismatch remains terminal and is never retried.
+          if(retryOffline&&(fault==='offline'||fault==='status-unverified')){state='disconnected';ws.terminate();return;}
+          rejectBinding(ws,fault);return;
+        }
         state="ready";
+        reconnectAttempts=0;
         try{onReady?.();}catch{rejectBinding(ws,"storage-error");}
       }catch{if(ws===socket&&!closing)ws.terminate();}
     });
@@ -302,6 +315,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       if(config.ownerOnly&&observedAccount===config.account&&m.post_type==="meta_event"&&
          (m.meta_event_type==="heartbeat"&&m.status?.online===false||
           m.meta_event_type==="lifecycle"&&m.sub_type==="disable")){
+        if(retryOffline){state='disconnected';ws.terminate();return;}
         rejectBinding(ws,"offline");return;
       }
       if(state!=="ready")return;
@@ -427,6 +441,14 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
   return {
     ownerTarget,
     freeze(){paused=true;},
+    resume(){paused=false;},
+    isPaused(){return paused;},
+    reconnectNow(){
+      if(closing||!['disconnected','offline','status-unverified'].includes(state))return false;
+      clearTimeout(reconnectTimer);
+      connect();
+      return true;
+    },
     listen(){config.reply=false;},
     history(kind,peer){
       return state==="ready"&&history&&(kind==="private"?config.allowPrivate.has(peer):kind==="group"&&config.groups.has(peer))?history.read(kind,peer):[];

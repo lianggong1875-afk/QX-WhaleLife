@@ -2,7 +2,7 @@
 # Synthetic acceptance. Set all checkout paths explicitly; no personal installs.
 set -Eeuo pipefail
 : "${WHALELIFE_ROOT:?}" "${PROOF_DIR:?}" "${CHROMIUM:?}"
-for key in QX05_CHECKOUT QX06_CHECKOUT QX07_CHECKOUT QX08_CHECKOUT QX091_CHECKOUT QX091POST_CHECKOUT QX010_CHECKOUT; do
+for key in QX05_CHECKOUT QX05_WHALELIFE_ROOT QX06_CHECKOUT QX07_CHECKOUT QX08_CHECKOUT QX091_CHECKOUT QX091POST_CHECKOUT QX010_CHECKOUT; do
   [[ -d "${!key:-}" ]] || { echo "Missing $key" >&2; exit 2; }
 done
 [[ "$PROOF_DIR" = /* && ! -e "$PROOF_DIR" ]] || { echo 'Use a new absolute proof directory' >&2; exit 2; }

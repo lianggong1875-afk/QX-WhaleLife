@@ -5,14 +5,18 @@ import {readJson} from './native-v07.ts';
 import {isPrivateWebId} from './continuity/settings.mjs';
 import {thoughtTool,webThoughtScope} from './thoughts.mjs';
 import {isOwnerChat} from './chat-appointments.mjs';
+import {lifePermission} from './migration/workspace-notes.mjs';
 
-export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any){
+export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:string){
   const {thoughts}=world,{contact}=thoughts;
   async function desktop(session:string,needSource=false){
     if(!isPrivateWebId(session)||await ctx.sessions.currentPersona()!=='qx')return null;
     const route=await ctx.memory.localFacts(session,{scopeOnly:true});
     if(!route?.current||typeof route.binding!=='string')return null;
-    const scope=webThoughtScope(session,route.binding);
+    // One master lane for the person, independent of whether this turn came
+    // from the desktop page or from QQ. Before a master QQ account is saved,
+    // desktop keeps a local lane which is adopted on first link.
+    const scope=qq.thoughtScope?.()??'owner:local';
     let last=null;
     if(needSource||thoughts.hasWebSource(scope)){
       const snapshot=await ctx.memory.lifeSources(session);
@@ -34,6 +38,8 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any){
       try{
         if(session.channel!=='web'||session.account!=='local'||session.personaId!=='qx'||session.contextScope||
            session.peer!==session.id||session.origin?.plugin!=='core'||session.origin?.channel!=='web')return declined;
+        if(dataRoot&&await lifePermission(dataRoot,session.signal)!=='full')
+          return {content:{ok:false,状态:'workspace-mode',说明:'当前是工作区模式；私人念头只在完全权限下开放。'},receipt:null};
         const rows=await ctx.memory.readSession(session.id,16,undefined,{life:true});
         const origin=rows.findLast(isOwnerChat);
         const scope=(await desktop(session.id))?.scope;
@@ -104,8 +110,12 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any){
     const {events,diaries}=world.snapshot();
     const review=events.find((e:any)=>e.type==='local-review'&&diaries.some((d:any)=>d.date===e.localDate));
     const completed=recent?.event==='finish'&&recent.evidence==='owner-reported'&&recent.at>(review?.at??0);
-    const opportunity=completed?{id:'activity:'+recent.rev,at:recent.at}:review;
-    const offer=contact.begin(scope,stop(),opportunity,target.audience);
+    const finished=completed||events.some((e:any)=>e.type==='owner-completed'&&e.at>(review?.at??0));
+    // Finishing any activity only unlocks thoughts whose condition names that
+    // activity. It is not itself a fresh reflection opportunity; otherwise an
+    // unrelated completion would wake the model merely because an older diary
+    // review is still inside the 15-minute grace window.
+    const offer=contact.begin(scope,stop(),finished?null:review,target.audience);
     if(!offer)return;
     const {item,event,turn}=offer;
     const signal=AbortSignal.any([ctx.signal,target.signal,AbortSignal.timeout(45000)]);
@@ -152,8 +162,11 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any){
   }
   let checking:Promise<void>|null=null;
   async function inspect(){
-    await consider(qq.owner());
-    if(!ctx.signal.aborted&&contact.hasDesktop())await consider(await desktopTarget());
+    // One master contact lane gets one delivery attempt. Prefer the live QQ
+    // route when it is available; otherwise the attached desktop may keep it.
+    const qqTarget=qq.owner();
+    if(qqTarget)await consider(qqTarget);
+    else if(!ctx.signal.aborted&&contact.hasDesktop())await consider(await desktopTarget());
   }
   ctx.effect(()=>async()=>{await checking;});
   return ()=>{

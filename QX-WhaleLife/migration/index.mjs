@@ -117,7 +117,7 @@ export function openMemory(dataRoot,scopeId,{now=Date.now,extend,readOnlyDb}={})
   try{
     const {api,insert,replace,writeOwnerNote}=bind(scopeId);
     return extend?extend(api,{db,tx,read,insert,replace,writeOwnerNote,bind,activeRecords}):api;
-  }catch(error){db.close();throw error;}
+  }catch(error){if(!readOnlyDb)db.close();throw error;}
 }
 
 // A session uses the same connection, prepared statements and transactional write path.

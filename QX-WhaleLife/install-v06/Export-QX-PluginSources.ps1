@@ -1,8 +1,8 @@
 #Requires -Version 7.4
 [CmdletBinding()]
 param(
-  [string]$ToolsRoot='D:\QX-Tools',
-  [string]$InstalledRoot='D:\0DSH-Official\data\profiles\desktop\node_modules',
+  [Parameter(Mandatory)][string]$ToolsRoot,
+  [Parameter(Mandatory)][string]$InstalledRoot,
   [Parameter(Mandatory)][string]$OutputZip,
   [switch]$Apply
 )

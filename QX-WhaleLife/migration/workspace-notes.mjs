@@ -2,7 +2,7 @@ import {open,lstat,realpath,opendir,rm,writeFile,rename} from 'node:fs/promises'
 import {join,dirname,isAbsolute,resolve,relative,sep} from 'node:path';
 import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {recallTopic} from './recall.mjs';
+import {noRecallText,recallTopic} from './recall.mjs';
 
 const localNote=/^[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,115}\.md$/iu;
 const secrets=/(?:api[ _-]?key|access[ _-]?token|password|cookie|密钥|密码|验证码)\s*[:：=]|\bBearer\s|\bsk-[\w-]{12,}|-----BEGIN .*PRIVATE KEY-----/iu;
@@ -48,7 +48,9 @@ export function letterRequest(query,recent=false){
   });
   const futureAlias=/(?:给未来的我|(?:以前|过去|曾经)的你?给(?:现在|以后)的?我?留下(?:来)?的?|留给未来的我)/u;
   const subject=futureAlias.test(text)?'all':letterTarget(text);
-  const named=futureAlias.test(text)&&letterBodyAction.test(text)||subject==='all'&&!futureAlias.test(text)||letterSource.test(text)||/(?:读|拆开|打开|翻开|念)(?:那|这)(?:两|2)封(?:[!?,。吧啦 ]|$)/u.test(text);
+  const named=futureAlias.test(text)&&letterBodyAction.test(text)||subject==='all'&&!futureAlias.test(text)||letterSource.test(text)||
+    /(?:读|拆开|打开|翻开|念)(?:那|这)(?:两|2)封(?:[!?,。吧啦 ]|$)/u.test(text)||
+    /(?:两|2)封(?:信)?(?:都|一起|同时)?(?:读|拆开|打开|翻开|念|看)/u.test(text);
   // A modal question about the ability to read is not yet permission to put
   // private prose into this turn. Explicit ordinal requests ("能读第一封
   // 信吗") still proceed below. A pinned shelf lets a later "那就看看吧"
@@ -122,20 +124,59 @@ function selectedLetter(number,readLetter,pin){
   if(!item?.body||secrets.test(item.body)||pin?.id&&(item.id!==pin.id||item.rev!==pin.rev))return null;
   return item;
 }
-export function selfLetterAccess(text,request){
-  if(/只(?:读|看|打开|翻)/u.test(text)||request?.mode==='stop'||request?.mode==='clarify'||letterCountOnly.test(text)&&request?.mode==='inventory')return false;
-  return !letterStop.test(text)&&!/(?:不要|别|禁止|不许|不用|不准|先不).{0,12}(?:翻|看|读|打开|拆|查阅)/u.test(text);
+// 同一句里可以“读第二封，但别看第一封”。拒绝只挡明确提到的那封，
+// 不能让一个否定分句把主人同时点名要读的另一封一起关掉。
+export function letterTurnAccess(text,request=null){
+  const stripped=text.normalize('NFKC').replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu,' ');
+  const blocked=new Set();let allowed=null,asks=false,stop=false;
+  let exclusive=false;
+  for(const clause of stripped.split(/[，,。；;！!？?\n]+/u).map(x=>x.trim()).filter(Boolean)){
+    const nums=new Set();
+    for(const match of clause.matchAll(/第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封(?!装|面|信号|信息)/gu)){
+      const n=ordinal(match[1]);if(n>0)nums.add(n);
+    }
+    if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(clause)){nums.add(1);nums.add(2);}
+    if(/只(?:告诉|说|报|确认).{0,8}标题|(?:只|就)(?:要|看|问|听)?标题/u.test(clause)){stop=true;continue;}
+    if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(clause)){stop=true;continue;}
+    const denial=/(?:不要|不用|不必|不需要|不想|别|不许|禁止|不准|没(?:有)?让|没叫|先不|暂缓|以后再说|等(?:一)?会儿?|等一下|稍后|下次|晚点|明天再)/u.test(clause)&&
+      /(?:读|看|翻|打开|拆|念|查|说|提|告诉|发|给|等|以后|明天|试)/u.test(clause);
+    if(denial){
+      if(nums.size)for(const n of nums)blocked.add(n);
+      else if(/(?:信匣|信件|书信|写信|读信|看信|翻信|那封|这封)|(?<![短微电])信(?!息|号|用)/u.test(clause))stop=true;
+      continue;
+    }
+    if(/(?:只|仅|光)(?:读|翻开|翻阅|打开|拆开|念|查阅|看)/u.test(clause)&&nums.size){
+      exclusive=true;asks=true;
+      allowed??=new Set();for(const n of nums)allowed.add(n);
+      continue;
+    }
+    if(request&&/(?:读|翻开|翻阅|打开|拆开|念|查阅|看(?!见|到?标题))/u.test(clause)){
+      asks=true;
+      if(nums.size&&exclusive){allowed??=new Set();for(const n of nums)allowed.add(n);}
+    }
+  }
+  if(request?.mode==='read'&&!asks&&Array.isArray(request.target)&&request.target.length&&!stop){
+    asks=true;
+  }
+  if(stop)return {read:false,allowed:null,blocked,stop:true};
+  if(request?.mode==='inventory')return {read:false,allowed:null,blocked,stop:false};
+  if(request?.mode==='stop'&&!asks)return blocked.size?{read:false,allowed:null,blocked,stop:false}:
+    {read:false,allowed:null,blocked,stop:true};
+  if(request?.mode==='clarify'&&!asks)return {read:false,allowed:null,blocked,stop:false};
+  if(!asks&&blocked.size&&!request)return {read:false,allowed:null,blocked,stop:false};
+  return {read:true,allowed,blocked,stop:false};
 }
-export function letterPage(query,pins,readLetter,selfRead=false){
+export function letterPage(query,pins,readLetter,selfRead=false,access=null){
   const match=query.match(/^(?:请)?(?:读|读取|打开|查看)?第\s*([一二三四五六七八九十]|[1-9]\d{0,3})\s*封信(?:\s*第\s*([一二三四五六七八九十]|[1-9]\d?)\s*页)?[?。!]*$/u);
   if(!match)return null;
   const number=ordinal(match[1]),page=match[2]?ordinal(match[2]):1;
   const 来源='私人信匣 · 第'+number+'封信';
   const notRead=(status,说明)=>({content:{来源,状态:'没有读取正文',说明},receipt:{status}});
+  if(access?.stop)return notRead('owner-opt-out','本轮不展开这封信。主人明确拒绝了当轮读信。');
+  if(access?.blocked?.has(number))return notRead('owner-opt-out','本轮不展开这封信。主人明确拒绝了这一封。');
+  if(access?.allowed&&!access.allowed.has(number))return notRead('letter-not-selected','本轮不展开这封信。');
   const pin=pins.get(number);
   if(!pin&&!selfRead)return notRead('letter-not-selected','本轮不展开这封信。');
-  if(!pin&&page>1&&!/^(?:请)?(?:读|打开|查看)/u.test(query))
-    return notRead('letter-not-selected','没有可续读的页。你可以自行打开第'+number+'封信第1页，或查询“打开第'+number+'封信第'+page+'页”。');
   const item=selectedLetter(number,readLetter,pin);
   if(!item)return notRead('letter-unavailable','这封信已变动或暂时无法读取。');
   if(!pin)pins.set(number,{id:item.id,rev:item.rev});
@@ -249,7 +290,28 @@ async function workspaceBinding(dataRoot,signal,access='local'){
 }
 export async function workspaceNotesStatus(dataRoot,signal){
   const {status,files,mode,root,partial}=await workspaceBinding(dataRoot,signal);
-  return {status,files:files?.length??0,mode,directory:root??'',partial:!!partial};
+  return {status,files:files?.length??0,mode,directory:root??'',partial:!!partial,permission:await lifePermission(dataRoot,signal)};
+}
+export const lifePermissions=Object.freeze(['full','workspace']);
+export async function lifePermission(dataRoot,signal){
+  try{
+    const config=await loadConfig(dataRoot,signal);
+    return config.permission==='workspace'?'workspace':'full';
+  }catch(error){signal?.throwIfAborted();return 'full';}
+}
+export async function configureLifePermission(dataRoot,permission,signal,stillOwner){
+  if(!lifePermissions.includes(permission))throw Error('invalid permission');
+  const config=await loadConfig(dataRoot,signal);
+  config.permission=permission;
+  const path=join(dataRoot,configName),temp=path+'.'+randomUUID()+'.tmp';
+  const json=JSON.stringify(config);
+  if(Buffer.byteLength(json)>16384)throw Error('configuration too long');
+  await writeFile(temp,json,{flag:'wx',mode:0o600});
+  try{
+    if(!await stillOwner())throw Error('stale session');
+    signal?.throwIfAborted();
+    await rename(temp,path);
+  }finally{await rm(temp,{force:true});}
 }
 export async function configureWorkspace(dataRoot,{directory,mode},signal,stillOwner){
   const config=await loadConfig(dataRoot,signal);
@@ -316,4 +378,27 @@ export async function readWorkspaceNotes(dataRoot,query,signal,access='local'){
   return {status:partial?'已挂载（部分文件不可读、被排除或超过范围）':'已挂载',
     items:matches.sort((a,b)=>b.score-a.score||a.file.localeCompare(b.file)).slice(0,3)
       .map(({file,line,text})=>({file,line,text}))};
+}
+export async function listWorkspaceNotes(dataRoot,signal){
+  const binding=await workspaceBinding(dataRoot,signal);
+  return {status:binding.status,mode:binding.mode,partial:!!binding.partial,
+    files:binding.files?binding.files.slice(0,256):[],
+    total:binding.files?.length??0};
+}
+export async function readWorkspaceNote(dataRoot,file,signal){
+  if(typeof file!=='string'||!file||file.length>150)return {status:'文件名无效'};
+  const binding=await workspaceBinding(dataRoot,signal);
+  if(!binding.files)return {status:binding.status,files:[]};
+  if(!binding.files.includes(file))return {status:'不在已指定的工作区资料范围内',file};
+  const path=join(binding.root,file);
+  try{
+    if(await realpath(path)!==path)return {status:'原文件路径已变化，未打开',file};
+    const text=await bounded(path,binding.mode==='list'?32768:131072,signal);
+    if(text===null||text.includes('\0'))return {status:'原文件不是可读的 UTF-8 文本或超过大小上限',file};
+    if(secrets.test(text))return {status:'原文件含凭据类字段，已排除，未返回正文',file};
+    return {status:'已读取',file,text};
+  }catch(error){
+    signal?.throwIfAborted();
+    return {status:'原文件读取失败或暂不可用，不是不存在',file};
+  }
 }

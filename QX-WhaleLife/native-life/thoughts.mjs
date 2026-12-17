@@ -195,6 +195,22 @@ export function openThoughts(db,now,tx,local){
       for(const ref of JSON.parse(row.refs))if(ref.startsWith('web:')&&!visible.has(ref.slice(4)))retract(scope,ref);
     }
   }
+  // Desktop thoughts created before QQ was linked live in the provisional
+  // local lane. Adopt them once into the bound master's lane. A later change
+  // of the master account never merges two real owners.
+  function claimOwner(owner){
+    const target='owner:'+owner;
+    return tx(()=>{
+      const source='owner:local';
+      if(target===source)return {scope:target,moved:0};
+      const moved=db.prepare('UPDATE life6_thought SET scope=? WHERE scope=?').run(target,source).changes;
+      const prior=db.prepare('SELECT state FROM life6_contact WHERE scope=?').get(source);
+      if(prior&&!db.prepare('SELECT 1 FROM life6_contact WHERE scope=?').get(target))
+        db.prepare('INSERT INTO life6_contact VALUES (?,?)').run(target,prior.state);
+      if(prior)db.prepare('DELETE FROM life6_contact WHERE scope=?').run(source);
+      return {scope:target,moved};
+    });
+  }
   const hasWebSource=scope=>active.all(scope).some(row=>JSON.parse(row.refs).some(ref=>ref.startsWith('web:')));
-  return {view,ready,change,retract,syncSources,hasWebSource,contact:openContact(db,now,local,ready)};
+  return {view,ready,change,retract,syncSources,hasWebSource,claimOwner,contact:openContact(db,now,local,ready)};
 }

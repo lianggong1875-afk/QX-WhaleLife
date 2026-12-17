@@ -99,21 +99,44 @@ export function rankTargets(rows,query,recent=[],{limit=10}={}){
     .sort((a,b)=>b.score-a.score||b.topical-a.topical||(b.row.observedAt??b.row.createdAt)-(a.row.observedAt??a.row.createdAt)||a.row.id.localeCompare(b.row.id));
   return ranked.slice(0,limit).map(item=>item.row);
 }
+export const recallViews=Object.freeze(['memory','letters','letter','diary','workspace','notebook','gallery','artwork','world','self','models','chat']);
 const recallFields={
   query:{type:'string',maxLength:160},
   period:{type:'string',enum:['current','history']},
   subject:{type:'string',enum:claimSubjects,description:'千夏、千星、两人的共同经历，或第三方'},
   world:{type:'string',enum:claimWorlds,description:'现实、虚拟生活或游戏、梦境，或创作'},
   certainty:{type:'string',enum:['stated','uncertain']},
+  view:{type:'string',enum:recallViews,description:'生活资料类型：memory 记忆、letters 信匣、diary 日记、workspace 工作区、notebook 手记/愿望、gallery 相册画作、artwork 单件作品、world 当前生活与计划、self 自我认识、models 当前/历史模型、chat 聊天记录。'},
+  id:{type:'string',maxLength:160,description:'作品、计划或手记的标识。'},
+  ordinal:{type:'integer',minimum:1,maximum:4096,description:'信匣顺序或相册偏移。'},
+  page:{type:'integer',minimum:1,maximum:999,description:'第几页。'},
+  offset:{type:'integer',minimum:0,maximum:4096},
+  limit:{type:'integer',minimum:1,maximum:50},
+  before:{type:'string',maxLength:20,description:'翻页游标或日期。'},
+  action:{type:'string',enum:['read','plan','reschedule','cancel','complete'],description:'qx_life_plan 的动作。'},
+  title:{type:'string',maxLength:160},
+  dueAt:{type:'integer'},
+  rev:{type:'integer',minimum:0},
 };
-export const recallSchema={type:'object',required:['query'],additionalProperties:false,properties:recallFields};
+export const recallSchema={type:'object',required:[],additionalProperties:false,properties:recallFields};
 export function recallQuery(args){
-  if(typeof args?.query!=='string'||!args.query.trim()||args.query.length>160||
+  if(!args||typeof args!=='object'||Array.isArray(args)||
      Object.keys(args).some(key=>!Object.hasOwn(recallFields,key)||recallFields[key].enum&&!recallFields[key].enum.includes(args[key])))
     return null;
-  const {query,period,subject,world,certainty}=args;
-  return {query,criteria:{period,subject,world,certainty}};
+  const {query,period,subject,world,certainty,view='memory',id,ordinal,page,offset,limit,before}=args;
+  if(query!==undefined&&(typeof query!=='string'||query.length>160))return null;
+  if(view==='memory'&&(typeof query!=='string'||!query.trim()))return null;
+  for(const [value,min,max] of [[ordinal,1,4096],[page,1,999],[offset,0,4096],[limit,1,50],[args.rev,0,Number.MAX_SAFE_INTEGER]]){
+    if(value!==undefined&&(!Number.isSafeInteger(value)||value<min||value>max))return null;
+  }
+  if(id!==undefined&&(typeof id!=='string'||!id.trim()||id.length>160))return null;
+  if(before!==undefined&&(typeof before!=='string'||before.length>20))return null;
+  if(args.title!==undefined&&(typeof args.title!=='string'||!args.title.trim()||args.title.length>160))return null;
+  if(args.dueAt!==undefined&&(!Number.isSafeInteger(args.dueAt)||args.dueAt<0))return null;
+  return {query:(query??'').trim(),criteria:{period,subject,world,certainty},view,id,ordinal,page,offset,limit,before};
 }
+// 只停掉这一轮对旧事的自动/主动回忆，不是永久关闭千星的生活能力。
+export const noRecallText=/(?:今天|现在|这会儿|这轮|暂时)?(?:不(?:要|用|需要|想)|别|不想|不必|不用|别再)(?:再|去|帮我|给我)?(?:回忆|回想|提起?|翻看?|回看?|翻|查|检索|看)?[^，。,.!?！？]{0,8}(?:这些|那些|这个|那个|以前|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录)/u;
 
 // Relevance ranks candidates only after structured provenance agrees with the query.
 export function matchesClaim({claim,kind},{subject,world,certainty}={}){

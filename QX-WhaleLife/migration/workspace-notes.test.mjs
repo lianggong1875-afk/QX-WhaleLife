@@ -3,7 +3,7 @@ import test from 'node:test';
 import {mkdtemp,mkdir,realpath,rm,writeFile,link,symlink,readFile} from 'node:fs/promises';
 import {join,parse} from 'node:path';
 import {tmpdir} from 'node:os';
-import {inventoryIntent,readWorkspaceNotes,letterRequest,letterNumbers,letterPreview,letterPage,selfLetterAccess,configureWorkspace,workspaceNotesStatus,workspacePermission} from './workspace-notes.mjs';
+import {inventoryIntent,readWorkspaceNotes,letterRequest,letterNumbers,letterPreview,letterPage,letterTurnAccess,configureWorkspace,workspaceNotesStatus,workspacePermission} from './workspace-notes.mjs';
 test('ordinary turns do not get an inventory; broad post-move questions do',()=>{
  assert.deepEqual(inventoryIntent('你好'),{memory:false,assets:false});
  assert.deepEqual(inventoryIntent('还记得那天的约定吗？'),{memory:false,assets:false});
@@ -229,12 +229,18 @@ test('owner workspace opt-out is source-specific and leaves other memory intent 
  assert.deepEqual(workspacePermission('查工作区笔记：琉璃灯'),{text:'查工作区笔记：琉璃灯',allowed:true});
 });
 
-test('桌面私聊可主动翻信，拒读和仅询问数量不会展开正文',()=>{
+test('桌面私聊可主动翻信，仅拒读与“只读第N封”才会挡正文',()=>{
  const pins=new Map(),lookup=n=>({id:'letter'+n,rev:1,body:'光'.repeat(3000)+'尾页'});
- const open=(text,q)=>letterPage(q,pins,lookup,selfLetterAccess(text,letterRequest(text)));
- for(const text of ['今天别看信了','先不要读','只读第一封信','信匣里有几封信？'])
-   assert.equal(open(text,'第2封信第1页').receipt.status,'letter-not-selected');
+ const open=(text,q)=>{
+   const access=letterTurnAccess(text,letterRequest(text));
+   return letterPage(q,pins,lookup,!access.stop,access);
+ };
+ assert.equal(open('今天别看信了','第2封信第1页').receipt.status,'owner-opt-out');
+ assert.equal(open('只读第一封信','第2封信第1页').receipt.status,'letter-not-selected');
+ assert.equal(open('请读第一封信','第2封信第1页').content.总页数,2,'ordinary mention of letter 1 must not lock letter 2');
+ assert.equal(open('信匣里有几封信？','第2封信第1页').content.总页数,2,'autonomous desktop reading works even after an inventory question');
  assert.equal(open('现在呢？折腾了很久了，可以看了吗？','第2封信第1页').content.总页数,2);
  assert.equal(open('继续','第2封信第2页').content.信件原文,'尾页');
  assert.equal(open('好','打开第1封信第2页').content.信件原文,'尾页');
+ assert.equal(open('好','第1封信第2页').content.信件原文,'尾页','no verb prefix required for autonomous pagination');
 });

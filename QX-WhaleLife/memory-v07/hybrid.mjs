@@ -73,7 +73,7 @@ export async function indexDocument({scope,record,records,grants=[],provider,ind
 
 /** Caller supplies a trusted scope. Neither returned IDs nor scores are put into operator audit. */
 export async function searchHybrid({records=[],scope,grants=[],text="",provider,index,allowExternalData=false,limit=6,
-    signal,readSnapshot,excludeTexts=[],now=Date.now(),mode,rrfK=32,semanticFloor=.30}={}){
+    signal,readSnapshot,excludeTexts=[],now=Date.now(),mode,rrfK=32,semanticFloor=.30,indexedOnly=false}={}){
   signal?.throwIfAborted();
   const audit={stage:"hybrid-recall",delivery:"not-observed",eligible:0,lexical:0,semantic:0,reranked:0,
     semanticStatus:"disabled",rerankStatus:"disabled",selected:0};
@@ -90,7 +90,7 @@ export async function searchHybrid({records=[],scope,grants=[],text="",provider,
   const disallowed=new Set((Array.isArray(excludeTexts)?excludeTexts:[]).filter(x=>typeof x==="string"&&x.length<=4096).map(fingerprint));
   allowed=allowed.filter(row=>!disallowed.has(fingerprint(row.text)));
   const allowedById=new Map(allowed.map(row=>[row.id,row]));
-  const lexical=allowed.map(row=>({row,relevance:lexicalScore(text,row),lifecycle:lifecycleState(row,now)}))
+  const lexical=indexedOnly?[]:allowed.map(row=>({row,relevance:lexicalScore(text,row),lifecycle:lifecycleState(row,now)}))
     .filter(x=>x.relevance>=(historical?.044:.10))
     .map(({row,relevance,lifecycle})=>({id:row.id,worth:.75*relevance+.15*lifecycle.recency+.10*Math.max(0,Math.min(5,Number(row.importance)||3))/5}))
     .sort((a,b)=>b.worth-a.worth||(a.id<b.id?-1:1)).slice(0,maxDocuments).map(x=>x.id);

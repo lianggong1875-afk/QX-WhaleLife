@@ -462,8 +462,8 @@ test("Windows operator: DPAPI import, one confirmed multilingual request, vault 
  });
  await new Promise(resolve=>remote.listen(0,"127.0.0.1",resolve));
  t.after(()=>new Promise(resolve=>remote.close(resolve)));
- // Keep test-only path overrides in an isolated program copy; the shipped
- // installer accepts no input path and the credential has no environment value.
+ // Keep test-only path overrides in an isolated program copy; the source
+ // path is explicit and the credential has no environment value.
  const program=join(dir,"program"),scripts=join(program,"services-v08"),assets=join(program,"assets");
  await mkdir(scripts,{recursive:true});await mkdir(assets);
  const op=join(scripts,"Invoke-NovelArt.ps1"),importer=join(scripts,"Import-NovelAIToken.ps1");
@@ -472,8 +472,7 @@ test("Windows operator: DPAPI import, one confirmed multilingual request, vault 
  const psLiteral=p=>"'"+p.replaceAll("'","''")+"'";
  const replace=(text,pattern,value)=>{assert.ok(text.includes(pattern));return text.replace(pattern,()=>value);};
  await writeFile(op,await from("./Invoke-NovelArt.ps1"));
- await writeFile(importer,replace(await from("./Import-NovelAIToken.ps1"),
-  "$source='D:\\0DSH-Official\\data\\novelai\\config.json'","$source="+psLiteral(source)));
+ await writeFile(importer,await from("./Import-NovelAIToken.ps1"));
  await writeFile(join(scripts,"NovelTokenVault.ps1"),replace(await from("./NovelTokenVault.ps1"),
   "return Join-Path $profile 'QianXing.NovelAI-Operator\\credential.dpapi'","return "+psLiteral(encrypted)));
  await writeFile(join(scripts,"novel-operator.mjs"),
@@ -515,20 +514,20 @@ test("Windows operator: DPAPI import, one confirmed multilingual request, vault 
  assert.equal(calls,0,"missing credential must not reach the fixture");
  const config={token:syntheticToken,baseUrl:"https://image.novelai.net",style:"UNRELATED_DSH_SETTING"};
  await writeFile(source,JSON.stringify({...config,baseUrl:"https://unapproved.example"}));
- const denied=await execute(importer,"-Confirm:$false");
+ const denied=await execute(importer,"-Source",source,"-Confirm:$false");
  assert.notEqual(denied.exit,0);
  assert(!denied.stdout.includes(syntheticToken)&&!denied.stderr.includes(syntheticToken));
  await assert.rejects(access(encrypted));
  await writeFile(source,JSON.stringify(config));
- assert.equal((await execute(importer,"-WhatIf")).exit,0);
+ assert.equal((await execute(importer,"-Source",source,"-WhatIf")).exit,0);
  await assert.rejects(access(encrypted));
- const added=await execute(importer,"-Confirm:$false");
+ const added=await execute(importer,"-Source",source,"-Confirm:$false");
  assert.equal(added.exit,0,added.stderr);
  assert(!added.stdout.includes(syntheticToken)&&!added.stderr.includes(syntheticToken));
  assert.deepEqual(JSON.parse(await readFile(source,"utf8")),config);
  const protectedBytes=await readFile(encrypted);
  assert(protectedBytes.length>32&&!protectedBytes.includes(syntheticToken)&&!protectedBytes.includes(config.style));
- assert.notEqual((await execute(importer,"-Confirm:$false")).exit,0);
+ assert.notEqual((await execute(importer,"-Source",source,"-Confirm:$false")).exit,0);
  assert.deepEqual(await readFile(encrypted),protectedBytes);
  await writeFile(encrypted,Buffer.from("not a valid DPAPI credential"));
  const broken=await run("skip-import");

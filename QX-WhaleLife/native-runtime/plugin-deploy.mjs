@@ -10,7 +10,12 @@ const baselines=await Promise.all(versions.map(async version=>{
 const tide=JSON.parse(await readFile(new URL('qx-life-v01310-tide.json',import.meta.url),'utf8'));
 const tideFiles={...baselines[versions.indexOf('01310')],...tide.files};
 const tideBaselines=[tideFiles,{...tideFiles,...tide.localEol}];
-baselines.push(...tideBaselines);
+// The installed 5a1a086 program differs from 7e1f9da in exactly these two LF files.
+baselines.push(...tideBaselines,{
+  ...baselines[versions.indexOf('7e1f9da')],
+  'private-native.ts':'7f0006693c19755f81f79397ea5184f036d60453182c98da31bd5a8ed9e2b1c1',
+  'migration/workspace-notes.mjs':'e5a1550b2c9c303ef80884f9aaeb047e54eddaf0d61711a077e96ee451c43123',
+});
 const exists=async path=>!!await lstat(path).catch(e=>{if(e.code!=='ENOENT')throw e;});
 async function tree(dir,known,prefix=''){
   const d=await lstat(dir);

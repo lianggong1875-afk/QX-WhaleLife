@@ -8,19 +8,19 @@
 
 ~~~powershell
 # 默认仅离线验证。原生浏览器需已可用的 Python/Playwright；缺失不算通过。
-pwsh -NoProfile -NonInteractive -File .\install-v06\Invoke-QX-Acceptance.ps1 -WhaleLife 'D:\QX-验收\whalelife-pinned' -Python python -Chromium '<Chromium绝对路径>' -ReportDirectory 'D:\QX-独立验收报告'
+pwsh -NoProfile -NonInteractive -File .\install-v06\Invoke-QX-Acceptance.ps1 -WhaleLife 'C:\path\to\whalelife-pinned' -Python python -Chromium '<Chromium绝对路径>' -ReportDirectory 'C:\path\to\acceptance-reports'
 
 # 先只检查 Git 与依赖；非默认根必须明确 -NoShortcut。
-pwsh -NoProfile -NonInteractive -File .\install-v06\Install-QX.ps1 -Root 'D:\QX-验收' -Commit '<完整候选SHA>' -NoShortcut
+pwsh -NoProfile -NonInteractive -File .\install-v06\Install-QX.ps1 -Root 'C:\path\to\qx-trial' -Commit '<完整候选SHA>' -NoShortcut
 
 # 明确允许安装时加 -Apply；不会改共享快捷方式。
-pwsh -NoProfile -NonInteractive -File .\install-v06\Install-QX.ps1 -Root 'D:\QX-验收' -Commit '<完整候选SHA>' -Apply -NoShortcut
+pwsh -NoProfile -NonInteractive -File .\install-v06\Install-QX.ps1 -Root 'C:\path\to\qx-trial' -Commit '<完整候选SHA>' -Apply -NoShortcut
 
 # 被测 checkout 为同一固定 SHA 且无改动时，可以显式选择组合流程：
-pwsh -NoProfile -NonInteractive -File .\install-v06\Invoke-QX-Acceptance.ps1 -WhaleLife 'D:\QX-验收\whalelife-pinned' -Root 'D:\QX-验收' -InstallAfterPass -Commit '<完整候选SHA>' -ReportDirectory 'D:\QX-独立部署报告'
+pwsh -NoProfile -NonInteractive -File .\install-v06\Invoke-QX-Acceptance.ps1 -WhaleLife 'C:\path\to\whalelife-pinned' -Root 'C:\path\to\qx-trial' -InstallAfterPass -Commit '<完整候选SHA>' -ReportDirectory 'C:\path\to\deploy-reports'
 ~~~
 
-组合流程拒绝生产默认根 D:\0QX-WhaleLife-Trial，始终强制 -NoShortcut。现用安装的正式切换应先确认实际安装版本和数据根、记录原快捷方式、在隔离副本实测回退，再由操作者运行默认根 Install-QX.ps1 -Apply。若保留旧快捷方式，显式加 -NoShortcut。
+组合流程拒绝生产默认根，始终强制 -NoShortcut。现用安装的正式切换应先确认实际安装版本和数据根、记录原快捷方式、在隔离副本实测回退，再由操作者运行默认根 Install-QX.ps1 -Apply。若保留旧快捷方式，显式加 -NoShortcut。
 
 ## 更新与停止重试
 
@@ -32,7 +32,7 @@ dotnet run --project .\desktop\tests\GatewaySmoke.csproj -- --stop-retry
 
 这个用例在同一 Windows 会话发送两个真实命名 Stop 事件，中间模拟第一次拒绝。它不是慢 Node + 原生窗口剧本。上线前需在隔离根让测试子进程第一次延迟退出，等待第一次请求超时，再发停止，验证桌面和被拥有的 Node 退出、试验锁释放，并核对原桌面快捷方式不变。Linux 返回 77（平台不支持），不计为通过。
 
-仍复用 install-v05 的 Start-QX、Stop-QX、Cleanup-QX、Test-QX-Desktop、Test-QX-Offline、Test-QX-Resources、Test-QX-Persona 和 Export-QX-Review。离线子集统一由 Invoke-QX-Acceptance.ps1 的 -Suite World / Memory / LifeSimulation / Plugins 执行。
+启动、停止使用 installer；历史验收仍复用 install-v05 的 Cleanup-QX、Test-QX-Desktop、Test-QX-Offline、Test-QX-Resources、Test-QX-Persona 和 Export-QX-Review。离线子集统一由 Invoke-QX-Acceptance.ps1 的 -Suite World / Memory / LifeSimulation / Plugins 执行。
 
 ## 静态迁移检查
 
@@ -42,10 +42,10 @@ Inspect-QX-Migration.ps1 只读取原生格式和归属两个短标记，查看�
 
 ~~~powershell
 # 默认预览：仅出现计数、版本和缺失清单，不写 ZIP。
-pwsh -NoProfile -NonInteractive -File .\install-v06\Export-QX-PluginSources.ps1 -OutputZip 'D:\QX-独立验收报告\qx-plugin-sources.zip'
+pwsh -NoProfile -NonInteractive -File .\install-v06\Export-QX-PluginSources.ps1 -ToolsRoot 'C:\path\to\tools' -InstalledRoot 'C:\path\to\dsh\node_modules' -OutputZip 'C:\path\to\acceptance-reports\qx-plugin-sources.zip'
 # 实际写 ZIP 明确追加 -Apply，仅接受已有父目录内不存在的目标文件。
 ~~~
 
-可以通过 -ToolsRoot 和 -InstalledRoot 覆盖目录。只遍历任务书列出的 16 个包、指定源码子目录、源文件类型和少数根级清单。跳过链接、隐藏目录、.horon、数据库、缓存、日志、素材、压缩包，拒绝常见密钥/令牌、认证头字面量或个人绝对路径。每文件附相对来源、字节数和 SHA256；成功返回 0，拒绝或未完成返回 2。绝不会上传、提交或分享。扫描是启发式，可能漏检自定义凭据；本机操作者必须人工复查和批准后再传输。
+必须用 -ToolsRoot 和 -InstalledRoot 显式指定本机目录，不再内置个人默认路径。只遍历任务书列出的 16 个包、指定源码子目录、源文件类型和少数根级清单。跳过链接、隐藏目录、.horon、数据库、缓存、日志、素材、压缩包，拒绝常见密钥/令牌、认证头字面量或个人绝对路径。每文件附相对来源、字节数和 SHA256；成功返回 0，拒绝或未完成返回 2。绝不会上传、提交或分享。扫描是启发式，可能漏检自定义凭据；本机操作者必须人工复查和批准后再传输。
 
 本轮在 Linux 上实际验证了 .NET 10 的 win-x64 交叉发布、C# 与空库原生 Node 进程协议、PowerShell 语法、插件 ZIP 合成夹具与中文空格路径、SHA 校验。未实际执行 Windows WPF、共享快捷方式改动、0.5 安装覆盖/失败回退或命名 Stop 事件测试，未使用任何真实安装或数据。

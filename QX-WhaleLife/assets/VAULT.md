@@ -14,8 +14,8 @@
 示例为占位路径，确认前先替换为**隔离目录**。新建的独立目标只用于工具验证，不能直接当作 WhaleLife 主数据根。在目标机验收后如需集成，先由 0.13 以独立数据目录初始化、再正常退出，在人工核对过的 `--data` 目录（有 `native-runtime.format`，不是 `host`、程序目录或旧 DSH 目录）执行同样流程。不要碰正在验收的 0.12 数据根。
 
 ```powershell
-$src = 'D:\演练\合成旧家'
-$dst = 'D:\演练\独立资产库'
+$src = 'C:\path\to\drills\legacy-home'
+$dst = 'C:\path\to\drills\assets-vault'
 $cli = '.\assets\import-cli.mjs'
 $p = node $cli preview --source $src --target $dst | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw '预览失败，不确认' }

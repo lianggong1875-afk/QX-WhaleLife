@@ -84,12 +84,10 @@ test('Extra receipts in one turn cannot mask missing ones in a different turn',(
 
 const upstream=process.env.QX_Q12_UPSTREAM;
 if(upstream)test('Private clock keeps the pinned system prefix stable without discarding legacy summaries or diary contents',async t=>{
-  const {prepareMemoryAuthority}=await import('../native-runtime/qx-memory-authority.mjs');
   const {openHost}=await import('../verify-v11/native-frames.mjs');
   const {join}=await import('node:path');
   const {pathToFileURL}=await import('node:url');
-  const overlay=await prepareMemoryAuthority(upstream);
-  t.after(()=>overlay.close());
+  process.env.QX_RUNTIME_ROOT ??= join(import.meta.dirname,'..');
   await openHost(upstream);
   const {contextFrame}=await import(pathToFileURL(join(upstream,'core','context-material.ts')).href);
   const material={persona:{prompt:'人物甲'},facts:['约定乙'],zone:'Asia/Shanghai',origin:{channel:'web'},

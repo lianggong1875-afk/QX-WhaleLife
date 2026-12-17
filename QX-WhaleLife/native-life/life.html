@@ -239,6 +239,14 @@
         <section class="qx-pane" id="memory-workspace" data-qx-scope="memory" data-qx-pane="workspace" aria-labelledby="memory-workspace-title" hidden>
       <header class="qx-pane-heading"><h3 id="memory-workspace-title" tabindex="-1">工作区</h3></header>
       <section id="workspace-panel" class="qx-task-card">
+          <form id="life-permission-form" class="form">
+            <h4>千星生活权限</h4>
+            <label><input type="radio" name="life-permission" value="full" checked> 完全权限（默认）</label>
+            <p class="help">千星可以在自己的本机私聊里自主查阅自己的记忆、信匣、日记、聊天记录、工作区、手记愿望、相册画作、当前生活与历史模型，也可以自主记录念头和安排自己的生活计划。不需要每件事都让主人重新点名授权；主人明确拒绝、撤回或暂停的仍然有效。</p>
+            <label><input type="radio" name="life-permission" value="workspace"> 工作区</label>
+            <p class="help">只开放下面已经指定的生活笔记目录；其他私人生活资料不因同一程序顺带开放。这不是 Windows 管理员权限，也不会把私人资料发给群聊、陌生人或工程代理。</p>
+            <p role="status" id="life-permission-feedback"></p>
+          </form>
           <h4>本机工作区 · 只读 <span id="workspace-state" class="meta"></span></h4>
             <p class="help" id="workspace-current"></p>
             <form id="workspace-form" class="form">
@@ -249,7 +257,7 @@
                   <button id="workspace-choose" type="button" hidden>浏览目录</button>
                 </div>
               </div>
-              <label>对话权限<select id="workspace-mode">
+              <label>工作区笔记查找方式<select id="workspace-mode">
                 <option value="explicit">只在我说查工作区时</option>
                 <option value="topic">有相关话题时也可查找</option>
               </select></label>
@@ -261,7 +269,7 @@
               <button type="button" id="workspace-off">关闭工作区</button>
             </div>
             <p role="status" id="workspace-feedback"></p>
-            <p class="help">试着说「查工作区笔记：第一次见面」或「请读第一封信」。信件按私人信匣顺序，仅在点名阅读时提供正文给当前私聊模型。</p>
+            <p class="help">千星可以自己列目录、用关键词查笔记，也能打开所选工作区里已列出的原文件正文。完全权限下，她也可以自己决定何时翻信匣；不是每封都要主人先点名。</p>
           </section>
     </section>
         <section class="qx-pane" id="memory-continuity" data-qx-scope="memory" data-qx-pane="continuity" aria-labelledby="memory-continuity-title" hidden>

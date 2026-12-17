@@ -23,7 +23,7 @@ node language-v08/cli.mjs --native-audit /path/to/request-audit.json
 |---|---|---|
 | WhaleLife（本地核对 SHA `1e68207c3e7322013bb1d575ffbcf9e8471091aa`） | `core/context-material.ts:65–73` 和 `:99–132` 按模型布局将人格、长期事实、工具规则、短期摘要、日记以及历史组装为不同消息；例如 stable 布局把日记作为独立系统消息，GLM/Gemini 可将近期材料标记为参考文本。该文件 `:155–203` 从完整的历史回合边界选取待压缩记录。 | 不能假定所有模型布局一致，也不能从单一 “system 体积”猜测人格比例。复核拟部署版本和运维实际配置后，在固定模型/版本的同一合成输入上比较材料来源。 |
 | DSH World（`4be0c3715fd6839ea2d55c3e602f1c3a1ae512e2`） | `templates/world-prompt.md` 是 World 本身的上游模板；`src/compaction.ts:80–110` 在压缩请求中去掉工具结果/调用，合并相邻助手文字，保留用过的工具名作为简短提示。 | 这不是通用聊天所有工具权限的隔离，也不能剔除助手自然语言中的工程术语。可复用这里的输入精简思路；生活分支的防串话还需作用域与已授权的事实摘要。 |
-| QX | `native-runtime/start.mjs` 的首启只在不存在时写最小人格；`native-life/index.ts` 注册一次语义上下文提供者，`memory-v05/select.mjs` 将检索结果作为带边界的参考，而非新的身份规则；`planner-v07/index.mjs` 的任务提示用于独立提案，不应作为生活身份内容。`native-runtime/request-audit.mjs` 记录的是发给模型组件前的结构，不是供应商真实线路抓包。 | 测试只能说明候选规则和合成流程。没有读取用户实际系统提示、私人日记、真实聊天模型请求；不能断言既有安装不存在重复注入或过往漂移。 |
+| QX | `native-runtime/start.mjs` 的首启只在不存在时写最小人格；`native-life/index.ts` 注册一次语义上下文提供者，`memory-v05/select.mjs` 将检索结果作为带边界的参考，而非新的身份规则；`planner/index.mjs` 的任务提示用于独立提案，不应作为生活身份内容。`native-runtime/request-audit.mjs` 记录的是发给模型组件前的结构，不是供应商真实线路抓包。 | 测试只能说明候选规则和合成流程。没有读取用户实际系统提示、私人日记、真实聊天模型请求；不能断言既有安装不存在重复注入或过往漂移。 |
 
 ## 后续人工盲评
 

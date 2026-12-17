@@ -115,7 +115,8 @@ export function preflightInheritance(files,{existing=[]}={}){
   }
   for(const file of files){
     if(typeof file?.name!=='string'||typeof file?.text!=='string')throw Error('预检材料格式不正确');
-    const role=fileRole(file.name),sourceId='file-'+hash([file.name,file.text]).slice(0,12);
+    const role=fileRole(file.name),sourceLabel=typeof file.path==='string'&&file.path?file.path:file.name;
+    const sourceId='file-'+hash([sourceLabel,file.text]).slice(0,12);
     const lines=file.text.replace(/^\uFEFF/u,'').replace(/\r\n?/gu,'\n').split('\n');
     let accepted=0,index=0,structured=false;
     if(/\.jsonl?$/iu.test(file.name)){
@@ -145,7 +146,8 @@ export function preflightInheritance(files,{existing=[]}={}){
         items.push({category:'raw_archive',action:'reference_only',text:clean(line),sourceId,index});
       }
     }
-    filesSummary.push({name:file.name,role,structured,items:index,accepted,sha256:hash(file.text)});
+    filesSummary.push({name:file.name,...(typeof file.path==='string'&&file.path?{path:file.path}:{}),
+      sourceId,role,structured,items:index,accepted,sha256:hash(file.text)});
   }
   const counts={},needsConfirmation=[],possibleDuplicates=[],conflicts=[],missingSource=[],unsupported=[],existingCurrent=[],existingHistory=[];
   let scoped=0;

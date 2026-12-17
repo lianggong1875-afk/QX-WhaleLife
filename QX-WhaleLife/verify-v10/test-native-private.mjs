@@ -168,7 +168,8 @@ const server=createServer(async(req,res)=>{
     const reference=messages.filter(x=>typeof x.content==='string'&&x.content.startsWith('【本轮插件参考资料】'));
     const value=JSON.stringify(reference);
     // Resident identity is independent of an additional retrieved identity record.
-    const identityRows=reference.flatMap(m=>JSON.parse(m.content.slice(m.content.indexOf('\n')+1)))
+    const identityRows=reference.map(m=>m.content.slice(m.content.indexOf('\n')+1))
+      .filter(data=>data.startsWith('[')).flatMap(data=>JSON.parse(data))
       .filter(r=>r.plugin==='qx-life'&&r.text.startsWith('[')).flatMap(r=>JSON.parse(r.text));
     const identityRecall=identityRows.some(r=>r.类别!=='千星自我认识与资料目录（派生只读）'&&JSON.stringify(r).includes('QX_FORMAL_IDENTITY'));
     last={formal:value.includes(canary),semantic:value.includes(semanticCanary),identity:value.includes('QX_FORMAL_IDENTITY'),identityRecall,
@@ -204,7 +205,6 @@ const server=createServer(async(req,res)=>{
       last.ordinaryHistory=wire.includes(ordinaryMarker);
       last.toolEcho=wire.includes(toolAnswerMarker);
       last.crossHandoff=value.includes('另一场私人交流的交接');
-      last.localIndexReference=value.includes('【千星审核记忆】');
       assert.ok(!wire.includes(archivedMarker),'an old approved note must not re-enter through a prior assistant echo');
       if(seededOldArchive)assert.ok(!wire.includes(oldShortText),'an attributed short legacy quote is a whole-note echo');
     }
@@ -662,9 +662,10 @@ async function runSessionNotes(){
   const timeline=[await count()];
   assert.equal((await semantic('index',{id:active.id,rev:active.rev})).body.result.indexed,true);
   assert.equal((await semantic('search',{text:'蔷薇折扇'})).body.result.ranked[0].text,text);
+  const beforeIndexLookup=embeddingCalls;
   const viaIndex=await turn(url,cookie,session,'能说说我珍惜的物件吗？');
-  assert.equal(viaIndex.localIndexReference,true);
-  assert.equal(viaIndex.sessionRefs,1);
+  assert.equal(viaIndex.sessionRefs,1,'the actual model request must contain the scoped synonym result exactly once');
+  assert.equal(embeddingCalls,beforeIndexLookup+1,'one local embedding query, none on tool refresh');
   step='session-archive-coexists-with-owner';
   const p=await q('preview',{files:[{name:'sample/fixture.jsonl',text:JSON.stringify({id:'owner-note',kind:'history',text:'昨天下雨了。'})+'\n'}]});
   assert.equal(p.status,200);
@@ -672,14 +673,16 @@ async function runSessionNotes(){
   assert.equal(imported.status,200);
   timeline.push(await count());
   assert.equal((await semantic('configure',{enabled:true,confirmLocal:true,ambient:false,embedding:'archive-embedding'})).status,200);
+  const beforeOptOut=embeddingCalls;
   for(const ask of repeatAsks){
     const repeat=await turn(url,cookie,session,ask);
     assert.equal(repeat.sessionRefs,0);
     assert.equal(repeat.sessionEcho,true,'a live linked answer remains available to its original session');
   }
+  assert.equal(embeddingCalls,beforeOptOut,'opted-out turns must not query the local index');
   const viaTool=await turn(url,cookie,session,toolQuestion);
   assert.equal(viaTool.sessionRefs,0,'tool-round provenance is not covered by the first context frame');
-  assert.ok(viaTool.memoryReplies.some(value=>value.includes(sessionNoteMarker)));
+  assert.equal(viaTool.memoryReplies.join('').split(sessionNoteMarker).length-1,1,'tool must send the note only once');
   await turn(url,cookie,session,ordinaryAsk);
   const archiveRows=await history();
   const referenced=archiveRows.filter(r=>r.role==='assistant'&&(r.text.includes(sessionNoteMarker)||r.text.includes(toolAnswerMarker)));
@@ -1218,7 +1221,11 @@ async function run(){
     for(const receipt of r.memoryReplies)assert.match(receipt,/本轮不展开这封信|没有可续读的页/u);
   };
   const asked=await turn(url,cookie,session,countLetters);
-  assert.ok(asked.letters&&!asked.newLetter&&!asked.letterContents);
+  // The model chose the private read tool on its own. A count question is
+  // not an owner opt-out, so it may inspect its own letters instead of being
+  // denied for lacking a magic phrase in this turn.
+  assert.ok(asked.letters&&asked.letterContents);
+  assert.match(asked.memoryReplies[0],/QX_SECOND_LETTER/u);
   if(!budgetProbe){
     step='self-directed-letter-open';
     const autonomous=await turn(url,cookie,session,'现在呢？折腾了很久了，可以看了吗？');
@@ -1310,9 +1317,12 @@ async function run(){
     assert.match(namedOne.memoryReplies[0],/QX_LETTER_FINAL_PAGE/u);
     assert.match(namedOne.memoryReplies[1],/本轮不展开这封信|没有可续读的页/u);
     const countsOnly=await turn(url,cookie,session,countLetters);
-    assert.ok(countsOnly.letters&&!countsOnly.letterContents&&!countsOnly.newLetter);
+    // A fresh count question still leaves an autonomous read available.
+    // No owner refusal was spoken, so the tool result may carry the originals.
+    assert.ok(countsOnly.letters&&countsOnly.letterContents);
     assert.equal(countsOnly.memoryReplies.length,2);
-    for(const receipt of countsOnly.memoryReplies)assert.match(receipt,/本轮不展开这封信|没有可续读的页/u);
+    assert.match(countsOnly.memoryReplies[0],/QX_SECOND_LETTER/u);
+    assert.match(countsOnly.memoryReplies[1],/PRIVATE_LETTER_BODY_CANARY/u);
     for(const text of repeatReads)await noLetter(text);
     const afterCounts=await turn(url,cookie,session,followLetters);
     assert.ok(afterCounts.letters&&!afterCounts.letterContents&&!afterCounts.newLetter);
@@ -2048,7 +2058,7 @@ try{
       vectorFailure:enabled=>{mockError=enabled;},
       vectorStats:()=>({query:embeddingCalls,failures:failedEmbeddings,requests:recallBatches,rerank:recallReranks})});
     const checked=JSON.parse(await readFile(path,'utf8'));
-    const pin=(await readFile(join(project,'native-runtime','start.mjs'),'utf8')).match(/const PIN = '([a-f0-9]{40})'/u)?.[1];
+    const {HOST_PIN:pin}=await import(pathToFileURL(join(project,'native-runtime','host-release.mjs')).href);
     assert.ok(pin);
     assert.ok(checked.providers.length&&checked.providers.every(provider=>provider.base_url===endpoint));
     summary.pinnedHost=pin;summary.network={providerLoopback:true};

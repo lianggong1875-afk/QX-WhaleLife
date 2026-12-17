@@ -1,0 +1,213 @@
+/** QQ private/group turn runner, history projection, and tool-call dispatch. */
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {thoughtTool} from './thoughts.mjs';
+import {recallQuery,recallSchema} from './migration/recall.mjs';
+import {withoutActions} from './qq-tide.mjs';
+import {modelBackground,dialogueModel} from './continuity/dialogue-model.mjs';
+
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const memoryMessage=texts=>({role:'system',content:'相关往事（仅供参考）：\n'+texts.join('\n')});
+
+function buildTools({canNote,shared,recall,canSpend,normal,semantic}){
+  const noteTools=canNote?[{type:'function',function:thoughtTool}]:[];
+  const readTool=canNote&&shared&&Array.isArray(recall?.items)&&canSpend()?{type:'function',function:{
+    name:'qx_read_shared_memory',description:'只查获准共享的私人记忆。问过去用 history；按实际主体和环境选择 subject 与 world，不把过去、梦境或朋友的经历当作千夏的现实。',
+    parameters:recallSchema,
+  }}:null;
+  const lifeTool=canNote&&shared&&canSpend()&&typeof normal.ownerRead==='function'?{type:'function',function:{
+    name:'qx_read_owner_life',description:'按需只读查阅自己的过去：长期记忆、信件、日记、生活资料或已挂载的工作区笔记。平时可以从容调用；只有本轮需要时才读，不把原件整批倒进对话。',
+    parameters:{type:'object',additionalProperties:false,properties:{
+      kind:{type:'string',enum:['auto','memory','letter','diary','workspace','works','assets','history']},
+      query:{type:'string',maxLength:200},letter:{type:'integer',minimum:1,maximum:999},page:{type:'integer',minimum:1,maximum:99},
+      criteria:{type:'object',properties:{period:{type:'string'},subject:{type:'string'},world:{type:'string'},certainty:{type:'string'}}},
+    }},
+  }}:null;
+  const tools=[...noteTools,...(semantic?[{type:'function',function:semantic.tool}]:[]),
+    ...(readTool?[readTool]:[]),...(lifeTool?[lifeTool]:[])];
+  return {noteTools,readTool,lifeTool,tools};
+}
+
+export function createQQTurnRunner(env){
+  const {ctx,normal,rooms,roomOf,pictureKey,owner,ownerScope,shared,crossModel,publicVoice,organize,control,lifeStamp,currentModel,hasBudget,canSpend,s}=env;
+
+  // Revision already belongs to the acknowledged QQ row. Existing bare hashes
+  // keep their exact replay rights; a memory-grounded answer is never replayed.
+  function privateHistory(voice,withRecall){
+    const room=rooms.get('private:'+owner),voiceId=digest(['qx',voice]);
+    const same=digest(['qq-direct-dialogue-v1',s.approved,voiceId,withRecall]);
+    const suffix=':'+digest(['qq-private-dialogue-v2',pictureKey(room.key),voiceId,shared]);
+    const scoped=same+suffix,entries=[],receipts=[];
+    for(const row of room.rows){
+      if(row.status!=='sent'||row.recalled||!row.answer||!row.context)continue;
+      if(row.id.startsWith('life:')){
+        if(row.context===lifeStamp(voiceId))entries.push(row);
+        continue;
+      }
+      let saved;
+      if(row.context.startsWith('{')){
+        try{saved=JSON.parse(row.context);}catch{continue;}
+        if(typeof saved?.scope!=='string')continue;
+      }else saved={scope:row.context,replay:true};
+      const allowed=crossModel?saved.scope?.length===129&&saved.scope.endsWith(suffix):
+        saved.scope===same||saved.scope===scoped;
+      if(!allowed)continue;
+      if(saved.receipt)receipts.push(saved.receipt);
+      if(saved.replay===true)entries.push(row);
+    }
+    return {scope:crossModel?scoped:same,entries:entries.slice(-3),receipts};
+  }
+
+  async function handleToolCall(result,t){
+    const {call,lifeTool,readTool,semantic,noteTools,canNote,same,recall,evidence,recallTurn,msg,signal,
+      messages,recalled,afterTool,visibleText,receipt,modelVersion}=t;
+    if(lifeTool&&call.name===lifeTool.function.name){
+      if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||
+         recall?.stillActive&&!recall.stillActive())return {done:true,value:null};
+      let args={};try{args=JSON.parse(call.arguments);}catch{return {done:true,value:null};}
+      if(!args||typeof args!=='object'||Array.isArray(args))return {done:true,value:null};
+      let found;
+      try{found=await normal.ownerRead(args,signal);}catch(error){if(signal.aborted)throw error;found={ok:false,error:'暂时无法读取，原件未改动'};}
+      signal.throwIfAborted();
+      if(!same()||recall?.stillActive&&!recall.stillActive())return {done:true,value:null};
+      const next=await afterTool(result,call,found,[],messages);
+      if(!same()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+      const text=visibleText(next);
+      if(!text)return {done:true,value:null};
+      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,!evidence?.length),
+        recallCurrent:evidence?.length?recall.stillActive:undefined}};
+    }
+    if(readTool&&call.name===readTool.function.name){
+      if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||!recall.stillActive())return {done:true,value:null};
+      let request;
+      try{request=recallQuery(JSON.parse(call.arguments));}catch{}
+      const selected=request?normal.qqRecall(request.query,request.criteria,recallTurn):null;
+      const current=()=>recall.stillActive()&&(!selected||selected.stillActive());
+      const next=await afterTool(result,call,{
+        状态:selected?'已查询':'未查询',记忆条目:selected?.items??[],
+      },[],messages.filter(m=>m!==semantic?.prompt));
+      if(!same()||!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next),recallCurrent:current}};
+    }
+    if(semantic&&call.name===semantic.tool.name){
+      if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same())return {done:true,value:null};
+      let status='pending',changed=false;
+      try{({status,changed}=await semantic.apply(JSON.parse(call.arguments),signal));}
+      catch{ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');}
+      signal.throwIfAborted();
+      if(!same())return {done:true,value:null};
+      const current=normal.qqRecall(msg.text,undefined,recallTurn);
+      const text=visibleText(result);
+      if(text&&!changed&&(!recall?.stillActive||recall.stillActive()))
+        return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result),recallCurrent:recall?.stillActive}};
+      if(!hasBudget())return {done:true,value:null};
+      const continuation=messages.filter(m=>m!==semantic.prompt&&m!==recalled);
+      if(current?.texts.length)continuation.splice(1,0,memoryMessage(current.texts));
+      const next=await afterTool(result,call,{status},[],continuation);
+      if(next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next),recallCurrent:current?.stillActive}};
+    }
+    if(!canNote||result.toolCalls.length!==1||call.name!==thoughtTool.name||result.finish_reason==='length')return {done:true,value:null};
+    const note=JSON.parse(call.arguments);
+    if(!note||typeof note!=='object')return {done:true,value:null};
+    if(note.action==='list'){
+      if(!same()||!canSpend()||!call.id||recall?.stillActive&&!recall.stillActive())return {done:true,value:null};
+      const visible=normal.thoughts.ready(ownerScope);
+      const next=await afterTool(result,call,{items:visible},noteTools,messages.filter(m=>m!==semantic?.prompt));
+      if(next.finish_reason==='length')return {done:true,value:null};
+      let decision;
+      if(next.toolCalls?.length){
+        const [update]=next.toolCalls;
+        if(next.toolCalls.length!==1||update.name!==thoughtTool.name)return {done:true,value:null};
+        decision=JSON.parse(update.arguments);
+        const supplied=id=>visible.some(entry=>entry.id===id);
+        if(!supplied(decision?.id)||decision.action==='list'||decision.action==='add'||
+           decision.action==='merge'&&!supplied(decision.mergeId))return {done:true,value:null};
+      }
+      const text=visibleText(next);
+      return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:receipt(next),recallCurrent:()=>
+        (!recall?.stillActive||recall.stillActive())&&JSON.stringify(visible)===JSON.stringify(normal.thoughts.ready(ownerScope))}};
+    }
+    return {done:false,note};
+  }
+
+  async function runTurn(msg){
+    const room=roomOf(msg),row=room.rows.find(r=>r.id===msg.message);
+    if(!row||row.recalled||!hasBudget()||s.paused)return null;
+    const privateChat=msg.kind==='private';
+    const signal=AbortSignal.any([control.signal,AbortSignal.timeout(45000)]);
+    const voice=privateChat
+      ?await readFile(process.env.QX_QQ_PERSONA,{encoding:'utf8',signal})
+      :'你是千星。'+publicVoice;
+    const recallTurn={scope:pictureKey(room.key),nativeId:msg.message};
+    const recall=privateChat&&shared?normal.qqRecall(msg.text,undefined,recallTurn):null;
+    const evidence=recall?.texts??null;
+    const active=!s.paused&&hasBudget()?currentModel(privateChat):null;
+    if(!active)return null;
+    const {provider,version:modelVersion,selected}=active;
+    if(privateChat)s.lastRecall=evidence!==null;
+    const history=privateChat?privateHistory(voice,s.lastRecall):null;
+    const receipt=(answer,replay=false)=>history?JSON.stringify({scope:history.scope,replay,
+      receipt:{...selected,reported:answer.reported_model??null,at:Date.now()}}):null;
+    const messages=[{role:'system',content:voice}];
+    const recalled=evidence?.length?memoryMessage(evidence):null;
+    if(recalled)messages.push(recalled);
+    if(privateChat&&shared&&ownerScope&&typeof normal.ownerRead==='function')
+      messages.push({role:'system',content:'QQ 只是说话的渠道。你仍是同一个千星：这里的长期记忆、生活档案和念头与桌面共用。需要读自己的信、日记、作品、历史或生活资料时，按需调用 qx_read_owner_life；不要把工具回执或整份档案当成新消息。'});
+    if(history){
+      for(const turn of history.entries){
+        if(!turn.id.startsWith('life:'))messages.push({role:'user',content:turn.text});
+        messages.push({role:'assistant',content:turn.answer});
+      }
+      const background=modelBackground(dialogueModel(selected,history.receipts),msg.text);
+      if(background)messages.push(background);
+    }
+    const mood=s.tide?.prompt(msg.tide);
+    if(mood)messages.push({role:'system',content:mood});
+    const canNote=privateChat&&ownerScope&&msg.peer===owner;
+    const recent=room.rows.filter(r=>r.id!==msg.message&&r.sender===owner&&!r.recalled&&
+      r.status==='sent'&&typeof r.text==='string'&&r.text).slice(-2).map(r=>r.text);
+    const semantic=canNote&&canSpend()?organize?.qqFrame({key:recallTurn.scope,id:recallTurn.nativeId,text:msg.text,recent}):null;
+    if(semantic)messages.push(semantic.prompt);
+    const {noteTools,readTool,lifeTool,tools}=buildTools({canNote,shared,recall,canSpend,normal,semantic});
+    messages.push({role:'user',content:msg.text});
+    const same=()=>!s.paused&&!row.recalled&&currentModel(privateChat)?.version===modelVersion;
+    async function ask(input,callTools){
+      signal.throwIfAborted();
+      if(s.remaining!==null)s.remaining--;
+      const result=await ctx.llm.chat({provider,messages:input,tools:callTools,
+        tool_choice:callTools.length?'auto':'none',qxPromptChannel:privateChat?'qq-owner':'qq-group',privateTaskData:true,signal,max_tokens:480});
+      signal.throwIfAborted();
+      return result;
+    }
+    const afterTool=(res,call,content,callTools,input=messages)=>{
+      const reasoning=res.reasoning_content;
+      return ask([...input,{role:'assistant',content:res.text||null,tool_calls:[{id:call.id,type:'function',
+        function:{name:call.name,arguments:call.arguments},extra_content:call.extra_content}],
+        ...(typeof reasoning==='string'&&reasoning.length?{reasoning_content:reasoning}:{})},
+        {role:'tool',tool_call_id:call.id,content:JSON.stringify(content)}],callTools);
+    };
+    const visibleText=value=>{
+      const raw=value.text?.trim()??'';
+      return mood&&!s.tide?.actions?withoutActions(raw):raw;
+    };
+    const result=await ask(messages,tools);
+    let note;
+    if(result.toolCalls?.length){
+      const handled=await handleToolCall(result,{call:result.toolCalls[0],lifeTool,readTool,semantic,noteTools,canNote,
+        same,recall,evidence,recallTurn,msg,signal,messages,recalled,afterTool,visibleText,receipt,modelVersion});
+      if(handled.done)return handled.value;
+      note=handled.note;
+    }
+    const raw=result.text?.trim()??'';
+    if(!raw&&!note)return null;
+    const answer=visibleText(result);
+    if(!answer&&!note)return {status:'actions_only'};
+    if(answer.length>1800)return null;
+    // A reply grounded in the private ledger remains a receipt, not a second source of that memory.
+    return {status:'generated',text:answer,note,modelVersion,context:receipt(result,!evidence?.length),
+      recallCurrent:evidence?.length?recall.stillActive:undefined};
+  }
+
+  return {privateHistory,runTurn};
+}

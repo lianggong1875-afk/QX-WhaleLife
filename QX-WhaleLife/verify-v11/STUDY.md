@@ -7,9 +7,9 @@
 须有 Node.js 24、可信的 [WhaleLife 0.1.22 固定版本](https://github.com/iinukami/whalelife/tree/1e68207c3e7322013bb1d575ffbcf9e8471091aa) 的独立源码目录及其原始依赖。**不要传正式安装目录、个人数据目录或未经检查的下载物。** 在 QX-WhaleLife 根目录运行，替换本机路径；输出目录的父目录必须已存在，输出目录本身必须全新且在两个项目目录之外。脚本不替你下载、安装、升级或覆盖。
 
 ```powershell
-$HostRoot='D:\src\WhaleLife-0.1.22'
+$HostRoot='C:\path\to\src\WhaleLife-0.1.22'
 $Study='.\verify-v11\Invoke-QX-Study.ps1'
-& $Study -Upstream $HostRoot -Out 'D:\QX-Study-Dry'
+& $Study -Upstream $HostRoot -Out 'C:\path\to\qx-study-dry'
 $env:WHALELIFE_ROOT=$HostRoot
 node --test .\verify-v11\study.test.mjs
 ```
@@ -40,8 +40,8 @@ node --test .\verify-v11\study.test.mjs
 
 ```powershell
 # 任选，按本人意愿单独运行；输出用新目录
-& $Study -Upstream $HostRoot -Out 'D:\QX-Study-Style' -Suite B -Paid -BudgetCny 0.25
-& $Study -Upstream $HostRoot -Out 'D:\QX-Study-Cache' -Suite C -Paid -BudgetCny 0.70
+& $Study -Upstream $HostRoot -Out 'C:\path\to\qx-study-style' -Suite B -Paid -BudgetCny 0.25
+& $Study -Upstream $HostRoot -Out 'C:\path\to\qx-study-cache' -Suite C -Paid -BudgetCny 0.70
 ```
 
 按提示核对组别并输入 `PAY B` 或 `PAY C`，再在本机隐藏输入密钥。密钥仅临时进入当前进程及其 Node 测试进程环境，结束后恢复；不写文件、不进命令行，勿发到聊天。不要在不可信机器、带插件的终端或被修改的运行时操作。另可选 `-Suite all -Paid -BudgetCny 1.60`；避免与已经跑过的单组重复付费。
@@ -55,7 +55,7 @@ node --test .\verify-v11\study.test.mjs
 A/B/D 付费完成后生成 `blind.html`（最多 17 张）和 `keep-private-key.json`（映射表，非 API 密钥）。C 是定向简答，不混入人格评价。只向评分者提供 HTML，不附带映射和报告。网页离线展示同一情境与回答，随机顺序、匿名编号，回答当纯文本显示。逐项 1–5 分，可同分，不设默认分。评分不会自动保存；关闭前点“导出评分”。如果片段本身暴露模型或工程场景，盲法并不完全。
 
 ```powershell
-& $Study -Reveal 'D:\QX-Study-Style\keep-private-key.json' -Grades 'D:\QX-Scores\本次评分.json'
+& $Study -Reveal 'C:\path\to\qx-study-style\keep-private-key.json' -Grades 'C:\path\to\qx-scores\grades.json'
 ```
 
 只有批次、摘要、匿名编号、数量及分值范围都匹配才可揭盲；这防止误混文件，不能鉴别评分人或防恶意篡改。自然度、交流衔接和依据越高越好，工程腔干扰越低越好。没有综合加权分。操作测试脚本 `test-blind-ui.py` 只使用三条自造回复验证 390/1040 像素下的导出与揭盲；使用 Playwright，需设置 `CHROMIUM` 为可执行浏览器及提供正常的中英文字体。它的分数全部由脚本填写，不能写进真实人格评估。
@@ -64,7 +64,7 @@ A/B/D 付费完成后生成 `blind.html`（最多 17 张）和 `keep-private-key
 
 复用同一个原生续接脚本，不带参数的旧测试仍保持独立。下面使用固定的干净 WhaleLife 宿主、Node 24 和本地合成 SSE；不要指向真实会话数据。
 ~~~powershell
-node .\verify-v11\test-native-continuity.mjs 'D:\test\QX-WhaleLife' 'D:\test\whalelife-pinned' --wire-pair
+node .\verify-v11\test-native-continuity.mjs 'C:\path\to\test\QX-WhaleLife' 'C:\path\to\test\whalelife-pinned' --wire-pair
 ~~~
 
 在候选 658dc28232e3e43a8209048de42c8c28f6ccf6e3（专门增加此验收入口前的产品源码）、固定宿主 1e68207c3e7322013bb1d575ffbcf9e8471091aa 下，克隆同一份 13 对合成交流，模型、待答问题、非消息参数和 5 个工具的 JSON 均一致。仅将交接模式从 native 切到 first；缓存、样本与精简均关。真实序列化 HTTP 请求体 26138 → 15008 UTF‑8 字节，少 11130（42.6%）；工具声明逐字相同（2498 B），最近 4 对原话和原始存档保留。系统帧允许钟点字符串变化。这是单组长合成历史的输入量，不是 Aixi 插件速度或模型首字、输出吞吐、线上缓存命中/节费。两臂各 1 次本机回环请求，真实外部／付费均 0。

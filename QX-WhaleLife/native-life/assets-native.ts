@@ -53,7 +53,7 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
   };
   const vault=openAssetVault(dataRoot,owner);
   const db=vault.db;
-  let notebook:any,rhythm:any,findLabel:any,addLabel:any;
+  let notebook:any,rhythm:any,findLabel:any,addLabel:any,gallery:any;
   const nativeState=(worldId?:string|null,offset=0,allowMissing=false)=>readWorld(vault,{db,owner,worldId,offset,allowMissing,now:Date.now()});
   function cottageSnapshot(worldId?:string){
     const {cottage:c,revision}=readWorld(vault,{db,owner,worldId,roomOnly:true});
@@ -70,7 +70,7 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
     rhythm=openRhythm({db});
     mountWallpaper(ctx,{trusted,db,owner});
     mountStarmap(ctx,{trusted,vault,notebook,review:starReview});
-    mountGallery(ctx,{db,owner,trusted,vault,*links(kind:string|undefined,entries:any[]){
+    gallery=mountGallery(ctx,{db,owner,trusted,vault,*links(kind:string|undefined,entries:any[]){
       if(kind!=='experience')for(const {id,title} of notebook.diaryIndex())yield {kind:'diary',id,title};
       for(const {id,title,date,utc,beijing} of worldLinks(vault,kind,entries))yield {kind:utc?'experience':'diary',id,title,date:date??beijing?.slice(0,10),utc};
     }});
@@ -203,6 +203,11 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
   }
   return {chatSummary,letterShelf:notebook.letterShelf,
     readLetter:(ordinal:number,pin?:any)=>notebook.view({kind:'letter',offset:ordinal-1,limit:1},pin).items[0],
+    notebookRead:(query:any={})=>notebook.view(query),
+    notebookSources:(query:any={})=>notebook.sources(query),
+    galleryList:(query:any={})=>gallery.list(query),
+    galleryRead:(id:string)=>gallery.get(id),
+    galleryOriginal:(id:string,ref:any)=>gallery.original({id,ref}),
     cottageSnapshot,rhythm:()=>rhythm.view(),tick(info=world.snapshot()){
     if(ctx.signal.aborted)return;
     return rhythm.tick({available:info.state==='available',pending:info.activities.filter((x:any)=>x.state==='due').length});

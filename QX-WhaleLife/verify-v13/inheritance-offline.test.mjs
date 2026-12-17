@@ -167,12 +167,11 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   const host=mountPrivate(ctx,dataRoot,world,{assetSummary:assets.chatSummary,letterShelf:assets.letterShelf,readLetter:assets.readLetter});
   const readTool=tools.get('qx_read_local_memory');
   assert.ok(readTool,'qx_read_local_memory must be registered');
-  const localContext=async()=>null;
   const ask=async(text,{sessionId=SESSION,channel='web',personaId='qx',contextScope=null,follow=undefined,origin}={})=>{
     const qxMessageId='msg-'+(++messageSeq);
     const input={channel,personaId,sessionId,account:'local',origin:origin===undefined?{channel:'web'}:origin,text,qxMessageId,signal:controller.signal,referenceHeadroomTokens:1024,contextScope};
     if(follow!==undefined)input.qxMemoryFollowUp={kind:'letters',selection:follow};
-    const ref=await host.context(input,localContext);
+    const ref=await host.context(input);
     let values=null;if(ref)values=JSON.parse(ref);
     return {ref,values,qxMessageId};
   };
@@ -234,10 +233,10 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   assert.equal(secondPageTwo.content?.来源,'私人信匣 · 第2封信');
   assert.equal(secondPageTwo.content?.页码,2);
   assert.ok((secondPageTwo.content?.信件原文??'').includes('LETTER1_END_CANARY'));
-  const unselected=await runRead({query:'第3封信第1页'});
-  report.tool.unselected={status:unselected.receipt?.status??null,hasBody:!!unselected.content?.信件原文};
-  assert.equal(unselected.receipt?.status,'letter-not-selected');
-  assert.equal(unselected.content?.信件原文,undefined);
+  const missingLetter=await runRead({query:'第3封信第1页'});
+  report.tool.unselected={status:missingLetter.receipt?.status??null,hasBody:!!missingLetter.content?.信件原文};
+  assert.equal(missingLetter.receipt?.status,'letter-unavailable','missing letter reports unavailable instead of blocking autonomous reads');
+  assert.equal(missingLetter.content?.信件原文,undefined);
   // qx_letter_selection persisted pins for the pair message
   {
     const ro=new DatabaseSync(join(dataRoot,'qx-memory.sqlite'));
@@ -271,7 +270,12 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   assert.ok((secondPageAfterFollow.content?.信件原文??'').includes('LETTER1_HEAD_CANARY'));
   const firstAfterFollow=await runRead({query:'第1封信第1页'});
   report.tool.firstAfterNarrow={status:firstAfterFollow.receipt?.status??null};
-  assert.equal(firstAfterFollow.receipt?.status,'letter-not-selected');
+  assert.equal(firstAfterFollow.receipt?.letterPages,1,'asking about letter 2 must not revoke autonomous access to letter 1');
+  assert.ok((firstAfterFollow.content?.信件原文??'').includes('LETTER2_HEAD_CANARY'));
+  const narrowOnly=await ask('只读第二封信',{follow:pairAgain.qxMessageId});
+  assert.ok(narrowOnly.ref);
+  const blockedByExclusive=await runRead({query:'第1封信第1页'});
+  assert.equal(blockedByExclusive.receipt?.status,'letter-not-selected','explicit “只读第二封信” still narrows the turn');
   // cold follow phrases without follow state
   report.questions.coldRead=summarize(await ask('读一下'));
   report.questions.coldFuture=summarize(await ask('给未来的我还在吗'));

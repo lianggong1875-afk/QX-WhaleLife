@@ -48,6 +48,9 @@ export function openContact(db,now,local,ready){
       if(!validate(settings))return false;
       if(!s.settings.enabled&&settings.enabled)s.enabledAt=now();
       s.settings=settings;
+      // Saving new contact preferences is an explicit new instruction; an old
+      // one-minute no-op check must not swallow the first opportunity.
+      s.checked=0;
     }else if(Number.isSafeInteger(pauseMinutes)&&pauseMinutes>=0&&pauseMinutes<=1440){
       s.pausedUntil=pauseMinutes?now()+pauseMinutes*MINUTE:0;
     }else return false;
@@ -80,11 +83,14 @@ export function openContact(db,now,local,ready){
     const usage=audience===scope?s:get(audience);
     const stop=blocked(s,usage,at,unavailable);
     if(stop){reason(scope,stop);return;}
-    if(s.checked&&at-s.checked<MINUTE)return;
     // A missed chance isn't a queued message. A real startup wait or chat cooldown is not a missed chance.
     const wait=(from,minutes)=>at-from<=minutes*MINUTE+OPPORTUNITY_GRACE?minutes*MINUTE:0;
     const grace=OPPORTUNITY_GRACE+Math.max(wait(started,s.settings.warmupMinutes),wait(usage.human,s.settings.cooldownMinutes));
     const [item]=ready(scope,{contact:true,since:Math.max(started,s.checked??0,at-grace),today:local(at).date});
+    // Throttle repeated background checks, not a newly confirmed opportunity. A silent
+    // fresh-review reflection must not make a linked owner event that arrives seconds
+    // later miss its only chance (the first item's attempt is already reserved).
+    if(s.checked&&at-s.checked<MINUTE&&!item)return;
     // A fresh World review can inspire a private note, never an unsolicited message on its own.
     const fresh=review&&review.at>=Math.max(started,s.enabledAt)&&review.at<=at&&at-review.at<OPPORTUNITY_GRACE&&review.id!==s.review;
     if(!item&&!fresh){reason(scope,'waiting');return;}
@@ -126,6 +132,8 @@ export function openContact(db,now,local,ready){
     if(s.rev===offer.rev)s.reason=outcome;
     save(scope,s);
   }
-  const enabled=db.prepare("SELECT 1 FROM life6_contact WHERE scope LIKE 'web:%' AND json_extract(state,'$.settings.enabled')=1 LIMIT 1");
+  // Desktop and QQ owner now share one contact lane. The presence of an
+  // enabled lane is what matters; its historical channel prefix does not.
+  const enabled=db.prepare("SELECT 1 FROM life6_contact WHERE json_extract(state,'$.settings.enabled')=1 LIMIT 1");
   return {view,configure,human,begin,current,submit,finish,hasDesktop:()=>!!enabled.get()};
 }

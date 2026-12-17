@@ -2,7 +2,7 @@
 # All paths must point to explicitly selected synthetic/cloud fixtures.
 set -Eeuo pipefail
 : "${WHALELIFE_ROOT:?fixed host checkout required}" "${CHROMIUM:?Chromium binary required}" "${PROOF_DIR:?new proof directory required}"
-for key in QX05_CHECKOUT QX06_CHECKOUT QX07_CHECKOUT QX08_CHECKOUT QX091_CHECKOUT QX091POST_CHECKOUT; do [[ -d "${!key:-}" ]] || { echo "Missing $key" >&2; exit 2; }; done
+for key in QX05_CHECKOUT QX05_WHALELIFE_ROOT QX06_CHECKOUT QX07_CHECKOUT QX08_CHECKOUT QX091_CHECKOUT QX091POST_CHECKOUT; do [[ -d "${!key:-}" ]] || { echo "Missing $key" >&2; exit 2; }; done
 export QX_BASE="$PWD" QX_AUDIT_PROJECT="$PWD"
 [[ "$PROOF_DIR" = /* && ! -e "$PROOF_DIR" ]] || { echo 'Use a new absolute proof directory' >&2; exit 2; }
 mkdir -p "$PROOF_DIR"

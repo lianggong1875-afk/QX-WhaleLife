@@ -1,6 +1,8 @@
 # 千星的实际接口与数据归属
 
-接口基线为 0.13.1，后续变化见文末；旧测量不代表当前开销。当前用法见 [README](README.md)，维护原则见 [MAINTENANCE](MAINTENANCE.md)。
+> **历史接口基线说明**：本文从 0.13.1 维护候选的快照延续而来，文中固定宿主 `1e68207`、源码行号、旧测量和旧启动接线不代表当前实现。当前已是自主宿主零热替换架构（配对见 [desktop-release.json](desktop-release.json)），现行入口见 [HOST-INTEGRATION](docs/HOST-INTEGRATION.md)、[DATA-OWNERSHIP](docs/DATA-OWNERSHIP.md) 与 [ARCHITECTURE](ARCHITECTURE.md)；实际行号与注册点以源码为准。
+
+历史接口基线为 0.13.1，后续变化见文末；旧测量不代表当前开销。当前用法见 [README](README.md)，维护原则见 [MAINTENANCE](MAINTENANCE.md)。
 
 **判断标准：一个业务动作只有一个权威实现。** 同一个实现可以被 UI、聊天或 CLI 调用。多个不同职责的数据库不是天然重复；多个模块分别决定同一动作能不能做、写什么、何时重试，才是要拆除的重复。
 
@@ -10,7 +12,7 @@
 
 ## 入口清单：默认宿主、搬家试验和旧试验台
 
-基线：维护候选 0.13.1（不含独立星图分支），WhaleLife 固定提交 `1e68207c3e7322013bb1d575ffbcf9e8471091aa`。以**可达注册点 → 唯一状态写入者**为准。某些老路由仍注册，不能因为没有日常按钮就当成已删除；共用数据库也不代表各表的状态可以互相覆盖。下表 `D`＝由启动器指定的原生数据根，`H=D/host`；路径从项目根算，原生插件 URL 省去 `/plugins/qx-life/`。
+历史基线：维护候选 0.13.1（不含独立星图分支），当时 WhaleLife 固定提交 `1e68207c3e7322013bb1d575ffbcf9e8471091aa`。当前宿主与自主化迁移见 [HOST-INTEGRATION](docs/HOST-INTEGRATION.md)。以下仍以当时的**可达注册点 → 唯一状态写入者**为准；某些老路由仍注册，不能因为没有日常按钮就当成已删除；共用数据库也不代表各表的状态可以互相覆盖。下表 `D`＝由启动器指定的原生数据根，`H=D/host`；路径从项目根算，原生插件 URL 省去 `/plugins/qx-life/`。
 
 **原生宿主。** `npm start` / Windows 桌面壳 → `native-runtime/start.mjs:235–381` → 固定上游 `core/index.ts:boot` → `native-life/index.ts:apply`。日常聊天 `/#chat`、登录 `POST /api/login`、`GET /api/status`、`WS /ws/chat`、会话、媒体、原生模型／人格／历史／事实／插件设置都由上游 `core/web.ts`、`session.ts`、`memory*.ts`、`model-config.ts` 等负责；不经 QX 自制网关、不双写聊天。上游 `core/plugin-web.ts:24–56` 按方法与路径唯一注册、请求中断或卸载失效，`core/web.ts:916–921` 决定 `page=GET`、`api=POST`。QX 自有宿主边界：`GET /__qx_native_ready` 探测就绪实例；`POST /api/console/access` 拒绝原地改访问配置；上游 `/api/host-update{,/check,/apply}` 由 `start.mjs:205–233` 注入的禁用实现接管，不能升级宿主。搬家试验另外屏蔽原生插件安装修改和原始诊断等部分 POST。
 
@@ -30,9 +32,9 @@
 | `private` | `read, preview, import, retract, search, review`; `lifeSettings, diaryNow`; `configure, sync, revoke` | `private-native.ts:83–163`，`private-ui.js` 调用。证据/事实由 `continuity/arbiter.mjs` 持久化；预览是短期会话内暂存。`life/private-cycle.mjs` 独占主动日记设置、余额和正文（与私人记忆共用 `D/qx-memory.sqlite`，表不同）；`memory/cloud.mjs` 独占云端授权/配额/索引（`D/qx-cloud-memory/qx-semantic.sqlite`）。日记和外部嵌入均有独立授权，禁用时不调用；不把本机 ASR、旧向量或旧日记改接到这里。 |
 | `continuity` | 政策/样本：`read, setup, refresh, importExamples, retractExamples, select, removeSample, preview`；工程原话：`importQuoteArchive, quoteSessions, quote, revokeQuote`；记忆整理：`hipRead, hipRun, hipExplain, hipRevise, hipReflect, hipConfig, hipModels, hipPlan`；缓存：`cacheView, cachePolicy`；交接/修订：`revokeHandoff, restoreHandoff, recordHistory, correct, retire, restore` | `continuity-native.ts:10–12,42–192` → `continuity/{settings,extract,samples,quote,handoff,hippocampus,cache-dashboard,arbiter}.mjs`（`D/qx-memory.sqlite`）。`continuity-ui.js`、`continuity-tools-ui.js`、`private-ui.js` 调用。正式事实 `hipRevise` 与 `correct/retire/restore` 最终是同一 Arbiter；派生判断只归 hippocampus，不当事实。工程引文需明确选择授权档案与会话。`hipPlan` 是唯一显式整理模型入口，仅允许本机环回或指定官方 DeepSeek Flash，选定指纹、逐次确认和额度；本地 `hipRun` 不等于模型整理。 |
 | `local-quote` | `quote, revokeQuote` | `continuity/native-bridge.mjs:69–103` → 同一 `quote.mjs` 索引/撤回，底层来源是**当前未绑定外部渠道的原生 WhaleLife 会话**而非导入工程档案。准确原话/撤回由同一模块掌握；原始上游记录不被改写。此路由由默认受管宿主挂载，自定义插件和搬家试验无此挂钩。 |
-| `specialties` | `locate, read, switches, lookup, addTerm, termPackPreview, termPackImport, reading, planArt, simulateArt, previewArt, createHandoff, returnHandoff` | `index.ts:222–264` → `tools-v06/index.mjs`（`H/qx-specialties-v06.sqlite`），`life.js` 资料与作品。词/阅读手录/色块测试图是本地；`createHandoff/returnHandoff` 是同库文本回执，未查见当前界面调用，不派发，不等同 DSH 工单。 |
+| `specialties` | `locate, read, switches, lookup, addTerm, termPackPreview, termPackImport, reading, planArt, simulateArt, previewArt, createHandoff, returnHandoff` | `index.ts:222–264` → `runtime-tools/index.mjs`（`H/qx-specialties-v06.sqlite`），`life.js` 资料与作品。词/阅读手录/色块测试图是本地；`createHandoff/returnHandoff` 是同库文本回执，未查见当前界面调用，不派发，不等同 DSH 工单。 |
 | `connections` | `locate, read, biliGrant, biliConfigure, biliMetadata, biliSearch, startRunner, stopRunner, dispatchView, dispatch, submit, status, cancel, markUncertain` | `native-v07.ts:214–279`；B 站仅 `life/public-lookup.mjs` 授权/配额（`H/qx-planner-models-v07.sqlite` 中独立表）→ `services-v07/bili.mjs` 公开匿名读；前台明确授权或持续授权 + 会话开关，无后台抓取。工单由 `services-v07/task-exchange.mjs`（`H/qx-task-exchange-v07.sqlite`）唯一入队/结算。临时通道开启时才提供 `qx_dsh_handoff` 起草和回读工具，桌面核对工作区和权限后确认定向派遣。 |
-| `planner` | `locate, read, configure, run[plan/diary], review[accept/reject], scheduleAccepted` | `native-v07.ts:280–327` → `planner-v07/index.mjs`（`H/qx-planner-{models-v07,v07}.sqlite`），只允许确认的环回模型；结果是提案。接受后明确点安排才落同一 World。自动仅明确选择托盘、可用且启用，受 `planner-v07/scheduler.mjs` 调度/预算；不等于主动日记。 |
+| `planner` | `locate, read, configure, run[plan/diary], review[accept/reject], scheduleAccepted` | `native-v07.ts:280–327` → `planner/index.mjs`（`H/qx-planner-{models-v07,v07}.sqlite`），只允许确认的环回模型；结果是提案。接受后明确点安排才落同一 World。自动仅明确选择托盘、可用且启用，受 `planner/scheduler.mjs` 调度/预算；不等于主动日记。 |
 | `novel-art` | `locate, preview` | `novel-native-v08.ts:14–32` → `services-v08/novel-protocol.mjs:previewNovelArt`。桌面仅预览，不领密钥、不计费、不提交。下述独立操作者 CLI 才有实图路径。 |
 | `assets-state` | `read, begin, seal, confirm, cancel, retract`; `world/worldWrite`; `notebook/notebookSources/notebookWrite/inherit`; `rhythmWrite` | `assets-native.ts:84–138`，`assets.js`。批次唯一写入 `assets/vault.mjs`；小屋只写 `assets/world-import.mjs` 的差异；私人念头/愿望/信件/日记只写 `assets/notebook.mjs`；作息只写 `assets/rhythm.mjs`。同属 `D/qx-assets.sqlite`，不覆写旧源、主约定、模型日记或事实。信件「分享」仅预览。 |
 | `assets-file` | 二进制 POST，使用会话、批次和文件名头；无 action | `assets-native.ts:139–161` → 同一 `vault.append`，只暂存；提交可见性要走 `assets-state/confirm`。 |
@@ -55,9 +57,9 @@
 | 素材 `node assets/import-cli.mjs` | `preview,list,show,confirm,report,cancel,retract,audit,cleanup`（`import-cli.mjs:21–62`），同一 Vault；离线目录/SQLite 快照入口，运行目标必须先停宿主，无联网；与浏览器文件逐条暂存不争所有者。 |
 | NovelAI 独立出图 | [Windows 操作器](services-v08/NOVELAI.md) → `novel-operator.mjs` → `novel-art.mjs`。前端只预览草案和带入合法词库；费用确认仍交给本机操作者。生成后的图与说明经 `gallery-export.mjs` 保存至同一相册，不走聊天附件通道；可用 Windows DPAPI 加密保存，临时代理由本次操作者明确选用。 |
 | 搬家 `move-v10/Invoke-QX-Move.ps1` / `node move-v10/cli.mjs <action> --spec` | `preview,worldcandidate,review,init,import,status,pauseprojection,resumeprojection,archive,activate,retract`（`cli.mjs:25–75`）。独立试迁账本 `ledger.mjs`；`activate` 只写签名绑定 `trial-gate.mjs`，启动器仅对隔离根开启投影和受限环回传输；不是覆盖原生数据。PowerShell 的 Demo/Inventory 分别转发合成演示和只读盘点。对一批的撤回不回滚后来的记录。 |
-| 本地离线检查/打包工具 | `migration-v10/windows/Invoke-QX-Inventory.ps1 → inventory.mjs --spec` 脱敏只读盘点；`continuity/extract-cli.mjs` 明确选择导出才新写 JSONL；`registry-v10/registry-cli.mjs` 的 `check,verify,pack,unpack` 仅验/产声明包；`tools-v06/memewiki.mjs` 只读现成 Memewiki SQLite（与日常词库分开）。`context-audit-v10/cli.mjs`、`language-v08/cli.mjs`、`continuity/cache-reconcile.mjs` 仅分析本地审计/夹具。无后台挂载。 |
+| 本地离线检查/打包工具 | `migration-v10/windows/Invoke-QX-Inventory.ps1 → inventory.mjs --spec` 脱敏只读盘点；`continuity/extract-cli.mjs` 明确选择导出才新写 JSONL；`registry-v10/registry-cli.mjs` 的 `check,verify,pack,unpack` 仅验/产声明包；`runtime-tools/memewiki.mjs` 只读现成 Memewiki SQLite（与日常词库分开）。`context-audit-v10/cli.mjs`、`language-v08/cli.mjs`、`continuity/cache-reconcile.mjs` 仅分析本地审计/夹具。无后台挂载。 |
 | 本地语音能力库 | `services/voice.mjs:13–77:createSpeechPort` 提供 `status,configure,perform[tts/asr],close`。需受信本地零收费适配器，未随包提供引擎，未注册浏览器/模型/真实频道语音入口；当前相册可播放授权原有音频。 |
-| Windows 主安装入口 | `installer/QianXing.cmd → QianXing.ps1:3–6,35–90`：`Menu,Start,Tray,Stop,Update,Diagnose,Recover,CleanCache`。启动/退出由 `installer/{Start-QX,Stop-QX}.ps1`，更新由 `Install-QX.ps1`（预检/明示 Apply、候选验收、同分支快进和程序更换）；`Recovery.ps1` 唯一负责本次中断的事务回退及可重建 WebView2 缓存。旧 `install-v05/06/07/08/09` 同类入口是版本限制/转发，诊断与验收脚本不走日用更新。 |
+| Windows 主安装入口 | `installer/QianXing.cmd → QianXing.ps1:3–6,35–90`：`Menu,Start,Tray,Stop,Update,Diagnose,Recover,CleanCache`。启动/退出由 `installer/{Start-QX,Stop-QX}.ps1`，更新由 `Install-QX.ps1`（预检/明示 Apply、候选验收、同分支快进和程序更换）；`Recovery.ps1` 唯一负责本次中断的事务回退及可重建 WebView2 缓存。仅 `install-v05/06` 保留有旧版参数或专项验收的工具，诊断与验收脚本不走日用更新。 |
 | 桌面宿主进程 | `desktop/Program.cs:9–80` 支持正常启动、`--config`、`--tray` 和 `--check/--smoke/--request-stop`；`--url` 只用于旧诊断。桌面程序在代码中使用 `DesktopInstall.cs` 的激活/退出 IPC；它启动 `start.mjs --upstream --data [--life-plugin]`。父进程管道 `stop/foreground/background`（后两项只切换托盘后台标记）及 EOF、信号收尾，不用通用命令执行器、不粘接到别的 Node 进程。 |
 | 旧试验台（按需，不属于原生桌面） | `Start-QX-Trial.ps1` / `npm run diagnostics -- <upstream> <trial-data> [profiles]` → `gateway.mjs:197–295`；`Open-QX-Desktop.ps1` 是旧台入口，`Update-QX.ps1 → updater.mjs:137–145` 是旧源码 `check/apply/rollback`，不替代 Windows 原生安装器。使用独立试验格式和数据根。 |
 

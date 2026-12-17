@@ -33,7 +33,7 @@ for(const v of ['012','013','0131','0132','0133','0134','0135','0136','0137','01
 const launcher=[
   'package.json','desktop-release.json','move-v10/trial-transport.mjs',
   'continuity/native-bridge.mjs','continuity/handoff-host.mjs',
-  ...['start','request-audit','program-integrity','plugin-deploy','preflight-plugin',...(Number(version)>=138?['qx-memory-authority']:[])].map(p=>'native-runtime/'+p+'.mjs'),
+  ...['start','request-audit','program-integrity','plugin-deploy','preflight-plugin'].map(p=>'native-runtime/'+p+'.mjs'),
   ...versions.map(v=>'native-runtime/qx-life-v'+v+'-files.json'),
 ].sort();
 const status={schema:1,synthetic:true,baselineProgram:baselines[version]?.commit,upstream:pin,

@@ -3,12 +3,12 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {createMemoryProvider,localSemanticModel} from './memory-v07/providers.mjs';
 import {openScopedVectorIndex} from './memory-v07/index.mjs';
-import {createHybridContextProvider,indexDocument,searchHybrid} from './memory-v07/hybrid.mjs';
+import {indexDocument,searchHybrid} from './memory-v07/hybrid.mjs';
 import {readJson} from './native-v07.ts';
 
 const id=(value:any)=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(value);
 const local=(name:string)=>fileURLToPath(new URL('../../'+name,import.meta.url));
-export function mountSemantic(ctx:any,options:any){
+export function mountSemantic(ctx:any,readSnapshot:(scope:any)=>any){
   const f=local('qx-semantic-preferences-v07.sqlite');
   try{closeSync(openSync(f,'wx',0o600));}catch(e:any){if(e.code!=='EEXIST')throw e;}
   const stat=lstatSync(f);
@@ -73,13 +73,13 @@ export function mountSemantic(ctx:any,options:any){
         }
       }else if(body.action==='index'){
         const config=provider(session);if(!config)return reply(409,{error:'先选择并确认本机嵌入模型。'});
-        const snapshot=options.readSnapshot(scope);
+        const snapshot=readSnapshot(scope);
         const record=snapshot.records.find((row:any)=>row.id===body.id&&row.rev===body.rev);
         if(!record)return reply(409,{error:'该记录版本已经改变。'});
-        result=await track(indexDocument({...snapshot,record,scope,index:vectors,provider:config,readSnapshot:options.readSnapshot,signal:stop}));
+        result=await track(indexDocument({...snapshot,record,scope,index:vectors,provider:config,readSnapshot,signal:stop}));
       }else if(body.action==='search'){
-        const snapshot=options.readSnapshot(scope);
-        result=await track(searchHybrid({...snapshot,scope,text:body.text,index:vectors,provider:provider(session),readSnapshot:options.readSnapshot,signal:stop}));
+        const snapshot=readSnapshot(scope);
+        result=await track(searchHybrid({...snapshot,scope,text:body.text,index:vectors,provider:provider(session),readSnapshot,signal:stop}));
       }else if(body.action!=='read')return reply(400,{error:'无效请求'});
       const standard=(t:string)=>ctx.models.list(t).filter((m:any)=>localSemanticModel(ctx.models,m.id,t)).map((m:any)=>({id:m.id,name:m.name}));
       const cfg=get.get(session) as any;
@@ -89,15 +89,20 @@ export function mountSemantic(ctx:any,options:any){
   });
   return {
     forget(scope:any,id:string,revision:number){return vectors.forget({scope,id,revision});},
-    async context(input:any){
-      const scope=await options.resolveScope({sessionId:input.sessionId,channel:input.channel,persona:input.personaId});
-      if(!scope)return null;
-      const selected=provider(scope.id,true);
-      if(!selected)return options.fallback(input);
-      const deadline=AbortSignal.timeout(340);
-      const derived=AbortSignal.any([input.signal,deadline,shutdown.signal,currentGeneration(scope.id)]);
-      try{return await track(createHybridContextProvider({...options,index:vectors,provider:selected})({...input,signal:derived}));}
-      catch(e){input.signal.throwIfAborted();return options.fallback(input);}
+    async rankSessionNotes(session:string,text:string,limit:number,signal:AbortSignal){
+      const selected=provider(session,true);
+      if(!selected)return [];
+      const scope={kind:'private',id:session,persona:'qx'};
+      const stop=AbortSignal.any([signal,AbortSignal.timeout(320),shutdown.signal,currentGeneration(session)]);
+      try{
+        const {ranked}=await track(searchHybrid({...readSnapshot(scope),scope,text,limit:Math.min(8,limit),indexedOnly:true,
+          readSnapshot,index:vectors,provider:selected,signal:stop}));
+        return ranked.map((row:any)=>row.id);
+      }catch{
+        signal.throwIfAborted();
+        if(!stop.aborted)ctx.logger.warn('本轮本机会话索引不可读；仍按当前账本检索。');
+        return [];
+      }
     },
   };
 }

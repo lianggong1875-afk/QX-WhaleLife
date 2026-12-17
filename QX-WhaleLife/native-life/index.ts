@@ -12,12 +12,10 @@ import {randomUUID} from "node:crypto";
 import {createScopedMemory} from "./memory-v05/store.mjs";
 import {validId} from "./memory-v05/select.mjs";
 import {createLifecycleLedger} from "./memory-v06/store.mjs";
-import {createLifecycleProvider} from "./memory-v06/lifecycle.mjs";
 import {mountSemantic} from "./semantic-native-v07.ts";
-import {createAutoRecallPolicy} from "./memory-v08/auto-recall.mjs";
 import {mountV07} from "./native-v07.ts";
 import {mountNovelArt} from "./novel-native-v08.ts";
-import {openTools} from "./tools-v06/index.mjs";
+import {openTools} from "./runtime-tools/index.mjs";
 import {createLifeEngine,createLifeScheduler} from "./world-v06.mjs";
 import {applyAppointment,readAppointment} from "./chat-appointments.mjs";
 import {createWorld} from "./world.mjs";
@@ -79,36 +77,25 @@ export function apply(ctx:any) {
       return persona==="qx"&&/^web_[a-f0-9]{32}$/u.test(sessionId)?{ownerVerified:true,kind:"private",ownerId:"native-owner",sessionId}:null;
     },
   });
-  const recentSelections=new Map<string,unknown>();
-  const recall={
-    pluginId:"qx-life",
-    resolveScope:({sessionId,channel,persona}:any)=>channel==="web"&&persona==="qx"&&validId(sessionId)
-      ?{kind:"private",id:sessionId,persona}:null,
-    readSnapshot:(value:any)=>{
-      const active=normal.sessionNotes(value.id).filter((r:any)=>r.state==="approved");
-      return {records:[...active,...ledger.snapshot(value,[],{worldOnly:true}).records],grants:[]};
-    },
-    recordAudit:(value:any,scope:any)=>{
-      if(!validId(scope?.id))return;
-      recentSelections.delete(scope.id);
-      recentSelections.set(scope.id,value);
-      if(recentSelections.size>32)recentSelections.delete(recentSelections.keys().next().value!);
-    },
-  };
-  const semantic=isolatedMove?null:mountSemantic(ctx,{...recall,fallback:createLifecycleProvider(recall)});
   let normal:any=null;
+  const semantic=isolatedMove?null:mountSemantic(ctx,(scope:any)=>{
+    const notes=normal.sessionNotes(scope.id).filter((r:any)=>r.state==="approved");
+    return {records:[...notes,...ledger.snapshot(scope,[],{worldOnly:true}).records],grants:[]};
+  });
   let considerContact:(()=>void)|undefined;
   if(!isolatedMove){
     assets=mountLifeAssets(ctx,{dataRoot,world,ownerMemory:()=>normal?.memoryOverview(),
       starReview:()=>normal.starReview(),
       previousIdeas:(id:string)=>(legacyIdeas?.get({kind:"private",ownerId:"native-owner",sessionId:id},{limit:4}).items??[])
         .filter((item:any)=>item.status==="open"||item.status==="planned").map((item:any)=>({title:item.title}))});
-    normal=mountPrivate(ctx,dataRoot,world,{assetSummary:assets.chatSummary,letterShelf:assets.letterShelf,readLetter:assets.readLetter,onIdleCycle:(snapshot:any)=>{assets.tick(snapshot);considerContact?.();}});
+    normal=mountPrivate(ctx,dataRoot,world,{rankSessionNotes:semantic!.rankSessionNotes,assetSummary:assets.chatSummary,letterShelf:assets.letterShelf,readLetter:assets.readLetter,
+      notebookRead:assets.notebookRead,notebookSources:assets.notebookSources,galleryList:assets.galleryList,galleryRead:assets.galleryRead,
+      galleryOriginal:assets.galleryOriginal,onIdleCycle:(snapshot:any)=>{assets.tick(snapshot);considerContact?.();}});
     const localSwitches=(id:string)=>tools.switches({kind:"private",id});
     mountV07(ctx,world,localSwitches,id=>assets.cottageSnapshot(id),normal.projectExperiences);
     mountNovelArt(ctx,dataRoot,localSwitches);
     const qq=mountQQConsole(ctx,dataRoot,{qqRecall:normal.qqRecall,thoughts:world.thoughts,semantic:normal.semantic});
-    considerContact=mountThoughts(ctx,world,qq,assets.rhythm);
+    considerContact=mountThoughts(ctx,world,qq,assets.rhythm,dataRoot);
   }
   if(isolatedMove){
     ctx.sessions.registerContextProvider(async (input:any)=>{
@@ -118,8 +105,7 @@ export function apply(ctx:any) {
       try{return signMoveTurn(readTrialBinding(dataRoot),input);}catch{return null;}
     });
   }else{
-    const localContext=createAutoRecallPolicy({resolveScope:recall.resolveScope,recall:semantic!.context});
-    ctx.sessions.registerContextProvider((input:any)=>normal!.context(input,localContext));
+    ctx.sessions.registerContextProvider(normal.context);
     // Test-only capability sample from the architecture task; opt-in so an
     // ordinary daily session never gains tools it did not ask for.
     if(process.env.QX_ENABLE_BOOKMARKS_SAMPLE==='1'){
@@ -181,7 +167,7 @@ export function apply(ctx:any) {
           .map((row:any)=>({...row,origin:"本机约定完成凭据",derived:true}));
         const archive=review.list(spec);
         const notes=normal?normal.sessionNotes(session,archive):archive;
-        return send(res,200,{...room,notes:[...notes,...derived],selection:recentSelections.get(session)??null});
+        return send(res,200,{...room,notes:[...notes,...derived]});
       }
       signal.throwIfAborted();
       let withdrawnRevision;
@@ -190,7 +176,6 @@ export function apply(ctx:any) {
       else if(v.action==="candidate")review.candidate(spec,{id:randomUUID(),text:v.text,origin:v.origin,importance:v.importance});
       else if(["approve","reject","forget"].includes(v.action))review.review(spec,v);
       else return send(res,400,{error:"无效操作"});
-      recentSelections.delete(session);
       if(v.action==="forgetEvidence"||v.action==="forget"){
         try{semantic?.forget({kind:"private",id:session,persona},v.id,withdrawnRevision??v.rev+1);}
         catch{ctx.logger.warn("补记已撤回，本机索引清理未完成。");}

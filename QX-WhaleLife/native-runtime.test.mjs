@@ -15,8 +15,8 @@ import {HOST_PIN as pin} from "./native-runtime/host-release.mjs";
 const root=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
 const runner=fileURLToPath(new URL("./native-runtime/start.mjs",import.meta.url));
 const marker="QX-NATIVE-READY ";
-function launch(data,entry=runner,preload=[],env=process.env){
-  const child=spawn(process.execPath,[...preload,entry,"--upstream",root,"--data",data],{
+function launch(data,{entry=runner,upstream=root,preload=[],env=process.env}={}){
+  const child=spawn(process.execPath,[...preload,entry,"--upstream",upstream,"--data",data],{
     stdio:["pipe","pipe","pipe"],windowsHide:true,env,
   });
   const exit=once(child,"exit"), rl=createInterface({input:child.stdout});
@@ -129,7 +129,7 @@ test("World's pending owner wake survives native restart exactly once; cancellat
       await rm(location,{recursive:true,force:true,maxRetries:3,retryDelay:200});
   });
   async function boot(){
-    const host=launch(data,runner,[],env);ownedHosts.push(host);
+    const host=launch(data,{env});ownedHosts.push(host);
     const {url}=await host.ready.catch(async error=>{
       const directory=join(data,"host","logs");
       const logs=await readdir(directory).catch(()=>[]);
@@ -258,7 +258,7 @@ for (const afterUnlink of [false,true])test("first boot lock crash recovers "+(a
     };
     syncBuiltinESMExports();
   `;
-  const crash=launch(stage,runner,['--import','data:text/javascript,'+encodeURIComponent(hook)]);
+  const crash=launch(stage,{preload:['--import','data:text/javascript,'+encodeURIComponent(hook)]});
   let next;
   t.after(async()=>{await crash.stop();await next?.stop();await rm(stage,{recursive:true,force:true});});
   assert.equal((await crash.wait())[0],77);
@@ -296,7 +296,7 @@ test("stop during endpoint publication leaves no ready receipt or stale ownershi
     };
     syncBuiltinESMExports();
   `;
-  const active=launch(stage,runner,['--import','data:text/javascript,'+encodeURIComponent(hook)]);
+  const active=launch(stage,{preload:['--import','data:text/javascript,'+encodeURIComponent(hook)]});
   t.after(async()=>{await active.stop();await rm(stage,{recursive:true,force:true});});
   assert.equal((await active.wait())[0],0);
   await assert.rejects(active.ready,/before publishing/);
@@ -333,15 +333,20 @@ test("true native v0.5 → current upgrade preserves native settings and legacy 
       return response.json();
     };
   }
-  active=launch(stage,join(process.env.QX05_CHECKOUT,"native-runtime","start.mjs"));
+  const upstream=process.env.QX05_WHALELIFE_ROOT;
+  assert.ok(upstream,"QX05_WHALELIFE_ROOT must point to the original v0.5 host checkout, not the candidate");
+  active=launch(stage,{entry:join(process.env.QX05_CHECKOUT,"native-runtime","start.mjs"),upstream});
   const first=await login(await active.ready);
   await first("/plugins/qx-life/data",{action:"status",revision:0,status:"legacy synthetic status"});
+  const expected=await first("/plugins/qx-life/data",{action:"add",revision:1,time:"19:00",label:"legacy synthetic plan"});
+  assert.equal(expected.rows[0].label,"legacy synthetic plan");
   const config=await readFile(join(stage,"host","config","config.json"));
   const persona=await readFile(join(stage,"host","memory","personas","qx.md"));
   assert.equal((await active.stop())[0],0);
   active=launch(stage);
   const second=await login(await active.ready);
-  assert.equal((await second("/plugins/qx-life/data",{action:"read"})).status,"legacy synthetic status");
+  assert.deepEqual(await second("/plugins/qx-life/data",{action:"read"}),expected);
+  assert.equal(expected.status,"legacy synthetic status");
   const world=(await second("/plugins/qx-life/world",{action:"read"})).world;
   assert.equal(world.activities.length,0);
   assert.deepEqual(await readFile(join(stage,"host","config","config.json")),config);
@@ -979,14 +984,18 @@ test('QQ native console isolates durable room history, owner identity, current m
     await until(async()=>(await thoughts()).items.find(t=>t.id===q[0].id)?.status==='withdrawn');
     assert.equal((await thoughts()).items.find(t=>t.id===q[0].id).text,undefined);
     await stop();
-    assert.deepEqual((await thoughts('web')).items,[]);
+    const sharedBefore=(await thoughts('web')).items;
+    assert.ok(sharedBefore.some(item=>item.origin==='qq'));
+    assert.deepEqual((await thoughts('web')).items,sharedBefore,'desktop and QQ now share the same master thought lane');
     const startWeb=requests.length;
     await desktopChat('晚安 NOTE_WEB');
     assert.ok(requests[startWeb].tools.some(t=>t.function.name==='qx_thought'));
     const local=(await thoughts('web')).items;
-    assert.equal(local.length,1,JSON.stringify(requests.slice(startWeb).map(r=>r.messages.filter(m=>m.role==='tool'))));
-    assert.equal(local[0].origin,'web');assert.equal(local[0].author,'qx');
-    assert.equal(local[0].text,'寄给明天的自己 NOTE_WEB');
+    const own=local.filter(item=>item.origin==='web');
+    assert.equal(own.length,1,JSON.stringify(requests.slice(startWeb).map(r=>r.messages.filter(m=>m.role==='tool'))));
+    assert.equal(own[0].author,'qx');
+    assert.equal(own[0].text,'寄给明天的自己 NOTE_WEB');
+    assert.ok(local.some(item=>item.id===q[0].id),'a thought written from QQ remains visible to desktop');
   });
   const setContact=async(channel,change)=>{
     const {scope,contact}=await thoughts(channel);
@@ -1009,13 +1018,14 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.ok(source);
     const response=await post('/api/session/rewind',{session,id:source.id,revision:log.qxHistoryRevision,confirmed:true},{Cookie:cookie});
     assert.equal(response.status,200);
-    assert.equal((await thoughts('web')).items[0].status,'withdrawn');
+    assert.equal((await thoughts('web')).items.find(item=>item.origin==='web')?.status,'withdrawn');
     await start('observe');
     peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:99,user_id:101,message_id:633}));
     emit(641,333,'只听');
     await until(async()=>(await rows('group:333')).some(r=>r.id==='641'));
     await stop();await start('reply',{calls:10,keepHistory:true});
-    assert.equal((await thoughts()).items.filter(t=>t.status==='withdrawn').length,2);
+    assert.equal((await thoughts()).items.filter(t=>t.status==='withdrawn').length,3,
+      'QQ withdrawal, web rewind, and the recalled linked note now share one lane');
     emit(642,undefined,'NOTE_LIST');
     assert.equal((await completed('642')).status,'sent');
     assert.doesNotMatch(requests.at(-1).messages.at(-1).content,/NOTE_BODY|NOTE_QQ/u);
@@ -1026,6 +1036,12 @@ test('QQ native console isolates durable room history, owner identity, current m
     emit(643,undefined,'NOTE_BLOOM');
     assert.equal((await completed('643')).status,'noted');
     assert.equal((await thoughts()).contact.settings.enabled,false);
+    // Isolate the contact assertions from the wall-clock evening auto-review: seal today's
+    // real local evidence while contact is still disabled. Otherwise a test run after 20:00
+    // legitimately opens a fresh-review reflection instead of waiting for the linked bloom.
+    await finish('验收前封存今日回顾');
+    await call({action:'review'},'world');
+    assert.equal((await call({action:'read'},'world')).world.diaries.length,1);
     const before=requests.length,delivered=sends.length;
     await setContact('qq',{dailyCap:1});
     await finish('番茄刚浇水');
@@ -1152,7 +1168,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     worldReply={content:'{"say":"好像有一朵小花，朝着我们呢。"}'};
     await finish('窗台');
     const state=await ready('web','saved');
-    assert.equal(state.items.find(r=>r.author==='owner').status,'saved');
+    assert.equal(state.items.find(r=>r.text==='愿意说说窗台的花吗？')?.status,'saved');
     const list=await history();
     assert.equal(list.items.filter(r=>r.role==='user').length,before.items.filter(r=>r.role==='user').length);
     const saved=list.items.find(r=>r.text==='好像有一朵小花，朝着我们呢。');
@@ -1184,7 +1200,7 @@ test('QQ native console isolates durable room history, owner identity, current m
         return {...loaded,source:"import {readFileSync as fixtureRead} from 'node:fs';const fixtureNow=()=>Number(fixtureRead("+
           ${JSON.stringify(JSON.stringify(clockPath))}+",'utf8'));\\n"+source.replace(anchor,"{now=fixtureNow,timeZone=")};
       }});`);
-    host=launch(stage,runner,[],{...process.env,NODE_OPTIONS:'--import='+pathToFileURL(preload).href});({url}=await host.ready);
+    host=launch(stage,{env:{...process.env,NODE_OPTIONS:'--import='+pathToFileURL(preload).href}});({url}=await host.ready);
     cookie=await login();({session,models}=await call({action:'locate'}));
     const pid=host.child.pid,owner='109';
     await start('reply',{owner,calls:4,keepHistory:true});

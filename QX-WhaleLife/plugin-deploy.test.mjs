@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {deployManagedLife} from './native-runtime/plugin-deploy.mjs';
@@ -88,7 +89,6 @@ test('0.7 exact upgrade protects independent state, including interrupted transa
 
 test('installed f1185b9 baseline supports candidate restart and rollback without accepting edits',{skip:!process.env.QX01310_CHECKOUT},async t=>{
   const old=process.env.QX01310_CHECKOUT;
-  const {execFileSync}=await import('node:child_process');
   assert.equal(execFileSync('git',['-C',old,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'f1185b97c49a92789333bc72e0977942b2d551c4');
   const {deployManagedLife:seed}=await import(pathToFileURL(join(old,'native-runtime','plugin-deploy.mjs')).href);
   const host=await mkdtemp(join(tmpdir(),'qx-life-v01310-upgrade-'));
@@ -112,4 +112,43 @@ test('installed f1185b9 baseline supports candidate restart and rollback without
   assert.equal((await deployManagedLife(host,project,'inspectFinal',{preview:true})).status,'already-current');
   assert.equal(await deployManagedLife(host,project,'restartFinal'),null);
   assert.equal(await readFile(state,'utf8'),'preserve');
+});
+
+test('installed 5a1a086: one changed byte is not upgraded; restart then rollback restores the exact published files',async t=>{
+  // All 124 files in the installed program are also present in this public commit.
+  const ref='ba37fbb074733923733699593b32e9cb2e926e97';
+  if(spawnSync('git',['cat-file','-e',ref+'^{commit}'],{cwd:project}).status!==0)
+    return t.skip('Public snapshot ba37fbb is needed; rerun in the full product clone.');
+  const host=await mkdtemp(join(tmpdir(),'qx-upgrade-5a1a086-'));
+  t.after(()=>rm(host,{recursive:true,force:true}));
+  const target=join(host,'plugins','qx-life'), prior=new Map();
+  const files=Object.keys(JSON.parse(await readFile(join(project,'native-runtime','qx-life-v7e1f9da-files.json'),'utf8')));
+  const source=key=>key.includes('/')?key:'native-life/'+key;
+  const archive=join(host,'fixture.tar');
+  execFileSync('git',['archive','--output',archive,ref+':QX-WhaleLife',...files.map(source)],{cwd:join(project,'..')});
+  execFileSync('tar',['-xf',archive,'-C',host]);
+  for(const key of files){
+    const bytes=await readFile(join(host,source(key)));
+    prior.set(key,bytes);
+    const file=join(target,key);
+    await mkdir(dirname(file),{recursive:true});await writeFile(file,bytes);
+  }
+  const changed=join(target,'private-native.ts'), original=prior.get('private-native.ts');
+  const edit=Buffer.from(original);edit[0]^=1;await writeFile(changed,edit);
+  await assert.rejects(deployManagedLife(host,project,'edited'),/保留不覆盖/);
+  assert.deepEqual(await readFile(changed),edit);
+  await writeFile(changed,original);
+
+  const preview=async()=>(await deployManagedLife(host,project,'check',{preview:true})).status;
+  assert.equal(await preview(),'recognized-baseline');
+  await deployManagedLife(host,project,'swap');
+  assert.equal(await preview(),'managed-interruption');
+  const note=join(host,'synthetic-note');await writeFile(note,'created after upgrade');
+  await (await deployManagedLife(host,project,'resume')).rollback();
+  for(const [key,bytes] of prior)assert.deepEqual(await readFile(join(target,key)),bytes,key);
+  assert.equal(await readFile(note,'utf8'),'created after upgrade');
+  assert.equal(await preview(),'recognized-baseline');
+  await (await deployManagedLife(host,project,'retry')).commit();
+  assert.equal(await preview(),'already-current');
+  assert.equal(await deployManagedLife(host,project,'restart'),null);
 });

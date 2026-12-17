@@ -1,0 +1,48 @@
+name: 功能建议
+description: 说明真实问题与最小能力边界；先讨论是否该进入宿主、QX 或现有能力。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的真实问题
+      description: 描述当前工作流中的阻碍；不要只给实现方案或框架名。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议的最小行为
+      description: 用户看到什么、触发条件、失败与回退时怎样表现。
+    validations:
+      required: true
+  - type: dropdown
+    id: owner
+    attributes:
+      label: 预期归属
+      options:
+        - 通用宿主能力（进入受管 WhaleLife core）
+        - QX 私人策略或生活插件
+        - 独立能力包／工具
+        - 文档、构建或发布流程
+        - 不确定，需要评审
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: 权限、隐私与兼容边界
+      description: 读写哪些数据、作用域如何隔离、是否需要撤销/暂停/回退；是否影响旧数据格式。
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 不做的代价与替代方案
+      description: 为什么现有能力不够；是否可以先用手工流程或已有插件。
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: 确认
+      options:
+        - label: 内容不含真实账号、令牌、私人路径、真实聊天／记忆或未公开附件。
+          required: true

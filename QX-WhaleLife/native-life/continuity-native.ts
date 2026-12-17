@@ -241,5 +241,6 @@ export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,cha
       return send(res,error instanceof SyntaxError?400:409,{error:'未完成操作。检查数据来源、当前会话或记录版本后再试。'});
     }
   });
-  return {hip,cachePolicy:()=>dashboard.policy(),modelIdentity:(id:string)=>dashboard.modelIdentity(id),reviewPending};
+  return {hip,cachePolicy:()=>dashboard.policy(),modelIdentity:(id:string)=>dashboard.modelIdentity(id),
+    modelHistory:(id:string)=>dashboard.modelHistory(id),reviewPending};
 }

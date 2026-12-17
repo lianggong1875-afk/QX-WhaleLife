@@ -3,30 +3,21 @@
 // an ephemeral archive. Only the provider is a deterministic in-process fixture.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {isAbsolute,join} from 'node:path';
+import {dirname,isAbsolute,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {openHandoffs} from '../handoff.mjs';
 import {createHandoffDecorator} from '../handoff-host.mjs';
 import {installPrivateTurnGate} from '../turn-scope.mjs';
 import {QX_OWNER} from '../settings.mjs';
-import {prepareMemoryAuthority} from '../../native-runtime/qx-memory-authority.mjs';
 
 const upstream=process.argv[2];
-assert.ok(isAbsolute(upstream??''),'Pass the absolute path of WhaleLife 1e68207');
+assert.ok(isAbsolute(upstream??''),'Pass the absolute path of the owned WhaleLife checkout');
 const path=name=>join(upstream,'core',name+'.ts');
-for(const [name,pin] of Object.entries({
-  'memory-diary':'28185f3cbdfc159324ecc375b74fcb656e5ddd5ac8c6a38698ee905ff8529be1',
-  'session':'431860fb92b84bac52e7458bd00aafd7544703f0ae7612717b5d838a2ffe1004',
-  'memory-engine':'8e500e1e4fa9747d37479955c330bf65307fc4c2d271cc73ed17a2f30a8e4560',
-})){
-  const normalized=(await readFile(path(name),'utf8')).replaceAll('\r\n','\n');
-  assert.equal(createHash('sha256').update(normalized).digest('hex'),pin,'pinned source drift: '+name);
-}
+process.env.QX_RUNTIME_ROOT ??= resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const load=name=>import(pathToFileURL(path(name)).href);
-const overlay=await prepareMemoryAuthority(upstream);
 const {Memory}=await load('memory');
 const {MemoryEngine}=await load('memory-engine');
 const {Sessions}=await load('session');
@@ -34,7 +25,6 @@ const {contextPolicy}=await load('session-context');
 const {writeDiary,diaryContext}=await load('memory-diary');
 const {diarySourceRevision}=await load('memory-diary-state');
 const {collectTimes}=await load('time');
-overlay.close();
 
 const session='web_'+'7'.repeat(32);
 const origin={channel:'web',platform:'控制台',plugin:'core'};
@@ -319,4 +309,3 @@ try{
   await fixture?.close();
   await rm(root,{recursive:true,force:true});
 }
-

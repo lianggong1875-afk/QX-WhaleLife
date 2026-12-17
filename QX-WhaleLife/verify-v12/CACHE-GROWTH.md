@@ -7,7 +7,7 @@
 需要 Node 24 及已装依赖的可信 WhaleLife 独立源码目录。参考点 [1e68207](https://github.com/iinukami/whalelife/tree/1e68207c3e7322013bb1d575ffbcf9e8471091aa/core)。在项目根执行：
 
 ```powershell
-$env:WHALELIFE_ROOT = 'D:\isolated\whalelife'
+$env:WHALELIFE_ROOT = 'C:\path\to\isolated\whalelife'
 node --test verify-v12/cache-growth.test.mjs
 node verify-v12/cache-growth.mjs --upstream $env:WHALELIFE_ROOT
 ```

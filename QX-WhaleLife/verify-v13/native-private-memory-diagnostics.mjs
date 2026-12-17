@@ -5,15 +5,15 @@ import {once} from 'node:events';
 import {mkdtemp,readFile,readdir,realpath,rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {basename,dirname,join} from 'node:path';
+import {basename,dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {prepareMemoryAuthority} from '../native-runtime/qx-memory-authority.mjs';
 import {HOST_SHA,openHost} from '../verify-v11/native-frames.mjs';
 
 const [upstream]=process.argv.slice(2);
 if(!upstream)throw Error('Pass the pinned WhaleLife checkout.');
+process.env.QX_RUNTIME_ROOT ??= resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const temp=await realpath(tmpdir()),root=await mkdtemp(join(temp,'qx-private-model-'));
-const directory=join(root,'diagnostics'),overlay=await prepareMemoryAuthority(upstream);
+const directory=join(root,'diagnostics');
 const controls=['ordinary','other-purpose'];
 const privateCases=['private-ok','private-malformed','private-http-error'];
 const cases=[...controls,...privateCases];
@@ -147,7 +147,6 @@ try {
   server.closeAllConnections();
   if(server.listening)await new Promise(resolve=>server.close(resolve));
   if(diagnostic)await diagnostic.close();
-  overlay.close();
   const target=await realpath(root);
   if(dirname(target)!==temp||!basename(target).startsWith('qx-private-model-'))
     throw Error('Unexpected fixture cleanup target.');

@@ -5,7 +5,7 @@
 ~~~powershell
 # 在新版本 QX-WhaleLife 目录运行。此处 git rev-parse 只读；先与交接 SHA 核对。
 $sha = (git rev-parse HEAD).Trim()
-pwsh -NoProfile -NonInteractive -File .\verify-v10\windows-acceptance\Invoke-QX-WindowsTrial.ps1 -Root 'D:\QX-Windows-Acceptance-BlankA' -Commit $sha -BaselineVersion 0.8.0 -Prepare -Apply
+pwsh -NoProfile -NonInteractive -File .\verify-v10\windows-acceptance\Invoke-QX-WindowsTrial.ps1 -Root 'C:\path\to\qx-win-trial' -Commit $sha -BaselineVersion 0.8.0 -Prepare -Apply
 ~~~
 
 - 需要 Git 私仓授权、PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Windows Desktop Runtime、WebView2 Evergreen。候选应仍是 `feat/qx-whalelife-acceptance` 的分支头。若分支已更新，不要强制绕过校验。
@@ -23,6 +23,6 @@ pwsh -NoProfile -NonInteractive -File .\verify-v10\windows-acceptance\Invoke-QX-
 ~~~powershell
 $env:QX_EDGE = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $qx = (Get-Location).Path # QX-WhaleLife 仓库内的程序目录
-$upstream = 'D:\QX-Windows-Acceptance-BlankA\whalelife-pinned' # 改为已准备好的固定宿主绝对路径
+$upstream = 'C:\path\to\qx-win-trial\whalelife-pinned' # 改为已准备好的固定宿主绝对路径
 node .\verify-v10\test-native-private.mjs $qx $upstream --budget-probe
 ~~~

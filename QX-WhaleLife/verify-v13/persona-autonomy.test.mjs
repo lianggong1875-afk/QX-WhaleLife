@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mkdtemp,mkdir,realpath,rm,writeFile,readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {letterRequest,letterTurnAccess,letterPage,configureWorkspace,configureLifePermission,lifePermission,listWorkspaceNotes,readWorkspaceNote,readWorkspaceNotes} from '../migration/workspace-notes.mjs';
+import {noRecallText,recallQuery,recallSchema} from '../migration/recall.mjs';
+import {deployManagedLife} from '../native-runtime/plugin-deploy.mjs';
+import {createLifeEngine} from '../native-life/world-v06.mjs';
+import {openAssetVault} from '../assets/vault.mjs';
+import {openNotebook} from '../assets/notebook.mjs';
+import {openContinuitySettings} from '../continuity/settings.mjs';
+import {openCacheDashboard} from '../continuity/cache-dashboard.mjs';
+
+const natural=[
+  '你还记得以前的自己吗？','你自己去看看吧','现在呢？','你有什么想看的就自己看','你以前给自己写过什么？',
+  '想翻哪封就翻哪封','你还记得我们以前做过什么吗？','你自己有什么打算？','哈哈哈','嗯',
+];
+
+test('ordinary intimate phrasing never becomes a blanket recall refusal',()=>{
+  for(const text of natural){
+    assert.equal(noRecallText.test(text),false,text);
+    assert.equal(letterTurnAccess(text,null).stop,false,text);
+    assert.equal(letterTurnAccess(text,null).allowed,null,text);
+  }
+});
+
+test('explicit refusal stays effective only for the named scope or turn',()=>{
+  assert.equal(noRecallText.test('今天不想回忆这些'),true);
+  assert.equal(noRecallText.test('先别看那封信'),true);
+  assert.equal(letterTurnAccess('先别看那封信',letterRequest('先别看那封信')).stop,true);
+  const mixed='请读第二封信，不要再给我看第一封信。';
+  const access=letterTurnAccess(mixed,letterRequest(mixed));
+  assert.equal(access.read,true);
+  assert.equal(access.allowed,null,'explicitly blocking letter 1 should not fabricate an allowlist that blocks letter 3');
+  assert.deepEqual([...access.blocked], [1]);
+  const pins=new Map([[1,{id:'a',rev:1}],[2,{id:'b',rev:1}]]);
+  const read=n=>({id:n===1?'a':'b',rev:1,body:(n===1?'第一封信第一页':'第二封信第一页').padEnd(3000,'页')+(n===1?'第一封信正文第二页':'第二封信正文第二页')});
+  assert.equal(letterPage('第1封信第2页',pins,read,true,access).receipt.status,'owner-opt-out');
+  assert.equal(letterPage('第2封信第2页',pins,read,true,access).content.信件原文,'第二封信正文第二页');
+  const narrow='先只读第一封信，第二封以后再说。';
+  const one=letterTurnAccess(narrow,letterRequest(narrow));
+  assert.deepEqual([...one.allowed], [1]);
+  assert.deepEqual([...one.blocked], [2]);
+  assert.equal(letterRequest('两封都读一下。')?.target,'pair');
+});
+
+test('tool grammar exposes diary, gallery, world, self, models and workspace without invented query text',()=>{
+  for(const view of ['memory','letters','letter','diary','workspace','notebook','gallery','artwork','world','self','models','chat']){
+    assert.ok(recallSchema.properties.view.enum.includes(view),view);
+    const lookup=recallQuery({view,query:view==='memory'?'旧事':undefined,ordinal:view==='letters'?1:undefined});
+    if(view==='memory')assert.equal(lookup.view,'memory');
+    else assert.equal(lookup?.view,view,view);
+  }
+  assert.equal(recallQuery({view:'gallery',id:'privacy-canary',limit:5}).limit,5);
+  assert.equal(recallQuery({query:'   '}),null);
+  assert.equal(recallQuery({view:'models',unknown:true}),null);
+  assert.equal(recallQuery({view:'models',limit:0}),null);
+  assert.ok(recallQuery({view:'world',action:'plan',title:'去晒被子',dueAt:Date.now()+3600000}));
+});
+
+test('full permission is the default and workspace mode preserves only its selected notes',async t=>{
+  const data=await mkdtemp(join(tmpdir(),'qx-autonomy-'));
+  t.after(()=>rm(data,{recursive:true,force:true}));
+  const notes=await mkdir(join(data,'notes'),{recursive:true});
+  const note=join(notes,'纸灯.md');
+  await writeFile(note,'纸灯放在窗边。AUTONOMY_NOTE_CANARY\n');
+  assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'full');
+  await configureWorkspace(data,{directory:await realpath(notes),mode:'explicit'},undefined,async()=>true);
+  await configureLifePermission(data,'workspace',undefined,async()=>true);
+  assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'workspace');
+  const listed=await listWorkspaceNotes(data,AbortSignal.timeout(2000));
+  assert.equal(listed.mode,'explicit');
+  assert.deepEqual(listed.files,['纸灯.md']);
+  assert.match((await readWorkspaceNote(data,'纸灯.md',AbortSignal.timeout(2000))).text,/AUTONOMY_NOTE_CANARY/u);
+  assert.match((await readWorkspaceNotes(data,'纸灯',AbortSignal.timeout(2000))).items[0].text,/窗边/u);
+  await configureWorkspace(data,{directory:await realpath(notes),mode:'topic'},undefined,async()=>true);
+  assert.equal(JSON.parse(await readFile(join(data,'qx-workspace-notes.json'),'utf8')).permission,'workspace');
+  await configureLifePermission(data,'full',undefined,async()=>true);
+  assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'full');
+  assert.equal(JSON.parse(await readFile(join(data,'qx-workspace-notes.json'),'utf8')).folder.mode,'topic');
+});
+
+test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2-char topics, scoped opt-out, and workspace mode',async t=>{
+  const data=await mkdtemp(join(tmpdir(),'qx-autonomy-live-'));
+  const hostDir=join(data,'host');
+  await mkdir(hostDir,{recursive:true});
+  const deployed=await deployManagedLife(hostDir,fileURLToPath(new URL('../',import.meta.url)),'autonomy-live');
+  await deployed.commit();
+  const {mountPrivate}=await import(pathToFileURL(join(hostDir,'plugins','qx-life','private-native.ts')).href);
+  const world=createLifeEngine(join(data,'qx-world-v06.sqlite'));
+  const vault=openAssetVault(data,'native-desktop-owner');
+  const book=openNotebook({db:vault.db,vault});
+  const sessionId='web_'+'a'.repeat(32);
+  const tools=new Map(),cleanups=[];
+  const ctx={
+    signal:new AbortController().signal,
+    logger:{warn(){}},
+    effect(fn){cleanups.push(fn);},
+    on(){},
+    web:{api(){},page(){}},
+    sessions:{current:async()=>sessionId,currentPersona:async()=>'qx',list:async()=>[{id:sessionId,name:'测试私聊'}]},
+    memory:{
+      localFacts:async()=>({current:true,binding:'bind-1'}),
+      readSession:async()=>[],
+      meaningSources:async()=>[],
+      registerMeaning:()=>()=>{},
+    },
+    tools:{registerTransient(def){tools.set(def.name,def);return ()=>tools.delete(def.name);}},
+  };
+  const shelf=n=>{
+    const list=book.view({kind:'letter',limit:20}).items;
+    const item=n?list[n-1]:null;
+    return {count:list.length,ref:item?{id:item.id,rev:item.rev}:null};
+  };
+  const readLetter=n=>{
+    const item=book.view({kind:'letter',limit:20}).items[n-1];
+    return item?{id:item.id,rev:item.rev,title:item.title,body:item.body}:null;
+  };
+  const notesDir=await mkdir(join(data,'life-notes'),{recursive:true});
+  await writeFile(join(notesDir,'小笔记.md'),'窗台上的薄荷长出了新芽。WORKSPACE_ONLY_CANARY\n');
+  await configureWorkspace(data,{directory:await realpath(notesDir),mode:'topic'},undefined,async()=>true);
+  book.write({action:'create',kind:'letter',title:'第一封',body:'FIRST_LETTER_HEAD_'+'风'.repeat(3000)+'FIRST_LETTER_PAGE2'});
+  book.write({action:'create',kind:'letter',title:'第二封',body:'SECOND_LETTER_HEAD_'+'雨'.repeat(3000)+'SECOND_LETTER_PAGE2'});
+  // book.list() returns newest-first (desc by created/updated), so #1 is 第二封 and #2 is 第一封.
+  const mounted=mountPrivate(ctx,data,world,{letterShelf:shelf,readLetter});
+  t.after(async()=>{
+    for(const fn of cleanups.reverse()){
+      try{const stop=fn();if(typeof stop==='function')await stop();}catch{}
+    }
+    vault.close();world.close();
+    await rm(data,{recursive:true,force:true});
+  });
+  // Seed a 2-char Chinese topic history event into arbiter via session/import-like owner note
+  const {openArbiter}=await import('../continuity/arbiter.mjs');
+  const arbiter=openArbiter(data,'native-desktop-owner');
+  try{
+    arbiter.recordOwnerNote({kind:'history',text:'去年秋天我们在河湾放过纸船。RIVER_BEND_CANARY'});
+  }finally{arbiter.close();}
+  const runTool=(name,args)=>tools.get(name).run(args,{
+    id:sessionId,channel:'web',account:'local',personaId:'qx',origin:{channel:'web'},qxMemoryTurn:'m-1',signal:AbortSignal.timeout(5000),
+  });
+  const runContext=text=>mounted.context({
+    sessionId,channel:'web',account:'local',personaId:'qx',origin:{channel:'web'},text,qxMessageId:'m-1',signal:AbortSignal.timeout(5000),
+  },async()=>null);
+
+  // 1) Even when auto-recall budget (recallCount) is set to 0, explicit tool reads still work.
+  const cont=openContinuitySettings(data);
+  try{
+    const dash=openCacheDashboard(cont.db,'native-desktop-owner');
+    dash.updatePolicy({...dash.policy(),mode:'custom',recallCount:0});
+  }finally{cont.close();}
+  await runContext('嗯');
+  const shortTopic=await runTool('qx_read_local_memory',{query:'河湾'});
+  assert.ok(JSON.stringify(shortTopic.content).includes('RIVER_BEND_CANARY'),'2-char explicit tool query must hit even with auto-recall recallCount=0');
+  const page2=await runTool('qx_read_local_memory',{query:'第1封信第2页'});
+  assert.ok((page2.content?.信件原文??'').includes('SECOND_LETTER_PAGE2'),'autonomous letter page 2 needs no verb prefix or auto-recall budget: '+JSON.stringify(page2));
+
+  // 2) Mentioning letter 1 in casual phrasing does not lock autonomous access to letter 2; explicit refusal still blocks.
+  await runContext('请读第一封信');
+  const otherLetter=await runTool('qx_read_local_memory',{view:'letter',ordinal:2,page:2});
+  assert.ok((otherLetter.content?.信件原文??'').includes('FIRST_LETTER_PAGE2'),JSON.stringify(otherLetter));
+  const readPage=ordinal=>runTool('qx_read_local_memory',{view:'letter',ordinal,page:2});
+  await runContext('别读第一封信');
+  assert.equal((await readPage(1)).receipt.status,'owner-opt-out');
+  assert.match((await readPage(2)).content.信件原文??'',/FIRST_LETTER_PAGE2/,'refusing letter 1 must leave letter 2 available');
+  await runContext('只读第二封信');
+  assert.equal((await readPage(1)).receipt.status,'letter-not-selected');
+  assert.match((await readPage(2)).content.信件原文??'',/FIRST_LETTER_PAGE2/);
+  await runContext('不要读信');
+  assert.equal((await readPage(2)).receipt.status,'owner-opt-out');
+  await runContext('今天不想回忆旧事');
+  assert.equal((await runTool('qx_read_local_memory',{query:'河湾'})).receipt.status,'owner-opt-out');
+  assert.equal((await runTool('qx_read_local_memory',{view:'world'})).receipt.world,true,'refusing old memory must not block current world/self views');
+  assert.equal((await runTool('qx_read_local_memory',{view:'self'})).receipt.self,true);
+
+  // 3) Workspace mode blocks auto-injection of private memory/letters while keeping mounted workspace notes.
+  const cont2=openContinuitySettings(data);
+  try{
+    const dash2=openCacheDashboard(cont2.db,'native-desktop-owner');
+    dash2.updatePolicy({...dash2.policy(),mode:'custom',recallCount:5});
+  }finally{cont2.close();}
+  await configureLifePermission(data,'workspace',undefined,async()=>true);
+  const wsMemoryRef=await runContext('还记得去年河湾吗？');
+  assert.equal(wsMemoryRef,null,'workspace mode must not auto-inject private memory or self-cognition');
+  const wsNoteRef=await runContext('查工作区笔记：薄荷');
+  assert.ok(wsNoteRef&&wsNoteRef.includes('WORKSPACE_ONLY_CANARY'),'workspace mode still surfaces mounted workspace notes');
+  assert.equal((await runTool('qx_read_local_memory',{query:'河湾'})).receipt.status,'workspace-mode');
+  assert.equal((await runTool('qx_life_plan',{action:'read'})).receipt.status,'workspace-mode');
+
+  // 4) Full permission restores autonomous qx_life_plan while still protecting owner appointments.
+  await configureLifePermission(data,'full',undefined,async()=>true);
+  const dueAt=Date.now()+3600_000;
+  const created=await runTool('qx_life_plan',{action:'plan',title:'整理窗台薄荷',dueAt});
+  assert.equal(created.receipt.changed,true);
+  const ownerAppt=world.schedule({title:'和千夏一起散步',dueAt:dueAt+60_000,kind:'appointment',source:'owner'});
+  assert.equal((await runTool('qx_life_plan',{action:'cancel',id:ownerAppt.id,rev:ownerAppt.rev})).receipt.status,'owner-agreement');
+  assert.equal((await runTool('qx_life_plan',{action:'cancel',id:created.receipt.id,rev:created.content.计划.rev})).receipt.changed,true);
+});

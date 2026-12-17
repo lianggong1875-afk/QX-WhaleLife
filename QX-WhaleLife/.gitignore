@@ -29,8 +29,6 @@ upstream-compat-*.txt
 /DAILY-READINESS.md
 /FULL-SCOPE-*.md
 /audit/HANDOFF-*.md
-
-# 本机私有材料
-.secrets/
-*cookie*.txt
-qq-bridge.json
+/DOT-START.md
+/BASE.json
+/DOT-HANDOFF.zip

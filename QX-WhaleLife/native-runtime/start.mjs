@@ -12,13 +12,14 @@ import { installRequestAudit, summarizeRequest, contextComposition } from './req
 import { deployManagedLife } from './plugin-deploy.mjs';
 import { isMoveDataRoot, createTrialOutbound } from '../move-v10/trial-gate.mjs';
 import {openPromptStudio,promptDefaults} from './qx-prompts.mjs';
-import { prepareMemoryAuthority } from './qx-memory-authority.mjs';
 import { HOST_PIN } from './host-release.mjs';
 
 const FORMAT = 'QX_WHALELIFE_NATIVE_HOST_V1';
 const NAME = 'qx-life';
 const MOVE_STAMP='QX_ISOLATED_NATIVE_MOVE_V1';
 const moduleDir = dirname(fileURLToPath(import.meta.url));
+// The owned host reads QX-only policy helpers from this workspace when present.
+process.env.QX_RUNTIME_ROOT = resolve(moduleDir, '..');
 const QX_VERSION = JSON.parse(await readFile(join(moduleDir, '..', 'package.json'), 'utf8')).version;
 
 class StartError extends Error {
@@ -338,16 +339,11 @@ async function main() {
       globalThis.fetch=moveTransport.fetch;
     }
     process.chdir(host);
-    const memoryAuthority=moveMode||settings['life-plugin']?null:await prepareMemoryAuthority(root,host);
-    let core;
-    try{core=await import(pathToFileURL(join(root,'core','index.ts')).href);}
-    finally{memoryAuthority?.close();}
+    const core=await import(pathToFileURL(join(root,'core','index.ts')).href);
     if(typeof core.boot!=='function') throw new StartError(5,'Pinned WhaleLife has no native boot entry point');
     process.env.QX_ONEBOT_WS=createRequire(join(root,'package.json')).resolve('ws');
     process.env.QX_QQ_PERSONA=bootstrapped.qqPersona;
     runtime=await core.boot(host,disabledUpdates,()=>!ready);
-    if(memoryAuthority)runtime.sessions.services.qxMemoryConsoleScript=memoryAuthority.consoleScript;
-    if(memoryAuthority)runtime.sessions.services.qxMemoryContextScript=memoryAuthority.contextScript;
     let moveReceipt;
     const hasManagedContinuity=!moveMode&&!settings['life-plugin']&&await exists(join(settings.data,'qx-memory.sqlite'));
     if(hasManagedContinuity){

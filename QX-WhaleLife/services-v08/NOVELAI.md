@@ -14,24 +14,24 @@
 2. 在这个仓库的 `QX-WhaleLife` 目录，用 PowerShell 7.4+ 运行：
 
    ```powershell
-   pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'D:\千星作品'
+   pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\to\artworks'
    ```
 
    使用已有的本机私有目录，不要指向 Git、共享目录或真实千星数据目录。粘贴草案，核对待发送内容；在 NovelAI 自己核对当前额度及消耗，设定本机预留。只有输入「出图一张」才提交。默认在独立窗口手动输入 NovelAI **Persistent API Token**；可显式加 `-UseSavedToken` 使用下面的本机加密凭据。令牌不回显，不进 Git、聊天、环境变量、账本或浏览器。没有令牌不发送。当前保留单图确认，不自动调用、改模型、重试或退款。通信中断后服务可能仍扣费，保留原草案和账本查回执；不要用新编号盲重试。
 3. 成功后程序显示这张图的 `qx-art-…` 目录。打开「生活资产 → 资料管理 → 选择资料目录」，选该子目录而不是含账本的父目录，同时核对 PNG 与 `.png.qx-art.json`、确认导入。确认后点「打开已入库的图片」查看这张原图，或复制本次作品回执后回原对话使用。保留已有导入和撤回行为。没有作品回执时不伪造图片。
 
-需要直接导入时，也可加 `-ImportTo 'D:\千星\native-life'`（示例）。先正常关闭千星，路径要指向已初始化的目标数据根。程序会用原有资产导入器预览图片和说明，输入「导入此图」才写入同一个作品库。核验成功后，复制输出的 `art=…` 到「生活资产 → 首页 → 打开作品回执」，只查看本次这张图。取消未入库，不会给相册回执；撤回或引用不匹配时不显示别的图。原图依旧可用。未提供路径或千星还在运行时，用上面的桌面导入。
+需要直接导入时，也可加 `-ImportTo 'C:\path\to\qx-data\native-life'`（示例）。先正常关闭千星，路径要指向已初始化的目标数据根。程序会用原有资产导入器预览图片和说明，输入「导入此图」才写入同一个作品库。核验成功后，复制输出的 `art=…` 到「生活资产 → 首页 → 打开作品回执」，只查看本次这张图。取消未入库，不会给相册回执；撤回或引用不匹配时不显示别的图。原图依旧可用。未提供路径或千星还在运行时，用上面的桌面导入。
 
 测试或只确认草案可传 `-PreviewOnly`；承载固定草案的 UTF-8 文件可用 `-DraftFile`，不要把令牌写入草案。历史 NovelAI 图片可用相同的目录预览功能选择**实际的图片目录**；不要导入旧 `novelai/config.json`、账号资料或聊天。旧 DSH 标签模板、素材库、生成账本不自动迁移；当前不会把图作为聊天附件、自动发回对话或接管旧频道；必须由用户明确将作品回执交回私聊。桌面不会把提示词交给其他模型，独立操作者只把本张图的提示词与参数送到已预览的 NovelAI 官方接口。
 
 ## 可选：复用已授权的本机 NovelAI 凭据
 
 ```powershell
-pwsh -NoProfile -File .\services-v08\Import-NovelAIToken.ps1
-pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'D:\千星作品' -UseSavedToken
+pwsh -NoProfile -File .\services-v08\Import-NovelAIToken.ps1 -Source 'C:\path\to\dsh-data\novelai\config.json'
+pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\to\artworks' -UseSavedToken
 ```
 
-第一行只读取已授权的 `D:\0DSH-Official\data\novelai\config.json` 中的 `token` 字段，并核对 `baseUrl` 是 `https://image.novelai.net`。不迁入其他设置、图片、额度或账本，不更改旧配置，也不访问 NovelAI。默认不覆盖已有凭据，更换须明确加 `-Replace`。只需要预览时可用 `-WhatIf`，不会读取旧令牌或写凭据。
+第一行只读取 `-Source` 指向的已授权旧 DSH 配置中 `data/novelai/config.json` 的 `token` 字段，并核对 `baseUrl` 是 `https://image.novelai.net`。来源必须由操作者显式给出，脚本不内置任何机器路径；不要把示例当作真实位置，也不要把令牌写进命令行。不迁入其他设置、图片、额度或账本，不更改旧配置，也不访问 NovelAI。默认不覆盖已有凭据，更换须明确加 `-Replace`。只需要预览时可用 `-WhatIf`，不会读取旧令牌或写凭据。
 
 从 Windows 桌面打开时，独立出图器在你确认付费后，才使用已有的本机凭据。如果还没保存凭据，窗口会明确提示使用 `Import-NovelAIToken.ps1`；不会请求模型或发送图像。仍可按下面的独立命令行途径手动输入。桌面或聊天不会碰到令牌。
 
@@ -71,6 +71,6 @@ pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'D:\千�
 
 普通浏览器仍可复制 V5 固定草案，再使用本机出图器：
 
-    pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -DraftFile D:\draft.json -ArtDirectory D:\作品 -ReferenceFile D:\reference.png
+    pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -DraftFile C:\path\to\draft.json -ArtDirectory C:\path\to\artworks -ReferenceFile C:\path\to\reference.png
 
 可加 `-PreviewOnly` 核对文件名、去元数据后实际发送内容的 SHA-256 和单张参考额外 5 ImageAnlas，不访问供应商。确认后如果内容变更，不发送；不会自动选旧图库、发第二次或处理 V4.5 参考。该费用只是[官方参考附加费](https://docs.novelai.net/en/image/precisereference/)，不是整张总价或实际扣款。此入口使用单张角色参考和固定外部 API 强度；旧插件多图、衣服与其他类型还未接入。

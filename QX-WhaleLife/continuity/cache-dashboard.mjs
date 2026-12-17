@@ -472,7 +472,7 @@ export function openCacheDashboard(db,owner,{now=Date.now}={}){
           diagnosis:raw.diagnostics.diagnosis??diagnoseMemoryGap(evidence)};
       }
       const {prompt_tokens,completion_tokens,prompt_cache_hit_tokens,prompt_cache_miss_tokens,cache_basis,
-        wire_attempts,first_changed_message,change_kind,tools_changed,reported_cost,reference_cost,total_ms,first_visible_ms}=readMetrics(raw);
+        wire_attempts,local_token_estimate,first_changed_message,change_kind,tools_changed,reported_cost,reference_cost,total_ms,first_visible_ms}=readMetrics(raw);
       turn.declared??=positive(raw.contextRounds)?raw.contextRounds:null;
       turn.finished??=row.turn_ok===null?null:row.turn_ok===1;
       turn.elapsedMs??=numeric(row.turn_ms);
@@ -482,7 +482,7 @@ export function openCacheDashboard(db,owner,{now=Date.now}={}){
         requestedModel:requestModel(count(row.model),raw),responseModel:modelLabel(raw.publicResponse),
         elapsedMs:total_ms,firstVisibleMs:first_visible_ms,
         reportedCost:reported_cost,referenceCost:reference_cost?.total??null,
-        modelChanged:bool(raw.model_changed),wireAttempts:wire_attempts,
+        modelChanged:bool(raw.model_changed),wireAttempts:wire_attempts,wireInputEstimate:local_token_estimate,
         firstChangedMessage:first_changed_message,changeKind:change_kind,toolsChanged:tools_changed,
         usage:{prompt_tokens,completion_tokens,prompt_cache_hit_tokens,prompt_cache_miss_tokens,cache_basis}
       });
@@ -530,5 +530,27 @@ export function openCacheDashboard(db,owner,{now=Date.now}={}){
     const state=modelState(bound,at-29*DAY,at);
     return state.requestedModel||state.responseModel?{...state,scope:'last-completed-recorded-turn'}:null;
   }
-  return {record,finish,view,recentMemoryRequests,contextView,modelFailure,modelIdentity,policy,updatePolicy,budget};
+  // 同一份本机请求计数，只回读这台私聊最近成功的模型记录；不新建模型表。
+  function modelHistory(nativeSessionId,at=now()){
+    if(typeof nativeSessionId!=='string'||!nativeSessionId)return [];
+    const bound=alias('session',['desktop',nativeSessionId],false);
+    if(bound===null)return [];
+    const rows=db.prepare(`SELECT stamp,model,data FROM qx_cache_metrics
+      WHERE owner=? AND session=? AND activity='desktop' AND turn_ok=1 AND stamp BETWEEN ? AND ?
+        AND CASE WHEN json_valid(data) THEN json_type(data,'$.dispatchSeq')='integer' END
+      ORDER BY stamp DESC,id DESC LIMIT 100`).all(owner,bound,at-29*DAY,at);
+    const out=[],seen=new Set();
+    for(const row of rows){
+      const raw=parseRow(row.data);
+      const requestedModel=requestModel(row.model,raw);
+      const responseModel=modelLabel(raw?.publicResponse);
+      const key=requestedModel+'|'+responseModel;
+      if(!requestedModel&&!responseModel||seen.has(key))continue;
+      seen.add(key);
+      out.push({at:row.stamp,requestedModel,responseModel,responseBasis:responseModel?'provider-reported':'host-metadata-unavailable'});
+      if(out.length>=20)break;
+    }
+    return out;
+  }
+  return {record,finish,view,recentMemoryRequests,contextView,modelFailure,modelIdentity,modelHistory,policy,updatePolicy,budget};
 }

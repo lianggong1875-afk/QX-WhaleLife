@@ -7,8 +7,8 @@ import {isPrivateWebId} from './continuity/settings.mjs';
 import {openPublicLookup} from './life/public-lookup.mjs';
 import {openTaskExchange,readTaskReceipt,taskDraft} from './services-v07/task-exchange.mjs';
 import {startRunnerHttp} from './services-v07/runner-http.mjs';
-import {createPlannerScheduler} from './planner-v07/scheduler.mjs';
-import {createLocalPlanner} from './planner-v07/index.mjs';
+import {createPlannerScheduler} from './planner/scheduler.mjs';
+import {createLocalPlanner} from './planner/index.mjs';
 
 const base='/plugins/qx-life/';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};

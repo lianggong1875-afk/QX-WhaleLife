@@ -1,0 +1,58 @@
+name: 缺陷报告
+description: 报告可复现的错误；不要粘贴真实聊天、记忆、凭据或本机数据库。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先移除令牌、Cookie、账号、私人路径、真实聊天和记忆正文。安全或隐私问题不要贴原始材料，只给脱敏后的最小描述。
+  - type: input
+    id: version
+    attributes:
+      label: 版本与配对
+      description: QX 版本（desktop-release.json/package.json）和宿主提交 SHA（如知道）。
+      placeholder: "0.13.10 / host 195f421..."
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: 影响范围
+      options:
+        - 自主宿主启动或部署
+        - Windows 桌面壳
+        - 私聊、人格或记忆
+        - 生活能力或插件
+        - 文档、构建或发布
+        - 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 用合成夹具、临时数据根与本机回环描述；不要用真实账号或付费接口复现。
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望与实际
+      description: 分别写期望行为、实际行为及首个出现偏差的阶段。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 脱敏证据
+      description: 只贴命令、失败片段或结构化字段；不要贴完整日志、数据库、导出包或截图中的私人内容。
+      render: text
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已移除真实账号、Cookie、令牌、私人路径、聊天／记忆正文与未公开附件。
+          required: true

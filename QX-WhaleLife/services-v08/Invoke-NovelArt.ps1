@@ -121,7 +121,7 @@ if($PreviewOnly){$reviewed; return}
 if($DraftPipe){
     . (Join-Path $PSScriptRoot 'NovelTokenVault.ps1')
     if(![IO.File]::Exists((Get-QxNovelVaultFile))){
-        Write-Host '还未配置 NovelAI 本机凭据。请使用原 Import-NovelAIToken.ps1 配置，再从对话打开；没有发送。'
+        Write-Host "还未配置 NovelAI 本机凭据。请先运行 Import-NovelAIToken.ps1 -Source '<已授权的旧配置文件>' 配置，再从对话打开；没有发送。"
         $null=Read-Host '按回车关闭出图窗口'
         return
     }
