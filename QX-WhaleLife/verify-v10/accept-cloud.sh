@@ -35,14 +35,14 @@ for round in 1 2 3; do
   printf '%s\n' "$?" >"$proof/native-dsh-$round.exit"
   QX_UI_PROOF="$proof/registry-shots-$round" python3 verify-v10/test-capability-ui.py >"$proof/registry-ui-$round.log" 2>&1
   printf '%s\n' "$?" >"$proof/registry-ui-$round.exit"
-  CHROMIUM="${HOME_CHROMIUM:-$CHROMIUM}" QX_HOME_PROJECT="$PWD" QX_HOME_HOST="$WHALELIFE_ROOT" QX_VIEWPORT_WIDTH=960 QX_COLOR_SCHEME=light python3 home-v10/browser-test.py >"$proof/home-ui-$round.log" 2>&1
+  CHROMIUM="${HOME_CHROMIUM:-$CHROMIUM}" QX_HOME_PROJECT="$PWD" QX_HOME_HOST="$WHALELIFE_ROOT" QX_VIEWPORT_WIDTH=960 QX_COLOR_SCHEME=light python3 home/browser-test.py >"$proof/home-ui-$round.log" 2>&1
   printf '%s\n' "$?" >"$proof/home-ui-$round.exit"
 done
 ) &
 nativepid=$!
 wait "$nodepid"
 wait "$nativepid"
-node move-v10/demo-synthetic.mjs --parent "$proof" >"$proof/synthetic-demo.json"; printf '%s\n' "$?" >"$proof/synthetic-demo.exit"
+node move/demo-synthetic.mjs --parent "$proof" >"$proof/synthetic-demo.json"; printf '%s\n' "$?" >"$proof/synthetic-demo.exit"
 node memory-bench-v10/benchmark.mjs >"$proof/memory-benchmark.json"; printf '%s\n' "$?" >"$proof/memory-benchmark.exit"
 lockdir="$proof/test-$(node -p 'require("node:crypto").randomBytes(16).toString("hex")')"
 mkdir "$lockdir"

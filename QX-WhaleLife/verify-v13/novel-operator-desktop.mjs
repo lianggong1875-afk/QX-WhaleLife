@@ -14,7 +14,7 @@ assert.equal(process.platform,'win32');
 assert.ok([upstream,desktop].every(value=>isAbsolute(value??'')),'Pass pinned WhaleLife and the built desktop exe');
 const tmp=await realpath(tmpdir()),stage=await mkdtemp(join(tmp,'qx-novel-desktop-'));
 const config=join(stage,'install.json'),reviewed=join(stage,'preview-receipt.json');
-const program=join(stage,'program'),runtime=join(program,'native-runtime'),operator=join(program,'services-v08');
+const program=join(stage,'program'),runtime=join(program,'native-runtime'),operator=join(program,'services','novel');
 const data=join(stage,'data'),host=join(data,'host'),profile=join(stage,'webview');
 const wrongPath=join(stage,'wrong-node-path'),wrongNode=join(wrongPath,'node.exe');
 const runner=join(runtime,'start.mjs');
@@ -63,7 +63,7 @@ try{
     'if($NodePath -ne '+psLiteral(process.execPath)+'){',
     '  [IO.File]::WriteAllText('+psLiteral(reviewed)+",'{\"fault\":\"missing-configured-node\"}',[Text.UTF8Encoding]::new($false));return",
     '}',
-    '$result=& '+psLiteral(join(project,'services-v08','Invoke-NovelArt.ps1'))+' -DraftPipe $DraftPipe -NodePath $NodePath -PreviewOnly',
+    '$result=& '+psLiteral(join(project,'services','novel','Invoke-NovelArt.ps1'))+' -DraftPipe $DraftPipe -NodePath $NodePath -PreviewOnly',
     '[IO.File]::WriteAllText('+psLiteral(reviewed)+",($result|ConvertTo-Json -Depth 8 -Compress),[Text.UTF8Encoding]::new($false))",
   ].join('\n'));
   await writeFile(config,JSON.stringify({node:process.execPath,runner,upstream,data,webView:profile}));

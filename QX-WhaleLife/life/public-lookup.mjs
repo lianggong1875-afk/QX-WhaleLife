@@ -1,4 +1,4 @@
-import {createBiliReader} from '../services-v07/bili.mjs';
+import {createBiliReader} from '../services/tasks/bili.mjs';
 
 // Local public lookup only. Source is always the user's explicit search field,
 // never chat, memory, plugin output, credentials or scheduled background work.

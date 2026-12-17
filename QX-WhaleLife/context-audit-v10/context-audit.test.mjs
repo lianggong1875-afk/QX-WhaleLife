@@ -103,7 +103,7 @@ test("CLI rejects malformed/oversized/linked files, redacts aliases, and never e
 test("consumes actual host summarizer and trial selector shapes without source leak",{skip:!process.env.QX_AUDIT_PROJECT},async()=>{
   const root=process.env.QX_AUDIT_PROJECT;
   const {installRequestAudit}=await import(pathToFileURL(join(root,"native-runtime","request-audit.mjs")).href);
-  const {chooseMovedReferences}=await import(pathToFileURL(join(root,"move-v10","reference.mjs")).href);
+  const {chooseMovedReferences}=await import(pathToFileURL(join(root,"move","reference.mjs")).href);
   const select=chooseMovedReferences({query:"以前的长期偏好，春天喝热茶吗？",records:[
     {state:"approved",text:"长期偏好：春天喝热茶。",provenance:{kind:"preference",evidence:"user_confirmed",sourceId:"DO-NOT-EXPORT-THIS-SOURCE",recordId:"opaque-receipt-1"}},
   ]});

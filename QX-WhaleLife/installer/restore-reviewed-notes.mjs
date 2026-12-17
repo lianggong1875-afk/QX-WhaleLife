@@ -70,7 +70,10 @@ async function carryWithdrawals(dataRoot,oldProject,notes){
   const keys=new Set(notes.filter(withdrawn).map(noteKey));
   if(!keys.size)return 0;
 
-  const {createScopedMemory}=await import(pathToFileURL(join(oldProject,'memory-v05','store.mjs')));
+  const storePath=existsSync(join(oldProject,'memory','core','store.mjs'))
+    ? join(oldProject,'memory','core','store.mjs')
+    : join(oldProject,'memory-v05','store.mjs');
+  const {createScopedMemory}=await import(pathToFileURL(storePath));
   const old=createScopedMemory(archive);
   try{
     const rooms=new Map(),changes=[],scoped=new Set();

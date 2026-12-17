@@ -353,8 +353,8 @@ test("one V5 receipt exports to the gallery without PNG comments, token, raw pro
  const {spawnSync}=await import("node:child_process");
  const {fileURLToPath}=await import("node:url");
  const {sha}=await import("./novel-protocol.mjs");
- const {openGallery}=await import("../assets/gallery.mjs");
- const {openAssetVault}=await import("../assets/vault.mjs");
+ const {openGallery}=await import("../../assets/gallery.mjs");
+ const {openAssetVault}=await import("../../assets/vault.mjs");
  const dir=mkdtempSync(join(tmpdir(),"qx-art-export-")),path=join(dir,"qx-novel-operator-v08.sqlite");
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const raw=image(),withNote=Buffer.concat([raw.subarray(0,33),imgChunk("tEXt",Buffer.from("Comment\0DO_NOT_EXPORT")),raw.subarray(33)]);
@@ -397,8 +397,8 @@ test("an old receipt with intact hashes but unreadable pixels never reaches the 
  const {spawnSync}=await import("node:child_process");
  const {fileURLToPath}=await import("node:url");
  const {sha}=await import("./novel-protocol.mjs");
- const {openGallery}=await import("../assets/gallery.mjs");
- const {openAssetVault}=await import("../assets/vault.mjs");
+ const {openGallery}=await import("../../assets/gallery.mjs");
+ const {openAssetVault}=await import("../../assets/vault.mjs");
  const dir=mkdtempSync(join(tmpdir(),"qx-art-legacy-")),path=join(dir,"qx-novel-operator-v08.sqlite");
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const image=damagedScanlines(),hash=sha(image),requestId="c52d4219-2f64-470f-a2e2-c3d75eb2bc87";
@@ -437,8 +437,8 @@ if(process.platform==="win32"&&process.env.QX_TEST_NOVEL_WINDOWS==="1")
 test("Windows operator: DPAPI import, one confirmed multilingual request, vault import and safe replay",async t=>{
  const {spawn}=await import("node:child_process");
  const {access,mkdtemp,mkdir,readFile,rm,writeFile}=await import("node:fs/promises");
- const {openAssetVault}=await import("../assets/vault.mjs");
- const {openGallery}=await import("../assets/gallery.mjs");
+ const {openAssetVault}=await import("../../assets/vault.mjs");
+ const {openGallery}=await import("../../assets/gallery.mjs");
  const {sha}=await import("./novel-protocol.mjs");
  const dir=await mkdtemp(join(tmpdir(),"qx-art-windows-"));
  t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -464,7 +464,7 @@ test("Windows operator: DPAPI import, one confirmed multilingual request, vault 
  t.after(()=>new Promise(resolve=>remote.close(resolve)));
  // Keep test-only path overrides in an isolated program copy; the source
  // path is explicit and the credential has no environment value.
- const program=join(dir,"program"),scripts=join(program,"services-v08"),assets=join(program,"assets");
+ const program=join(dir,"program"),scripts=join(program,"services","novel"),assets=join(program,"assets");
  await mkdir(scripts,{recursive:true});await mkdir(assets);
  const op=join(scripts,"Invoke-NovelArt.ps1"),importer=join(scripts,"Import-NovelAIToken.ps1");
  const from=name=>readFile(new URL(name,import.meta.url),"utf8");
@@ -481,7 +481,7 @@ test("Windows operator: DPAPI import, one confirmed multilingual request, vault 
   JSON.stringify(NOVEL_STREAM_URL)+") throw Error('not-a-test-route');return send("+
   JSON.stringify("http://127.0.0.1:"+remote.address().port+fixturePath)+",opts);};\n"+
   "await import("+JSON.stringify(import.meta.resolve("./novel-operator.mjs"))+");");
- await writeFile(join(assets,"import-cli.mjs"),"await import("+JSON.stringify(import.meta.resolve("../assets/import-cli.mjs"))+");");
+ await writeFile(join(assets,"import-cli.mjs"),"await import("+JSON.stringify(import.meta.resolve("../../assets/import-cli.mjs"))+");");
  const ps=join(dir,"scripted-operator.ps1");
  await writeFile(ps,`param($Entrypoint,$Art,$Target,$Draft,$Intent)
  [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)

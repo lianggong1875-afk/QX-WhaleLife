@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {createSpeechPort} from "../services/voice.mjs";
+import {createSpeechPort} from "../voice.mjs";
 const bytes=Buffer.from("RIFF0000WAVE-synthetic"),id="a".repeat(64);
 const hash=createHash("sha256").update(bytes).digest("hex");
 const row={id,hash,size:bytes.length,kind:"audio",mime:"audio/wav"};

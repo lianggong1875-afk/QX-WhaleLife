@@ -5,9 +5,9 @@ import {randomUUID} from 'node:crypto';
 import {isPrivateWebId,isUnboundSession} from './settings.mjs';
 import {parseQuoteAsk} from './quote.mjs';
 import {parseWorldHomeQuote,worldHomeAnswer} from './world-home.mjs';
-import {parseNovelDraftAsk,parseNovelResultAsk,prepareNovelChatDraft} from '../services-v08/novel-protocol.mjs';
+import {parseNovelDraftAsk,parseNovelResultAsk,prepareNovelChatDraft} from '../services/novel/novel-protocol.mjs';
 import {readSpecialtySwitches} from '../runtime-tools/index.mjs';
-import {openNovelLibrary} from '../services-v08/novel-library.mjs';
+import {openNovelLibrary} from '../services/novel/novel-library.mjs';
 
 export function mountLocalRoutes({runtime,dataRoot,contextPolicy,pluginActive,localRows,dialogue,quotes}){
   const removeQuoteRoute=runtime.web.api('/plugins/qx-life/local-quote',async(req,res,{signal}={})=>{

@@ -7,8 +7,8 @@ import {tmpdir} from "node:os";
 import {mkdir,mkdtemp,readFile,realpath,rename,writeFile,unlink,rmdir} from "node:fs/promises";
 import {randomBytes} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
-import {openTaskExchange} from "../services-v07/task-exchange.mjs";
-import {startRunnerHttp} from "../services-v07/runner-http.mjs";
+import {openTaskExchange} from "./tasks/task-exchange.mjs";
+import {startRunnerHttp} from "./tasks/runner-http.mjs";
 import * as bridge from "./dsh-adapter/index.mjs";
 
 const root=process.argv[2];

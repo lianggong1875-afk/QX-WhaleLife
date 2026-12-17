@@ -1,6 +1,6 @@
 import {readJson} from "./native-v07.ts";
-import {readTrialBinding} from "./move-v10/trial-gate.mjs";
-import {archiveSearch,snapshotActive,trialStatus} from "./move-v10/ledger.mjs";
+import {readTrialBinding} from "./move/trial-gate.mjs";
+import {archiveSearch,snapshotActive,trialStatus} from "./move/ledger.mjs";
 
 export function mountMovePage(ctx:any,{dataRoot,isolatedMove}:any){
   ctx.web.api("/plugins/qx-life/move-status",async(req:any,res:any,{signal}:any)=>{

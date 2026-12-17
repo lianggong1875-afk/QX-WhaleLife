@@ -1,6 +1,6 @@
-import {MAX_NOVEL_JOB_BYTES,previewNovelArt} from './services-v08/novel-protocol.mjs';
+import {MAX_NOVEL_JOB_BYTES,previewNovelArt} from './services/novel/novel-protocol.mjs';
 import {readJson} from './native-v07.ts';
-import {openNovelLibrary,migrateNovelLibrary} from './services-v08/novel-library.mjs';
+import {openNovelLibrary,migrateNovelLibrary} from './services/novel/novel-library.mjs';
 
 const route='/plugins/qx-life/novel-art';
 const safeId=(v:any)=>typeof v==='string'&&/^web_[a-f0-9]{32}$/u.test(v);

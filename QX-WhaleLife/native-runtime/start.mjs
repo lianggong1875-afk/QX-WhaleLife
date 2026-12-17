@@ -7,10 +7,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createTrialTransport } from '../move-v10/trial-transport.mjs';
+import { createTrialTransport } from '../move/trial-transport.mjs';
 import { installRequestAudit, summarizeRequest, contextComposition } from './request-audit.mjs';
 import { deployManagedLife } from './plugin-deploy.mjs';
-import { isMoveDataRoot, createTrialOutbound } from '../move-v10/trial-gate.mjs';
+import { isMoveDataRoot, createTrialOutbound } from '../move/trial-gate.mjs';
 import {openPromptStudio,promptDefaults} from './qx-prompts.mjs';
 import { HOST_PIN } from './host-release.mjs';
 
@@ -369,7 +369,7 @@ async function main() {
       restoreContinuity=installContinuity(runtime,settings.data,{publish:recordAudit,contextPolicy,matchingHistory,resolvePersona});
     }
     if(moveMode){
-      const {snapshotActive}=await import('../move-v10/ledger.mjs');
+      const {snapshotActive}=await import('../move/ledger.mjs');
       const normalize=createTrialOutbound({data:settings.data,snapshot:snapshotActive,publish:value=>{moveReceipt=value;}});
       const audited=runtime.llm.chat.bind(runtime.llm);
       runtime.llm.chat=(req,...rest)=>{

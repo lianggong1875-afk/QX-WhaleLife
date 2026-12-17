@@ -1,5 +1,5 @@
 // Explicit operator invocation. Shares one transport with the DSH human command.
-import {callRunner,validRunner} from "../services/dsh-adapter/runner-client.mjs";
+import {callRunner,validRunner} from "../dsh-adapter/runner-client.mjs";
 const action=process.argv[2];
 const endpoint=process.env.QX_RUNNER_URL??"",token=process.env.QX_RUNNER_TOKEN??"";
 async function run(){

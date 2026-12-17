@@ -325,7 +325,7 @@ for(const tab of document.querySelectorAll('[data-view]'))tab.onclick=()=>{
   if(view!=='ideas')ideas.replaceChildren();
   else {
     ideas.textContent='正在读清单…';
-    void import('./home-v10/home.js').then(({mountIdeas})=>{
+    void import('./home/home.js').then(({mountIdeas})=>{
       if(view==='ideas')mountIdeas(ideas);
     }).catch(()=>{if(view==='ideas')ideas.textContent='暂时无法打开当前私聊清单。';});
   }

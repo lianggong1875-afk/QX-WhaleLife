@@ -190,6 +190,6 @@ export function openNovelLibrary(dataRoot){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [source,target,flag]=process.argv.slice(2);
-  if(!source||!target||!['--preview','--apply'].includes(flag)){console.error('用法：node services-v08/novel-library.mjs <旧 NovelAI 资料根> <千星数据根> --preview|--apply');process.exitCode=2;}
+  if(!source||!target||!['--preview','--apply'].includes(flag)){console.error('用法：node services/novel/novel-library.mjs <旧 NovelAI 资料根> <千星数据根> --preview|--apply');process.exitCode=2;}
   else try{console.log(JSON.stringify(await migrateNovelLibrary(source,target,{apply:flag==='--apply'})));}catch(e){console.error(e.message);process.exitCode=1;}
 }

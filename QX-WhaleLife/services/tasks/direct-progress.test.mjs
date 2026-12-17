@@ -4,11 +4,11 @@ import {mkdtemp,realpath,readFile,unlink,rmdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {openArbiter} from '../continuity/arbiter.mjs';
-import {claim,semanticFixture} from '../continuity/tests/semantic-fixture.mjs';
+import {openArbiter} from '../../continuity/arbiter.mjs';
+import {claim,semanticFixture} from '../../continuity/tests/semantic-fixture.mjs';
 import {openTaskExchange} from './task-exchange.mjs';
 import {startRunnerHttp} from './runner-http.mjs';
-import {callRunner} from '../services/dsh-adapter/runner-client.mjs';
+import {callRunner} from '../dsh-adapter/runner-client.mjs';
 
 const owner={kind:'private',id:'qx-owner'}, other={kind:'private',id:'other-private'}, token='x'.repeat(48);
 const projectScope=()=>({current:true,binding:'initial'});

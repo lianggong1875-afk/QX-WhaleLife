@@ -92,7 +92,7 @@ async function fixture(){
   const data=join(stage,'data'),home=join(stage,'home');
   await mkdir(home);
   const env={...systemEnv,HOME:home,USERPROFILE:home,TMP:stage,TEMP:stage,TMPDIR:stage};
-  const runnerCli=join(project,'services-v07','runner-cli.mjs');
+  const runnerCli=join(project,'services','tasks','runner-cli.mjs');
   caseName='native-fixture-start';
   host=launch(join(project,'native-runtime','start.mjs'),['--upstream',upstream,'--data',data],env);
   const endpoint=await hostEndpoint(host);

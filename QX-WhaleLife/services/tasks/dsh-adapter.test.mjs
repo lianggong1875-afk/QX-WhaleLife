@@ -4,7 +4,7 @@ import {randomBytes} from "node:crypto";
 import {mkdtemp,mkdir,realpath,rename,rm} from "node:fs/promises";
 import {dirname,join} from "node:path";
 import {tmpdir} from "node:os";
-import {apply} from "../services/dsh-adapter/index.mjs";
+import {apply} from "../dsh-adapter/index.mjs";
 import {openTaskExchange} from "./task-exchange.mjs";
 import {startRunnerHttp} from "./runner-http.mjs";
 

@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {openPublicLookup} from "../life/public-lookup.mjs";
+import {openPublicLookup} from "../../life/public-lookup.mjs";
 import {createBiliReader,videoIdOf} from "./bili.mjs";
 
 const bvid="BV1xx411c7mD";

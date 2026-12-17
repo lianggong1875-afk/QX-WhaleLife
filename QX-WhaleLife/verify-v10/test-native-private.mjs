@@ -12,7 +12,7 @@ import {join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openAssetVault} from '../assets/vault.mjs';
-import {previewNovelArt} from '../services-v08/novel-protocol.mjs';
+import {previewNovelArt} from '../services/novel/novel-protocol.mjs';
 import {openNotebook} from '../assets/notebook.mjs';
 import {apply as applyDsh} from '../services/dsh-adapter/index.mjs';
 import {setTrialClock} from '../verify-v13/trial-sim-clock.mjs';

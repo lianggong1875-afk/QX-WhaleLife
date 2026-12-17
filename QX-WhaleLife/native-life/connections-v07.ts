@@ -2,8 +2,8 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {lstat} from 'node:fs/promises';
 import {lstatSync,openSync,closeSync} from 'node:fs';
-import {openTaskExchange,readTaskReceipt,taskDraft} from './services-v07/task-exchange.mjs';
-import {startRunnerHttp} from './services-v07/runner-http.mjs';
+import {openTaskExchange,readTaskReceipt,taskDraft} from './services/tasks/task-exchange.mjs';
+import {startRunnerHttp} from './services/tasks/runner-http.mjs';
 
 const base='/plugins/qx-life/';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};

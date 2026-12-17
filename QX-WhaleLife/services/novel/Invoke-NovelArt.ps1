@@ -201,7 +201,7 @@ if(!$ImportTo){
 }
 
 # Reuse the existing stopped-owner vault CLI, including its format and lock checks.
-$vaultCli=Join-Path (Split-Path $PSScriptRoot -Parent) 'assets/import-cli.mjs'
+$vaultCli=Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'assets/import-cli.mjs'
 $preview=& $node $vaultCli preview --source $import --target $target.FullName
 if($LASTEXITCODE){throw '作品已经生成并保存，但入库预览失败。没有确认导入。'}
 $plan=$preview|ConvertFrom-Json

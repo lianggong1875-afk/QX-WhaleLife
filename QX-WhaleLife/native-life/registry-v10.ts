@@ -1,8 +1,8 @@
 import {fileURLToPath} from 'node:url';
 import {readJson} from './native-v07.ts';
-import {openRegistry} from './registry-v10/store.mjs';
-import {RegistryError,toPath} from './registry-v10/sdk.mjs';
-import {verifyPackage} from './registry-v10/package.mjs';
+import {openRegistry} from './registry/store.mjs';
+import {RegistryError,toPath} from './registry/sdk.mjs';
+import {verifyPackage} from './registry/package.mjs';
 
 const route='/plugins/qx-life/registry';
 const headers={'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff'};

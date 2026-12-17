@@ -9,8 +9,8 @@ import {readFile,mkdir,mkdtemp,rm,writeFile,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {buildReview,createTrialTarget,importReviewed,retractBatch,trialStatus} from '../move-v10/ledger.mjs';
-import {installTrialBinding} from '../move-v10/trial-gate.mjs';
+import {buildReview,createTrialTarget,importReviewed,retractBatch,trialStatus} from '../move/ledger.mjs';
+import {installTrialBinding} from '../move/trial-gate.mjs';
 
 const [, , projectRaw,upstreamRaw]=process.argv;
 if(!isAbsolute(projectRaw??'')||!isAbsolute(upstreamRaw??'')){
@@ -177,7 +177,7 @@ try{
   await writeFile(sealReceipt,JSON.stringify({ownerId,sessionId:session,seal}),{mode:0o600,flag:'wx'});
   async function control(action,expectedRevision,confirm){
     await writeFile(opSpec,JSON.stringify({target,sealReceipt,expectedRevision,confirm}),{mode:0o600});
-    return JSON.parse(execFileSync(process.execPath,[join(project,'move-v10','cli.mjs'),action,'--spec',opSpec],
+    return JSON.parse(execFileSync(process.execPath,[join(project,'move','cli.mjs'),action,'--spec',opSpec],
       {encoding:'utf8',stdio:['ignore','pipe','pipe']}));
   }
   assert.equal((await control('pauseprojection',0,'PAUSE_ISOLATED_PROJECTION')).paused,true);
