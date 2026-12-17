@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -126,7 +127,9 @@ test('installed 5a1a086: one changed byte is not upgraded; restart then rollback
   const source=key=>key.includes('/')?key:'native-life/'+key;
   const archive=join(host,'fixture.tar');
   execFileSync('git',['archive','--output',archive,ref+':QX-WhaleLife',...files.map(source)],{cwd:join(project,'..')});
-  execFileSync('tar',['-xf',archive,'-C',host]);
+  const tarCmd=process.platform==='win32'&&existsSync(join(process.env.SystemRoot||'C:\\Windows','System32','tar.exe'))
+    ?join(process.env.SystemRoot||'C:\\Windows','System32','tar.exe'):'tar';
+  execFileSync(tarCmd,['-xf',archive,'-C',host]);
   for(const key of files){
     const bytes=await readFile(join(host,source(key)));
     prior.set(key,bytes);
