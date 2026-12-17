@@ -43,7 +43,7 @@ nativepid=$!
 wait "$nodepid"
 wait "$nativepid"
 node move/demo-synthetic.mjs --parent "$proof" >"$proof/synthetic-demo.json"; printf '%s\n' "$?" >"$proof/synthetic-demo.exit"
-node memory-bench-v10/benchmark.mjs >"$proof/memory-benchmark.json"; printf '%s\n' "$?" >"$proof/memory-benchmark.exit"
+node benchmarks/memory/benchmark.mjs >"$proof/memory-benchmark.json"; printf '%s\n' "$?" >"$proof/memory-benchmark.exit"
 lockdir="$proof/test-$(node -p 'require("node:crypto").randomBytes(16).toString("hex")')"
 mkdir "$lockdir"
 printf 'qx-desktop-temp-v1\n' >"$lockdir/.qx-managed"

@@ -3,10 +3,10 @@
 不接入通信服务或用户资料，Node.js 24 无依赖：
 
 ```sh
-node language-v08/cli.mjs --check
-node --test language-v08/audit.test.mjs
+node tools/language-audit/cli.mjs --check
+node --test tools/language-audit/audit.test.mjs
 # 可选：只读手动指向单个已经导出的结构审计回执，不开启记录：
-node language-v08/cli.mjs --native-audit /path/to/request-audit.json
+node tools/language-audit/cli.mjs --native-audit /path/to/request-audit.json
 ```
 
 ## 对照如何工作

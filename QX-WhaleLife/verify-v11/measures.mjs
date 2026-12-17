@@ -1,5 +1,5 @@
 import {LIFE,BLOCKED,CACHE_QA} from './stimuli.mjs';
-import {styleCounts} from '../language-v08/audit.mjs';
+import {styleCounts} from '../tools/language-audit/audit.mjs';
 import {cacheMetrics} from '../continuity/cache.mjs';
 import {summarizeWire} from '../native-runtime/request-audit.mjs';
 import {guard} from './transport.mjs';

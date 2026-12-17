@@ -3,9 +3,9 @@
 只消费用户显式传入的 QX 主机回执。**不扫描电脑、不联网、不读取请求正文、模型名称、密钥或用户的日记/聊天。** 默认 stdout JSON 可供审查；不改源文件、不自动写报告文件、不访问 Horon。
 
 ```
-node context-audit-v10/cli.mjs --input request-audit.json
-node context-audit-v10/cli.mjs --input request-audit.json --stage trial-receipt --source-slot 1
-node context-audit-v10/cli.mjs --input request-audit.json --bucket toolDefinitions --export
+node tools/context-audit/cli.mjs --input request-audit.json
+node tools/context-audit/cli.mjs --input request-audit.json --stage trial-receipt --source-slot 1
+node tools/context-audit/cli.mjs --input request-audit.json --bucket toolDefinitions --export
 ```
 
 - 支持固定回执 `{schema:1,rows:[…]}`，最多 32 次近期调用。原生模块由操作者明确启用 QX_NATIVE_AUDIT=1 后才开始记录；旧文件、空记录或模式停用都不证明模型没有收到某一类内容。
@@ -16,4 +16,4 @@ node context-audit-v10/cli.mjs --input request-audit.json --bucket toolDefinitio
 - Token 粗估为每段 UTF-8 计量字节数 ÷ 3 向上取整，绝非真实分词器、依赖实际计费账户的计数或费用。迁移回执里的选择器估算单独标注，不与结构估算叠加。没有字符数或逐插件 token 精确数据时保留未知。
 - 重复趋势仅统计隔离迁移选择器报告的「重复参考被抑制」，没有推断真实请求发生了重复注入。宿主人格/系统混合时不伪拆；其它原生来源、原文、新加入/截断、因果归因、同次压缩配对未被原始回执证明。本工具不能关闭任何真实注入来源，不改宿主配置。
 
-离线复验：`node --test context-audit-v10/context-audit.test.mjs`。设置 `QX_AUDIT_PROJECT` 为候选项目绝对路径时，第六项调用真实宿主摘要生产器和隔离搬家选择器，但只使用合成事实，不发送任何模型请求。
+离线复验：`node --test tools/context-audit/context-audit.test.mjs`。设置 `QX_AUDIT_PROJECT` 为候选项目绝对路径时，第六项调用真实宿主摘要生产器和隔离搬家选择器，但只使用合成事实，不发送任何模型请求。

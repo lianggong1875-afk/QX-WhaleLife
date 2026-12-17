@@ -9,7 +9,7 @@ const args=process.argv.slice(2);
 const host=args.length===2&&args[0]==='--native-audit';
 const check=args.length===1&&args[0]==='--check';
 if(args.length&&!host&&!check){
-  process.stderr.write('Usage: node language-v08/cli.mjs [--check | --native-audit <request-audit.json>]\n');
+  process.stderr.write('Usage: node tools/language-audit/cli.mjs [--check | --native-audit <request-audit.json>]\n');
   process.exitCode=2;
 }else{
   try{

@@ -3,8 +3,8 @@
 执行：
 
 ```sh
-node memory-bench-v10/benchmark.mjs
-node --test --test-concurrency=1 memory-bench-v10/benchmark.test.mjs
+node benchmarks/memory/benchmark.mjs
+node --test --test-concurrency=1 benchmarks/memory/benchmark.test.mjs
 ```
 
 `benchmark.mjs --timings` 可额外打印运行机器在本次执行观察到的查询耗时，不包含网络、真实向量模型训练、推理或 Windows UI。默认 JSON 完全可复现，使用 15 条手写虚构记录、固定查询和独立真值标注。设置固定日期，评估第 7、30、90、180、365 天与单独的第 1,827 天（五年）历史查询。用同一语料、权限和宿主最大参考额度测量输出参考资料实际命中的条目，而不是把程序返回的排序或一个模型回答算作“记得”。

@@ -7,7 +7,7 @@ const SIZE=262144;
 const decoder=new TextDecoder("utf-8",{fatal:true});
 const sample=(status,value)=>{if(!status)process.stdout.write(JSON.stringify(value,null,2)+"\n");return status;};
 function usage(){
- process.stderr.write("Usage: node context-audit-v10/cli.mjs --input <request-audit.json> [--stage all|host-markers|trial-receipt] [--source-slot N] [--bucket NAME] [--export]\n");
+ process.stderr.write("Usage: node tools/context-audit/cli.mjs --input <request-audit.json> [--stage all|host-markers|trial-receipt] [--source-slot N] [--bucket NAME] [--export]\n");
  return 2;
 }
 function parse(args){
