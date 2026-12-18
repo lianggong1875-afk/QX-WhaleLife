@@ -8,8 +8,10 @@ import {createReadStream} from 'node:fs';
 import {lstat,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createInterface} from 'node:readline';
+import {dialogueVisibleSQL,openDialogue as openDialogueStore} from './extract-store.mjs';
+export {dialogueVisibleSQL};
+export const openDialogue=(db,scope)=>openDialogueStore(db,scope,extractDialogue);
 
-const worldHomePrefix='world-home-';
 export const isWorldHomeSource=id=>typeof id==='string'&&/^world-home-[a-f0-9]{64}$/u.test(id);
 const sources=new Set(['whalelife','dsh','world','diary','move']);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -69,6 +71,27 @@ function provenance(row){
   return null;
 }
 const nonLife=/^(?:task|isolated|automation|scheduled|cron|project|engineering|subagent|background|tool|public|guest|plugin|group|channel|report|virtual)$/iu;
+const automationFlags=['delegated','transient','context_scope','contextScope','automated','is_automation','subagent','delegationDepth','reviewOnlyTurn','inherited'];
+const pendingFlags=['shared_space','context_excluded','deleted','withdrawn','revoked','interrupted','failed'];
+const validStatuses=new Set(['complete','completed','sent','delivered','saved','active']);
+const foreignMetaFlags=['deleted','revoked','excluded','withdrawn','shared_space','context_excluded','isGroup','is_group','sender','speakerId'];
+const foreignNullFlags=['revokedAt','withdrawnAt','group_id','groupId','group'];
+const hasTruthy=(obj,keys)=>keys.some(k=>Boolean(obj[k]));
+const hasNonNull=(obj,keys)=>keys.some(k=>obj[k]!=null);
+const matchLabel=label=>alias.get(label)??(typeof label==='string'&&nonLife.test(label)?'foreign':null);
+
+function hasForeignContext(r){
+  const contexts=[r,r.identity,r.source?.identity,r.metadata,r.meta,r.origin,r.context,r.routing,r.header,r.metadata?.identity,r.meta?.identity];
+  for(const x of contexts){
+    if(!record(x))continue;
+    if(hasTruthy(x,foreignMetaFlags)||hasNonNull(x,foreignNullFlags)||
+      (x.channel&&x.channel!=='web')||(x.conversationType&&x.conversationType!=='private')||
+      (x.chatType&&x.chatType!=='private')||(x.message_type&&x.message_type!=='private')||
+      (x.scope&&!['private','life','personal'].includes(x.scope)))return true;
+  }
+  return false;
+}
+
 function barrier(r,liveContact=false){
   if(!record(r))return 'pending';
   const channel=provenance(r);
@@ -81,23 +104,19 @@ function barrier(r,liveContact=false){
   if(r.wechatDelivery||r.delivery_id||r.deliveryId)return 'receipt';
   if(r.surfaceOp?.op==='replace'||r.is_summary===true||r.summary===true)return 'summary';
   for(const label of [r.kind,r.eventType,r.event_type,r.origin?.kind,r.origin,r.source?.kind,r.source,r.purpose,r.domain,r.branch]){
-    if(alias.has(label))return alias.get(label);
-    if(typeof label==='string'&&nonLife.test(label))return alias.get(label)??'foreign';
+    const hit=matchLabel(label);
+    if(hit)return hit;
   }
-  if(r.delegated||r.transient||r.context_scope||r.contextScope||r.automated||r.is_automation||r.subagent||r.delegationDepth||r.reviewOnlyTurn||r.inherited)return 'automation';
-  if(r.plugin||r.pluginId||r.plugin_id||r.origin?.plugin&&r.origin.plugin!=='core'&&!liveContact)return 'plugin';
-  if(r.shared_space||r.context_excluded||r.withdrawnAt!=null||r.revokedAt!=null||r.excluded===true||r.deleted||r.withdrawn||r.revoked||r.interrupted||r.failed||r.status!=null&&!['complete','completed','sent','delivered','saved','active'].includes(r.status))return 'pending';
-  if(channel)return 'foreign';
-  for(const x of [r,r.identity,r.source?.identity,r.metadata,r.meta,r.origin,r.context,r.routing,r.header,r.metadata?.identity,r.meta?.identity]){
+  if(hasTruthy(r,automationFlags))return 'automation';
+  if(r.plugin||r.pluginId||r.plugin_id||(r.origin?.plugin&&r.origin.plugin!=='core'&&!liveContact))return 'plugin';
+  if(hasTruthy(r,pendingFlags)||r.withdrawnAt!=null||r.revokedAt!=null||r.excluded===true||
+    (r.status!=null&&!validStatuses.has(r.status)))return 'pending';
+  if(channel||hasForeignContext(r))return 'foreign';
+  for(const x of [r.meta,r.metadata]){
     if(!record(x))continue;
-    if(x.deleted||x.revoked||x.excluded||x.withdrawn||x.revokedAt!=null||x.withdrawnAt!=null||
-        x.shared_space||x.context_excluded||x.group_id!=null||x.groupId!=null||x.group!=null||x.isGroup||x.is_group||x.sender||x.speakerId||
-        x.channel&&x.channel!=='web'||x.conversationType&&x.conversationType!=='private'||
-        x.chatType&&x.chatType!=='private'||x.message_type&&x.message_type!=='private'||
-        x.scope&&!['private','life','personal'].includes(x.scope))return 'foreign';
+    if(x.plugin||x.automated||x.context_scope||x.tool_call_id||
+      [x.kind,x.source,x.type,x.purpose,x.branch].some(v=>matchLabel(v)))return 'pending';
   }
-  if([r.meta,r.metadata].some(x=>record(x)&&(x.plugin||x.automated||x.context_scope||x.tool_call_id||
-    [x.kind,x.source,x.type,x.purpose,x.branch].some(v=>alias.has(v)||typeof v==='string'&&nonLife.test(v)))))return 'pending';
   return null;
 }
 function inspectText(text){
@@ -124,13 +143,64 @@ function scopeContext(opts){
   return {scope,source,sourceId,session,life:purpose==='life',technical:purpose==='engineering',
     actors:new Map(),delegated:new Set()};
 }
+function classifyWhaleLife(r,state){
+  const invalidOrigin=r.origin?.channel!=='web'||r.origin?.plugin!=='core'||r.origin?.platform!=='控制台'||
+    r.senderProfile||(r.origin?.action&&r.origin.action!==(state.role==='user'?'接收消息':'生成回复'));
+  const invalidMeta=r.type!=='message'||!web.test(r.session??'')||!state.rowId||state.rowId!==r.id||
+    r.channel!=='web'||r.account!=='local'||r.persona_id!=='qx'||(r.peer!=null&&r.peer!==r.session)||
+    r.source!=null||r.kind!=null||r.tool_protocol_original!=null||
+    (r.external_message_id&&!(typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id)));
+  if(invalidOrigin||invalidMeta)state.kind??='pending';
+  state.text=r.text;
+}
+
+function classifyDsh(r,state,ctx){
+  const isUser=r.type==='user/message',isAssistant=r.type==='assistant/message';
+  const m=isUser?r.data:r.data?.message;
+  state.rowId=key(m?.id??r.id);
+  state.ts=stamp(r.time);
+  state.role=isUser?'user':isAssistant?'assistant':null;
+  state.channel??=provenance(r.data)??provenance(m);
+  if(provenance(r.header)==='delegated'||(r.type==='request/header'&&state.channel==='delegated'))ctx.delegated.add(state.session);
+  if(ctx.delegated.has(state.session))state.channel='delegated';
+  if(state.channel)state.kind??=state.channel==='delegated'?'automation':'foreign';
+  if(!ctx.life&&!ctx.technical)state.kind??='engineering';
+  if(r.source!=null||(!isUser&&!isAssistant)||r.surfaceOp!=='append'||!state.rowId||!Number.isSafeInteger(r.seq)||r.seq<0||
+     r.data?.interrupted||(m?.role&&state.role!==m.role))state.kind??='pending';
+  if(isUser||isAssistant){
+    if(isAssistant)state.kind??=barrier(r.data);
+    state.kind??=barrier(m);
+    if(isUser&&m?.source?.kind!=='user')state.kind??='plugin';
+    if(isAssistant&&!ctx.actors.get(state.session))state.kind??='pending';
+    if(Array.isArray(m?.content)&&m.content.some(x=>['tool_call','tool_use','tool-call','toolCall'].includes(x?.type)))state.kind='tool-call';
+    state.text=textBlocks(m?.content);
+  }
+}
+
+function classifyWorld(r,state,ctx){
+  if(!ctx.life&&!ctx.technical)state.kind??='engineering';
+  if(r.source!=null||r.schemaVersion!==1||!key(r.recordId)||!key(r.sourceMessageId)||!key(r.sourceSessionId)||!key(r.worldId)||
+     r.status!=='complete'||!state.turn||!Number.isSafeInteger(r.sourceSeq)||r.sourceSeq<0)state.kind??='pending';
+  if(state.role==='assistant'&&ctx.actors.get(state.session)!==r.worldId+':'+state.turn)state.kind??='pending';
+  state.ts=stamp(r.sentAt??r.occurredAt);
+  state.text=r.content;
+}
+
+const moveTypes=new Set(['sample','dialogue','message']);
+const moveKinds=new Set(['message','dialogue','sample','exchange','positive','negative']);
+function classifyMove(r,parent,n,state){
+  const badNode=node=>node&&(node.source!=null||(node.type!=null&&!moveTypes.has(node.type))||(node.kind!=null&&!moveKinds.has(node.kind)));
+  if(badNode(parent)||badNode(r))state.kind??='pending';
+  state.role=asRole(r.role)??({'千夏':'user','千星':'assistant'})[r.speaker]??null;
+  if(!asRole(state.role))state.role=null;
+  if(parent)state.turn??='entry:'+n;
+  state.text=r.text??r.content??r.原话;
+}
+
 function classify(input,n,part,ctx,parent=null){
   const {source,scope,sourceId}=ctx;
   const r=record(input)?input:{};
   let kind=parent?barrier(parent):null;
-  // A host can mark an otherwise authentic message as an engineering
-  // exchange. Only these top-level labels are supported: generic reports,
-  // background work and context_scope tasks never take this path.
   const fields=['branch','purpose','domain'];
   const technical=['whalelife','dsh','world'].includes(source)&&fields.some(k=>r[k]==='engineering');
   if(technical){
@@ -138,87 +208,43 @@ function classify(input,n,part,ctx,parent=null){
     for(const k of fields)if(rest[k]==='engineering')delete rest[k];
     kind??=barrier(rest);
   }else kind??=barrier(input);
-  let session=key(r.session??r.sessionId??r.sourceSessionId??parent?.session??ctx.session)??sourceId;
-  let rowId=key(r.recordId??r.id??parent?.id);
-  let ts=stamp(r.ts??r.timestamp??r.occurredAt??r.observed_at??parent?.ts);
-  let role=asRole(r.role),text=r.text??r.content;
-  let turn=key(r.turnId??parent?.turnId);
-  let channel=provenance(parent)??provenance(r);
-  // Preserve hard expirations even when an authorized file is imported once.
   const msg=source==='dsh'?(r.type==='user/message'?r.data:r.data?.message):null;
+  const state={
+    kind,
+    session:key(r.session??r.sessionId??r.sourceSessionId??parent?.session??ctx.session)??sourceId,
+    rowId:key(r.recordId??r.id??parent?.id),
+    ts:stamp(r.ts??r.timestamp??r.occurredAt??r.observed_at??parent?.ts),
+    role:asRole(r.role),
+    text:r.text??r.content,
+    turn:key(r.turnId??parent?.turnId),
+    channel:provenance(parent)??provenance(r),
+  };
   const expires=r.expiresAt??r.expires_at??msg?.expiresAt??msg?.expires_at??parent?.expiresAt;
   const expiresAt=expires==null?null:stamp(expires);
-  if(expires!=null&&expiresAt===null)kind??='pending';
+  if(expires!=null&&expiresAt===null)state.kind??='pending';
   const declared=[r.session,r.sessionId,r.sourceSessionId,parent?.session,msg?.session,msg?.sessionId];
-  if(ctx.session&&session!==ctx.session||declared.some(v=>v!=null&&v!==session))kind='foreign';
-  if(source==='whalelife'){
-    if(r.type!=='message'||!web.test(r.session??'')||!rowId||rowId!==r.id||r.channel!=='web'||r.account!=='local'||
-       r.persona_id!=='qx'||r.peer!=null&&r.peer!==r.session||r.origin?.channel!=='web'||
-       r.origin?.plugin!=='core'||r.origin?.platform!=='控制台'||r.senderProfile||r.origin?.action&&
-       r.origin.action!==(role==='user'?'接收消息':'生成回复'))kind??='pending';
-    if(r.source!=null||r.kind!=null||r.tool_protocol_original!=null||r.external_message_id&&
-       !(typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id)))kind??='pending';
-    text=r.text;
-  }else if(source==='dsh'){
-    const isUser=r.type==='user/message',isAssistant=r.type==='assistant/message';
-    const m=isUser?r.data:r.data?.message;
-    rowId=key(m?.id??r.id);ts=stamp(r.time);
-    role=isUser?'user':isAssistant?'assistant':null;
-    channel??=provenance(r.data)??provenance(m);
-    if(provenance(r.header)==='delegated'||r.type==='request/header'&&channel==='delegated')
-      ctx.delegated.add(session);
-    if(ctx.delegated.has(session))channel='delegated';
-    if(channel)kind??=channel==='delegated'?'automation':'foreign';
-    if(!ctx.life&&!ctx.technical)kind??='engineering';
-    if(r.source!=null||!isUser&&!isAssistant||r.surfaceOp!=='append'||!rowId||!Number.isSafeInteger(r.seq)||r.seq<0||
-       r.data?.interrupted||m?.role&&role!==m.role)kind??='pending';
-    if(isUser||isAssistant){
-      if(isAssistant)kind??=barrier(r.data);
-      kind??=barrier(m);
-      if(isUser&&m?.source?.kind!=='user')kind??='plugin';
-      if(isAssistant&&!ctx.actors.get(session))kind??='pending';
-      if(Array.isArray(m?.content)&&m.content.some(x=>['tool_call','tool_use','tool-call','toolCall'].includes(x?.type)))kind='tool-call';
-      text=textBlocks(m?.content);
-    }
-  }else if(source==='world'){
-    if(!ctx.life&&!ctx.technical)kind??='engineering';
-    if(r.source!=null||r.schemaVersion!==1||!key(r.recordId)||!key(r.sourceMessageId)||!key(r.sourceSessionId)||!key(r.worldId)||
-       r.status!=='complete'||!turn||!Number.isSafeInteger(r.sourceSeq)||r.sourceSeq<0)kind??='pending';
-    // World assistant rows often omit channel metadata. Require a permitted user in that exact turn.
-    if(role==='assistant'&&ctx.actors.get(session)!==r.worldId+':'+turn)kind??='pending';
-    ts=stamp(r.sentAt??r.occurredAt);
-    text=r.content;
-  }else if(source==='diary'){
-    kind??='diary';
-  }else{
-    // Explicit owner export only. It is expression material, never a factual source.
-    if(parent&&(parent.type!=null&&!['sample','dialogue','message'].includes(parent.type)||
-       parent.kind!=null&&!['message','dialogue','sample','exchange','positive','negative'].includes(parent.kind)))kind??='pending';
-    if(r.source!=null||parent?.source!=null||r.type!=null&&!['message','dialogue','sample'].includes(r.type)||r.kind!=null&&
-       !['message','dialogue','sample','exchange','positive','negative'].includes(r.kind))kind??='pending';
-    role=asRole(r.role)??({'千夏':'user','千星':'assistant'})[r.speaker]??null;
-    if(!asRole(role))role=null;
-    if(parent)turn??='entry:'+n;
-    text=r.text??r.content??r.原话;
-  }
-  if(r.role!=null&&(!asRole(r.role)||role!==r.role))kind??='pending';
-  kind??=inspectText(text);
-  kind??=role??'pending';
-  if(role==='user'&&(source==='dsh'||source==='world'))
-    ctx.actors.set(session,kind==='user'?(source==='world'?r.worldId+':'+turn:true):false);
-  const spoken=kind==='user'||kind==='assistant';
-  // Engineering exports are explicitly opt-in, never eligible as examples
-  // or ordinary handoff material. Reject reports/tool payloads above first.
-  const quoteOnly=spoken&&(technical||ctx.technical&&['dsh','world'].includes(source));
-  if(quoteOnly)kind='engineering-dialogue';
+  if((ctx.session&&state.session!==ctx.session)||declared.some(v=>v!=null&&v!==state.session))state.kind='foreign';
+  if(source==='whalelife')classifyWhaleLife(r,state);
+  else if(source==='dsh')classifyDsh(r,state,ctx);
+  else if(source==='world')classifyWorld(r,state,ctx);
+  else if(source==='diary')state.kind??='diary';
+  else classifyMove(r,parent,n,state);
+  if(r.role!=null&&(!asRole(r.role)||state.role!==r.role))state.kind??='pending';
+  state.kind??=inspectText(state.text)??state.role??'pending';
+  if(state.role==='user'&&(source==='dsh'||source==='world'))
+    ctx.actors.set(state.session,state.kind==='user'?(source==='world'?r.worldId+':'+state.turn:true):false);
+  const spoken=state.kind==='user'||state.kind==='assistant';
+  const quoteOnly=spoken&&(technical||(ctx.technical&&['dsh','world'].includes(source)));
+  if(quoteOnly)state.kind='engineering-dialogue';
   const eligible=spoken&&!quoteOnly;
-  channel??=spoken?({whalelife:'desktop',dsh:'dsh-private',world:'world-private',move:'sample'})[source]:'unknown';
-  const ref={source,sourceId,rowId,line:n,part,channel};
+  const channel=state.channel??(spoken?({whalelife:'desktop',dsh:'dsh-private',world:'world-private',move:'sample'})[source]:'unknown');
+  const ref={source,sourceId,rowId:state.rowId,line:n,part,channel};
   if(source==='world'&&spoken)ref.sourceMessageId=r.sourceMessageId;
-  if(source==='whalelife'&&spoken&&role==='user'&&typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id))
+  if(source==='whalelife'&&spoken&&state.role==='user'&&typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id))
     ref.messageId=r.external_message_id;
-  const id='line-'+hash([scope,source,sourceId,session,rowId??n,part]);
-  return {id,ref,scope,source,sourceId,session,turn,kind,role:spoken?role:null,text:spoken?text:'',ts,eligible,
+  const id='line-'+hash([scope,source,sourceId,state.session,state.rowId??n,part]);
+  return {id,ref,scope,source,sourceId,session:state.session,turn:state.turn,kind:state.kind,
+    role:spoken?state.role:null,text:spoken?state.text:'',ts:state.ts,eligible,
     ...(quoteOnly?{quoteOnly:true}:{}),...(expiresAt!=null?{expiresAt}:{})};
 }
 function unpack(row,source){
@@ -234,25 +260,16 @@ function unpack(row,source){
 export function lifeContextRows(rows,session,{verified,candidates}={}){
   if(!web.test(session))return rows;
   let turn,request,legacyReceipt,delegated=false,excluded;
+  const exclude=row=>{excluded??=new Set();excluded.add(row);};
   for(const row of rows){
-    if(row?.session===session&&row.persona_id==='qx'&&row.type==='plugin_context'){
-      excluded??=new Set();
-      excluded.add(row);
-      continue;
-    }
+    if(row?.session===session&&row.persona_id==='qx'&&row.type==='plugin_context'){exclude(row);continue;}
     if(row?.session!==session||row.peer!==session||row.channel!=='web'||row.account!=='local'||
        row.persona_id!=='qx'||row.context_scope)continue;
     const handoff=row.type==='tool'&&row.name==='qx_dsh_handoff'&&row.origin?.plugin==='qx-life';
     const chat=row.type==='message'&&row.origin?.plugin==='core'&&row.origin.channel==='web';
-    // A delivered greeting belongs in the visible conversation. It isn't a
-    // human statement, a style sample or evidence for a new diary.
     const contact=row.qx_life_contact===true&&row.role==='assistant'&&
       row.origin?.plugin==='qx-life'&&row.origin.channel==='web';
-    if(row.type==='message'&&barrier(row,contact)){
-      excluded??=new Set();
-      excluded.add(row);
-      continue;
-    }
+    if(row.type==='message'&&barrier(row,contact)){exclude(row);continue;}
     if(!handoff&&!chat)continue;
     const linked=row.qx_turn;
     if(linked!==turn){
@@ -311,14 +328,31 @@ async function executionAppends(path){
 export function createLifeContextRows(host){
   if(!host)return lifeContextRows;
   const root=join(host,'logs','executions'),sessions=new Map(),runs=new Map();
-  const indexes=session=>{
-    if(!sessions.has(session))sessions.set(session,(async()=>{
+  const MAX_CACHE=64;
+  const put=(map,k,v)=>{map.delete(k);map.set(k,v);if(map.size>MAX_CACHE)map.delete(map.keys().next().value);return v;};
+  const indexes=async session=>{
+    try{
       const folder=join(root,session);
-      if(!(await lstat(root)).isDirectory()||!(await lstat(folder)).isDirectory())return [];
-      return (await readdir(folder,{withFileTypes:true})).filter(file=>file.isFile()&&executionFiles.test(file.name))
+      const [rootStat,dirStat]=await Promise.all([lstat(root),lstat(folder)]);
+      if(!rootStat.isDirectory()||!dirStat.isDirectory())return [];
+      const cached=sessions.get(session);
+      if(cached&&cached.mtimeMs===dirStat.mtimeMs)return cached.files;
+      const files=(await readdir(folder,{withFileTypes:true})).filter(file=>file.isFile()&&executionFiles.test(file.name))
         .map(file=>file.name).sort();
-    })().catch(absentEvidence));
-    return sessions.get(session);
+      put(sessions,session,{mtimeMs:dirStat.mtimeMs,files});
+      return files;
+    }catch(error){return absentEvidence(error);}
+  };
+  const readRun=async path=>{
+    try{
+      const st=await lstat(path);
+      if(!st.isFile())return new Set();
+      const cached=runs.get(path);
+      if(cached&&cached.mtimeMs===st.mtimeMs&&cached.size===st.size)return cached.ids;
+      const ids=new Set(await executionAppends(path));
+      put(runs,path,{mtimeMs:st.mtimeMs,size:st.size,ids});
+      return ids;
+    }catch(error){return new Set(absentEvidence(error));}
   };
   return async(rows,session)=>{
     const candidates=new Map(),direct=lifeContextRows(rows,session,{candidates});
@@ -328,9 +362,7 @@ export function createLifeContextRows(host){
       const at=new Date(receipt.ts).toISOString().replace(/\D/gu,'');
       const name=files.findLast(file=>file.slice(0,17)<=at);
       if(!name)continue;
-      const path=join(root,session,name);
-      if(!runs.has(path))runs.set(path,executionAppends(path).catch(absentEvidence).then(ids=>new Set(ids)));
-      const ids=await runs.get(path);
+      const ids=await readRun(join(root,session,name));
       for(const input of inputs)if(ids.has(appendKey(input.external_message_id,input.ts)))verified.add(input);
     }
     return verified.size?lifeContextRows(rows,session,{verified}):direct;
@@ -368,182 +400,6 @@ export function paragraphChunks(row,budget=800){
   append(row.text.length);emit();
   return out;
 }
-
-function transaction(db,job){
-  db.exec('SAVEPOINT qx_dialogue_tx');
-  try{const res=job();db.exec('RELEASE qx_dialogue_tx');return res;}
-  catch(err){db.exec('ROLLBACK TO qx_dialogue_tx; RELEASE qx_dialogue_tx');throw err;}
-}
-
-// Revocation metadata belongs to the same dialogue index as the existing
-// private samples. Key by source/session/message, not line or export filename.
-const projection=`CREATE TABLE IF NOT EXISTS qx_dialogue_batches(
-  owner TEXT NOT NULL, sourceId TEXT NOT NULL, source TEXT NOT NULL, withdrawn INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY(owner,sourceId)
-) STRICT;
-CREATE TABLE IF NOT EXISTS qx_dialogue_rows(
-  seq INTEGER PRIMARY KEY, owner TEXT NOT NULL, id TEXT NOT NULL,
-  sourceId TEXT NOT NULL, session TEXT NOT NULL, kind TEXT NOT NULL, eligible INTEGER NOT NULL,
-  ordinal INTEGER NOT NULL, happened INTEGER, fingerprint TEXT NOT NULL, entry TEXT NOT NULL,
-  UNIQUE(owner,id), FOREIGN KEY(owner,sourceId) REFERENCES qx_dialogue_batches(owner,sourceId)
-) STRICT;
-CREATE TABLE IF NOT EXISTS qx_dialogue_hidden(
-  owner TEXT NOT NULL, source TEXT NOT NULL, session TEXT NOT NULL, rowId TEXT NOT NULL, part INTEGER NOT NULL,
-  PRIMARY KEY(owner,source,session,rowId,part)
-) STRICT;
-CREATE INDEX IF NOT EXISTS qx_speech_recent ON qx_dialogue_rows(owner,session,ordinal) WHERE eligible=1;
-CREATE UNIQUE INDEX IF NOT EXISTS qx_speech_archive ON qx_dialogue_rows(owner,sourceId,session,ordinal);`;
-// Shared by indexed exact lookups, selection, rebuild, and recent-history
-// reads. No text or facts are written into the tombstone table.
-export const dialogueVisibleSQL=` FROM qx_dialogue_rows r JOIN qx_dialogue_batches b
-  ON b.owner=r.owner AND b.sourceId=r.sourceId WHERE r.owner=? AND b.withdrawn=0
-  AND NOT EXISTS (SELECT 1 FROM qx_dialogue_hidden h WHERE h.owner=r.owner AND h.source=b.source
-    AND h.session=r.session AND h.rowId=json_extract(r.entry,'$.ref.rowId') AND h.part=json_extract(r.entry,'$.ref.part')) `;
-const visible=dialogueVisibleSQL+` AND r.kind<>'engineering-dialogue' AND (
-  json_extract(r.entry,'$.expiresAt') IS NULL OR
-  CASE json_type(r.entry,'$.expiresAt') WHEN 'integer' THEN json_extract(r.entry,'$.expiresAt')
-    ELSE 1000*unixepoch(json_extract(r.entry,'$.expiresAt'),'subsec') END > 1000*unixepoch('subsec')) `;
-const hideRows=`INSERT OR IGNORE INTO qx_dialogue_hidden
-  SELECT r.owner,b.source,r.session,json_extract(r.entry,'$.ref.rowId'),json_extract(r.entry,'$.ref.part')
-  FROM qx_dialogue_rows r JOIN qx_dialogue_batches b ON b.owner=r.owner AND b.sourceId=r.sourceId
-  WHERE json_type(r.entry,'$.ref.rowId')='text' `;
-function rowLimit(n=32){
-  if(!Number.isSafeInteger(n)||n<1||n>1000)throw Error('无效的查询上限');
-  return n;
-}
-export function openDialogue(db,scope){
-  requireKey(scope);
-  const fresh=!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='qx_dialogue_hidden'").get();
-  transaction(db,()=>{
-    db.exec(projection);
-    if(fresh)db.exec(hideRows+' AND b.withdrawn=1');
-  });
-  const tombstone=db.prepare('SELECT 1 FROM qx_dialogue_hidden WHERE owner=? AND source=? AND session=? AND rowId=? AND part=?');
-  const hideBatch=db.prepare(hideRows+' AND r.owner=? AND r.sourceId=?');
-  const hideId=db.prepare(hideRows+" AND r.owner=? AND r.id=? AND b.withdrawn=0 AND (r.eligible=1 OR r.kind='engineering-dialogue')");
-  const refresh=db.prepare('UPDATE qx_dialogue_rows SET entry=? WHERE owner=? AND id=?');
-  const get=db.prepare('SELECT r.entry '+visible+' AND r.id=?');
-  const add=db.prepare('INSERT OR IGNORE INTO qx_dialogue_batches(owner,sourceId,source) VALUES (?,?,?)');
-  const batch=db.prepare('SELECT * FROM qx_dialogue_batches WHERE owner=? AND sourceId=?');
-  const prev=db.prepare("SELECT fingerprint,ordinal,json_extract(entry,'$.ref.channel') AS channel,json_extract(entry,'$.ref.sourceMessageId') AS sourceMessageId FROM qx_dialogue_rows WHERE owner=? AND id=?");
-  const tail=db.prepare('SELECT MAX(ordinal) AS end FROM qx_dialogue_rows WHERE owner=? AND sourceId=? AND session=?');
-  const put=db.prepare('INSERT INTO qx_dialogue_rows(owner,id,sourceId,session,kind,eligible,ordinal,happened,fingerprint,entry) VALUES (?,?,?,?,?,?,?,?,?,?)');
-  const withdraw=db.prepare('UPDATE qx_dialogue_batches SET withdrawn=1 WHERE owner=? AND sourceId=? AND withdrawn=0');
-  function denied(row){
-    if(!row||row.scope!==scope||!key(row.sourceId)||!key(row.session)||!sources.has(row.source))return true;
-    const origin=batch.get(scope,row.sourceId);
-    if(origin?.withdrawn||origin&&origin.source!==row.source)return true;
-    return Boolean(row.ref?.rowId&&tombstone.get(scope,row.source,row.session,row.ref.rowId,row.ref.part??0));
-  }
-  function ingest(rows,options={}){
-    if(options.scope!==undefined&&options.scope!==scope)throw Error('不允许切换本地分区');
-    const items=extractDialogue(rows,{...options,scope});
-    const {source,sourceId}=options;
-    return transaction(db,()=>{
-      add.run(scope,sourceId,source);
-      const b=batch.get(scope,sourceId);
-      if(!b||b.source!==source||b.withdrawn)throw Error('来源已经撤销或被不同来源占用');
-      const result={total:items.length,inserted:0,eligible:0,pending:0,quoteOnly:0,ids:[]};
-      const known=new Map(),segments=new Map();
-      for(const r of items){
-        // Changes of moving-window offsets never change message authority.
-        const digest=hash([r.kind,r.role,r.ts,r.turn,r.text,r.ref.messageId,...(r.expiresAt!=null?[r.expiresAt]:[])]);
-        const old=known.get(r.id)??prev.get(scope,r.id);
-        const original=old?.r?.ref??old;
-        if(old&&(old.fingerprint!==digest||original.channel!=null&&original.sourceMessageId!=null&&
-           original.sourceMessageId!==r.ref.sourceMessageId))throw Error('同一条原话出现冲突，请核对原档案后重建');
-        if(known.has(r.id))continue;
-        // A 0.11 row lacked the channel. Upgrade only after re-reading the
-        // same message from the trusted input and checking its fingerprint.
-        if(old&&old.channel==null)refresh.run(JSON.stringify(r),scope,r.id);
-        const entry={r,fingerprint:digest,ordinal:old?.ordinal};
-        known.set(r.id,entry);
-        if(!segments.has(r.session))segments.set(r.session,[]);
-        segments.get(r.session).push(entry);
-        if(r.eligible&&!denied(r)){result.eligible++;result.ids.push(r.id);}
-        if(r.quoteOnly&&!denied(r))result.quoteOnly++;
-        if(r.kind==='pending')result.pending++;
-      }
-      // A broad owner refresh can contain older lines before an already
-      // indexed live tail. Anchor order to stable IDs, not insertion time.
-      // Missing chronology remains missing: ordinal is NOT a timestamp.
-      for(const [session,segment] of segments){
-        let position;
-        const stride=65536;
-        for(let i=0;i<segment.length;){
-          let j=i;
-          while(j<segment.length&&segment[j].ordinal==null)j++;
-          const next=segment[j]?.ordinal;
-          if(next!=null&&position!=null&&next<=position)throw Error('交流顺序与原索引冲突');
-          const step=position!=null&&next!=null?Math.floor((next-position)/(j-i+1)):stride;
-          if(step<1)throw Error('交流顺序需要重新核对');
-          position??=next!=null?next-(j-i+1)*step:tail.get(scope,sourceId,session).end??0;
-          for(let k=i;k<j;k++){
-            const {r,fingerprint}=segment[k];
-            position+=step;
-            if(!Number.isSafeInteger(position))throw Error('交流顺序超限');
-            const happened=typeof r.ts==='string'?Date.parse(r.ts):r.ts;
-            put.run(scope,r.id,r.sourceId,r.session,r.kind,Number(r.eligible),position,happened,fingerprint,JSON.stringify(r));
-            result.inserted++;
-          }
-          position=next;i=j+1;
-        }
-      }
-      return result;
-    });
-  }
-  function list({limit,kind,session,source,sourceId,eligible,query,imported,forSamples=false}={}){
-    let where='',args=[scope];
-    for(const [field,value] of [['r.kind',kind],['r.session',session],['b.source',source],['r.sourceId',sourceId]]){
-      if(value!==undefined){where+=' AND '+field+'=?';args.push(requireKey(value));}
-    }
-    if(eligible===true)where+=' AND r.eligible=1';
-    if(imported===true)where+=" AND b.source<>'whalelife'";
-    if(forSamples){
-      where+=" AND NOT (b.source='world' AND substr(r.sourceId,1,?)=?)";
-      args.push(worldHomePrefix.length,worldHomePrefix);
-    }
-    if(query!==undefined){
-      if(typeof query!=='string'||!query.trim()||query.length>180)throw Error('请输入简短的查询');
-      where+=" AND instr(json_extract(r.entry,'$.text'),?)>0"; args.push(query);
-    }
-    const order=imported===true?'r.seq DESC':session!==undefined||sourceId!==undefined?'r.ordinal DESC,r.seq DESC':'COALESCE(r.happened,0) DESC,r.seq DESC';
-    return db.prepare('SELECT r.entry'+visible+where+' ORDER BY '+order+' LIMIT ?')
-      .all(...args,rowLimit(limit)).map(x=>JSON.parse(x.entry));
-  }
-  return {ingest,list,
-    importedSources(){
-      return db.prepare(`SELECT b.sourceId,b.source,COUNT(r.id) AS total,COALESCE(SUM(r.eligible),0) AS eligible
-        FROM qx_dialogue_batches b LEFT JOIN qx_dialogue_rows r ON b.owner=r.owner AND b.sourceId=r.sourceId
-        WHERE b.owner=? AND b.withdrawn=0 AND b.source<>'whalelife'
-        GROUP BY b.sourceId,b.source ORDER BY b.rowid DESC`).all(scope).map(v=>({...v}));
-    },
-    recent:(options={})=>list({...options,source:options.source??'whalelife',eligible:true}).reverse(),
-    byId(id){const x=get.get(scope,requireKey(id));return x?JSON.parse(x.entry):null;},
-    search:(query,options={})=>list({...options,query,eligible:true}),
-    denied,
-    revoke(id){
-      if(typeof id!=='string'||!/^line-[a-f0-9]{64}$/u.test(id))throw Error('需要一条可追溯原话的标识');
-      return {id,changed:hideId.run(scope,id).changes===1};
-    },
-    retract(sourceId){
-      requireKey(sourceId);
-      return transaction(db,()=>{
-        hideBatch.run(scope,sourceId);
-        return {sourceId,withdrawn:withdraw.run(scope,sourceId).changes===1};
-      });
-    },
-    rebuild(){
-      // Rebuild both local indices from the retained attribution projections; never
-      // update the original transcript or restore a withdrawn projection.
-      return transaction(db,()=>{
-        db.exec('REINDEX qx_speech_recent; REINDEX qx_speech_archive');
-        return db.prepare('SELECT COUNT(*) AS eligible'+visible+' AND r.eligible=1').get(scope);
-      });
-    }};
-}
-
-
 /** Parse one owner-selected file only. No traversal, storage access, prompt rendering
  * or import side effects. Reject malformed input as a whole, never echo raw text.
  */
@@ -610,4 +466,3 @@ export function parseDialogueFile(name,text,source){
   throw Error('请使用 JSON、JSONL 或已支持的标注文本格式');
 }
 const originalLine=Symbol('originalLine');
-

@@ -65,7 +65,11 @@ function readWhen(input,reference){
     if(h<12)h+=12;
     if(period==='下午'&&h>18||period==='傍晚'&&(h<16||h>19)||period==='晚上'&&h<18)return null;
   }
-  const dueAt=cstMinute(day+' '+pad(h)+':'+pad(m));
+  let dueAt=cstMinute(day+' '+pad(h)+':'+pad(m));
+  if(full&&!full[1]&&now!==null&&(dueAt===null||dueAt<=now)){
+    const nextYear=(new Date(now+CST).getUTCFullYear()+1)+'-'+pad(full[2])+'-'+pad(full[3]);
+    dueAt=cstMinute(nextYear+' '+pad(h)+':'+pad(m));
+  }
   if(dueAt===null||now!==null&&dueAt<=now)return null;
   return {dueAt,rest:input.slice(date[0].length+clock[0].length).trim()};
 }
@@ -89,7 +93,7 @@ function conversational(text,receiptId,reference){
     const title=naturalTitle(cancel[1]??cancel[2]);
     return title?{action:'cancel',title,receiptId}:null;
   }
-  const head=/^(?:提醒我|记一下|记下|记住|设个提醒|设置提醒|安排一下|安排|添加约定|约定|我(?:最近)?有(?:一)?个安排)[，,：: ]*/u.exec(body);
+  const head=/^(?:提醒我|设个提醒|设置提醒|安排一下|安排|添加约定|约定)[，,：: ]*/u.exec(body);
   const parsed=readWhen(body.slice(head?.[0].length??0),reference);
   if(!parsed)return null;
   let rest=parsed.rest.replace(/^[，,：: ]+/u,'');
@@ -100,10 +104,9 @@ function conversational(text,receiptId,reference){
   const review=title==='自动整理本机活动回顾'&&body.startsWith('安排')&&!marker;
   return title?{action:'schedule',title,dueAt:parsed.dueAt,id:receiptId,...(review&&{nextAction:'world-review'})}:null;
 }
-export function readAppointment(row,referenceTime=row?.ts){
-  if(!isOwnerChat(row)||typeof row.text!=='string'||row.text.length>225||/[\u0000-\u001f\u007f\u2028\u2029]/u.test(row.text))return null;
-  const text=row.text.trim(), datetime="(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})";
-  const receiptId='web-'+createHash('sha256').update(JSON.stringify([row.session,row.external_message_id])).digest('hex').slice(0,48);
+export function parseOwnerAppointment(rawText,receiptId,referenceTime){
+  if(typeof rawText!=='string'||rawText.length>225||/[\u0000-\u001f\u007f\u2028\u2029]/u.test(rawText))return null;
+  const text=rawText.trim(), datetime="(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})";
   const added=new RegExp("^(?:帮我)?约定 "+datetime+" (.{1,120})$","u").exec(text);
   if(added){
     const dueAt=cstMinute(added[1]);
@@ -116,6 +119,16 @@ export function readAppointment(row,referenceTime=row?.ts){
   }
   const canceled=/^取消约定 (.{1,120})$/u.exec(text);
   return canceled?{action:'cancel',title:canceled[1],receiptId}:conversational(text,receiptId,referenceTime);
+}
+export function readAppointment(row,referenceTime=row?.ts){
+  if(!isOwnerChat(row))return null;
+  const receiptId='web-'+createHash('sha256').update(JSON.stringify([row.session,row.external_message_id])).digest('hex').slice(0,48);
+  return parseOwnerAppointment(row.text,receiptId,referenceTime);
+}
+export function readQQAppointment(msg,scopeKey,referenceTime=msg?.at){
+  if(!msg||msg.kind!=='private'||typeof msg.text!=='string'||typeof msg.message!=='string'||!msg.message)return null;
+  const receiptId='qq-'+createHash('sha256').update(JSON.stringify([scopeKey,msg.message])).digest('hex').slice(0,48);
+  return parseOwnerAppointment(msg.text,receiptId,referenceTime);
 }
 export function applyAppointment(world,command,allowReview=true){
   if(!command)return null;

@@ -1,14 +1,9 @@
-import {MAX_NOVEL_JOB_BYTES,previewNovelArt} from './services-v08/novel-protocol.mjs';
+import {MAX_NOVEL_JOB_BYTES,previewNovelArt} from './services/novel/novel-protocol.mjs';
 import {readJson} from './native-v07.ts';
-import {openNovelLibrary,migrateNovelLibrary} from './services-v08/novel-library.mjs';
+import {openNovelLibrary,migrateNovelLibrary} from './services/novel/novel-library.mjs';
+import {sendJson as json,ownerSession} from './life-routes.ts';
 
 const route='/plugins/qx-life/novel-art';
-const safeId=(v:any)=>typeof v==='string'&&/^web_[a-f0-9]{32}$/u.test(v);
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
-const json=(res:any,status:number,value:any)=>{
-  res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});
-  res.end(JSON.stringify(value));
-};
 export function mountNovelArt(ctx:any,dataRoot:string,localSwitches?:(id:string)=>{novel:boolean}){
   const library=openNovelLibrary(dataRoot);
   // Pinned WhaleLife forks isolated plugins with inherited environment. Never
@@ -16,8 +11,8 @@ export function mountNovelArt(ctx:any,dataRoot:string,localSwitches?:(id:string)
   ctx.web.api(route,async(req:any,res:any,{signal}:any)=>{
     try{
       const body=await readJson(req,signal,MAX_NOVEL_JOB_BYTES);
-      const session=await ctx.sessions.current();
-      if(!safeId(session)||await ctx.sessions.currentPersona()!=='qx')return json(res,403,{error:'请选择千星的本机私聊。'});
+      const session=await ownerSession(ctx);
+      if(!session)return json(res,403,{error:'请选择千星的本机私聊。'});
       if(localSwitches&&!localSwitches(session).novel)return json(res,403,{error:'此会话已停用出图预览。'});
       if(body.action==='locate')return json(res,200,{session,enabled:false});
       if(body.session!==session)return json(res,409,{error:'会话已切换。'});

@@ -31,7 +31,7 @@ export function loadPlan(upstream) {
   const src=realpathSync(upstream);
   const env=Object.fromEntries(['SystemRoot','WINDIR','SYSTEMROOT','TZ','LANG'].filter(k=>process.env[k])
     .map(k=>[k,process.env[k]]));
-  const allowDirs=[here,join(program,'continuity'),join(program,'package.json'),
+  const allowDirs=[here,join(program,'continuity'),join(program,'memory','core','select.mjs'),join(program,'package.json'),
     join(program,'desktop-release.json'),join(program,'native-runtime','host-release.mjs'),
     join(src,'core'),join(src,'node_modules'),join(src,'package.json')];
   // Keep both the logical and real paths: the parent package is resolved

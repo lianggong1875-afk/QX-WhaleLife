@@ -10,7 +10,16 @@ const key=s=>fold(s).replace(/[\s\p{P}\p{S}]/gu,'');
 const asDate=v=>{
   if(typeof v!=='string'&&typeof v!=='number')return null;
   if(typeof v==='number'&&Number.isSafeInteger(v)&&v>=1e11&&v<8.64e15)return new Date(v).toISOString();
-  const s=clean(v);if(/^\d{4}-\d\d-\d\d$/u.test(s))return s.includes('T')?s:s;
+  const s=clean(v);
+  if(/^\d{4}-\d\d-\d\d$/u.test(s)){
+    const d=new Date(s+'T00:00:00Z');
+    return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s?s:null;
+  }
+  const m=/^(\d{4}-\d\d-\d\d)T/u.exec(s);
+  if(m){
+    const d=new Date(m[1]+'T00:00:00Z');
+    if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==m[1])return null;
+  }
   const t=Date.parse(s);return Number.isFinite(t)?new Date(t).toISOString():null;
 };
 const fileRole=name=>{
@@ -54,49 +63,52 @@ function structuredFields(line){
   const kv={};for(const match of m.matchAll(/([\p{L}_-]{1,24})\s*[:：]\s*([^\n；;]+)/gu))kv[match[1]]=match[2].trim();
   return {text:m,kv};
 }
-function suggest(role,raw,sourceId,index){
-  const {text:line,kv}=structuredFields(raw);
-  const declared=kv.类型??kv.type??kv.kind??kv.category??kv.分类;
-  let type=declared&&typeMap[fold(declared)]?fold(declared):roleType[role]??'raw_archive';
+function suggest(role,raw,sourceId,index,structuredKv=null){
+  const parsed=structuredKv?{text:'',kv:structuredKv}:structuredFields(raw);
+  const {text:line,kv}=parsed;
+  const strField=(...keys)=>{for(const k of keys){const v=kv[k];if(v!==undefined&&v!==null&&String(v).trim()!=='')return typeof v==='string'?v.trim():v;}return undefined;};
+  const declared=strField('类型','type','kind','category','分类');
+  const type=declared&&typeMap[fold(declared)]?fold(declared):roleType[role]??'raw_archive';
   let [category,action]=typeMap[type]??typeMap.raw_archive;
-  const text=kv.内容??kv.text??kv.content??kv.记忆??line;
+  const text=strField('内容','text','content','记忆')??line;
   if(!clean(text))return {category:'unsupported',action:'skip',reason:'没有可读正文',raw,sourceId};
-  const evidence=kv.证据??kv.evidence??null,origin=kv.来源??kv.source??null,status=clean(kv.状态??kv.status);
-  const observedAt=asDate(kv.发生时间??kv.observed_at??kv.observedAt??kv.date??kv.时间);
-  const expiresAt=asDate(kv.有效期至??kv.expires_at??kv.expiresAt??kv.valid_until);
+  const evidence=strField('证据','evidence')??null,origin=strField('来源','source')??null,status=clean(strField('状态','status')??'');
+  const rawObserved=strField('发生时间','observed_at','observedAt','date','时间');
+  const rawExpires=strField('有效期至','expires_at','expiresAt','valid_until');
+  const observedAt=rawObserved!==undefined?asDate(rawObserved):null;
+  const expiresAt=rawExpires!==undefined?asDate(rawExpires):null;
+  const invalidDate=(rawObserved!==undefined&&!observedAt)||(rawExpires!==undefined&&!expiresAt);
+  const worldRaw=fold(strField('世界','world')??'');
   const world=category==='dream'?'dream':category==='creative'?'creative':
-    /(?:梦|dream)/iu.test(fold(kv.世界??kv.world??''))?'dream':/(?:创作|creative|小说)/iu.test(fold(kv.世界??kv.world??''))?'creative':'real';
+    /(?:梦|dream)/iu.test(worldRaw)?'dream':/(?:创作|creative|小说)/iu.test(worldRaw)?'creative':'real';
   const noSource=!origin&&!evidence;
+  const archivedStatus=/旧|以前|不再|曾经|superseded|archived|retired/iu.test(status);
   let kind=null,migration=null;
   const common={id:`inherit-${hash([sourceId,index,text]).slice(0,24)}`,text:clean(text),source:'人格继承预检',
     observed_at:observedAt??undefined,expires_at:expiresAt??undefined,evidence:evidence??'handover-unconfirmed'};
   if(action==='retain'||action==='inherit'){
     kind=category==='event'?'history':category;
-    let status=kind==='identity'||kind==='relationship'?'candidate':'current';
-    if(category==='event'){kind='history';status='current';}
-    if(noSource||!observedAt&&kind!=='identity'&&kind!=='relationship'){action='candidate';status='candidate';}
-    migration={...common,kind,status,_type:kind};
+    let st=kind==='identity'||kind==='relationship'?'candidate':'current';
+    if(category==='event'){kind='history';st='current';}
+    if(archivedStatus){st='superseded';action='archive';}
+    else if(invalidDate){st='candidate';action='needs_confirmation';}
+    else if(noSource||(!observedAt&&kind!=='identity'&&kind!=='relationship')){action='candidate';st='candidate';}
+    migration={...common,kind,status:st,_type:kind};
   }else if(category==='history'){
-    // A handover history record describes what was true then, not a current
-    // fact to reactivate on import. The original archive remains readable.
     kind='history';migration={...common,kind,status:'superseded'};
-    action='archive';
+    action=invalidDate?'needs_confirmation':'archive';
   }else if(category==='commitment'||category==='unfinished'){
     kind='commitment';migration={...common,kind,status:'candidate'};
-    action=/已取消|cancelled|resolved|已完成|过期/iu.test(status+text)?'archive':'needs_confirmation';
+    action=!invalidDate&&/已取消|cancelled|resolved|已完成|过期/iu.test(status+text)?'archive':'needs_confirmation';
   }else if(category==='stage_preference'){
     kind='state';migration={...common,kind,status:'candidate'};
     action='needs_confirmation';
-  }else if(category==='preference'){
-    kind='preference';migration={...common,kind,status:'current'};
-    if(/旧|以前|不再|曾经|superseded|archived/iu.test(status)){migration.status='candidate';action='needs_confirmation';}
   }else if(category==='wish'){action='needs_confirmation';}
-  else if(category==='dream'||category==='creative'){action='candidate';}
+  else if(category==='dream'||category==='creative'||category==='inference'){action='candidate';}
   else if(category==='self_view'){action='note';}
   else if(category==='language'){action='exclude_from_facts';}
   else if(category==='asset'){action='reference_only';}
-  else if(category==='inference'){action='candidate';}
-  return {category,action,text:clean(text),kind,world,observedAt,expiresAt,source:origin,evidence,externalId:kv.id??kv.编号??null,
+  return {category,action,text:clean(text),kind,world,observedAt,expiresAt,...(invalidDate?{invalidDate:true}:{}),source:origin,evidence,externalId:strField('id','编号')??null,
     sourceId,index,missingSource:noSource,migration:migration?{...migration,...(world!=='real'&&{world})}:null,raw:undefined};
 }
 
@@ -115,7 +127,8 @@ export function preflightInheritance(files,{existing=[]}={}){
   }
   for(const file of files){
     if(typeof file?.name!=='string'||typeof file?.text!=='string')throw Error('预检材料格式不正确');
-    const role=fileRole(file.name),sourceId='file-'+hash([file.name,file.text]).slice(0,12);
+    const role=fileRole(file.name),sourceLabel=typeof file.path==='string'&&file.path?file.path:file.name;
+    const sourceId='file-'+hash([sourceLabel,file.text]).slice(0,12);
     const lines=file.text.replace(/^\uFEFF/u,'').replace(/\r\n?/gu,'\n').split('\n');
     let accepted=0,index=0,structured=false;
     if(/\.jsonl?$/iu.test(file.name)){
@@ -123,8 +136,7 @@ export function preflightInheritance(files,{existing=[]}={}){
       for(const raw of lines){const line=raw.trim();if(!line)continue;index++;
         let value;try{value=JSON.parse(line);}catch{items.push({category:'unsupported',action:'skip',reason:'JSON 行无法解析',sourceId,index});continue;}
         if(value&&typeof value==='object'&&!Array.isArray(value)){
-          const meta={...value,kv:value};const lineObj=Object.entries(meta).map(([k,v])=>`${k}：${typeof v==='string'?v:JSON.stringify(v)}`).join('；');
-          const s=suggest(role,lineObj,sourceId,index);if(s.migration&&value.id)s.migration.id=String(value.id);
+          const s=suggest(role,'',sourceId,index,value);if(s.migration&&value.id)s.migration.id=String(value.id);
           items.push(s);if(s.category!=='unsupported')accepted++;
         }
       }
@@ -145,7 +157,8 @@ export function preflightInheritance(files,{existing=[]}={}){
         items.push({category:'raw_archive',action:'reference_only',text:clean(line),sourceId,index});
       }
     }
-    filesSummary.push({name:file.name,role,structured,items:index,accepted,sha256:hash(file.text)});
+    filesSummary.push({name:file.name,...(typeof file.path==='string'&&file.path?{path:file.path}:{}),
+      sourceId,role,structured,items:index,accepted,sha256:hash(file.text)});
   }
   const counts={},needsConfirmation=[],possibleDuplicates=[],conflicts=[],missingSource=[],unsupported=[],existingCurrent=[],existingHistory=[];
   let scoped=0;
@@ -193,4 +206,4 @@ export function preflightInheritance(files,{existing=[]}={}){
     categories:[...new Set(items.map(x=>x.category))],items,needsConfirmation,possibleDuplicates,conflicts,missingSource,unsupported,existingCurrent,existingHistory};
 }
 
-export const inheritanceTypes=Object.keys(typeMap);
+const inheritanceTypes=Object.keys(typeMap);

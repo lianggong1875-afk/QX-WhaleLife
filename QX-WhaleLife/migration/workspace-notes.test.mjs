@@ -3,7 +3,7 @@ import test from 'node:test';
 import {mkdtemp,mkdir,realpath,rm,writeFile,link,symlink,readFile} from 'node:fs/promises';
 import {join,parse} from 'node:path';
 import {tmpdir} from 'node:os';
-import {inventoryIntent,readWorkspaceNotes,letterRequest,letterNumbers,letterPreview,letterPage,selfLetterAccess,configureWorkspace,workspaceNotesStatus,workspacePermission} from './workspace-notes.mjs';
+import {inventoryIntent,readWorkspaceNotes,mentionsLetters,letterPage,letterTurnAccess,configureWorkspace,workspaceNotesStatus,workspacePermission} from './workspace-notes.mjs';
 test('ordinary turns do not get an inventory; broad post-move questions do',()=>{
  assert.deepEqual(inventoryIntent('你好'),{memory:false,assets:false});
  assert.deepEqual(inventoryIntent('还记得那天的约定吗？'),{memory:false,assets:false});
@@ -35,45 +35,27 @@ test('only mounted notes can return a live cited excerpt; no copy or bootstrap s
  assert.equal((await readWorkspaceNotes(data,'纸灯')).status,'未挂载');
 });
 
-const requestedLetters=(text,count,recent=false)=>{
- const request=letterRequest(text,recent);
- return request?.mode==='read'?letterNumbers(request.target,count):[];
-};
 test('letter references are natural private queries; SMS, signals and wish boxes are not',()=>{
  for(const q of ['你知道我给你写了信吗？','你读过我的信吗？','你能看到我给你写的信吗？','有我的信吗？','你看过我给你的信吗？','私人信匣有几封信？'])
-  assert.ok(letterRequest(q)?.direct,q);
+  assert.equal(mentionsLetters(q),true,q);
  for(const q of ['愿望信箱里有什么？','你能收到信息吗？','你收到短信了吗？','收到了什么信号？'])
-  assert.equal(letterRequest(q),null,q);
+  assert.equal(mentionsLetters(q),false,q);
 });
 test('a letter is not a word fragment in another account, financial record or inbox',()=>{
  for(const q of ['请打开信用卡账单。','帮我看一下我的信用记录。','看看我的信念有没有变。','帮我看看我的微信里有什么。',
    '请读短信中的验证码。','能看看私信里写的什么吗？','打开第一封信息。','再帮我打开那封信息。']){
-   for(const recent of [false,true])assert.equal(letterRequest(q,recent),null,q);
+   assert.equal(mentionsLetters(q),false,q);
  }
  for(const q of ['信里写了什么？','帮我看看我的信里有什么。','请看一下信中说了什么。','请打开我给你写的信。']){
-   assert.deepEqual(requestedLetters(q,1),[1],q);
+   assert.equal(mentionsLetters(q),true,q);
  }
 });
-test('a bounded, named letter inquiry selects exact originals; inventory and pagination stay separate',()=>{
- for(const q of ['你可以看见家里过去的你给你留的两封信数量吗？','你可以看到私人信匣第一封信的标题吗？','你可以看见两封信，但先别读信','你读过我的信吗？','请不要读第一封信','信匣里有几封信？','她说“请读第一封信”','我想写两封信','给我读第一封信息','请读第十一封信','请读第三封信','如果我说请读第一封信，并告诉我内容','请读第一封信，这是我举的例子']){
-  const numbers=requestedLetters(q,2);
-  assert.deepEqual(numbers,[],q);
- }
- assert.deepEqual(requestedLetters('你可以看见家里过去的你给你留的两封信吗？',2),[1,2]);
- assert.deepEqual(requestedLetters('你能不能看到家里第一封信吗？',2),[1]);
- assert.deepEqual(requestedLetters('你可以看到私人信匣第一封信的正文吗？',2),[1]);
- assert.deepEqual(requestedLetters('请读第一封信',2),[1]);
- assert.deepEqual(requestedLetters('请读第一封信，并告诉我信中月桥上的纸鹤约定是什么。',2),[1]);
- assert.deepEqual(requestedLetters('千星，请读第二封信，然后总结内容。',2),[2]);
- assert.deepEqual(requestedLetters('你能打开第二封信吗？',2),[2]);
- assert.deepEqual(requestedLetters('请把那两封信读给我听',2),[1,2]);
- assert.deepEqual(requestedLetters('请读那两封信',3),[]);
- assert.deepEqual(requestedLetters('请读信',2),[1,2]);
- assert.deepEqual(requestedLetters('请读第一封信，然后别引用原文',2),[1]);
+test('letter pagination reads exact pinned originals and invalidates when source revisions change',()=>{
  const data=[{id:'a',rev:1,body:'花'.repeat(3000)+'QX_NEXT'},{id:'b',rev:1,body:'QX_OTHER'}];
  const pins=new Map(),lookup=n=>data[n-1];
- const preview=letterPreview([1],pins,lookup);
- assert.doesNotMatch(JSON.stringify(preview),/QX_NEXT|QX_OTHER/);
+ const first=letterPage('第1封信第1页',pins,lookup,true);
+ assert.equal(first.content.总页数,2);
+ assert.doesNotMatch(first.content.信件原文,/QX_NEXT|QX_OTHER/);
  assert.deepEqual([...pins],[[1,{id:'a',rev:1}]]);
  const second=letterPage('第1封信第2页',pins,lookup);
  assert.equal(second.content.信件原文,'QX_NEXT');
@@ -81,85 +63,33 @@ test('a bounded, named letter inquiry selects exact originals; inventory and pag
  assert.equal(letterPage('第2封信',pins,lookup).receipt.status,'letter-not-selected');
  assert.equal(letterPage('第1封信第3页',pins,lookup).receipt.status,'letter-page-not-found');
  assert.equal(letterPage('第 1 封信第 二 页。',pins,lookup).content.信件原文,'QX_NEXT');
- const nextPins=new Map();
- assert.deepEqual(letterPreview([1],nextPins,lookup,pins),preview);
- assert.deepEqual([...nextPins],[...pins]);
  data[0].rev++;
  assert.equal(letterPage('第一封信',pins,lookup).receipt.status,'letter-unavailable');
  data.reverse();
- const removed=new Map();
- assert.match(letterPreview([1],removed,lookup,pins)[0].状态,/原件已变化/u);
- assert.equal(removed.size,0);
  assert.equal(letterPage('第一封信',pins,lookup).receipt.status,'letter-unavailable');
  const shouldNotRead=()=>{throw Error('a non-selected request must not access the shelf');};
  assert.equal(letterPage('第一封信',new Map(),shouldNotRead).receipt.status,'letter-not-selected');
- assert.match(letterPreview([2],new Map(),shouldNotRead,pins)[0].状态,/原件已变化/u);
  assert.equal(letterPage('第一封信',pins,()=>{throw Object.assign(Error('stale'),{code:'stale-letter'});}).receipt.status,'letter-unavailable');
  assert.throws(()=>letterPage('第一封信',pins,()=>{throw Error('synthetic storage failure');}),/synthetic storage failure/);
 });
-test('natural inbox intent uses only the owner’s current action and the already-known subject',()=>{
- assert.equal(letterRequest('那两封现在能打开了吗？'),null);
- for(const q of ['那两封呢？','这2封信呢？']){
-   assert.equal(letterRequest(q,true).mode,'resume');
-   assert.deepEqual(requestedLetters(q,2),[]);
+test('letterTurnAccess enforces explicit refusals, inventory-only scope, and per-ordinal bounds',()=>{
+ for(const q of ['只告诉我有几封信，别打开','有几封就告诉我几封，不用打开信件。','只看第一封信的标题。','请读第一封信，只告诉我标题。','先别打开，我只是问有没有']){
+   const acc=letterTurnAccess(q);
+   assert.equal(acc.inventoryOnly,true,q);
+   assert.equal(acc.read,false,q);
  }
- assert.equal(letterRequest('那封你现在打开看看吧。'),null);
- assert.deepEqual(requestedLetters('那两封现在能打开了吗？',2,true),[1,2]);
- assert.equal(letterRequest('那封你现在打开看看吧。',true).target,'single');
- for(const q of ['再试试信匣。','再读一下信匣。','再读一下','打开吧','再试试。']){
-   assert.equal(letterRequest(q,true).mode,'resume');
-   assert.deepEqual(requestedLetters(q,2),[]);
+ for(const text of ['不要偷偷看信','你不要擅自读信','不要把信件正文发给模型。','我不想再看这两封信。','不要把这两封信打开。',
+   '别让你自己再查看那两封信。','先打开第一封信，但信件不要发给模型。','别再帮我打开信匣。','不要重试信匣。','信匣里的信明天再读。']){
+   const acc=letterTurnAccess(text);
+   assert.equal(acc.stop||acc.blocked.size>0,true,text);
  }
- for(const q of ['再帮我读一下信匣。','请重新帮忙打开信匣。','继续把信匣打开。','再帮我试试看。','再把信念给我听。','那封信你再看一下。','再看看这封信。',
-   '信匣再看一遍。','重新来，麻烦打开信匣。','再读信件全部内容。']){
-   assert.equal(letterRequest(q,true)?.mode,'resume',q);
-   assert.deepEqual(requestedLetters(q,1),[],q);
- }
- assert.deepEqual(requestedLetters('请重新打开所有信件。',2,true),[1,2]);
- assert.deepEqual(requestedLetters('信匣里所有的信请再念一遍。',1,true),[1]);
- assert.deepEqual(requestedLetters('请再打开全部信件。',3,true),[]);
- assert.deepEqual(requestedLetters('再帮我查看第二封信。',2,true),[2]);
- assert.equal(letterRequest('再帮我试试工作区。',true),null);
- assert.equal(letterRequest('你的信念是什么？',true),null);
- for(const q of ['我的所有信念都告诉你了。','帮我打开全部信用记录。','试试写两封信吧。','再试试写两封信。','我想给你写两封信，试试看。']){
-   assert.deepEqual(requestedLetters(q,2,true),[],q);
-   assert.notEqual(letterRequest(q,true)?.mode,'resume',q);
- }
- assert.deepEqual(requestedLetters('请读那两封',2),[1,2]);
- assert.deepEqual(requestedLetters('请读「第一封信」',2),[1]);
- assert.deepEqual(requestedLetters('只读第一封信，看看有没有「第二封信」这四个字。',2),[1]);
- assert.deepEqual(requestedLetters('先只读第一封信，第二封信等会儿再说。',2),[1]);
- assert.deepEqual(requestedLetters('帮我读第一封信，第二封等一下。',2),[1]);
- assert.deepEqual(requestedLetters('第一封信晚点读，麻烦现在读第二封信。',2),[2]);
- assert.deepEqual(requestedLetters('读第一封信里明天的安排。',2),[1]);
- assert.deepEqual(requestedLetters('请读第一封信，标题写着以后',2),[1]);
- assert.deepEqual(requestedLetters('标题叫做以后，请读第二封信。',2),[2]);
- for(const q of ['请问第一封信的标题是什么？','只看第一封信的标题。','请读第一封信，只告诉我标题。'])
-   assert.equal(letterRequest(q).mode,'inventory',q);
- assert.deepEqual(requestedLetters('请稍后帮我读第二封信。',2),[]);
- assert.deepEqual(requestedLetters('请读第二封信，不要再给我看第一封信。',2),[2]);
- assert.deepEqual(requestedLetters('你看我给你写两封信好不好？',2),[]);
- assert.deepEqual(requestedLetters('千星，我现在没让你读信。',2),[]);
- assert.equal(letterRequest('请读第一封信，第一封不要读。').mode,'clarify');
- assert.deepEqual(requestedLetters('两封都读一下。',2,true),[1,2]);
- assert.deepEqual(requestedLetters('先只读第一封信，第二封以后再说。',2),[1]);
- assert.deepEqual(requestedLetters('第一封先放着，只读第二封信。',2),[2]);
- assert.deepEqual(requestedLetters('先读第一封信，第二封不要打开。',2),[1]);
- assert.deepEqual(requestedLetters('先打开第一封信，第一封不要读。',2),[]);
- assert.deepEqual(requestedLetters('看看小屋吧，我在信匣存了两封信。',2),[]);
- assert.deepEqual(requestedLetters('千星，不妨翻开那两封信，细看后说说。',2),[1,2]);
- assert.deepEqual(requestedLetters('请看看最近两封信。',4),[1,2]);
- assert.deepEqual(requestedLetters('请读第一、第二封信。',4),[1,2]);
- assert.deepEqual(requestedLetters('请读第一百封信。',2),[]);
- assert.equal(letterRequest('有几封就告诉我几封，不用打开信件。').mode,'inventory');
- assert.equal(letterRequest('不要查信匣现在有几封。').mode,'stop');
- assert.deepEqual(requestedLetters('请先打开第一封信，不要把信件正文发给模型。',2),[]);
- for(const text of ['我不想再看这两封信。','不要把这两封信打开。','别让你自己再查看那两封信。',
-   '先打开第一封信，但信件不要发给模型。','那两封先不要打开。',
-   '别再帮我打开信匣。','不要重试信匣。','请不要再帮我看那两封信。','信匣里的信明天再读。']){
-   assert.equal(letterRequest(text,true).mode,'stop',text);
-   assert.deepEqual(requestedLetters(text,2,true),[]);
- }
+ const scoped=letterTurnAccess('第一封先别看，第二封可以');
+ assert.equal(scoped.stop,false);
+ assert.ok(scoped.blocked.has(1));
+ assert.equal(scoped.blocked.has(2),false);
+ const exclusive=letterTurnAccess('先只读第一封信，第二封信等会儿再说。');
+ assert.deepEqual([...exclusive.allowed],[1]);
+ assert.ok(exclusive.blocked.has(2));
 });
 test('a selected life folder is read-only, scoped and revocable; previous file allowlist survives',async t=>{
  const data=await realpath(await mkdtemp(join(tmpdir(),'qx-folder-fixture-')));
@@ -229,12 +159,21 @@ test('owner workspace opt-out is source-specific and leaves other memory intent 
  assert.deepEqual(workspacePermission('查工作区笔记：琉璃灯'),{text:'查工作区笔记：琉璃灯',allowed:true});
 });
 
-test('桌面私聊可主动翻信，拒读和仅询问数量不会展开正文',()=>{
+test('桌面私聊可主动翻信，仅拒读与“只读第N封”才会挡正文',()=>{
  const pins=new Map(),lookup=n=>({id:'letter'+n,rev:1,body:'光'.repeat(3000)+'尾页'});
- const open=(text,q)=>letterPage(q,pins,lookup,selfLetterAccess(text,letterRequest(text)));
- for(const text of ['今天别看信了','先不要读','只读第一封信','信匣里有几封信？'])
-   assert.equal(open(text,'第2封信第1页').receipt.status,'letter-not-selected');
+ const open=(text,q)=>{
+   const access=letterTurnAccess(text);
+   return letterPage(q,pins,lookup,!access.stop&&!access.inventoryOnly,access);
+ };
+ assert.equal(open('今天别看信了','第2封信第1页').receipt.status,'owner-opt-out');
+ assert.equal(open('不要偷偷看信','第1封信第1页').receipt.status,'owner-opt-out');
+ assert.equal(open('你不要擅自读信','第1封信第1页').receipt.status,'owner-opt-out');
+ assert.equal(open('只告诉我有几封信，别打开','第1封信第1页').receipt.status,'owner-opt-out');
+ assert.equal(open('只读第一封信','第2封信第1页').receipt.status,'letter-not-selected');
+ assert.equal(open('请读第一封信','第2封信第1页').content.总页数,2,'ordinary mention of letter 1 must not lock letter 2');
+ assert.equal(open('信匣里有几封信？','第2封信第1页').content.总页数,2,'autonomous desktop reading works even after an inventory question');
  assert.equal(open('现在呢？折腾了很久了，可以看了吗？','第2封信第1页').content.总页数,2);
  assert.equal(open('继续','第2封信第2页').content.信件原文,'尾页');
  assert.equal(open('好','打开第1封信第2页').content.信件原文,'尾页');
+ assert.equal(open('好','第1封信第2页').content.信件原文,'尾页','no verb prefix required for autonomous pagination');
 });

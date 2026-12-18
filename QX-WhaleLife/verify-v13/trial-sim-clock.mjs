@@ -73,6 +73,13 @@ export function setTrialClock(file, when) {
   const temporary = `${file}.${process.pid}.tmp`;
   const realAt = Date.now();
   writeFileSync(temporary, JSON.stringify({ now: new Date(ms).toISOString(), ms, realAt }), 'utf8');
-  renameSync(temporary, file);
-  return ms;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(temporary, file);
+      return ms;
+    } catch (error) {
+      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (attempt + 1));
+    }
+  }
 }

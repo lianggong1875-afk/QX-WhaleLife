@@ -1,6 +1,6 @@
 // The model interprets. The host supplies immutable evidence and candidate slots.
-export const subjects=['owner','persona','joint','third-party'];
-export const worlds=['real','virtual','dream','creative'];
+const subjects=['owner','persona','joint','third-party'];
+const worlds=['real','virtual','dream','creative'];
 const kinds=['preference','history','event','state','commitment'];
 const certainty=['stated','uncertain'];
 const persistenceValues=['lasting','temporary','uncertain'];
@@ -18,7 +18,7 @@ const fields={
   persistence:{type:'string',enum:persistenceValues,description:'create/revise 时判断有效性：lasting 长期有效，temporary 临时状态，uncertain 缺少依据留待确认。'},
   eventAt:{type:'string',description:'仅当原话足以确定公历日期时填 YYYY-MM-DD；否则省略。'},
 };
-export const meaningSchema={operations:{type:'array',items:{type:'object',properties:fields,required:['action'],additionalProperties:false},maxItems:4}};
+const meaningSchema={operations:{type:'array',items:{type:'object',properties:fields,required:['action'],additionalProperties:false},maxItems:4}};
 export const meaningFunction={name:meaningTool,description:meaningDescription,
   parameters:{type:'object',properties:meaningSchema,required:['operations'],additionalProperties:false}};
 const numbered=targets=>targets.map((row,slot)=>({slot,subject:row.claim?.subject??null,

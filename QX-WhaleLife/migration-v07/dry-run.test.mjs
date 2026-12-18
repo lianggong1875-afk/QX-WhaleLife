@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -149,10 +149,15 @@ test('refuses optional log links, linked root, and Horon-selected paths',t=>{
   assert.equal(invoke(other,['--confirm-offline-copy','--count-wakes']).body.code,'directory_not_regular');
 });
 
-test('legacy planned World alarm only becomes a non-runnable inferred candidate from an explicit offline copy',async()=>{
+test('legacy planned World alarm only becomes a non-runnable inferred candidate from an explicit offline copy',async t=>{
  const {makeWorldReviewCandidate}=await import('./dry-run.mjs');
  const {fileURLToPath}=await import('node:url');
- const root=fileURLToPath(new URL('./fixtures/minimal',import.meta.url));
+ const fixtureSrc=fileURLToPath(new URL('./fixtures/minimal',import.meta.url));
+ // Copy the fixture into an OS temp directory so the test does not trip the production
+ // path-blacklist guard when the repository itself is checked out under a trial/live root.
+ const root=mkdtempSync(join(tmpdir(),'qx-world-fixture-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ cpSync(fixtureSrc,root,{recursive:true});
  const opts={snapshot:root,asOf:'2026-12-15T20:01:00+08:00',source:'world-fixture',confirmedOfflineCopy:true};
  const out=makeWorldReviewCandidate(opts);
  assert.equal(out.inventory.stagedCounts.runnableImported,0);

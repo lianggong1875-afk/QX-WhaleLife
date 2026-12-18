@@ -45,7 +45,7 @@ try{
     $checks=@()
     if($Suite -eq 'World'){$checks=@('world-v06.test.mjs')}
     if($Suite -eq 'Memory'){$checks=@('memory-v06/lifecycle.test.mjs')}
-    if($Suite -eq 'Plugins'){$checks=@('tools-v06/tools.test.mjs')}
+    if($Suite -eq 'Plugins'){$checks=@('runtime-tools/tools.test.mjs')}
     if($checks.Count){
         foreach($n in 1..$Runs){
             Write-Host "第 ${n} / $Runs 轮：$Suite"

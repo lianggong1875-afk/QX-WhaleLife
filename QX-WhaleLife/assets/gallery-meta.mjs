@@ -1,7 +1,7 @@
 // Metadata is a view over active, owner-authorized vault references. Nothing
 // here is executable, uploaded, or used as a system instruction or prompt.
 export const hashOK = id => typeof id === 'string' && /^[a-f0-9]{64}$/u.test(id);
-export const plain = value => !!value && typeof value === 'object' &&
+const plain = value => !!value && typeof value === 'object' &&
   Object.getPrototypeOf(value) === Object.prototype;
 export const keysOnly = (value, keys) => plain(value) && Object.keys(value).every(k => keys.includes(k));
 export const collections = ['ordinary','featured','draft'];

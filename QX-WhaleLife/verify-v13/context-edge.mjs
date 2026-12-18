@@ -1,4 +1,4 @@
-// Actual pinned WhaleLife + Windows Edge. Writes only an isolated temporary fixture.
+// Actual pinned WhaleLife + the supplied Chromium-family browser. Writes only an isolated temporary fixture.
 // The chat provider is a one-process loopback imitation, never the owner's provider.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,isAbsolute,join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {withNativeEdge} from './starmap-edge.mjs';
 
@@ -16,6 +16,8 @@ const [upstream,proof]=process.argv.slice(2),edge=process.env.QX_EDGE;
 assert.ok([upstream,edge].every(x=>isAbsolute(x??''))&&(!proof||isAbsolute(proof)),'Pass pinned WhaleLife checkout, QX_EDGE and optional evidence directory');
 const path=fileURLToPath(new URL('..',import.meta.url)),temp=await realpath(tmpdir()),stage=await mkdtemp(join(temp,'qx-context-edge-'));
 const data=join(stage,'data'),cfg=join(data,'host','config'),persona=join(data,'host','memory','personas');
+const {estimateTokens}=await import(pathToFileURL(join(upstream,'core','memory-engine.ts')).href);
+const wireInputs=[];
 const ticks=[[3137,0],[3657,3072],[4104,1152],[9231,3100]];
 let calls=0,proc,exit;
 const unique='EXCLUSIVE_CONTEXT_QUOTE_753',reply='隔离回执已完成。';
@@ -26,6 +28,7 @@ const provider=createServer(async(req,res)=>{
     assert.equal(req.url,'/v1/chat/completions');
     let body='';for await(const part of req)body+=part;
     const parsed=JSON.parse(body),last=parsed.messages.at(-1);
+    wireInputs.push(estimateTokens(JSON.stringify({tools:parsed.tools??[],messages:parsed.messages})));
     const code=++calls;
     if(code<3){
       assert.ok(parsed.tools.some(t=>t.function.name==='qx_read_local_memory'),'native safe tool must be offered');
@@ -131,11 +134,19 @@ try{
     const t=sampled.recent.turns[0];assert.equal(t.knownComplete,true);assert.equal(t.declared,3);
     assert.deepEqual(t.requests.map(r=>r.usage.prompt_cache_hit_tokens),[0,3072,1152]);
     assert.deepEqual(t.requests.map(r=>r.usage.prompt_tokens),[3137,3657,4104]);
+    assert.deepEqual(t.requests.map(r=>r.wireInputEstimate),wireInputs);
+    const preflight=(await status(session)).request_plan;
+    assert.equal(preflight.round,3);
+    assert.equal(preflight.diary.trigger,sampled.daily.trigger);
+    assert.equal(preflight.input_limit,32768-start.context_estimate.reserved_output_tokens);
     assert.equal(t.requests[1].reportedCost?.total,0);assert.equal(t.requests[2].reportedCost,null);
     assert.ok(t.requests[1].context.tokens.toolMessages>0,'native tool material must contribute to request composition');
     assert.ok(t.requests[1].context.tokens.toolDefinitions>0);
     assert.equal(t.totals.prompt_tokens,10898);assert.equal(t.totals.prompt_cache_hit_tokens,4224);
-    assert.doesNotMatch(JSON.stringify(sampled),new RegExp(unique+'|127\\.0\\.0\\.1|not-a-real-key|qx_read_local_memory|web_[a-f0-9]{32}'));
+    // Tool identities are visible in the activity receipt, not in the numeric request breakdown.
+    assert.deepEqual(t.diagnostics.evidence.tools.map(x=>x.name),['qx_read_local_memory','qx_read_local_memory']);
+    assert.doesNotMatch(JSON.stringify(t.requests),/qx_read_local_memory/);
+    assert.doesNotMatch(JSON.stringify(sampled),new RegExp(unique+'|127\\.0\\.0\\.1|not-a-real-key|合成花圃|web_[a-f0-9]{32}'));
     await expect('document.querySelector("#chat-context a[href=\\\"#session-context\\\"]")');
     await evaluate('document.querySelector("#chat-context a[href=\\\"#session-context\\\"]").click();true');
     await expect(q('qx-context-inspector')+'?.textContent.includes("28.07%") && '+q('qx-context-inspector')+'?.textContent.includes("38.76%")');
@@ -144,6 +155,7 @@ try{
       q('qx-model-state')+'?.textContent.includes("上次回答 local-echo.1") && '+
       q('qx-context-inspector')+'?.textContent.includes("费用未实报") && '+
       q('qx-context-inspector')+'?.textContent.includes("服务商输入 +447 token")');
+    await expect(q('qx-stat-note')+'?.textContent.includes('+JSON.stringify('最终出站文本估算 '+wireInputs[2].toLocaleString('zh-CN')+'；服务商实报输入 4,104')+')');
     const back='document.getElementById("qx-stat-back")',next='document.getElementById("qx-stat-next")';
     await evaluate(back+'.click();true');
     await expect(q('qx-context-inspector')+'?.textContent.includes("84.00%") && '+
@@ -192,7 +204,8 @@ try{
     assert.deepEqual(external,[]);
   });
   assert.equal(calls,4);assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({ok:true,actualNativeHost:true,WindowsEdge:true,viewports:[320,640,1280],
+  console.log(JSON.stringify({ok:true,actualNativeHost:true,browserPlatform:process.platform,
+    WindowsEdge:process.platform==='win32' && /^msedge(?:\.exe)?$/i.test(basename(edge)),wireInputs,viewports:[320,640,1280],
     turnRequests:[3,1],checkedRequestCache:'28.07%',checkedTurnCache:'38.76%',emptyUi:true,
     comparisonRequestDelta:447,comparisonTurnDelta:6094,reportMissingOrZero:true,
     postTransitionWidths:true,independentInputBudget:true,outputReservedOnce:true,lifecycleStatus:true,vendorRequests:0,rawPersistedByStats:false}));

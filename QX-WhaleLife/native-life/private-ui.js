@@ -64,8 +64,10 @@ export function createPrivatePanel({api,$,label,control,empty,selectOptions,open
     epoch++;busy=false;session=null;service=null;key.value='';clearFiles();clearSearch();$('private-note-form').reset();say('private-note-status','');
     continuityPanel.reset();continuityTools.reset();
     $('workspace-form').reset();
+    $('life-permission-form').reset();
     resetWorkspacePicker();
     for(const id of ['workspace-state','workspace-current','workspace-feedback'])say(id,'');
+    say('life-permission-feedback','');
     $('private-hits').replaceChildren();$('private-batches').replaceChildren();$('private-records').replaceChildren();
     $('private-pages').hidden=true;pageOffset=pageSize=0;say('private-page-error','');
     $('private-pending').hidden=true;$('private-candidates').replaceChildren();
@@ -153,6 +155,9 @@ export function createPrivatePanel({api,$,label,control,empty,selectOptions,open
     say('private-state',data.recallPaused?'资料还在。对话召回已暂停，可在设置里恢复。':
       m.total?'已连接本机记忆库。相关内容才会出现在对话里。':'还没有迁入记忆。可以先查已挂载的工作区，或导入一批。');
     const workspace=data.workspace;
+    const permission=workspace?.permission??'full';
+    for(const input of $('life-permission-form').elements['life-permission'])input.checked=input.value===permission;
+    say('life-permission-feedback',permission==='full'?'当前：完全权限。千星可自主使用自己的生活资料与工具。':'当前：工作区。只开放已指定的生活笔记目录。');
     const folder=['topic','explicit'].includes(workspace?.mode);
     const selected=workspace?.mode==='topic'?'相关话题':folder?'明确点名':'原清单';
     say('workspace-state',workspace?.status==='已挂载'?
@@ -247,6 +252,18 @@ export function createPrivatePanel({api,$,label,control,empty,selectOptions,open
   $('workspace-form').onsubmit=e=>{e.preventDefault();void setWorkspace($('workspace-mode').value);};
   $('workspace-list').onclick=()=>setWorkspace('list');
   $('workspace-off').onclick=()=>setWorkspace('off');
+  function setLifePermission(permission){
+    return run('life-permission-feedback',async n=>{
+      const saved=await request('lifePermission',{permission});
+      if(!active(n))return;
+      await updateMemory(n);
+      if(active(n))say('life-permission-feedback',saved.permission==='full'?
+        '已保存：完全权限。千星可自主使用自己的生活资料与工具。':'已保存：工作区。只开放已指定的生活笔记目录。');
+    });
+  }
+  $('life-permission-form').onchange=e=>{
+    if(e.target.name==='life-permission')void setLifePermission(e.target.value);
+  };
   function showPreview(p){
     const inserts=p.pendingInsert??p.total;
     previewId=inserts>0&&!p.withdrawn&&typeof p.previewId==='string'?p.previewId:null;

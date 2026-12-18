@@ -116,11 +116,10 @@ def assert_index(endpoint,args):
     for route,name in [('/','index.html'),('/ui/memory.js','memory.js'),('/ui/styles.css','styles.css')]:
         with urllib.request.urlopen(endpoint['url']+route,timeout=5) as f:
             assert f.read() == (args.upstream/'core'/'ui'/name).read_bytes()
-    authority=Path(__file__).with_name('qx-memory-authority.mjs').resolve().as_uri()
-    command=f"const p=await import({json.dumps(authority)});const a=await p.prepareMemoryAuthority(process.argv[1]);a.close();process.stdout.write(a.consoleScript);"
-    patched=subprocess.check_output([args.node,'--input-type=module','-e',command,str(args.upstream)])
+    # The owned host carries the console and context UI in its own sources; no
+    # startup rewrite is applied to these files.
     with urllib.request.urlopen(endpoint['url']+'/ui/app.js',timeout=5) as f:
-        assert f.read() == patched
+        assert f.read() == (args.upstream/'core'/'ui'/'app.js').read_bytes()
     try: urllib.request.urlopen(endpoint['url']+'/api/status',timeout=5)
     except urllib.error.HTTPError as error: assert error.code == 401
     else: raise AssertionError('Native console unexpectedly authenticated unauthenticated request')
@@ -482,6 +481,7 @@ def main():
             pane.locator('[data-view=room]').click()
             expect(pane.locator('#room-now')).not_to_have_text('')
             page.set_viewport_size({'width':1280,'height':720})
+            expect(pane.locator('#room-stage iframe')).to_have_attribute('src','./room/room.html')
             room=pane.frame_locator('#room-stage iframe')
             canvas=room.locator('#room')
             expect(canvas).to_have_attribute('data-drawn','true',timeout=25000)
@@ -551,7 +551,7 @@ def main():
             unauth=ctx.request
             assert page.request.post(url+'/api/console/access',data={'lanEnabled':True}).status==403
             clear_browser_data(ctx)
-            assert unauth.post(url+'/plugins/qx-life/data',data={'action':'read'}).status==401
+            assert unauth.post(url+'/plugins/qx-life/world',data={'action':'read'}).status==401
             owner_config=(data/'host'/'config'/'config.json').read_bytes()
             owner_persona=(data/'host'/'memory'/'personas'/'qx.md').read_bytes()
             page.close()

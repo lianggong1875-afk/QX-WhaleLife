@@ -13,8 +13,8 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {withNativeEdge} from './starmap-edge.mjs';
 import {openAssetVault} from '../assets/vault.mjs';
-import {exportGalleryArt} from '../services-v08/gallery-export.mjs';
-import {inspectNovelPng,NOVEL_STREAM_URL,previewNovelArt} from '../services-v08/novel-protocol.mjs';
+import {exportGalleryArt} from '../services/novel/gallery-export.mjs';
+import {inspectNovelPng,NOVEL_STREAM_URL,previewNovelArt} from '../services/novel/novel-protocol.mjs';
 
 const [upstream,evidence]=process.argv.slice(2),edge=process.env.QX_EDGE;
 assert.ok([upstream,edge].every(x=>isAbsolute(x??''))&&(!evidence||isAbsolute(evidence)),'Pass fixed WhaleLife, QX_EDGE and optional absolute evidence directory');
@@ -88,13 +88,13 @@ async function runChatOperator(envelope,system){
   await mkdir(scriptDir);
   await writeFile(job,JSON.stringify(envelope));
   const script=join(scriptDir,'Invoke-NovelArt.ps1');
-  await writeFile(script,await readFile(join(project,'services-v08','Invoke-NovelArt.ps1')));
+  await writeFile(script,await readFile(join(project,'services','novel','Invoke-NovelArt.ps1')));
   // The script and protocol implementation are unchanged. This isolated JS entry
   // makes a real HTTP request exclusively to the paid-provider fixture.
   await writeFile(join(scriptDir,'novel-operator.mjs'),
     'const send=fetch;globalThis.fetch=(url,opts)=>{if(String(url)!=='+JSON.stringify(NOVEL_STREAM_URL)+
     ')throw Error("not a fixture endpoint");return send('+JSON.stringify('http://127.0.0.1:'+model.address().port+pathFixture)+
-    ',opts)};await import('+JSON.stringify(import.meta.resolve('../services-v08/novel-operator.mjs'))+');');
+    ',opts)};await import('+JSON.stringify(import.meta.resolve('../services/novel/novel-operator.mjs'))+');');
   await writeFile(wrapper,[
     'param($Script,$Draft,$Art,$Decision)',
     "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",

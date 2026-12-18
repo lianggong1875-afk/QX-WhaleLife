@@ -1,8 +1,8 @@
 {
  "schema": 2,
- "generatedAt": "2026-12-17T09:20:36.307Z",
+ "generatedAt": "2026-12-17T23:58:42.535Z",
  "measured": {
-  "commit": "bff15245e4e65828a129e8d24e3629511c7f2963",
+  "commit": "597997cc09fd7e5876acfb81e4dd687fb0926fb2",
   "dirtyTrackedCode": false,
   "root": "<private-checkout>"
  },
@@ -18,35 +18,35 @@
   "files": {
    "other": 29,
    "doc": 97,
-   "production": 138,
-   "test": 88,
+   "production": 144,
+   "test": 95,
    "config": 15,
-   "acceptance": 167,
-   "production-host": 40,
-   "frontend": 17,
-   "manifest": 20
+   "acceptance": 152,
+   "production-host": 42,
+   "frontend": 30,
+   "manifest": 21
   },
   "lines": {
-   "allFilesTotal": 119785,
-   "codeFilesTotal": 75934,
-   "codeFiles": 348,
-   "code": 72588,
-   "comment": 1571,
-   "blank": 1775
+   "allFilesTotal": 123790,
+   "codeFilesTotal": 79162,
+   "codeFiles": 378,
+   "code": 75306,
+   "comment": 1793,
+   "blank": 2063
   },
   "functions": {
-   "arrowClosure": 6830,
-   "function": 2769,
-   "function-expr": 244,
-   "method": 1309,
-   "testCallback": 2044
+   "arrowClosure": 7149,
+   "function": 2894,
+   "function-expr": 246,
+   "method": 1315,
+   "testCallback": 2207
   },
   "perCategory": {}
  },
  "astFunctions": {
-  "runtime": 7457,
-  "fixture": 5739,
-  "longOver120Runtime": 52
+  "runtime": 7628,
+  "fixture": 6183,
+  "longOver120Runtime": 53
  },
  "longRuntimeFunctionsTop": [
   {
@@ -61,92 +61,26 @@
    "cat": "production"
   },
   {
-   "file": "continuity/arbiter.mjs",
-   "name": "openArbiter",
-   "kind": "function",
-   "test": false,
-   "line": 196,
-   "lines": 726,
-   "complexity": 1,
-   "depth": 0,
-   "cat": "production"
-  },
-  {
-   "file": "continuity/arbiter.mjs",
-   "name": "extend",
-   "kind": "method",
-   "test": false,
-   "line": 197,
-   "lines": 724,
-   "complexity": 14,
-   "depth": 1,
-   "cat": "production"
-  },
-  {
-   "file": "native-life/private-native.ts",
-   "name": "mountPrivate",
-   "kind": "function",
-   "test": false,
-   "line": 32,
-   "lines": 629,
-   "complexity": 2,
-   "depth": 0,
-   "cat": "production-host"
-  },
-  {
    "file": "native-life/private-ui.js",
    "name": "createPrivatePanel",
    "kind": "function",
    "test": false,
    "line": 30,
-   "lines": 540,
+   "lines": 557,
    "complexity": 2,
    "depth": 1,
    "cat": "frontend"
   },
   {
-   "file": "continuity/native-bridge.mjs",
-   "name": "installContinuity",
+   "file": "continuity/cache-dashboard.mjs",
+   "name": "openCacheDashboard",
    "kind": "function",
    "test": false,
-   "line": 78,
-   "lines": 505,
-   "complexity": 2,
-   "depth": 2,
-   "cat": "production"
-  },
-  {
-   "file": "continuity/hippocampus.mjs",
-   "name": "openHippocampus",
-   "kind": "function",
-   "test": false,
-   "line": 218,
-   "lines": 437,
-   "complexity": 4,
+   "line": 24,
+   "lines": 358,
+   "complexity": 5,
    "depth": 1,
    "cat": "production"
-  },
-  {
-   "file": "native-life/native-v07.ts",
-   "name": "mountV07",
-   "kind": "function",
-   "test": false,
-   "line": 52,
-   "lines": 378,
-   "complexity": 2,
-   "depth": 1,
-   "cat": "production-host"
-  },
-  {
-   "file": "native-life/qq-native.ts",
-   "name": "openQQ",
-   "kind": "function",
-   "test": false,
-   "line": 35,
-   "lines": 336,
-   "complexity": 28,
-   "depth": 1,
-   "cat": "production-host"
   },
   {
    "file": "native-life/world-v06.mjs",
@@ -160,17 +94,6 @@
    "cat": "production-host"
   },
   {
-   "file": "continuity/cache-dashboard.mjs",
-   "name": "openCacheDashboard",
-   "kind": "function",
-   "test": false,
-   "line": 199,
-   "lines": 326,
-   "complexity": 5,
-   "depth": 1,
-   "cat": "production"
-  },
-  {
    "file": "native-life/continuity-tools-ui.js",
    "name": "mountContinuityTools",
    "kind": "function",
@@ -182,25 +105,14 @@
    "cat": "production-host"
   },
   {
-   "file": "native-runtime/qx-context-console.mjs",
-   "name": "paintQxContext",
+   "file": "native-life/private-context.mjs",
+   "name": "createPrivateContext",
    "kind": "function",
    "test": false,
-   "line": 19,
-   "lines": 298,
-   "complexity": 23,
-   "depth": 3,
-   "cat": "production-host"
-  },
-  {
-   "file": "native-life/index.ts",
-   "name": "apply",
-   "kind": "function",
-   "test": false,
-   "line": 35,
-   "lines": 285,
-   "complexity": 9,
-   "depth": 2,
+   "line": 129,
+   "lines": 282,
+   "complexity": 1,
+   "depth": 0,
    "cat": "production-host"
   },
   {
@@ -208,7 +120,7 @@
    "name": "openCloudMemory",
    "kind": "function",
    "test": false,
-   "line": 326,
+   "line": 146,
    "lines": 281,
    "complexity": 10,
    "depth": 4,
@@ -226,6 +138,17 @@
    "cat": "production"
   },
   {
+   "file": "native-life/onebot.mjs",
+   "name": "mountQQ",
+   "kind": "function",
+   "test": false,
+   "line": 16,
+   "lines": 280,
+   "complexity": 5,
+   "depth": 2,
+   "cat": "production-host"
+  },
+  {
    "file": "native-life/registry-ui.js",
    "name": "createCapabilityPanel",
    "kind": "function",
@@ -237,15 +160,15 @@
    "cat": "frontend"
   },
   {
-   "file": "native-life/onebot.mjs",
-   "name": "mountQQ",
+   "file": "migration/index.mjs",
+   "name": "bindPartition",
    "kind": "function",
    "test": false,
-   "line": 188,
-   "lines": 258,
-   "complexity": 5,
-   "depth": 2,
-   "cat": "production-host"
+   "line": 128,
+   "lines": 250,
+   "complexity": 1,
+   "depth": 0,
+   "cat": "production"
   },
   {
    "file": "gateway.mjs",
@@ -259,23 +182,12 @@
    "cat": "production"
   },
   {
-   "file": "migration/index.mjs",
-   "name": "bindPartition",
-   "kind": "function",
-   "test": false,
-   "line": 124,
-   "lines": 237,
-   "complexity": 1,
-   "depth": 0,
-   "cat": "production"
-  },
-  {
    "file": "native-life/continuity-native.ts",
    "name": "mountContinuity",
    "kind": "function",
    "test": false,
    "line": 20,
-   "lines": 226,
+   "lines": 227,
    "complexity": 2,
    "depth": 2,
    "cat": "production-host"
@@ -292,7 +204,7 @@
    "cat": "frontend"
   },
   {
-   "file": "tools-v06/index.mjs",
+   "file": "runtime-tools/index.mjs",
    "name": "openTools",
    "kind": "function",
    "test": false,
@@ -314,6 +226,17 @@
    "cat": "production"
   },
   {
+   "file": "continuity/hippocampus-query.mjs",
+   "name": "createHipQueries",
+   "kind": "function",
+   "test": false,
+   "line": 11,
+   "lines": 207,
+   "complexity": 1,
+   "depth": 0,
+   "cat": "production"
+  },
+  {
    "file": "assets/notebook.mjs",
    "name": "openNotebook",
    "kind": "function",
@@ -323,18 +246,86 @@
    "complexity": 12,
    "depth": 1,
    "cat": "production"
+  },
+  {
+   "file": "native-life/connections-v07.ts",
+   "name": "mountConnectionsV07",
+   "kind": "function",
+   "test": false,
+   "line": 15,
+   "lines": 192,
+   "complexity": 1,
+   "depth": 0,
+   "cat": "production-host"
+  },
+  {
+   "file": "native-life/native-v07.ts",
+   "name": "mountV07",
+   "kind": "function",
+   "test": false,
+   "line": 51,
+   "lines": 189,
+   "complexity": 2,
+   "depth": 1,
+   "cat": "production-host"
+  },
+  {
+   "file": "native-life/qq-turn.mjs",
+   "name": "createQQTurnRunner",
+   "kind": "function",
+   "test": false,
+   "line": 35,
+   "lines": 189,
+   "complexity": 1,
+   "depth": 0,
+   "cat": "production-host"
+  },
+  {
+   "file": "native-life/thoughts.mjs",
+   "name": "openThoughts",
+   "kind": "function",
+   "test": false,
+   "line": 32,
+   "lines": 185,
+   "complexity": 1,
+   "depth": 0,
+   "cat": "production-host"
+  },
+  {
+   "file": "registry/store.mjs",
+   "name": "openRegistry",
+   "kind": "function",
+   "test": false,
+   "line": 10,
+   "lines": 185,
+   "complexity": 8,
+   "depth": 4,
+   "cat": "production"
+  },
+  {
+   "file": "native-life/qq-native.ts",
+   "name": "openQQ",
+   "kind": "function",
+   "test": false,
+   "line": 31,
+   "lines": 181,
+   "complexity": 28,
+   "depth": 1,
+   "cat": "production-host"
+  },
+  {
+   "file": "services/tasks/task-exchange.mjs",
+   "name": "openTaskExchange",
+   "kind": "function",
+   "test": false,
+   "line": 75,
+   "lines": 176,
+   "complexity": 2,
+   "depth": 2,
+   "cat": "production"
   }
  ],
  "longModulesTop": [
-  {
-   "file": "room-v07/room.bundle.js",
-   "cat": "production",
-   "total": 4294,
-   "code": 4143,
-   "comment": 22,
-   "blank": 129,
-   "functions": 2007
-  },
   {
    "file": "starmap/starmap.js",
    "cat": "production",
@@ -345,120 +336,30 @@
    "functions": 171
   },
   {
-   "file": "continuity/arbiter.mjs",
-   "cat": "production",
-   "total": 922,
-   "code": 895,
-   "comment": 20,
-   "blank": 7,
-   "functions": 176
-  },
-  {
-   "file": "native-runtime/qx-memory-authority.mjs",
-   "cat": "production-host",
-   "total": 661,
-   "code": 648,
-   "comment": 9,
-   "blank": 4,
-   "functions": 8
-  },
-  {
-   "file": "native-life/private-native.ts",
-   "cat": "production-host",
-   "total": 661,
-   "code": 636,
-   "comment": 21,
-   "blank": 4,
-   "functions": 85
-  },
-  {
-   "file": "continuity/hippocampus.mjs",
-   "cat": "production",
-   "total": 655,
-   "code": 620,
-   "comment": 22,
-   "blank": 13,
-   "functions": 143
-  },
-  {
    "file": "memory/cloud.mjs",
    "cat": "production",
-   "total": 607,
-   "code": 598,
+   "total": 427,
+   "code": 418,
    "comment": 4,
    "blank": 5,
-   "functions": 72
+   "functions": 56
   },
   {
-   "file": "continuity/extract.mjs",
-   "cat": "production",
-   "total": 614,
-   "code": 558,
-   "comment": 47,
-   "blank": 9,
-   "functions": 65
-  },
-  {
-   "file": "continuity/native-bridge.mjs",
-   "cat": "production",
-   "total": 583,
-   "code": 555,
-   "comment": 24,
-   "blank": 4,
-   "functions": 95
-  },
-  {
-   "file": "continuity/cache-dashboard.mjs",
-   "cat": "production",
-   "total": 525,
-   "code": 501,
-   "comment": 17,
-   "blank": 7,
-   "functions": 85
-  },
-  {
-   "file": "room-v07/src/upstream/room.js",
-   "cat": "production",
-   "total": 582,
-   "code": 492,
-   "comment": 30,
-   "blank": 60,
-   "functions": 31
-  },
-  {
-   "file": "native-life/qq-native.ts",
+   "file": "native-life/migration/legacy-qq-import.mjs",
    "cat": "production-host",
-   "total": 470,
-   "code": 457,
-   "comment": 5,
-   "blank": 8,
-   "functions": 65
-  },
-  {
-   "file": "native-life/onebot.mjs",
-   "cat": "production-host",
-   "total": 446,
-   "code": 428,
-   "comment": 8,
-   "blank": 10,
-   "functions": 66
-  },
-  {
-   "file": "native-life/native-v07.ts",
-   "cat": "production-host",
-   "total": 430,
-   "code": 422,
-   "comment": 5,
-   "blank": 3,
-   "functions": 52
+   "total": 431,
+   "code": 412,
+   "comment": 7,
+   "blank": 12,
+   "functions": 112
   },
   {
    "file": "continuity/handoff.mjs",
    "cat": "production",
-   "total": 473,
+   "total": 472,
    "code": 411,
    "comment": 44,
-   "blank": 18,
+   "blank": 17,
    "functions": 85
   },
   {
@@ -469,15 +370,6 @@
    "comment": 18,
    "blank": 5,
    "functions": 69
-  },
-  {
-   "file": "native-runtime/start.mjs",
-   "cat": "production-host",
-   "total": 421,
-   "code": 404,
-   "comment": 11,
-   "blank": 6,
-   "functions": 56
   }
  ],
  "cycles": [],
@@ -488,8 +380,8 @@
  },
  "dynamicImports": {
   "total": 155,
-  "literal": 85,
-  "nonLiteral": 70,
+  "literal": 82,
+  "nonLiteral": 73,
   "resolvedRelative": [
    {
     "file": "continuity/probe-upstream.mjs",
@@ -579,8 +471,8 @@
     "file": "native-runtime/start.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../move-v10/ledger.mjs",
-    "target": "move-v10/ledger.mjs"
+    "spec": "../move/ledger.mjs",
+    "target": "move/ledger.mjs"
    },
    {
     "file": "native-runtime.test.mjs",
@@ -590,67 +482,67 @@
     "target": "verify-v13/starmap-edge.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
     "spec": "./novel-protocol.mjs",
-    "target": "services-v08/novel-protocol.mjs"
+    "target": "services/novel/novel-protocol.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../assets/gallery.mjs",
+    "spec": "../../assets/gallery.mjs",
     "target": "assets/gallery.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../assets/vault.mjs",
+    "spec": "../../assets/vault.mjs",
     "target": "assets/vault.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
     "spec": "./novel-protocol.mjs",
-    "target": "services-v08/novel-protocol.mjs"
+    "target": "services/novel/novel-protocol.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../assets/gallery.mjs",
+    "spec": "../../assets/gallery.mjs",
     "target": "assets/gallery.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../assets/vault.mjs",
+    "spec": "../../assets/vault.mjs",
     "target": "assets/vault.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../assets/vault.mjs",
+    "spec": "../../assets/vault.mjs",
     "target": "assets/vault.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../assets/gallery.mjs",
+    "spec": "../../assets/gallery.mjs",
     "target": "assets/gallery.mjs"
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
     "spec": "./novel-protocol.mjs",
-    "target": "services-v08/novel-protocol.mjs"
+    "target": "services/novel/novel-protocol.mjs"
    },
    {
     "file": "verify-v10/test-native-private.mjs",
@@ -691,22 +583,22 @@
     "file": "verify-v10/test-native-private.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../memory-v05/store.mjs",
-    "target": "memory-v05/store.mjs"
+    "spec": "../memory/core/store.mjs",
+    "target": "memory/core/store.mjs"
    },
    {
     "file": "verify-v10/test-native-private.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../memory-v07/index.mjs",
-    "target": "memory-v07/index.mjs"
+    "spec": "../memory/hybrid/index.mjs",
+    "target": "memory/hybrid/index.mjs"
    },
    {
     "file": "verify-v10/test-native-private.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../memory-v07/providers.mjs",
-    "target": "memory-v07/providers.mjs"
+    "spec": "../memory/hybrid/providers.mjs",
+    "target": "memory/hybrid/providers.mjs"
    },
    {
     "file": "verify-v10/test-native-private.mjs",
@@ -807,11 +699,11 @@
     "target": "continuity/settings.mjs"
    },
    {
-    "file": "verify-v13/q12-cache-ab.test.mjs",
+    "file": "verify-v13/persona-autonomy.test.mjs",
     "resolved": true,
     "kind": "resolved-relative",
-    "spec": "../native-runtime/qx-memory-authority.mjs",
-    "target": "native-runtime/qx-memory-authority.mjs"
+    "spec": "../continuity/arbiter.mjs",
+    "target": "continuity/arbiter.mjs"
    },
    {
     "file": "verify-v13/q12-cache-ab.test.mjs",
@@ -826,13 +718,6 @@
     "kind": "resolved-relative",
     "spec": "../native-runtime/host-release.mjs",
     "target": "native-runtime/host-release.mjs"
-   },
-   {
-    "file": "verify-v13/read-only-memory.mjs",
-    "resolved": true,
-    "kind": "resolved-relative",
-    "spec": "../native-runtime/qx-memory-authority.mjs",
-    "target": "native-runtime/qx-memory-authority.mjs"
    },
    {
     "file": "verify-v13/read-only-memory.mjs",
@@ -895,18 +780,6 @@
     "expression": "pathToFileURL(join(hostRoot, 'core', 'tools.ts')).href"
    },
    {
-    "file": "context-audit-v10/context-audit.test.mjs",
-    "resolved": false,
-    "kind": "non-literal",
-    "expression": "pathToFileURL(join(root,\"native-runtime\",\"request-audit.mjs\")).href"
-   },
-   {
-    "file": "context-audit-v10/context-audit.test.mjs",
-    "resolved": false,
-    "kind": "non-literal",
-    "expression": "pathToFileURL(join(root,\"move-v10\",\"reference.mjs\")).href"
-   },
-   {
     "file": "continuity/cache-probe.mjs",
     "resolved": false,
     "kind": "non-literal",
@@ -967,7 +840,7 @@
     "spec": "node:fs/promises"
    },
    {
-    "file": "home-v10/home.test.mjs",
+    "file": "home/home.test.mjs",
     "resolved": false,
     "kind": "package-or-absolute",
     "spec": "node:sqlite"
@@ -982,7 +855,7 @@
     "file": "installer/restore-reviewed-notes.mjs",
     "resolved": false,
     "kind": "non-literal",
-    "expression": "pathToFileURL(join(oldProject,'memory-v05','store.mjs'))"
+    "expression": "pathToFileURL(storePath)"
    },
    {
     "file": "life/private-cycle.test.mjs",
@@ -1015,22 +888,22 @@
     "expression": "pathToFileURL(join(host,'plugins','qx-life','native-v07.ts'))"
    },
    {
-    "file": "memory-v05/memory.test.mjs",
+    "file": "memory/auto-recall.test.mjs",
+    "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(file).href"
+   },
+   {
+    "file": "memory/core/memory.test.mjs",
     "resolved": false,
     "kind": "non-literal",
     "expression": "pathToFileURL(join(process.env.WHALELIFE_ROOT,\"core/session-context-provider.ts\"))"
    },
    {
-    "file": "memory-v05/memory.test.mjs",
+    "file": "memory/core/memory.test.mjs",
     "resolved": false,
     "kind": "non-literal",
     "expression": "pathToFileURL(join(process.env.WHALELIFE_ROOT,\"core/memory-engine.ts\"))"
-   },
-   {
-    "file": "memory-v08/auto-recall.test.mjs",
-    "resolved": false,
-    "kind": "non-literal",
-    "expression": "pathToFileURL(file).href"
    },
    {
     "file": "migration/whalelife-import.test.mjs",
@@ -1099,6 +972,18 @@
     "spec": "./assets/wallpaper.mjs"
    },
    {
+    "file": "native-life/connections-v07.ts",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./services/tasks/task-exchange.mjs"
+   },
+   {
+    "file": "native-life/connections-v07.ts",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./services/tasks/runner-http.mjs"
+   },
+   {
     "file": "native-life/continuity-native.ts",
     "resolved": false,
     "kind": "unresolved-static",
@@ -1156,49 +1041,37 @@
     "file": "native-life/index.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./move-v10/trial-gate.mjs"
+    "spec": "./move/trial-gate.mjs"
    },
    {
     "file": "native-life/index.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./home-v10/mount.mjs"
+    "spec": "./home/mount.mjs"
    },
    {
     "file": "native-life/index.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v05/store.mjs"
+    "spec": "./memory/core/store.mjs"
    },
    {
     "file": "native-life/index.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v05/select.mjs"
+    "spec": "./memory/core/select.mjs"
    },
    {
     "file": "native-life/index.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v06/store.mjs"
+    "spec": "./memory/lifecycle/store.mjs"
    },
    {
     "file": "native-life/index.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v06/lifecycle.mjs"
-   },
-   {
-    "file": "native-life/index.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./memory-v08/auto-recall.mjs"
-   },
-   {
-    "file": "native-life/index.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./tools-v06/index.mjs"
+    "spec": "./runtime-tools/index.mjs"
    },
    {
     "file": "native-life/index.ts",
@@ -1213,22 +1086,28 @@
     "spec": "./capabilities/bookmarks/index.mjs"
    },
    {
+    "file": "native-life/life-routes.ts",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./memory/core/select.mjs"
+   },
+   {
     "file": "native-life/life.js",
     "resolved": false,
     "kind": "unresolved-relative",
-    "spec": "./home-v10/home.js"
+    "spec": "./home/home.js"
    },
    {
     "file": "native-life/move-native-v10.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./move-v10/trial-gate.mjs"
+    "spec": "./move/trial-gate.mjs"
    },
    {
     "file": "native-life/move-native-v10.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./move-v10/ledger.mjs"
+    "spec": "./move/ledger.mjs"
    },
    {
     "file": "native-life/native-v07.ts",
@@ -1246,37 +1125,61 @@
     "file": "native-life/native-v07.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./services-v07/task-exchange.mjs"
+    "spec": "./planner/scheduler.mjs"
    },
    {
     "file": "native-life/native-v07.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./services-v07/runner-http.mjs"
-   },
-   {
-    "file": "native-life/native-v07.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./planner-v07/scheduler.mjs"
-   },
-   {
-    "file": "native-life/native-v07.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./planner-v07/index.mjs"
+    "spec": "./planner/index.mjs"
    },
    {
     "file": "native-life/novel-native-v08.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./services-v08/novel-protocol.mjs"
+    "spec": "./services/novel/novel-protocol.mjs"
    },
    {
     "file": "native-life/novel-native-v08.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./services-v08/novel-library.mjs"
+    "spec": "./services/novel/novel-library.mjs"
+   },
+   {
+    "file": "native-life/private-api.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./migration/workspace-notes.mjs"
+   },
+   {
+    "file": "native-life/private-context.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./continuity/turn-scope.mjs"
+   },
+   {
+    "file": "native-life/private-context.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./memory/cloud.mjs"
+   },
+   {
+    "file": "native-life/private-context.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./memory/auto-recall.mjs"
+   },
+   {
+    "file": "native-life/private-context.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./migration/recall.mjs"
+   },
+   {
+    "file": "native-life/private-context.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./migration/workspace-notes.mjs"
    },
    {
     "file": "native-life/private-native.ts",
@@ -1289,12 +1192,6 @@
     "resolved": false,
     "kind": "unresolved-static",
     "spec": "./continuity/settings.mjs"
-   },
-   {
-    "file": "native-life/private-native.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./continuity/turn-scope.mjs"
    },
    {
     "file": "native-life/private-native.ts",
@@ -1318,24 +1215,6 @@
     "file": "native-life/private-native.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v08/auto-recall.mjs"
-   },
-   {
-    "file": "native-life/private-native.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./migration/recall.mjs"
-   },
-   {
-    "file": "native-life/private-native.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
-    "spec": "./migration/workspace-notes.mjs"
-   },
-   {
-    "file": "native-life/private-native.ts",
-    "resolved": false,
-    "kind": "unresolved-static",
     "spec": "./migration/whalelife-import.mjs"
    },
    {
@@ -1345,13 +1224,25 @@
     "spec": "./migration/format.mjs"
    },
    {
-    "file": "native-life/qq-native.ts",
+    "file": "native-life/private-tools.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./memory/cloud.mjs"
+   },
+   {
+    "file": "native-life/private-tools.mjs",
     "resolved": false,
     "kind": "unresolved-static",
     "spec": "./migration/recall.mjs"
    },
    {
-    "file": "native-life/qq-native.ts",
+    "file": "native-life/private-tools.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./migration/workspace-notes.mjs"
+   },
+   {
+    "file": "native-life/qq-api.mjs",
     "resolved": false,
     "kind": "unresolved-static",
     "spec": "./continuity/settings.mjs"
@@ -1363,40 +1254,52 @@
     "spec": "./continuity/dialogue-model.mjs"
    },
    {
-    "file": "native-life/registry-v10.ts",
+    "file": "native-life/qq-turn.mjs",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./registry-v10/store.mjs"
+    "spec": "./migration/recall.mjs"
+   },
+   {
+    "file": "native-life/qq-turn.mjs",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./continuity/dialogue-model.mjs"
    },
    {
     "file": "native-life/registry-v10.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./registry-v10/sdk.mjs"
+    "spec": "./registry/store.mjs"
    },
    {
     "file": "native-life/registry-v10.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./registry-v10/package.mjs"
+    "spec": "./registry/sdk.mjs"
+   },
+   {
+    "file": "native-life/registry-v10.ts",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./registry/package.mjs"
    },
    {
     "file": "native-life/semantic-native-v07.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v07/providers.mjs"
+    "spec": "./memory/hybrid/providers.mjs"
    },
    {
     "file": "native-life/semantic-native-v07.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v07/index.mjs"
+    "spec": "./memory/hybrid/index.mjs"
    },
    {
     "file": "native-life/semantic-native-v07.ts",
     "resolved": false,
     "kind": "unresolved-static",
-    "spec": "./memory-v07/hybrid.mjs"
+    "spec": "./memory/hybrid/hybrid.mjs"
    },
    {
     "file": "native-life/starmap-native.ts",
@@ -1417,16 +1320,16 @@
     "spec": "./continuity/settings.mjs"
    },
    {
+    "file": "native-life/thought-native.ts",
+    "resolved": false,
+    "kind": "unresolved-static",
+    "spec": "./migration/workspace-notes.mjs"
+   },
+   {
     "file": "native-runtime/qx-prompts.mjs",
     "resolved": false,
     "kind": "non-literal",
     "expression": "pathToFileURL(join(root,'core',file+'.ts')).href"
-   },
-   {
-    "file": "native-runtime/qx-shell-console.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "/plugins/qx-life/wallpaper-ui.js"
    },
    {
     "file": "native-runtime/start.mjs",
@@ -1473,14 +1376,104 @@
    {
     "file": "plugin-deploy.test.mjs",
     "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(join(old,'native-runtime','plugin-deploy.mjs')).href"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
     "kind": "package-or-absolute",
     "spec": "node:child_process"
    },
    {
-    "file": "plugin-deploy.test.mjs",
+    "file": "services/novel/novel-art.test.mjs",
     "resolved": false,
-    "kind": "non-literal",
-    "expression": "pathToFileURL(join(old,'native-runtime','plugin-deploy.mjs')).href"
+    "kind": "package-or-absolute",
+    "spec": "node:url"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:fs"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:child_process"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:url"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:fs"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:child_process"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:url"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:child_process"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:fs/promises"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:child_process"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:fs/promises"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:path"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:fs"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:child_process"
+   },
+   {
+    "file": "services/novel/novel-art.test.mjs",
+    "resolved": false,
+    "kind": "package-or-absolute",
+    "spec": "node:url"
    },
    {
     "file": "services/verify-dsh-agent.mjs",
@@ -1501,106 +1494,22 @@
     "expression": "packageRoot?pathToFileURL(join(packageRoot,\"index.mjs\")).href:\"./dsh-adapter/index.mjs\""
    },
    {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:child_process"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:url"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:fs"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:child_process"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:url"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:fs"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:child_process"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:url"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:child_process"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:fs/promises"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:child_process"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:fs/promises"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:path"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:fs"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:child_process"
-   },
-   {
-    "file": "services-v08/novel-art.test.mjs",
-    "resolved": false,
-    "kind": "package-or-absolute",
-    "spec": "node:url"
-   },
-   {
     "file": "tests/private-ui-host.mjs",
     "resolved": false,
     "kind": "non-literal",
     "expression": "pathToFileURL(join(temp,'plugins','qx-life','private-native.ts'))"
+   },
+   {
+    "file": "tools/context-audit/context-audit.test.mjs",
+    "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(join(root,\"native-runtime\",\"request-audit.mjs\")).href"
+   },
+   {
+    "file": "tools/context-audit/context-audit.test.mjs",
+    "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(join(root,\"move\",\"reference.mjs\")).href"
    },
    {
     "file": "verify-v10/registry-browser-fixture.mjs",
@@ -1613,6 +1522,12 @@
     "resolved": false,
     "kind": "non-literal",
     "expression": "pathToFileURL(join(upstream,'core',file)).href"
+   },
+   {
+    "file": "verify-v10/test-native-private.mjs",
+    "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(join(project,'native-runtime','host-release.mjs')).href"
    },
    {
     "file": "verify-v11/native-frames.mjs",
@@ -1661,6 +1576,12 @@
     "resolved": false,
     "kind": "package-or-absolute",
     "spec": "node:fs/promises"
+   },
+   {
+    "file": "verify-v13/context-edge.mjs",
+    "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(join(upstream,'core','memory-engine.ts')).href"
    },
    {
     "file": "verify-v13/dsh-oem-progress-agent.mjs",
@@ -1739,6 +1660,12 @@
     "resolved": false,
     "kind": "non-literal",
     "expression": "pathToFileURL(join(upstream,'core',name+'.ts')).href"
+   },
+   {
+    "file": "verify-v13/persona-autonomy.test.mjs",
+    "resolved": false,
+    "kind": "non-literal",
+    "expression": "pathToFileURL(join(hostDir,'plugins','qx-life','private-native.ts')).href"
    },
    {
     "file": "verify-v13/portrait-edge.mjs",
@@ -1869,18 +1796,6 @@
     "expression": "pathToFileURL(join(hostRoot, 'core', 'tools.ts')).href"
    },
    {
-    "file": "context-audit-v10/context-audit.test.mjs",
-    "spec": null,
-    "nonLiteral": true,
-    "expression": "pathToFileURL(join(root,\"native-runtime\",\"request-audit.mjs\")).href"
-   },
-   {
-    "file": "context-audit-v10/context-audit.test.mjs",
-    "spec": null,
-    "nonLiteral": true,
-    "expression": "pathToFileURL(join(root,\"move-v10\",\"reference.mjs\")).href"
-   },
-   {
     "file": "continuity/cache-probe.mjs",
     "spec": null,
     "nonLiteral": true,
@@ -1971,7 +1886,7 @@
     "expression": null
    },
    {
-    "file": "home-v10/home.test.mjs",
+    "file": "home/home.test.mjs",
     "spec": "node:sqlite",
     "nonLiteral": false,
     "expression": null
@@ -1986,7 +1901,7 @@
     "file": "installer/restore-reviewed-notes.mjs",
     "spec": null,
     "nonLiteral": true,
-    "expression": "pathToFileURL(join(oldProject,'memory-v05','store.mjs'))"
+    "expression": "pathToFileURL(storePath)"
    },
    {
     "file": "life/private-cycle.test.mjs",
@@ -2031,28 +1946,28 @@
     "expression": "pathToFileURL(join(host,'plugins','qx-life','native-v07.ts'))"
    },
    {
+    "file": "memory/auto-recall.test.mjs",
+    "spec": null,
+    "nonLiteral": true,
+    "expression": "pathToFileURL(file).href"
+   },
+   {
     "file": "memory/cloud.test.mjs",
     "spec": "../migration/index.mjs",
     "nonLiteral": false,
     "expression": null
    },
    {
-    "file": "memory-v05/memory.test.mjs",
+    "file": "memory/core/memory.test.mjs",
     "spec": null,
     "nonLiteral": true,
     "expression": "pathToFileURL(join(process.env.WHALELIFE_ROOT,\"core/session-context-provider.ts\"))"
    },
    {
-    "file": "memory-v05/memory.test.mjs",
+    "file": "memory/core/memory.test.mjs",
     "spec": null,
     "nonLiteral": true,
     "expression": "pathToFileURL(join(process.env.WHALELIFE_ROOT,\"core/memory-engine.ts\"))"
-   },
-   {
-    "file": "memory-v08/auto-recall.test.mjs",
-    "spec": null,
-    "nonLiteral": true,
-    "expression": "pathToFileURL(file).href"
    },
    {
     "file": "migration/whalelife-import.test.mjs",
@@ -2077,127 +1992,143 @@
     "spec": "node:url",
     "nonLiteral": false,
     "expression": null
+   },
+   {
+    "file": "native-life/life.js",
+    "spec": "./home/home.js",
+    "nonLiteral": false,
+    "expression": null
+   },
+   {
+    "file": "native-runtime/qx-prompts.mjs",
+    "spec": null,
+    "nonLiteral": true,
+    "expression": "pathToFileURL(join(root,'core',file+'.ts')).href"
    }
   ]
  },
  "unreferencedExports": {
-  "heuristicCount": 38,
+  "heuristicCount": 39,
   "samples": [
-   {
-    "file": "assets/asset-format.mjs",
-    "name": "validateMedia"
-   },
    {
     "file": "assets/wallpaper.mjs",
     "name": "openWallpapers"
    },
    {
-    "file": "continuity/arbiter.mjs",
-    "name": "stateOf"
+    "file": "continuity/handoff-host.mjs",
+    "name": "legacyShortEvidence"
    },
    {
-    "file": "continuity/handoff.mjs",
-    "name": "unrealized"
-   },
-   {
-    "file": "continuity/semantic-memory.mjs",
-    "name": "meaningSchema"
-   },
-   {
-    "file": "language-v08/audit.mjs",
-    "name": "fixtureModel"
-   },
-   {
-    "file": "memory-v05/select.mjs",
-    "name": "providerLimits"
-   },
-   {
-    "file": "memory-v07/index.mjs",
+    "file": "memory/hybrid/index.mjs",
     "name": "REVISION"
-   },
-   {
-    "file": "migration/recall.mjs",
-    "name": "claimSubjects"
-   },
-   {
-    "file": "migration/recall.mjs",
-    "name": "claimWorlds"
-   },
-   {
-    "file": "migration/recall.mjs",
-    "name": "topicalTerms"
    },
    {
     "file": "migration-v07/dry-run.mjs",
     "name": "runCli"
    },
    {
-    "file": "move-v10/format.mjs",
-    "name": "maxRecords"
+    "file": "native-life/migration/legacy-qq-import.mjs",
+    "name": "zstdFrameEnd"
+   },
+   {
+    "file": "native-life/migration/legacy-qq-import.mjs",
+    "name": "listSessionFiles"
+   },
+   {
+    "file": "native-life/migration/legacy-qq-import.mjs",
+    "name": "analyzeSession"
+   },
+   {
+    "file": "native-life/migration/legacy-qq-import.mjs",
+    "name": "scanAll"
+   },
+   {
+    "file": "native-life/portrait-ui.js",
+    "name": "mountNativePortrait"
+   },
+   {
+    "file": "native-life/qq-settings.mjs",
+    "name": "settingsInput"
+   },
+   {
+    "file": "native-life/wallpaper-ui.js",
+    "name": "mountWallpaperConsole"
    },
    {
     "file": "native-runtime/qx-chat-documents.mjs",
     "name": "chatDocumentEvidence"
    },
    {
+    "file": "native-runtime/qx-chat-documents.mjs",
+    "name": "isChatDocumentSession"
+   },
+   {
+    "file": "native-runtime/qx-prompts.mjs",
+    "name": "compilePrompt"
+   },
+   {
     "file": "policy.mjs",
     "name": "id"
    },
    {
-    "file": "registry-v10/sdk.mjs",
+    "file": "registry/sdk.mjs",
     "name": "id"
    },
    {
-    "file": "room-v07/src/upstream/kit.js",
+    "file": "room/src/upstream/kit.js",
     "name": "COLORS"
    },
    {
-    "file": "room-v07/src/upstream/kit.js",
+    "file": "room/src/upstream/kit.js",
     "name": "createRng"
    },
    {
-    "file": "room-v07/src/upstream/kit.js",
+    "file": "room/src/upstream/kit.js",
     "name": "gSoftBox"
    },
    {
-    "file": "room-v07/src/upstream/kit.js",
+    "file": "room/src/upstream/kit.js",
     "name": "gLathe"
    },
    {
-    "file": "room-v07/src/upstream/kit.js",
+    "file": "room/src/upstream/kit.js",
     "name": "gSlab"
    },
    {
-    "file": "room-v07/src/upstream/kit.js",
+    "file": "room/src/upstream/kit.js",
     "name": "gRing"
    },
    {
-    "file": "room-v07/src/upstream/land.js",
+    "file": "room/src/upstream/land.js",
     "name": "SKY_LAYER"
    },
    {
-    "file": "room-v07/src/upstream/places.js",
+    "file": "room/src/upstream/places.js",
     "name": "STOPS"
    },
    {
-    "file": "room-v07/src/upstream/room.js",
+    "file": "room/src/upstream/room.js",
     "name": "FOOTPRINT"
    },
    {
-    "file": "room-v07/src/upstream/room.js",
+    "file": "room/src/upstream/room.js",
     "name": "HER_PLAN"
    },
    {
-    "file": "room-v07/src/upstream/room.js",
+    "file": "room/src/upstream/room.js",
     "name": "ANCHORS"
    },
    {
-    "file": "room-v07/src/upstream/world.js",
+    "file": "room/src/upstream/world.js",
     "name": "HOUSE"
    },
    {
-    "file": "room-v07/src/upstream/world.js",
+    "file": "room/src/upstream/world.js",
     "name": "applyChanges"
+   },
+   {
+    "file": "tools/language-audit/audit.mjs",
+    "name": "fixtureModel"
    },
    {
     "file": "verify-v11/plan.mjs",
@@ -2243,176 +2174,176 @@
   "samples": [
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "attribute float pid;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "uniform sampler2D tColor, tSurface, tDepth;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "uniform vec2 texel;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "uniform vec3 ink;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "uniform float near, far, fogNear, fogFar, edgeAbs, edgeRel;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "uniform bool ortho;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "varying vec2 vUv;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "float distanceAt(vec2 at) {"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "float d = texture2D(tDepth, at).r;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "return ortho ? near + d * (far - near) : near * far / (far - d * (far - near));"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "void main() {"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "vec4 here = texture2D(tSurface, vUv);"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "float z = distanceAt(vUv), edge = 0.0, seam = 0.0;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "for (int i = 0; i < 4; i++) {"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "vec2 at = vUv + texel * (i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0))"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "vec4 there = texture2D(tSurface, at);"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "edge = max(edge, step(edgeAbs + edgeRel * z, abs(distanceAt(at) - z)));"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/stage.js"
+     "room/room.bundle.js",
+     "room/src/upstream/stage.js"
     ],
     "sample": "edge = max(edge, step(0.55, distance(there.rgb, here.rgb)));"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "uniform vec3 zenith, horizon, cloud;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "uniform float stars, cover;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "varying vec3 vDir;"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "float noise(vec2 p) {"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);"
    },
    {
     "files": [
-     "room-v07/room.bundle.js",
-     "room-v07/src/upstream/land.js"
+     "room/room.bundle.js",
+     "room/src/upstream/land.js"
     ],
     "sample": "return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);"
    }
@@ -2420,8 +2351,8 @@
  },
  "filesLargest": [
   {
-   "file": "room-v07/room.bundle.js",
-   "cat": "production",
+   "file": "room/room.bundle.js",
+   "cat": "frontend",
    "total": 4294,
    "code": 4143,
    "comment": 22,
@@ -2431,11 +2362,11 @@
   {
    "file": "verify-v10/test-native-private.mjs",
    "cat": "acceptance",
-   "total": 2100,
-   "code": 2096,
+   "total": 2119,
+   "code": 2115,
    "comment": 2,
    "blank": 2,
-   "functions": 282
+   "functions": 287
   },
   {
    "file": "starmap/starmap.js",
@@ -2449,20 +2380,11 @@
   {
    "file": "native-runtime.test.mjs",
    "cat": "test",
-   "total": 1260,
-   "code": 1255,
+   "total": 1276,
+   "code": 1271,
    "comment": 0,
    "blank": 5,
-   "functions": 265
-  },
-  {
-   "file": "continuity/arbiter.mjs",
-   "cat": "production",
-   "total": 922,
-   "code": 895,
-   "comment": 20,
-   "blank": 7,
-   "functions": 176
+   "functions": 269
   },
   {
    "file": "native-life/life.js",
@@ -2476,11 +2398,11 @@
   {
    "file": "verify-v11/test-native-continuity.mjs",
    "cat": "acceptance",
-   "total": 869,
-   "code": 866,
+   "total": 902,
+   "code": 899,
    "comment": 1,
    "blank": 2,
-   "functions": 161
+   "functions": 166
   },
   {
    "file": "assets/tests/vault.test.mjs",
@@ -2492,10 +2414,10 @@
    "functions": 132
   },
   {
-   "file": "services-v08/novel-art.test.mjs",
+   "file": "services/novel/novel-art.test.mjs",
    "cat": "test",
-   "total": 692,
-   "code": 679,
+   "total": 691,
+   "code": 678,
    "comment": 4,
    "blank": 9,
    "functions": 117
@@ -2510,31 +2432,22 @@
    "functions": 155
   },
   {
-   "file": "native-life/private-native.ts",
-   "cat": "production-host",
-   "total": 661,
-   "code": 636,
-   "comment": 21,
-   "blank": 4,
-   "functions": 85
+   "file": "verify-v13/qq-semantic-wire.mjs",
+   "cat": "acceptance",
+   "total": 666,
+   "code": 663,
+   "comment": 1,
+   "blank": 2,
+   "functions": 113
   },
   {
-   "file": "native-runtime/qx-memory-authority.mjs",
-   "cat": "production-host",
-   "total": 661,
-   "code": 648,
-   "comment": 9,
-   "blank": 4,
-   "functions": 8
-  },
-  {
-   "file": "continuity/hippocampus.mjs",
-   "cat": "production",
-   "total": 655,
-   "code": 620,
-   "comment": 22,
-   "blank": 13,
-   "functions": 143
+   "file": "continuity/tests/arbiter.test.mjs",
+   "cat": "test",
+   "total": 654,
+   "code": 634,
+   "comment": 2,
+   "blank": 18,
+   "functions": 99
   },
   {
    "file": "verify-v13/channel-ui-edge.mjs",
@@ -2546,24 +2459,6 @@
    "functions": 58
   },
   {
-   "file": "continuity/extract.mjs",
-   "cat": "production",
-   "total": 614,
-   "code": 558,
-   "comment": 47,
-   "blank": 9,
-   "functions": 65
-  },
-  {
-   "file": "memory/cloud.mjs",
-   "cat": "production",
-   "total": 607,
-   "code": 598,
-   "comment": 4,
-   "blank": 5,
-   "functions": 72
-  },
-  {
    "file": "verify-v13/dsh-oem-write-edge.mjs",
    "cat": "acceptance",
    "total": 591,
@@ -2573,22 +2468,40 @@
    "functions": 64
   },
   {
-   "file": "continuity/native-bridge.mjs",
-   "cat": "production",
-   "total": 583,
-   "code": 555,
-   "comment": 24,
-   "blank": 4,
-   "functions": 95
+   "file": "verify-v13/e2e-continuity-smoke.test.mjs",
+   "cat": "test",
+   "total": 589,
+   "code": 495,
+   "comment": 41,
+   "blank": 53,
+   "functions": 91
   },
   {
-   "file": "room-v07/src/upstream/room.js",
-   "cat": "production",
+   "file": "native-life/private-ui.js",
+   "cat": "frontend",
+   "total": 587,
+   "code": 582,
+   "comment": 1,
+   "blank": 4,
+   "functions": 113
+  },
+  {
+   "file": "room/src/upstream/room.js",
+   "cat": "frontend",
    "total": 582,
    "code": 492,
    "comment": 30,
    "blank": 60,
    "functions": 31
+  },
+  {
+   "file": "verify-v13/chat-trial-edge.mjs",
+   "cat": "acceptance",
+   "total": 580,
+   "code": 570,
+   "comment": 7,
+   "blank": 3,
+   "functions": 87
   },
   {
    "file": "verify-v13/profile-backup-windows.mjs",
@@ -2600,33 +2513,6 @@
    "functions": 66
   },
   {
-   "file": "native-life/private-ui.js",
-   "cat": "frontend",
-   "total": 570,
-   "code": 565,
-   "comment": 1,
-   "blank": 4,
-   "functions": 110
-  },
-  {
-   "file": "verify-v13/qq-semantic-wire.mjs",
-   "cat": "acceptance",
-   "total": 563,
-   "code": 560,
-   "comment": 1,
-   "blank": 2,
-   "functions": 107
-  },
-  {
-   "file": "verify-v13/chat-trial-edge.mjs",
-   "cat": "acceptance",
-   "total": 549,
-   "code": 539,
-   "comment": 7,
-   "blank": 3,
-   "functions": 81
-  },
-  {
    "file": "assets/tests/world-import.test.mjs",
    "cat": "test",
    "total": 531,
@@ -2636,13 +2522,58 @@
    "functions": 89
   },
   {
-   "file": "continuity/tests/arbiter.test.mjs",
+   "file": "continuity/tests/hippocampus.test.mjs",
    "cat": "test",
-   "total": 529,
+   "total": 524,
    "code": 511,
+   "comment": 0,
+   "blank": 13,
+   "functions": 90
+  },
+  {
+   "file": "native-life/gallery-ui.js",
+   "cat": "frontend",
+   "total": 506,
+   "code": 493,
+   "comment": 5,
+   "blank": 8,
+   "functions": 122
+  },
+  {
+   "file": "verify-v13/chat-trial-real-day.mjs",
+   "cat": "acceptance",
+   "total": 500,
+   "code": 476,
+   "comment": 15,
+   "blank": 9,
+   "functions": 100
+  },
+  {
+   "file": "native-life/qq.js",
+   "cat": "frontend",
+   "total": 474,
+   "code": 470,
    "comment": 1,
+   "blank": 3,
+   "functions": 81
+  },
+  {
+   "file": "continuity/handoff.mjs",
+   "cat": "production",
+   "total": 472,
+   "code": 411,
+   "comment": 44,
    "blank": 17,
-   "functions": 93
+   "functions": 85
+  },
+  {
+   "file": "verify-v13/semantic-matrix.mjs",
+   "cat": "acceptance",
+   "total": 454,
+   "code": 444,
+   "comment": 3,
+   "blank": 7,
+   "functions": 96
   }
  ]
 }

@@ -1,9 +1,9 @@
 // Shared operator CLI + DSH human command transport. There is no executor,
 // automatic polling, generic URL parameter or external sender in this module.
+import {TASK_SENSITIVE_RE as sensitive} from '../tasks/task-exchange.mjs';
 const fields=new Map([["receive",["worker","claimId","directory","preset","sandbox","approval"]],["claim",["worker","claimId"]],["complete",["id","worker","claimId","status","summary","archiveRef"]],
   ["watch",["worker","claimId","directory","preset","sandbox","approval","source","label"]],["progress",["worker","grant","sequence","status"]],["decision",["worker","grant"]],["experiences",["worker","grant"]]]);
 const validId=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,128}$/u.test(value);
-const sensitive=/(?:\b(?:sessdata|bili[_-]?jct|skey|api[_ -]?(?:key|token)(?:[_-]?raw)?|cookie|authorization|password|secret|access[_-]?token|refresh[_-]?token)["']?\s*[:=]|\bbearer\s+|\bsk-[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/iu;
 const fail=(code,status)=>({ok:false,code,...(status?{status}:{})});
 export function validRunner(endpoint,token){
   const port=typeof endpoint==="string"&&/^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/u.exec(endpoint);

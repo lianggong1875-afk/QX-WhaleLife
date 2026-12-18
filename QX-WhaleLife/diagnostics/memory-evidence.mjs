@@ -54,7 +54,8 @@ export function buildMemoryEvidence(raw = {}) {
     archive: {rawExists: flag(recall.rawArchiveExists)},
     recall: {
       executed: flag(recall.executed),
-      hits: count(recall.hits), filtered: count(recall.filtered), injected: count(recall.injected),
+      hits: count(recall.hits), filtered: count(recall.filtered),
+      budgetTrimmed: count(recall.budgetTrimmed), injected: count(recall.injected),
       sources: recallSources(recall.sources),
       semantic: ['disabled', 'attempted', 'used', 'failed', 'timeout', 'skipped'].includes(recall.semanticStatus)
         ? recall.semanticStatus : null,

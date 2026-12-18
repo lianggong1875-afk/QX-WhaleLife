@@ -5,7 +5,8 @@
   "type":"module",
   "engines":{"node":">=24"},
   "scripts":{
-    "test":"node --test --test-concurrency=1 *.test.mjs capabilities/*.test.mjs capabilities/bookmarks/*.test.mjs diagnostics/*.test.mjs memory/*.test.mjs migration/*.test.mjs life/*.test.mjs memory-v05/*.test.mjs memory-v06/*.test.mjs memory-v07/*.test.mjs memory-v08/*.test.mjs tools-v06/*.test.mjs services-v07/*.test.mjs services-v08/*.test.mjs language-v08/*.test.mjs planner-v07/*.test.mjs room-v07/*.test.mjs migration-v07/*.test.mjs move-v10/*.test.mjs migration-v10/windows/*.test.mjs registry-v10/*.test.mjs home-v10/*.test.mjs context-audit-v10/*.test.mjs memory-bench-v10/*.test.mjs continuity/tests/*.test.mjs verify-v11/*.test.mjs verify-v12/*.test.mjs assets/tests/*.test.mjs verify-v13/*.test.mjs",
+    "test":"node --test --test-concurrency=1 *.test.mjs capabilities/*.test.mjs capabilities/bookmarks/*.test.mjs diagnostics/*.test.mjs memory/*.test.mjs migration/*.test.mjs life/*.test.mjs memory/core/*.test.mjs memory/lifecycle/*.test.mjs memory/hybrid/*.test.mjs runtime-tools/*.test.mjs services/tasks/*.test.mjs services/novel/*.test.mjs tools/language-audit/*.test.mjs planner/*.test.mjs room/*.test.mjs migration-v07/*.test.mjs move/*.test.mjs migration-v10/windows/*.test.mjs registry/*.test.mjs home/*.test.mjs tools/context-audit/*.test.mjs benchmarks/memory/*.test.mjs continuity/tests/*.test.mjs verify-v11/*.test.mjs verify-v12/*.test.mjs assets/tests/*.test.mjs verify-v13/*.test.mjs",
+    "test:host":"node --test --test-concurrency=1 verify-v13/real-host-memory-flow.mjs verify-v13/real-host-letter-flow.mjs verify-v13/real-host-failed-retry.mjs",
     "start":"node native-runtime/start.mjs",
     "diagnostics":"node gateway.mjs",
     "resources":"node verify-v05/resources.mjs",

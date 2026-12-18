@@ -226,6 +226,14 @@ internal sealed class MainWindow : Window
             ShowNotice("尚未确认后台已关闭。请稍后重试退出。");
             timer.Start();
         }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException)
+        {
+            if (closed || canClose) return;
+            exitReason = 0;
+            if (!IsVisible) RestoreView(++visibilityGeneration);
+            ShowNotice("尚未确认后台已关闭。请稍后重试退出。");
+            timer.Start();
+        }
         finally { if (!canClose) closing = false; }
     }
 
@@ -235,7 +243,9 @@ internal sealed class MainWindow : Window
         smokeExiting = true;
         smokeTimeout.Stop();
         lifetime.Cancel();
-        var stopped = host is null || await host.StopAsync();
+        var stopped = false;
+        try { stopped = host is null || await host.StopAsync(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException) { }
         if (closed || canClose) return;
         canClose = true;
         _ = Dispatcher.BeginInvoke(() => Application.Current.Shutdown(stopped ? code : 9));

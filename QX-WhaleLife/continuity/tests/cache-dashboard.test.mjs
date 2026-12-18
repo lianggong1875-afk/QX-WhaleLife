@@ -272,6 +272,9 @@ test('actual wrapped POST shape: per-message change, plugin/definition drift, mo
   const next=dash.view().rows[0];
   assert.equal(next.first_changed_message,3);assert.equal(next.change_kind,'append');assert.equal(next.ratio_drop,true);
   assert.ok(next.common_prefix_bytes>256);assert.ok(next.local_token_estimate>0);
+  const sent=dash.contextView(sid).turns[0].requests[0];
+  assert.equal(sent.wireInputEstimate,next.local_token_estimate);
+  assert.equal(sent.usage.prompt_tokens,100);
   assert.equal(next.reasoning_tokens,2);
   assert.ok(next.diagnoses.some(x=>x.includes('无法证实')));
   change=true;names=['HIDDEN_extra'];req.tools[0].function.name='HIDDEN_other';req.messages[1].content='HIDDEN_D';
@@ -320,7 +323,7 @@ test('context inspection projects only safe counts, and observes rather than inv
   assert.equal(dash.record(desktop(1,{round:1,prompt:90,hit:40,cost:{cost:0,cost_currency:'CNY'}}),
     {...meta,context,wire:{attempts:1}}),true);
   assert.equal(dash.record(desktop(1,{round:2,prompt:110,hit:80}),
-    {...meta,context:{...context,messageCount:-1},wire:{attempts:2}}),true);
+    {...meta,context:{...context,messageCount:-1},wire:{attempts:2,images:0,local_token_estimate:400}}),true);
   assert.equal(dash.finish({...done(1),rounds:3}),true);
   const snapshot=dash.contextView(sid), [turn]=snapshot.turns;
   assert.equal(turn.knownComplete,false);
@@ -331,6 +334,8 @@ test('context inspection projects only safe counts, and observes rather than inv
   assert.equal(turn.requests[0].reportedCost.total,0);
   assert.equal(turn.requests[0].responseModel,null);
   assert.equal(turn.requests[1].context,null);
+  assert.equal(turn.requests[1].wireInputEstimate,null, 'multiple POSTs cannot be paired with one receipt');
+  assert.equal(turn.requests[0].wireInputEstimate,null, 'no recorded wire estimate is not zero');
   assert.equal(turn.requests[1].reportedCost,null);
   assert.deepEqual(dash.contextView(other),{turns:[],partial:false});
   assert.doesNotMatch(JSON.stringify(snapshot),hidden);

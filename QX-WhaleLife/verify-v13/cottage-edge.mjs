@@ -139,6 +139,7 @@ export async function verifyCottageInteraction({cdp,evaluate,expect,url}){
   assert.equal(await read("$('room-spot').textContent"),'位置：书桌');
   const room="q('#asset-room-frame iframe')?.contentDocument?.getElementById('room')";
   await see(room+"?.dataset.drawn==='true' && "+room+"?.dataset.place==='desk' && "+room+"?.dataset.plant==='ripe'");
+  assert.equal(await read("q('#asset-room-frame iframe').contentDocument.location.pathname"),'/plugins/qx-life/room/room.html');
   assert.ok(await read(room+".getContext('webgl2')!==null"));
   await see(room+"?.dataset.portrait==='visible'");
   const scene="q('#asset-room-frame iframe').contentDocument";
@@ -304,7 +305,7 @@ export async function verifyCottageInteraction({cdp,evaluate,expect,url}){
   await expect("document.querySelector('nav [data-tab=room]')?.getAttribute('aria-current')==='page' && document.querySelector('#world-select').options.length>=3");
   async function showCanvas(worldId,destination,blank){
     await cdp('Network.setBlockedURLs',{urls:blank?[url+'/plugins/qx-life/cottage-persona.png']:[]});
-    await cdp('Page.navigate',{url:url+'/plugins/qx-life/room-v07/room.html?world='+worldId+'&withoutArt='+blank});
+    await cdp('Page.navigate',{url:url+'/plugins/qx-life/room/room.html?world='+worldId+'&withoutArt='+blank});
     await expect("document.querySelector('#room')?.dataset.drawn==='true' && document.querySelector('#room')?.dataset.place==="
       +JSON.stringify(destination)+(blank?" && document.querySelector('#portrait-error')?.textContent.includes('形象')":" && document.querySelector('#room')?.dataset.portrait==='visible'"));
     await settledFrame();

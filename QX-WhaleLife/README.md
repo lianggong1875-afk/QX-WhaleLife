@@ -1,44 +1,82 @@
 # 千星 × WhaleLife
 
-[五阶段开发目标与验收条件](docs/ROADMAP.md) · [当前状态](STATUS.md) · [模块责任](docs/RESPONSIBILITY-MAP.md)
+[五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-[完整架构与验收契约](ARCHITECTURE-TARGET.md) · [架构缺项与验收项目表](架构缺项与验收项目表.md)。目标和已安装能力分开记录。
+千星是在本机运行的个人桌面助手。聊天、模型设置、人格与会话页面沿用 WhaleLife；千星自己的生活记忆、旧信与资料、日程、作品和 QQ 连接以插件与薄桥接接入。默认只使用本机资料和你明确配置的服务，未开启的付费服务不会被自动调用。
 
-千星是基于 WhaleLife 的个人桌面助手。日常使用保留原生聊天和模型设置；选中千星时，侧栏「记忆管理」直达已确认的记忆、工作区查找与出处，「千星生活」管理约定和日记，「千星·生活资产」继承旧小屋、作品、声音和私人记录。没有开启的付费服务或通道不会自动调用。
+> **当前已是自主宿主零热替换架构（`0` 处源码热替换）。** 宿主维护在配套的 `4256ee76301dc81163970925771d4ece925d2b23`；`native-runtime/start.mjs` 直接启动宿主 `core/index.ts:boot`，不再安装 `registerHooks`、不再于启动时替换宿主源码。`desktop-release.json` 是唯一配对来源。
 
-## 当前范围
+## 当前能力
 
-**0.13.10 整理桌面导航，并修复指定信件的读取与续问。** 对话、生活、记忆和 QQ 在「常用」，服务配置与维护在「设置与管理」。旧话、记忆和信件仍按当前私聊范围读取。维护本项目先读 [长期维护约定](MAINTENANCE.md) 和 [接口地图](INTERFACES.md)。
+- **原生聊天与设置**：WhaleLife 负责模型、密钥、人格与会话落盘。选中千星时，侧栏「记忆管理」进入千星自己的统一事实账本；原生旧会话、原生事实与日记保留原样，不自动混入千星记忆。
+- **记忆与连续**：原始消息、候选、当前事实、旧版本和索引分开；事实经统一仲裁写入并支持纠正、撤回。聊天参考、日记与审核回执区分“已准备”和“已发给模型”。
+- **人格自主权**：在受信的千星桌面私人会话中，默认「完全权限」允许按需查询生活资料并管理自己的念头与计划；可在「千星生活」切回「工作区」范围。明确拒绝、暂停、撤回与会话隔离始终有效，详见 [人格自主权与生活权限](docs/PERSONA-AUTONOMY.md)。
+- **桌面与回复体验**：支持已发消息回退后重发、TXT／Markdown／CSV／JSON 附件、逐轮请求与实报模型查看、会话上下文和后台记录。附件只在发送时随当前消息保存，不转成长期记忆。
+- **生活与资产**：小屋、菜圃、念头、约定、日记、旧信、相册、画作与作息沿用现有本机存储；继承旧世界前先预览并确认，原档不改，撤回和备份保留原规则。
+- **QQ**：使用独立、带令牌的本机 OneBot v11 环回连接，默认只听；主人私聊才可按授权回复，群聊与其他来源默认隔离。正式切换步骤见 [QQ 正式切换与回退](docs/QQ-DEPLOYMENT-SWITCH.md)，该手册是维护窗口步骤，公开快照没有执行真实切换。
+- **Windows 桌面**：`desktop/` 是 WebView2 原生壳，启动独立原生宿主并直接打开 WhaleLife `/#chat`；没有自制聊天页面。构建与发布见 [desktop/README.md](desktop/README.md)。
 
-- 选中千星时，侧栏「记忆管理」打开千星自己的记忆，保存、纠正和撤回只写同一本账。旧 WhaleLife 事实与会话档案原样保留，不自动复制或加入千星记忆；其他人格仍用原生记忆。千星不再调用原生独立事实工具或旧式长期认知整理，原始对话和可选的同会话压缩仍供对话衔接。停用千星生活时不会改用另一套事实库。要从原生旧会话选入记录，可在「千星记忆 → 管理记忆」点「查看本会话旧事实」。预览不保存；确认导入后先列为候选，核对后可启用或直接撤回，原档不动。在此页查找只用本机资料，聊天参考区不代表这些资料已发给模型或被引用。
-- 回看已有聊天与官方日记／摘要：打开「记忆管理 → 会话档案」。这里仅供查看，不是另一套千星记忆。千星记忆的「会话补记」是用于当前会话的补充说明，与原始聊天档案不同。
-- 私聊里点已发消息旁的 ↶，确认后从当前对话和后续上下文回退该条及其后的消息，可编辑原文字重新发送。聊天原件仍在本机归档留存；不会撤销另存的记忆、作品、外发内容和已执行操作。
-- 已配置认证的本机 OneBot 可在「QQ → 连接设置」从发现卡一键只听，不必复制令牌。没有独立令牌时提示设置，不无令牌降级，不改现有 DSH 入口。
-- 千星的人格页可「从相册选择」头像。打开图片后选择「设为千星头像」，调整圆形裁切再保存；对话和人格页共用同一头像。清除头像不改原图，撤回来源后自动恢复默认首字。历史消息只按原有的人格 ID 显示，不凭同名推断。
-- 输入框旁「文件」支持 UTF-8 TXT、Markdown、CSV、JSON，每份不超过 16 KiB，每条最多四份、合计 32 KiB。发送前可以预览和移除；Word、PDF 和压缩包不读取。
-- Windows 的启动、诊断与恢复见 [安装器说明](installer/README.md)。维护菜单 8 备份私人资料，9 验包并恢复到新目录，默认只保留一份最新备份，不覆盖在用档案。密码、模型密钥和外部工作区不打包。评审候选只在独立根运行，不生成快捷方式，不打开日用资料。
-- 继承旧世界前，先选择目录、预览并核对内容，再确认一次。旧计划只供复核。浏览器和 SQLite 一致性快照 CLI 的用法见 [资产库](assets/VAULT.md)；私人记录见[念头、愿望与信匣](assets/NOTEBOOK-RHYTHM.md)。
-- [NovelAI 出图与作品入库](services-v08/NOVELAI.md)：桌面看固定草案，本机逐张确认提交，成功后从原有入口导入作品。
-- [搬家及回退](MOVE-RUNBOOK.md) 与 [0.13.0 验收记录](VALIDATION-0.13.0.md) 保留原版本边界，不替代本分支验收。[插件能力与缺口](assets/plugin-audit.md) 说明哪些只有本机或合成结果。
+## 文档导航
 
-本机千星私聊可以自然讨论成年人的亲密关系、性健康和成人创作。千星区分没查到、没做和服务商明确给出的限制。这只调整普通私人对话的回答方式，不改变服务规则、记忆权限、工具授权或选用的模型；实际对话仍由所选模型生成。
+**最新核心入口**
 
-## 复测
+- [项目地图](docs/PROJECT-MAP.md)：先查目录职责、运行时主链和该改宿主还是 QX。
+- [开发指南](docs/DEVELOPMENT-GUIDE.md) · [构建指南](docs/BUILDING.md)：环境、改动流程、独立验证与常见构建问题。
+- [参与贡献](../CONTRIBUTING.md) · [版本与发布规范](docs/VERSIONING.md) · [变更记录](../CHANGELOG.md)。
+- [自主宿主维护手册](docs/HOST-MAINTENANCE.md)：怎样修改配对宿主、验证启动链、判断回归与回退。
+- [开发原则](docs/DEVELOPMENT-PRINCIPLES.md)：自主宿主的边界、每批改动节奏、质量红线与验收范围。
+- [人格自主权与生活权限](docs/PERSONA-AUTONOMY.md)：两种生活权限、按需工具、拒绝／暂停边界和继承预检。
+- [QQ 正式切换与回退](docs/QQ-DEPLOYMENT-SWITCH.md)：冻结旧回复者、最后一次增量同步、启用新家和回退步骤。
+- [历史文档归档索引](docs/archive/README.md)：按架构演进、验收记录、历史交接、专项评审分类；归档不是现状。
+- [模块生命周期](docs/MODULE-LIFECYCLE.md) · [版本目录迁移计划](docs/VERSION-DIRECTORY-MIGRATION.md)：区分现役、历史兼容与待退休，规划消除 `memory-v05` 等旧命名。
 
-使用 Node ≥24 和固定 WhaleLife 宿主。普通模块回归用 `npm test`；完整的旧版夹具、Chromium 用户路径和生活模拟通过 `bash verify-v13/accept-cloud.sh`。该脚本要求提供固定宿主、浏览器和旧版程序源码，所有资料都应是合成的。
+**架构与接入**
 
-Windows 用 PowerShell ≥7.4。在候选源码的项目目录运行，`-Out` 指向尚不存在的独立目录，这些基线为原字节的只读源码，不是日用数据目录：
+- [当前架构](ARCHITECTURE.md)：一轮私聊的实际调用路径、责任分区和后台核对方式。
+- [宿主机接入现状](docs/HOST-INTEGRATION.md)：宿主 pin、零热替换边界、桥接与受管插件部署。
+- [接口与数据归属](docs/DATA-OWNERSHIP.md)：每类数据的物理归属、写入方、读取与撤回规则。
+- [扩展指南](docs/EXTENSION-GUIDE.md)：新增能力的挂载点、临时工具契约与受管文件清单。
+- [诊断说明](docs/DIAGNOSTICS.md)：请求、回合、召回与后台回执的口径和局限。
+- [目标架构与验收契约](ARCHITECTURE-TARGET.md)：长期目标，不是当前实现清单。
+- [接口清单](INTERFACES.md)：以 0.13.1 为起点的接口与数据归属索引；其中行号和旧测量是历史基线，当前以源码与本页入口为准。
+
+**维护与排障**
+
+- [长期维护约定](MAINTENANCE.md)：日常取舍、减少重复规则与判断修好的标准。
+- [从一条回复开始排查](TROUBLESHOOTING.md)：按现象定位本轮详情、记忆、模型与后台记录。
+- [安装器说明](installer/README.md)、[Windows 桌面](desktop/README.md)、[原生运行时](native-runtime/README.md)。
+- [QQ 验收记录](QQ-TRIAL.md)：独立 OneBot 适配的用户路径、潮汐与合成验收方法。
+
+## 独立构建与验证
+
+公开仓提供 `QX-WhaleLife/` 和宿主源码补丁。独立构建只依赖公开上游，不需要私仓或安装目录。在仓库根目录用 PowerShell：
 
 ```powershell
-pwsh -NoProfile -File verify-v13/Test-QX-LifeAssets.ps1 `
-  -Baseline012 'D:\qx-test\012\QX-WhaleLife' `
-  -Baseline013 'D:\qx-test\013\QX-WhaleLife' `
-  -Baseline0131 'D:\qx-test\0131\QX-WhaleLife' `
-  -Baseline0133 'D:\qx-test\0133\QX-WhaleLife' `
-  -Baseline0134 'D:\qx-test\0134\QX-WhaleLife' `
-  -Baseline0135 'D:\qx-test\0135\QX-WhaleLife' `
-  -Upstream 'D:\qx-test\whalelife-pinned' `
-  -Out 'D:\qx-test\stability-evidence' -Runs 3
+node .\host\prepare.mjs (Join-Path (Split-Path $PWD.Path -Parent) 'whalelife-qx')
+npm --prefix ..\whalelife-qx ci
+$env:WHALELIFE_ROOT = (Resolve-Path ..\whalelife-qx).Path
+Set-Location QX-WhaleLife
+node tools/host-anchors.mjs --host $env:WHALELIFE_ROOT --json
 ```
 
-基线：0.12.0 `fdd25b62872c9a058ccfd267ae28888378aab6f5`；0.13.0 `c33cd221f9f2699d456c760c78ce4f627bbf5811`；0.13.3 `b17d83a696fcc51dda55afab78c9babd7c689033`；0.13.4 c67f4f43e4aeb36cd58c744cc3777320b4426d56；0.13.5 bcd895e1039763608a52baff6dac93cca9ec49c0；WhaleLife `1e68207c3e7322013bb1d575ffbcf9e8471091aa`。保留原有升级、回退和测试契约；旧功能的发布过程查 Git，不在 README 堆栈。
+`host-anchors` 应报告 `pinMatchesHost: true`、`ok: true`、`legacyOverlayModules: []`、`startupRewriteTokens: []`。普通模块回归用 `npm test`；文档链接检查用 `node tools/check-docs.mjs --root ..`。仅用临时目录、合成资料与本机回环；不要在日常数据根上验收。
+
+运行 QX 全量回归时同时设置 `WHALELIFE_ROOT`（宿主检出）和 `QX_BASE`（当前 `QX-WhaleLife` 目录）；缺少它们时，依赖固定宿主或旧基线的集成项会被显式跳过，不能算通过。
+
+独立启动原生宿主（`<HOST_DIR>`、`--data` 都须为绝对路径，数据目录须为空或由该程序创建并标记）：
+
+```powershell
+node .\native-runtime\start.mjs --upstream $env:WHALELIFE_ROOT --data C:\path\to\qx-native-data
+```
+
+Windows 桌面壳另需 .NET 10 SDK、WebView2 Runtime 和 Node.js 24：
+
+```powershell
+dotnet publish .\desktop\QX.WhaleLife.Desktop.csproj -c Release -r win-x64 --self-contained false -o .\desktop\publish
+```
+
+## 公开仓与许可
+
+本公开仓按 2026-12-18 的工作树整理；原工作区、个人资料与私有提交历史不在仓内。请从 `main` 新建分支提交 PR，附复现步骤与验证结果；不要提交本机配置、聊天、账号凭据或私人附件。
+
+宿主来源与修改声明见 [host/NOTICE.md](../host/NOTICE.md)、[AGPL-3.0 许可](../host/LICENSE)、[附加条款](../host/LICENSE-ADDITIONAL) 与 [第三方声明](../host/THIRD_PARTY_NOTICES.md)。各组件保留其原有许可。

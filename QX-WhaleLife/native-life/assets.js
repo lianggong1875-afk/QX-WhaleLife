@@ -57,7 +57,7 @@ function mountRoomView(){
   const frame=node('iframe');
   frame.title='千星的三维小屋';
   frame.dataset.world=worldId;
-  frame.src='./room-v07/room.html?world='+encodeURIComponent(worldId)+'&controls=1';
+  frame.src='./room/room.html?world='+encodeURIComponent(worldId)+'&controls=1';
   host.replaceChildren(frame);
 }
 function showWorld(view,offset=0){

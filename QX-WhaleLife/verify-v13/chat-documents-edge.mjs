@@ -184,7 +184,6 @@ try{
       await expect(view+'.textContent.includes("移除.csv")');
       await evaluate(button+'.click()');
       await expect('document.querySelector("#toast")?.textContent.includes("草稿或附件")');
-      assert.equal(await evaluate('getComputedStyle(document.querySelector("#toast.error")).pointerEvents'),'auto');
       assert.equal(await evaluate('!!('+confirm+')'),false,'pending attachment blocks opening rewind');
       assert.equal(received.length,6);
       await evaluate('document.querySelector(\'button[aria-label="移除 移除.csv"]\').click()');

@@ -253,19 +253,20 @@ internal sealed class NativeHost(InstallConfig config, LifecycleLog? diagnostics
         finally { sync.Release(); }
     }
 
-    private async Task SendAsync(Child owned, string command)
+    private async Task<bool> SendAsync(Child owned, string command)
     {
         // .NET pipes on Windows can be synchronous OS handles. Bound the wait and
         // keep at most one in-flight write even when cancellation cannot unsend it.
-        if (owned.PendingWrite is { IsCompleted: false }) return;
+        if (owned.PendingWrite is { IsCompleted: false }) return false;
         owned.PendingWrite = WriteAsync(owned.Process.StandardInput, command);
         try
         {
-            if (await owned.PendingWrite.WaitAsync(TimeSpan.FromSeconds(2), disposing.Token).ConfigureAwait(false)) return;
+            if (await owned.PendingWrite.WaitAsync(TimeSpan.FromSeconds(2), disposing.Token).ConfigureAwait(false)) return true;
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) { return false; }
         catch (TimeoutException) { }
         diagnostics?.Write(LifecycleEvent.NativeIpcFailed);
+        return false;
     }
 
     private static async Task<bool> WriteAsync(StreamWriter writer, string command)
@@ -284,7 +285,13 @@ internal sealed class NativeHost(InstallConfig config, LifecycleLog? diagnostics
         if (!owned.Process.HasExited)
         {
             owned.StopRequested = true;
-            await SendAsync(owned, "stop").ConfigureAwait(false);
+            if (!await SendAsync(owned, "stop").ConfigureAwait(false))
+            {
+                // If an earlier visibility write hung on the pipe, closing stdin
+                // still delivers EOF to Node's readline close handler cleanly.
+                try { owned.Process.StandardInput.Close(); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException) { }
+            }
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(disposing.Token);

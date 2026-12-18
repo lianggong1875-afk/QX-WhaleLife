@@ -1,20 +1,15 @@
-import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
 import {lstatSync,openSync,closeSync,watch} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {isPrivateWebId} from './continuity/settings.mjs';
 import {openPublicLookup} from './life/public-lookup.mjs';
-import {openTaskExchange,readTaskReceipt,taskDraft} from './services-v07/task-exchange.mjs';
-import {startRunnerHttp} from './services-v07/runner-http.mjs';
-import {createPlannerScheduler} from './planner-v07/scheduler.mjs';
-import {createLocalPlanner} from './planner-v07/index.mjs';
+import {createPlannerScheduler} from './planner/scheduler.mjs';
+import {createLocalPlanner} from './planner/index.mjs';
+import {mountConnectionsV07} from './connections-v07.ts';
+import {sendJson as json,ownerSession as owner} from './life-routes.ts';
 
 const base='/plugins/qx-life/';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
-const json=(res:any,status:number,value:unknown)=>{
-  res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));
-};
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
 function path(name:string){return fileURLToPath(new URL('../../'+name,import.meta.url));}
 function dbFile(name:string){
@@ -32,10 +27,6 @@ export async function readJson(req:any,signal:AbortSignal,max=10000){
   const value=JSON.parse(Buffer.concat(parts).toString('utf8'));
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('无效请求');
   return value;
-}
-async function owner(ctx:any){
-  const [session,persona]=await Promise.all([ctx.sessions.current(),ctx.sessions.currentPersona()]);
-  return persona==='qx'&&isPrivateWebId(session)?session:null;
 }
 function fixedModel(ctx:any,id:string){
   if(!valid(id))return null;
@@ -170,9 +161,9 @@ export function mountV07(ctx:any,world:any,localSwitches:(id:string)=>{bili:bool
   }));
   void refreshAutomatic().catch(()=>{});
   for(const [file,type] of [["room.html","text/html"],["room.css","text/css"],["room.bundle.js","text/javascript"]]){
-    ctx.web.page(base+"room-v07/"+file,async(_req:any,res:any)=>{
+    ctx.web.page(base+"room/"+file,async(_req:any,res:any)=>{
       if(!await owner(ctx))return json(res,403,{error:"请打开千星私聊。"});
-      const bytes=await readFile(new URL("room-v07/"+file,import.meta.url));
+      const bytes=await readFile(new URL("room/"+file,import.meta.url));
       res.writeHead(200,{...headers,"Content-Type":type+"; charset=utf-8",
         "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(bytes);
@@ -187,197 +178,8 @@ export function mountV07(ctx:any,world:any,localSwitches:(id:string)=>{bili:bool
       return json(res,200,{...world.roomSnapshot(),cottage:readCottage(worldId)});
     }catch{if(!res.writableEnded&&!signal.aborted)json(res,400,{error:"不可用"});}
   });
-  type Runner={session:string,exchange:any,http:any,draft?:{id:string,title:string,summary:string},removeTool?:()=>void};
-  let runner:Runner|null=null,pendingStart:Promise<any>|null=null;
-  const exchangePath=path('qx-task-exchange-v07.sqlite');
-  type Scope={kind:string,id:string};
-  async function ledgerFor(scope:Scope,signal:AbortSignal){
-    const info=await lstat(exchangePath).catch((error:any)=>{if(error.code!=='ENOENT')throw error;return null;});
-    if(info&&(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||await owner(ctx)!==scope.id))
-      throw Error("交接数据不可用，或当前会话已变化。");
-    signal.throwIfAborted();
-    return info?exchangePath:null;
-  }
-  async function closeRunner(instance:Runner){
-    if(instance===runner)runner=null;
-    instance.removeTool?.();
-    try{await instance.http?.close();}finally{instance.exchange.close();}
-  }
-  async function startRunner(scope:Scope,signal:AbortSignal){
-    const token=randomBytes(32).toString('hex');
-    try{closeSync(openSync(exchangePath,'wx',0o600));}catch(e:any){if(e.code!=='EEXIST')throw e;}
-    const file=lstatSync(exchangePath);
-    if(!file.isFile()||file.isSymbolicLink()||file.nlink!==1)throw Error('交换数据路径不可用。');
-    const exchange=openTaskExchange(exchangePath,{scope,runnerToken:token,experiences:projectExperiences});
-    const candidate:Runner={session:scope.id,exchange,http:null};
-    try{
-      candidate.http=await startRunnerHttp(exchange,{async projectScope(){
-        const persona=await ctx.sessions.currentPersona();
-        const route=await ctx.memory.localFacts(scope.id,{scopeOnly:true});
-        return {binding:route.binding,current:route.current&&persona==="qx"&&!closing};
-      }});
-      if(scope.id!==await owner(ctx)||closing||signal.aborted)return null;
-      candidate.removeTool=ctx.tools.registerTransient({
-        name:'qx_dsh_handoff',
-        description:'prepare 拟定 DSH 委托，status 查询本私聊的工单编号和状态。回执详情在工程委托页查看。',
-        schema:{type:'object',required:['action'],additionalProperties:false,properties:{
-          action:{type:'string',enum:['prepare','status']},title:{type:'string',maxLength:160},
-          summary:{type:'string',maxLength:1200},id:{type:'string',maxLength:128}}},
-        danger:'safe',
-        async run(args:any,session:any){
-          if(session.channel!=='web'||session.account!=='local'||session.origin?.channel!=='web'||
-             session.contextScope||session.personaId!=='qx'||session.id!==scope.id||await owner(ctx)!==scope.id||
-             runner!==candidate||closing||session.signal?.aborted)return {content:{status:'unavailable'},receipt:null};
-          // The pinned worker unloads a plugin if an expected input error escapes a tool.
-          try{
-            if(args?.action==='prepare'){
-              const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
-              candidate.draft=draft;
-              return {content:{id:draft.id,状态:'待主人确认，尚未发送。请在生活 → 设置 → DSH 工程委托中核对。'},
-                receipt:{id:draft.id,status:'draft'}};
-            }
-            if(args?.action==='status'){
-              const key=args.id===undefined?candidate.draft?.id:args.id;
-              const result=exchange.status(scope,key)??(key&&key===candidate.draft?.id?{id:key,status:'draft'}:null);
-              return {content:result??{status:'not-found'},receipt:result};
-            }
-          }catch(error:any){
-            if(error.message!=='invalid-id'&&error.message!=='invalid-or-sensitive-summary')throw error;
-          }
-          return {content:{status:'invalid'},receipt:null};
-        }
-      });
-      runner=candidate;
-      return {url:candidate.http.url,token};
-    }finally{if(!runner)await closeRunner(candidate);}
-  }
-  ctx.effect(()=>async()=>{
-    closing=true;
-    try{await pendingStart;}finally{if(runner)await closeRunner(runner);}
-  });
-  // The pinned console checks its actual local route before forwarding this read.
-  // No registration as a model tool or context provider.
-  ctx.web.api(base+"local-dsh-progress",async(req:any,res:any,{signal}:any)=>{
-    try{
-      const input=await readJson(req,signal,1024),session=await owner(ctx);
-      signal.throwIfAborted();
-      if(!session||input.session!==session||req.headers["x-qx-checked-desktop"]!==session)return json(res,409,{error:"会话已切换，请在当前桌面私聊重新查看。"});
-      const active=runner?.session===session?runner.http:null;
-      active?.checkBinding(req.headers["x-qx-binding-epoch"]);
-      const project=active?.project({kind:"private",id:session},{includeExperiences:false})??null;
-      return json(res,200,{result:project?{label:project.label,note:project.note,activity:project.activity}:null});
-    }catch{if(!signal.aborted&&!res.writableEnded)json(res,400,{error:"暂时无法查看工程进度。"});}
-  });
-  ctx.web.api(base+"connections",async(req:any,res:any,{signal}:any)=>{
-    try{
-      const input=await readJson(req,signal);
-      const session=await owner(ctx);
-      signal.throwIfAborted();
-      if(!session)return json(res,403,{error:"请选择千星的本机对话。"});
-      if(input.action==="locate")return json(res,200,{session});
-      if(input.session!==session)return json(res,409,{error:"会话已切换，请刷新。"});
-      const scope={kind:"private",id:session};
-      const projectAllowed=req.headers["x-qx-checked-desktop"]===session,binding=req.headers["x-qx-binding-epoch"];
-      if(projectAllowed&&runner?.session===session)runner.http.checkBinding(binding);
-      let result:any;
-      switch(input.action){
-        case "read":result={runner:runner?.session===session?"ready":"off"};break;
-        case "biliGrant":case "biliConfigure":case "biliMetadata":case "biliSearch":{
-          const enabled=localSwitches?.(session);
-          if(enabled&&!enabled.bili)return json(res,403,{error:"此会话已停用 B 站查询。"});
-          if(input.action==="biliGrant")result=publicLookup.status();
-          else if(input.action==="biliConfigure"){
-            try{result=publicLookup.configure(input);}
-            catch{return json(res,409,{error:"请刷新设置，并检查每日上限是否在 1 到 200 之间。"});}
-          }else{
-            const revision=publicLookup.status().revision;
-            result=await publicLookup.lookup(input,{signal});
-            if(result.reason==="not-authorized")return json(res,403,{error:"请授权本次公开查询，或开启持续授权。"});
-            if(session!==await owner(ctx))return json(res,409,{error:"会话已切换，查询结果未显示。"});
-            if(publicLookup.status().revision!==revision||enabled?.revision!==localSwitches?.(session).revision)
-              result={ok:false,reason:"revoked"};
-          }
-          break;
-        }
-        case "dispatchView":{
-          const filename=await ledgerFor(scope,signal);
-          const latest=filename?readTaskReceipt(filename,scope):null;
-          const activeRunner=runner?.session===session?runner:null;
-          const receiver=activeRunner?.http.receiver();
-          result={...(activeRunner?{draft:activeRunner.draft,receiver:!projectAllowed&&receiver?.project?null:receiver,
-            project:projectAllowed?activeRunner.http.project(scope):null}:{}),
-            latest};
-          break;
-        }
-        case "dispatch":{
-          if(input.confirmOwner!==true||runner?.session!==session||!runner.draft||input.id!==runner.draft.id||
-              input.key!==runner.http.receiver()?.key||!input.key||runner.http.receiver()?.project)
-            return json(res,409,{error:"草稿或目标工程会话已变化，请刷新后再核对。"});
-          result=runner.http.dispatch(scope,runner.draft,input.key);
-          runner.draft=undefined;
-          break;
-        }
-        case "approveProject":case "editProject":case "revokeProject":case "findExperiences":case "shareExperience":{
-          if(!projectAllowed)return json(res,403,{error:"只在当前未绑定其他渠道的千星本机私聊管理工程进度。"});
-          if(runner?.session!==session||!valid(input.key))
-            return json(res,409,{error:"请在此对话核对工程来源。"});
-          if(input.action==="findExperiences"){
-            result=runner.http.findExperiences(scope,input.key,input.query);
-            break;
-          }
-          if(input.confirmOwner!==true)return json(res,409,{error:"请确认工程操作。"});
-          if(input.action==="shareExperience"){
-            try{runner.http.shareExperience(scope,input.key,input);}
-            catch{return json(res,409,{error:"经历或分享范围已变化。请刷新后重新选择。"});}
-          }
-          else if(input.action==="approveProject")runner.http.approveProject(scope,input.key,binding);
-          else if(input.action==="revokeProject")runner.http.revokeProject(scope,input.key);
-          else {
-            try{runner.http.editProject(scope,input.key,input.revision,input.note,input.share===true);}
-            catch(e:any){if(e.message==="project-changed")return json(res,409,{error:"工程进度已更新，请刷新后再编辑。"});throw e;}
-          }
-          result=runner.http.project(scope);
-          break;
-        }
-        case "startRunner":{
-          if(input.confirmRunner!==true||runner||pendingStart||closing)return json(res,409,{error:"启用失败，已有连接或未明确确认。"});
-          pendingStart=startRunner(scope,signal);
-          try{result=await pendingStart;}finally{pendingStart=null;}
-          signal.throwIfAborted();
-          if(!result)return json(res,409,{error:"会话已变化，未启用接收端。"});
-          break;
-        }
-        case "stopRunner":
-          if(runner?.session!==session)return json(res,409,{error:"此对话没有正在运行的连接。"});
-          await closeRunner(runner);result={runner:"off"};break;
-        case "submit":
-          if(runner?.session!==session)return json(res,409,{error:"请先启用此对话的本机连接。"});
-          result=runner.exchange.submit(scope,{id:input.id||randomUUID(),title:input.title,summary:input.summary});break;
-        case "status":case "receipt":case "cancel":case "markUncertain":{
-          if(runner&&runner.session!==session)return json(res,409,{error:"目前接收端绑定在不同的对话。"});
-          const filename=await ledgerFor(scope,signal);
-          const detail=input.action==="receipt";
-          if(input.action==="status"||detail){
-            if(detail&&!projectAllowed)return json(res,403,{error:"请在当前本机私聊查看工程回执。"});
-            result=filename?readTaskReceipt(filename,scope,input.id,{detail}):null;
-            break;
-          }
-          if(input.confirmOwner!==true)return json(res,403,{error:"请明确确认取消或冻结。"});
-          if(!filename)return json(res,404,{result:null,error:"没有可管理的账本。"});
-          const matching=runner?.session===session?runner.exchange:null;
-          const handle=matching??openTaskExchange(filename,{scope,runnerToken:randomBytes(32).toString('hex')});
-          const borrowed=matching===handle;
-          try{
-            signal.throwIfAborted();
-            result=handle[input.action](scope,input.id);
-          }finally{if(!borrowed)handle.close();}
-          break;
-        }
-        default:return json(res,400,{error:"无效请求"});
-      }
-      if(!signal.aborted)return json(res,200,{result});
-    }catch{if(!signal.aborted&&!res.writableEnded)json(res,400,{error:"未能完成操作。请检查参数和连接状态。"});}
-  });
+  mountConnectionsV07(ctx,{owner,readJson,exchangePath:path('qx-task-exchange-v07.sqlite'),
+    publicLookup,localSwitches,projectExperiences});
   ctx.web.api(base+'planner',async(req:any,res:any,{signal}:any)=>{
     try{
       const input=await readJson(req,signal);

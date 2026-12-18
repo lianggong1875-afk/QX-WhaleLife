@@ -15,10 +15,10 @@ import {openHippocampus} from '../continuity/hippocampus.mjs';
 import {QX_OWNER as owner,isPrivateWebId,isUnboundSession} from '../continuity/settings.mjs';
 import {cacheLimits} from '../continuity/cache-dashboard.mjs';
 import {useStablePrivateClock} from '../continuity/cache.mjs';
-import {evaluateAutoRecall} from '../memory-v08/auto-recall.mjs';
-import {evidenceReader} from '../memory-v06/store.mjs';
-import {localSemanticModel,createMemoryProvider} from '../memory-v07/providers.mjs';
-import {auditScopedVectors} from '../memory-v07/index.mjs';
+import {evaluateAutoRecall} from '../memory/auto-recall.mjs';
+import {evidenceReader} from '../memory/lifecycle/store.mjs';
+import {localSemanticModel,createMemoryProvider} from '../memory/hybrid/providers.mjs';
+import {auditScopedVectors} from '../memory/hybrid/index.mjs';
 import {appendRecallItems,auditCloudIndex} from '../memory/cloud.mjs';
 import {matchesClaim} from '../migration/recall.mjs';
 import {summarizeWire} from '../native-runtime/request-audit.mjs';
@@ -185,15 +185,12 @@ async function assembler(upstream,host){
   const {HOST_PIN}=await import('../native-runtime/host-release.mjs');
   if(git('rev-parse','HEAD')!==HOST_PIN||
      git('status','--porcelain=v1','--untracked-files=all','--','core','package.json','package-lock.json'))fail('unverified-host');
-  const {prepareMemoryAuthority}=await import('../native-runtime/qx-memory-authority.mjs');
   const {promptDefaults,openPromptStudio}=await import('../native-runtime/qx-prompts.mjs');
-  const overlay=await prepareMemoryAuthority(upstream,host);
-  try{
-    const core=name=>import(pathToFileURL(join(upstream,'core',name+'.ts')));
-    const api=Object.assign({},...await Promise.all(['memory','model-config','persona','context-material',
-      'session-context-provider','session-context','memory-engine','time','llm','provenance'].map(core)));
-    return {...api,openPromptStudio,defaults:await promptDefaults(upstream)};
-  }finally{overlay.close();}
+  process.env.QX_RUNTIME_ROOT ??= resolve(import.meta.dirname,'..');
+  const core=name=>import(pathToFileURL(join(upstream,'core',name+'.ts')));
+  const api=Object.assign({},...await Promise.all(['memory','model-config','persona','context-material',
+    'session-context-provider','session-context','memory-engine','time','llm','provenance'].map(core)));
+  return {...api,openPromptStudio,defaults:await promptDefaults(upstream)};
 }
 
 const cue={identity:'你是谁',relationship:'我们是什么关系',preference:'我的偏好',state:'最近的状态',

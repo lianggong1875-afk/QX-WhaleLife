@@ -68,8 +68,9 @@ function Dependencies {
     $node = ProgramPath node
     $dotnet = ProgramPath dotnet
     $ver = (Capture $node @('--version') 'Cannot query Node.js.').Trim()
-    if ($ver -notmatch '^v24\.' -or (Capture $node @('-p','process.arch') 'Cannot query Node architecture.').Trim() -ne 'x64') {
-        throw 'Node.js 24 x64 is required.'
+    if ($ver -notmatch '^v24\.\d+\.\d+$' -or ([version]$ver.Substring(1)).Minor -lt 20 -or
+        (Capture $node @('-p','process.arch') 'Cannot query Node architecture.').Trim() -ne 'x64') {
+        throw 'Use Windows x64 Node.js 24.20.0 or newer in the 24.x line.'
     }
     if (-not ((Capture $dotnet @('--list-sdks') '.NET SDK missing.') -match '^10\.')) { throw '.NET 10 SDK is required.' }
     if (-not ((Capture $dotnet @('--list-runtimes') '.NET Desktop Runtime missing.') -match '^Microsoft.WindowsDesktop.App 10\.')) { throw '.NET 10 Desktop Runtime is required.' }

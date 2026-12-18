@@ -167,12 +167,11 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   const host=mountPrivate(ctx,dataRoot,world,{assetSummary:assets.chatSummary,letterShelf:assets.letterShelf,readLetter:assets.readLetter});
   const readTool=tools.get('qx_read_local_memory');
   assert.ok(readTool,'qx_read_local_memory must be registered');
-  const localContext=async()=>null;
   const ask=async(text,{sessionId=SESSION,channel='web',personaId='qx',contextScope=null,follow=undefined,origin}={})=>{
     const qxMessageId='msg-'+(++messageSeq);
     const input={channel,personaId,sessionId,account:'local',origin:origin===undefined?{channel:'web'}:origin,text,qxMessageId,signal:controller.signal,referenceHeadroomTokens:1024,contextScope};
     if(follow!==undefined)input.qxMemoryFollowUp={kind:'letters',selection:follow};
-    const ref=await host.context(input,localContext);
+    const ref=await host.context(input);
     let values=null;if(ref)values=JSON.parse(ref);
     return {ref,values,qxMessageId};
   };
@@ -218,6 +217,7 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   const pairLetter=pairValues.find(v=>v.类别==='私人信匣状态');
   assert.equal(pairLetter?.已保存封数,2);
   assert.equal(pairLetter.按信匣顺序,undefined,'capability question must not carry any preview');
+  assert.equal(pairLetter.目录?.length,2,'shelf inventory exposes metadata without bodies');
   assert.match(pairLetter.说明,/没有读取正文/u);
   assert.ok(!hits(JSON.stringify(pairValues)).some(c=>c.startsWith('LETTER')),'no letter prose, not even HEAD, before an explicit read');
   const firstPage=await runRead({query:'第1封信第1页'});
@@ -234,44 +234,26 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   assert.equal(secondPageTwo.content?.来源,'私人信匣 · 第2封信');
   assert.equal(secondPageTwo.content?.页码,2);
   assert.ok((secondPageTwo.content?.信件原文??'').includes('LETTER1_END_CANARY'));
-  const unselected=await runRead({query:'第3封信第1页'});
-  report.tool.unselected={status:unselected.receipt?.status??null,hasBody:!!unselected.content?.信件原文};
-  assert.equal(unselected.receipt?.status,'letter-not-selected');
-  assert.equal(unselected.content?.信件原文,undefined);
-  // qx_letter_selection persisted pins for the pair message
-  {
-    const ro=new DatabaseSync(join(dataRoot,'qx-memory.sqlite'));
-    try{
-      const row=ro.prepare('SELECT pins FROM qx_letter_selection WHERE session=? AND message=?').get(SESSION,pairAgain.qxMessageId);
-      assert.ok(row,'pair turn pins must persist');
-      const pins=JSON.parse(row.pins);
-      report.db.pairPins=pins.map(([n,p])=>({n,id:p.id===inheritedTwo.id?'letterTwo':p.id===inheritedOne.id?'letterOne':'other',rev:p.rev}));
-      assert.deepEqual(pins.map(x=>x[0]).sort(),[1,2]);
-      assert.equal(pins.find(x=>x[0]===1)[1].id,inheritedTwo.id);
-      assert.equal(pins.find(x=>x[0]===2)[1].id,inheritedOne.id);
-    }finally{ro.close();}
+  const missingLetter=await runRead({query:'第3封信第1页'});
+  report.tool.unselected={status:missingLetter.receipt?.status??null,hasBody:!!missingLetter.content?.信件原文};
+  assert.equal(missingLetter.receipt?.status,'letter-unavailable','missing letter reports unavailable instead of blocking autonomous reads');
+  assert.equal(missingLetter.content?.信件原文,undefined);
+  // 2) ordinary follow-ups never auto-inject letter bodies; tool reads remain autonomously available
+  for(const text of ['读一下','那就看看吧','另一封','第二封写什么']){
+    const res=await ask(text,{follow:pairAgain.qxMessageId});
+    assert.ok(!hits(JSON.stringify(res.values??[])).some(c=>c.startsWith('LETTER')),`${text} must not auto-inject letter bodies`);
   }
-  // 2) follow-up phrases (simulate native-bridge qxMemoryFollowUp)
-  const followRead1=await ask('读一下',{follow:pairAgain.qxMessageId});
-  report.questions.followRead1=summarize(followRead1);
-  const followRead2=await ask('那就看看吧',{follow:pairAgain.qxMessageId});
-  report.questions.followRead2=summarize(followRead2);
-  const followOther=await ask('另一封',{follow:pairAgain.qxMessageId});
-  report.questions.followOther=summarize(followOther);
-  const followSecond=await ask('第二封写什么',{follow:pairAgain.qxMessageId});
-  report.questions.followSecond=summarize(followSecond);
-  assert.equal(followRead1.values?.find?.(v=>v.类别==='私人信匣状态')?.按信匣顺序?.length,2);
-  assert.equal(followRead2.values?.find?.(v=>v.类别==='私人信匣状态')?.按信匣顺序?.length,2);
-  const followSecondLetter=followSecond.values?.find?.(v=>v.类别==='私人信匣状态');
-  assert.equal(followSecondLetter?.按信匣顺序?.length,1);
-  assert.equal(followSecondLetter?.按信匣顺序?.[0]?.序号,2);
-  assert.match(JSON.stringify(followSecond.values),/LETTER1_HEAD_CANARY/);
   const secondPageAfterFollow=await runRead({query:'第2封信第1页'});
   assert.equal(secondPageAfterFollow.receipt?.letterPages,1);
   assert.ok((secondPageAfterFollow.content?.信件原文??'').includes('LETTER1_HEAD_CANARY'));
   const firstAfterFollow=await runRead({query:'第1封信第1页'});
   report.tool.firstAfterNarrow={status:firstAfterFollow.receipt?.status??null};
-  assert.equal(firstAfterFollow.receipt?.status,'letter-not-selected');
+  assert.equal(firstAfterFollow.receipt?.letterPages,1,'asking about letter 2 must not revoke autonomous access to letter 1');
+  assert.ok((firstAfterFollow.content?.信件原文??'').includes('LETTER2_HEAD_CANARY'));
+  const narrowOnly=await ask('只读第二封信',{follow:pairAgain.qxMessageId});
+  assert.ok(narrowOnly.ref);
+  const blockedByExclusive=await runRead({query:'第1封信第1页'});
+  assert.equal(blockedByExclusive.receipt?.status,'letter-not-selected','explicit “只读第二封信” still narrows the turn');
   // cold follow phrases without follow state
   report.questions.coldRead=summarize(await ask('读一下'));
   report.questions.coldFuture=summarize(await ask('给未来的我还在吗'));
@@ -298,28 +280,23 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   // 3) stop / clarify
   const stop=await ask('不要读第一封信');
   report.negative.stop=summarize(stop);
-  assert.ok(!report.negative.stop.kinds?.includes('私人信匣状态'));
+  assert.ok(!report.negative.stop.canaries?.some(c=>c.startsWith('LETTER')));
+  assert.equal((await runRead({query:'第1封信第1页'})).receipt?.status,'owner-opt-out');
+  assert.equal((await runRead({query:'第2封信第1页'})).receipt?.letterPages,1);
   const clarify=await ask('请读第一封信，第一封不要读。');
   report.negative.clarify=summarize(clarify);
   const clarifyLetter=clarify.values?.find?.(v=>v.类别==='私人信匣状态');
   assert.equal(clarifyLetter?.已保存封数,2);
   assert.equal(clarifyLetter?.按信匣顺序,undefined);
   assert.match(clarifyLetter?.说明??'',/没有读取正文/u);
-  // direct one-letter read only pins #1, then follow-up narrows to #1
+  // direct mention of letter 1 never auto-injects body; autonomous tool reads both letters
   const one=await ask('请读第一封信');
   report.questions.one=summarize(one);
   const oneLetter=one.values?.find?.(v=>v.类别==='私人信匣状态');
-  assert.equal(oneLetter?.按信匣顺序?.length,1);
-  assert.equal(oneLetter?.按信匣顺序?.[0]?.序号,1);
-  const oneFollow=await ask('那两封呢？',{follow:one.qxMessageId});
-  report.questions.oneFollow=summarize(oneFollow);
-  assert.equal(oneFollow.values?.find?.(v=>v.类别==='私人信匣状态')?.按信匣顺序?.length,1);
-  report.questions.otherAfterOne=summarize(await ask('另一封',{follow:one.qxMessageId}));
-  const otherAfterOneLetter=JSON.parse((await ask('还有另一封呢',{follow:one.qxMessageId})).ref).find(v=>v.类别==='私人信匣状态');
-  assert.equal(otherAfterOneLetter?.按信匣顺序?.length,1);
-  assert.equal(otherAfterOneLetter?.按信匣顺序?.[0]?.序号,2);
-  assert.match(JSON.stringify(otherAfterOneLetter),/LETTER1_HEAD_CANARY/);
-  assert.doesNotMatch(JSON.stringify(otherAfterOneLetter),/LETTER2_HEAD_CANARY|LETTER2_TAIL_CANARY/);
+  assert.equal(oneLetter?.按信匣顺序,undefined);
+  assert.ok(!hits(JSON.stringify(one.values??[])).some(c=>c.startsWith('LETTER')));
+  assert.ok((await runRead({query:'第1封信第1页'})).content?.信件原文?.includes('LETTER2_HEAD_CANARY'));
+  assert.ok((await runRead({query:'第2封信第1页'})).content?.信件原文?.includes('LETTER1_HEAD_CANARY'));
   // 4) memory / recall expectations
   assert.ok(report.questions.promise.canaries.includes('COMMIT_OPEN_CANARY'));
   assert.ok(!report.questions.promise.canaries.includes('COMMIT_OLD_CANARY'));

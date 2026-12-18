@@ -48,6 +48,7 @@ const otherSummary='用户说青瓷杯仍放在窗台。';
 const inventedSale='千夏上周已经卖出了亲手画的铜镜，款项已经到账。';
 let writerFault=null,writerBlocked=null;
 const actualSSEReply='收到。这是有必要留作原文对照的合成千星回复，绝不把某种计划误当成真实发生的事情。'.repeat(5);
+const styleSample='薄荷倒多了，喝起来像刚刷完牙。';
 let last,host,step='create-fixture',summary={},success=false,clean=false,chatPosts=0;
 const server=createServer(async(req,res)=>{
   if(req.url==='/v1/models')return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({data:[{id:'fixture-a'}]}));
@@ -81,7 +82,7 @@ const server=createServer(async(req,res)=>{
       diarySources&&diary?writerFault==='malformed'?'{"diary":':
       JSON.stringify({diary:sourceText.unsupported+' 我们还聊过颜色。',sources:chosen.map(r=>r.id)}):
       viewpoint?sourceText.view:diary?JSON.stringify({diary:'我与主人聊了五次合成散步见闻。旧对话保留原文，当前输入不属于这篇日记。'}):
-      diary8k||diarySources?'收到，这是回环合成回复。':actualSSEReply;
+      diary8k||diarySources?'收到，这是回环合成回复。':body.messages.at(-1).content===prompt(12)?styleSample:actualSSEReply;
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     res.end('data: '+JSON.stringify({choices:[{index:0,delta:{content:reply,...(viewpoint&&{reasoning_content:sourceText.hidden})},finish_reason:null}]})+'\n\n'+
       'data: '+JSON.stringify({choices:[{index:0,delta:{},finish_reason:'stop'}]})+'\n\n'+
@@ -178,6 +179,29 @@ const restart=async(options)=>{
     : (await q('read')).body.session;
   assert.ok(session);
 };
+async function newSession(){
+  const result=await api(url,'/api/session/current',{create:true},cookie);
+  assert.equal(result.status,200);session=result.body.id;
+}
+async function assertRefusedInput(text,before){
+  assert.equal(chatPosts,before,'rejected turn sent no completion request');
+  const page=await fetch(url+'/api/session?id='+encodeURIComponent(session)+'&limit=30',
+    {headers:{Cookie:cookie}}).then(r=>r.json());
+  assert.equal((page.items??page).filter(row=>row.role==='user'&&row.text===text).length,1,
+    'the exact rejected text stays in native history once');
+}
+async function originalSeedOverflow(seeds){
+  for(const [index,seed] of seeds.entries()){
+    const before=chatPosts;
+    try{await turn(url,cookie,session,seed);}
+    catch(error){
+      assert.match(error.message,/当前上下文已达到模型容量，原文已保留/u);
+      await assertRefusedInput(seed,before);
+      return {completedTurns:index,rejectedModelPosts:0,originalSaved:true};
+    }
+  }
+  assert.fail('original oversized fixture should hit the unchanged 8K ceiling');
+}
 const prompt=(i)=>'村里有木椅，街角的作坊里闻得到烤栗子的味道。'.repeat(12)+'\n\n'+
   `我在第 ${i} 次散步时留意到${i===0?initial:'纸鸢'+i}。`;
 async function archived(root,session){
@@ -374,25 +398,31 @@ async function runDiary8k(){
     const saved=await api(url,'/api/session/context',{id:session,context:{...policy,history_enabled:true,diary_enabled:enabled}},cookie);
     assert.equal(saved.status,200);
   };
-  const openNew=async()=>{
-    const r=await api(url,'/api/session/current',{create:true},cookie);
-    assert.equal(r.status,200);session=r.body.id;
-  };
+  const walks=padding=>Array.from({length:5},(_,i)=>'合成散步第 '+i+' 次。'+(i===0?initial:'')+'枫'.repeat(padding)+'END_WALK_'+i);
+  step='original-8k-seed-does-not-send-or-lose-input';
+  await setDiary(false);
+  const oldSeedRefusal=await originalSeedOverflow(walks(450));
+  await newSession();
   step='seed-8192-native-history-with-diary-off';
   await setDiary(false);
-  const seeds=Array.from({length:5},(_,i)=>'合成散步第 '+i+' 次。'+(i===0?initial:'')+'枫'.repeat(450)+'END_WALK_'+i);
+  // The current program includes four real tool definitions. Shorten only the
+  // synthetic padding so this arm still completes five exchanges under 6,144 input tokens.
+  const seeds=walks(287),seedStart=pressureRequests.length;
   for(const seed of seeds)await turn(url,cookie,session,seed);
-  assert.deepEqual(pressureRequests.map(v=>v.kind),seeds.map(()=> 'reply'),'no maintenance while the owner leaves diary disabled');
+  const seedWires=pressureRequests.slice(seedStart);
+  assert.deepEqual(seedWires.map(v=>v.kind),seeds.map(()=> 'reply'),'no maintenance while the owner leaves diary disabled');
+  assert.ok(seedWires.at(-1).input>=cap-400&&seedWires.at(-1).input<=cap,'keeps realistic pressure without crossing the input ceiling');
   const original=await archived(data,session);
   assert.equal(original.ordinary,seeds.length*2);
   await setDiary(true);
   const before=await context(),calls=pressureRequests.length;
-  const input='请用我本轮的原话继续谈，不改旧记录。'+'青'.repeat(1700)+'END_8192_CURRENT';
+  const input='请用我本轮的原话继续谈，不改旧记录。'+'青'.repeat(1120)+'END_8192_CURRENT';
   assert.equal(before.diary.count,0);
   assert.equal(before.diary.budget_remaining,20000);
   assert.ok(before.context_estimate.input_tokens<cap);
   summary={window:limit,chatOutputReserve:output,hardInputCap:cap,
-    configuredPercent:{trigger:80,target:50},beforeInput:before.context_estimate.input_tokens};
+    configuredPercent:{trigger:80,target:50},beforeInput:before.context_estimate.input_tokens,oldSeedRefusal,
+    seedInputTokens:seedWires.map(v=>v.input)};
   step='fixable-fixed-over-soft-target-with-real-archivable-history';
   let shot;
   try{shot=await turn(url,cookie,session,input);}finally{summary.pressureRequests=pressureRequests.slice(calls);}
@@ -408,18 +438,18 @@ async function runDiary8k(){
   assert.equal((await archived(data,session)).oldestMessageSha256,original.oldestMessageSha256);
 
   step='still-above-trigger-but-no-need-to-compact';
-  await openNew();await setDiary(false);
+  await newSession();await setDiary(false);
   await turn(url,cookie,session,'只短短打个招呼。');
   await setDiary(true);
   const beforeSkip=pressureRequests.length;
-  await turn(url,cookie,session,'请原样看本轮输入。'+'金'.repeat(1720)+'END_8192_SKIP');
+  await turn(url,cookie,session,'请原样看本轮输入。'+'金'.repeat(990)+'END_8192_SKIP');
   const skipped=pressureRequests.slice(beforeSkip);
   assert.deepEqual(skipped.map(v=>v.kind),['reply'],'no extra diary request when reachable soft target is already met');
   assert.ok(skipped[0].input+output>=limit*0.8&&skipped[0].input<=cap,'the unchanged trigger fired within the unchanged hard cap');
   assert.equal((await context()).diary.count,0);
 
   step='noncompressible-fixed-over-hard-cap';
-  await openNew();await setDiary(true);
+  await newSession();await setDiary(true);
   const beforeBlock=pressureRequests.length;
   const impossible='本轮固定内容超限。'+initial+'紫'.repeat(4300);
   for(const input of [impossible,impossible+'再次发送。'])
@@ -434,7 +464,7 @@ async function runDiary8k(){
     syntheticOnly:true,providerRequestsOutsideLoopback:0,paidRequests:0};
 
   step='authorized-window-downgrade-insufficient-oldest-prefix';
-  await restart({window:32768});await openNew();
+  await restart({window:32768});await newSession();
   const downgraded=session,huge='无法随前缀归档的那条合成原文。'+'铜'.repeat(6150);
   await turn(url,cookie,session,'这个最旧的完整交换很短。'+initial+'木'.repeat(150));
   await turn(url,cookie,session,huge);
@@ -461,7 +491,7 @@ async function runDiary8k(){
   await assert.rejects(turn(url,cookie,session,'在同一个本机入口继续。'+'金'.repeat(1500),other),
     /已有日记和固定内容已接近压后目标/u);
   assert.equal(pressureRequests.length,beforeOther,'the original pinned branch remains unchanged for non-QX');
-  await openNew();await setDiary(false);
+  await newSession();await setDiary(false);
   await turn(url,cookie,session,'另一个人格的正常短消息。',other);
   assert.deepEqual(pressureRequests.slice(beforeOther).map(v=>v.kind),['reply']);
   summary.unchangedOtherPersona=true;summary.oversizedOriginalKept=true;summary.noUselessDowngradeWrite=true;
@@ -482,8 +512,7 @@ async function runDiarySources(){
     assert.equal((await q('setup',{policy:{...policy,mode}})).status,200);
   };
   const question='接着说说画是否完成、看白鸥的约定和你自己的打算。';
-  // Leave room for the real owner-memory query schema at the unchanged 8K limit.
-  const query=question+'岚'.repeat(330);
+  const query=question+'岚'.repeat(190);
   const archive=async()=>{
     const load=file=>import(pathToFileURL(join(upstream,'core',file+'.ts')).href);
     const [{Memory},{MemoryEngine}]=await Promise.all([load('memory'),load('memory-engine')]);
@@ -507,11 +536,16 @@ async function runDiarySources(){
     assert.ok(!shot.text.includes(sourceText.hidden),'unspoken reasoning reached a later request');
   };
 
+  const sources=padding=>[sourceText.cancel,sourceText.work,sourceText.ask,
+    ...Array.from({length:5},(_,i)=>'散步见闻 '+i+'。'+'松'.repeat(padding))];
+  step='original-sources-seed-does-not-send-or-lose-input';
+  await setDiary(false);
+  const oldSeedRefusal=await originalSeedOverflow(sources(331));
+  await newSession();
   step='same-originals-for-four-paths';
   await setDiary(false);
-  for(const input of [sourceText.cancel,sourceText.work,sourceText.ask,
-    ...Array.from({length:5},(_,i)=>'散步见闻 '+i+'。'+'松'.repeat(331))])
-    await turn(url,cookie,session,input);
+  // Keep all 16 utterances and each exact semantic marker; only shrink inert padding.
+  for(const input of sources(185))await turn(url,cookie,session,input);
   const fixedSession=session,base=data;
   await stop();
   const copy=async(name,snapshot=base)=>{
@@ -525,13 +559,9 @@ async function runDiarySources(){
   step='eight-k-overflow-is-not-sent-or-lost';
   await from(await copy('source-overflow'),'native',false);
   assert.equal((await context()).model.context_window,8192);
-  const beforeOverflow=sourceWires.length,overlong=question+'岚'.repeat(520);
+  const beforeOverflow=chatPosts,overlong=question+'岚'.repeat(520);
   await assert.rejects(turn(url,cookie,session,overlong),/当前上下文已达到模型容量，原文已保留/u);
-  assert.equal(sourceWires.length,beforeOverflow);
-  const page=await fetch(url+'/api/session?id='+encodeURIComponent(session)+'&limit=30',
-    {headers:{Cookie:cookie}}).then(r=>r.json());
-  const foundOriginal=(page.items??page).some(x=>x.role==='user'&&x.text===overlong);
-  assert.ok(foundOriginal,'refused input must remain recoverable from native history');
+  await assertRefusedInput(overlong,beforeOverflow);
   await stop();
 
   step='uncompressed-source-control';
@@ -659,7 +689,7 @@ async function runDiarySources(){
     stableSourceRevision:true,unspokenReasoningExcluded:true,rawArchiveUnchanged:true,verbatimQuoteRecovered:true,
     previewNonConsuming:true,revocationRemovedProjection:true,originalRevocation:true,pairedModelControl:true,
     failedNoCoverage:true,interruptedNoCoverage:true,explicitRetry:true,
-    strictWindowNegative:{window:8192,modelRequests:0,originalSaved:true}};
+    oldSeedRefusal,strictWindowNegative:{window:8192,modelRequests:0,originalSaved:true}};
 }
 
 async function runLegacyEvidence(){
@@ -801,12 +831,12 @@ async function runContinuity(){
   assert.match(preview.body.preview.text,/我/u);
   assert.doesNotMatch(lastReply.text,new RegExp(fabricated));
   step='owner-selects-and-removes-expression-sample';
-  const raw=after.rows.filter(r=>[...r.text].length<=310).slice(-1);
+  const raw=after.rows.filter(r=>r.role==='assistant'&&r.text===styleSample);
   assert.ok(raw.length>0);
   assert.equal((await q('select',{ids:['forged'],scene:'日常',preference:'like'})).status,400);
   const selected=await q('select',{ids:raw.map(x=>x.id),scene:'日常',preference:'like'});
   assert.equal(selected.status,200,JSON.stringify(selected.body));
-  assert.equal((await q('removeSample',{id:selected.body.sample.id})).status,200);
+  assert.equal((await q('setup',{policy:{...(await q('read')).body.policy,samples:true}})).status,200);
   assert.equal((await q('revokeHandoff',{id:handoff.id})).status,200);
   assert.equal((await q('restoreHandoff',{id:handoff.id})).status,200);
   step='new-session-bounded-continuity-and-history-off';
@@ -815,6 +845,9 @@ async function runContinuity(){
   session=created.body.id;assert.notEqual(session,firstSession);
   const carry=await turn(url,cookie,session,'上次聊到哪里了？');
   assert.match(carry.text,/另一场私人交流的交接/);
+  assert.match(carry.text,/仅供交流节奏参考/);
+  assert.ok(carry.text.includes(styleSample),'owner-selected sample must reach the actual outgoing request');
+  assert.equal((await q('removeSample',{id:selected.body.sample.id})).status,200);
   assert.doesNotMatch(carry.text,/村里有木椅，街角的作坊里闻得到烤栗子的味道。村里有木椅/,'do not put archived raw dialogue in a new session');
   const third=await api(url,'/api/session/current',{create:true},cookie);
   assert.equal(third.status,200);session=third.body.id;
@@ -848,7 +881,7 @@ async function runContinuity(){
   assert.ok(!JSON.stringify(metrics).includes('synthetic'));
   assert.ok(metrics.rows.some(x=>x.stage==='provider-http-json'));
   summary={sameNativeTools:true,privateAuthenticated:true,compactProjectionCount:after.handoffs.length,
-    stableCompositionControlled:true,rawOriginalsRetained:true,pluginStopTested:true,crossSessionOnCue:true,historyDisabledVerified:true,reversible:true,localOnly:true};
+    stableCompositionControlled:true,rawOriginalsRetained:true,pluginStopTested:true,crossSessionOnCue:true,expressionSampleOnWire:true,historyDisabledVerified:true,reversible:true,localOnly:true};
 }
 try{
   await (wirePair?runWirePair():diary8k?runDiary8k():diarySources?runDiarySources():legacyEvidence?runLegacyEvidence():runContinuity());

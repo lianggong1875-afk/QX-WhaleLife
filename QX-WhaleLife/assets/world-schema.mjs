@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 
 export const HOUR = 3_600_000;
 export const digest = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-export const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const label = (text, max = 120) => typeof text === 'string' && text.trim() && text.isWellFormed()
   && !/[\p{Cc}\p{Cf}]/u.test(text) && text.length <= max;
 const names = {
@@ -44,7 +44,7 @@ export function origin(asset,pointer=''){
   return {id:asset.id,name:asset.name,hash:asset.hash,pointer};
 }
 const pathToken = key => key.replaceAll('~','~0').replaceAll('/','~1');
-export function unknown(obj,keys,path,issue){
+function unknown(obj,keys,path,issue){
   for(const key of Object.keys(obj))if(!keys.includes(key)) {
     const token = label(key,80) ? pathToken(key) : '[field]';
     issue('unmapped',path+'/'+token);

@@ -1,6 +1,6 @@
 # 千星日用架构
 
-以 QX 开发基线 `7d93265` 与本分支为准。固定 WhaleLife 宿主 `5bd8634`。规划见 [目标架构](ARCHITECTURE-TARGET.md)，发布状态见 [STATUS](STATUS.md)。
+以本公开快照的工作树为准，使用自维护 WhaleLife 宿主 `7e7f11a3d3f442ccf66c3fab46a5ec1983839561`（配对唯一来源为 [desktop-release.json](desktop-release.json)）。规划见 [目标架构](ARCHITECTURE-TARGET.md)，当前状态见 [STATUS](STATUS.md)。
 
 ## 一轮私聊怎样走
 
@@ -18,9 +18,11 @@
 | Context · 上下文 | native-bridge、request-audit、cache-dashboard | 组装、压缩、请求预算、计划与实发差异 |
 | Memory · 事实 | [仲裁](continuity/arbiter.mjs)、[海马体](continuity/hippocampus.mjs)、[云检索](memory/cloud.mjs) | 原始来源、事实版本、撤回、作用域和候选排序 |
 | Life · 后台 | [生活任务](native-life/private-native.ts)、[日记](life/private-cycle.mjs)、[审核](native-life/continuity-native.ts) | 到期时间、暂停、实际写入、调用回执 |
-| Adapters · 接入 | [宿主接线](native-runtime/qx-memory-authority.mjs)、[消息操作](native-runtime/qx-chat-rewind.mjs)、桌面与渠道界面 | 固定版本、消息映射、按钮和路由授权 |
+| Adapters · 接入 | WhaleLife 宿主 `core/web.ts`、`session.ts`、`qx-bridge.ts`；QX [范围](continuity/turn-scope.mjs)、[native-bridge](continuity/native-bridge.mjs) 与桌面/渠道界面 | 宿主 pin、消息映射、按钮、路由授权和桥接返回值 |
 
 这些分区用来定位改动。保留现有目录。工程结果需要进入生活对话时，只交付相关结果与出处，工程日志留在工作会话。工具回执和后台检查不代表千夏说过的话。
+
+千星自己的桌面私人会话按「完全权限」默认长期授权使用生活资料与计划工具；可在现有工作区配置中切到只读的工作区范围。详见 [人格自主权与生活权限](docs/PERSONA-AUTONOMY.md)。明确拒绝、主人暂停与范围限制仍优先，短回复不会关闭按需工具。
 
 ## 后台如何核对
 
@@ -30,8 +32,8 @@
 
 ## 检索决策
 
-保留当前统一仲裁、向量候选和重排。暂不引入 SAG 或自写扩展。依据和局限见 [独立复核](SAG-REVIEW.md)。
+保留当前统一仲裁、向量候选和重排。暂不引入 SAG 或自写扩展。依据和局限见 [独立复核](docs/archive/SAG-REVIEW.md)。
 
-## 2026-12-17 治理补充
+## 2026-12-17 宿主自主化重构
 
-真实目录统计、热点函数、宿主 202 条源码替换操作与基线/合并后测试结果见 [架构审计](docs/ARCHITECTURE-AUDIT.md)；数据归属见 [DATA-OWNERSHIP](docs/DATA-OWNERSHIP.md)；宿主覆盖见 [HOST-INTEGRATION](docs/HOST-INTEGRATION.md)；扩展与诊断说明见 [EXTENSION-GUIDE](docs/EXTENSION-GUIDE.md)、[DIAGNOSTICS](docs/DIAGNOSTICS.md)。本文件仍以实际调用路径为准，以上专题文档不宣称未验证的链路。
+启动时源码替换已经清零：宿主直接拥有聊天附件、模型身份回执、提示层、输入恢复、工具活动与控制台页面；QX 不再安装 `registerHooks`。当前盘点、提交配对与桥接边界见 [HOST-INTEGRATION](docs/HOST-INTEGRATION.md)；维护流程见 [HOST-MAINTENANCE](docs/HOST-MAINTENANCE.md)；工程取舍见 [DEVELOPMENT-PRINCIPLES](docs/DEVELOPMENT-PRINCIPLES.md)。第一次基线盘点保留在 [架构审计](docs/archive/ARCHITECTURE-AUDIT.md) 作为历史快照，其中 202 条旧替换计数不代表当前。数据归属见 [DATA-OWNERSHIP](docs/DATA-OWNERSHIP.md)；扩展与诊断见 [EXTENSION-GUIDE](docs/EXTENSION-GUIDE.md)、[DIAGNOSTICS](docs/DIAGNOSTICS.md)。本文件仍以实际调用路径为准，以上专题文档不宣称未验证的链路。

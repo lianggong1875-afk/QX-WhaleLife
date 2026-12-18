@@ -206,6 +206,18 @@ try{
      }
    }
  }
+ $previousNodeOptions=$env:NODE_OPTIONS
+ try {
+   $env:NODE_OPTIONS=("$previousNodeOptions --test-reporter=tap").Trim()
+   $hostFlow=@(& $npm run test:host 2>&1)
+   $hostFlowExit=$LASTEXITCODE
+ } finally { $env:NODE_OPTIONS=$previousNodeOptions }
+ $hostLines=$hostFlow -join [char]10
+ $result.hostFlows=[ordered]@{exitCode=$hostFlowExit;passed=(CountLine $hostLines 'pass');skipped=(CountLine $hostLines 'skipped')}
+ if($hostFlowExit -ne 0 -or $result.hostFlows.passed -ne 3 -or $result.hostFlows.skipped -ne 0){
+   Set-Content -LiteralPath (Join-Path $report 'host-flow-failed.tap') -Encoding UTF8 -Value $hostLines
+   $exitCode=1;throw 'Hosted chat flows did not pass. See host-flow-failed.tap.'
+ }
  $fixture=Join-Path $project 'migration-v07/fixtures/minimal'
  $summary=& $node (Join-Path $project 'migration-v07/dry-run.mjs') --snapshot $fixture --as-of '2026-12-15T20:01:00+08:00' --confirm-offline-copy --count-wakes
  if($LASTEXITCODE -ne 0){$exitCode=1;throw 'Synthetic migration dry run failed.'}

@@ -148,7 +148,7 @@ const eligible=item=>!item.ambiguous&&item.array&&item.tokenConfigured;
 function useLocal(item){
   localChoice=item;
   $('#local-selection').hidden=!item;
-  $('#manual-token').hidden=$('#mention-field').hidden=$('#reply-controls').hidden=$('#history-controls').hidden=!!item;
+  $('#manual-token').hidden=!!item;
   fields.url.readOnly=fields.account.readOnly=!!item;
   fields.accessToken.disabled=fields.mention.disabled=!!item;
   fields.accessToken.required=!item;
@@ -156,7 +156,8 @@ function useLocal(item){
   if(item){
     fields.url.value=item.url;fields.account.value=item.account;
     $('#selected-source').textContent=item.source+' · QQ '+item.account;
-    fields.reply.checked=fields.keepHistory.checked=false;
+    fields.reply.checked=fields.keepHistory.checked=fields.recall.checked=true;
+    fields.calls.value='';
     fields.owner.focus();
   }
   $('#scope-needed').hidden=true;
@@ -297,6 +298,13 @@ function adopt(data,action){
   if(action==='connect'||action==='connect-local'){source='live';view='messages';}
   $('#state').textContent=action==='clear'?'已清除留存':states[data.state]??data.state;
   $('#state').dataset.state=data.state;
+  const pause=$('#pause'),reconnect=$('#reconnect');
+  pause.hidden=reconnect.hidden=!connection;
+  if(connection){
+    pause.textContent=data.paused?'继续回复':'暂停回复';
+    pause.setAttribute('aria-pressed',String(!!data.paused));
+    reconnect.hidden=!data.retrying&&!['connecting','disconnected','offline','status-unverified'].includes(data.state);
+  }
   layout();browse();
   if(source==='live')draw(data.room);
 }
@@ -422,23 +430,14 @@ $('#remove-picture').onclick=()=>void updatePicture(true);
 pictureDialog.addEventListener('cancel',event=>{if(pictureFile.disabled)event.preventDefault();});
 pictureDialog.addEventListener('close',()=>{pictureFile.value='';pictureTarget=null;});
 fields.reply.onchange=()=>{
-  const replying=!localChoice&&fields.reply.checked;
+  const replying=fields.reply.checked;
   $('#reply-setup').hidden=$('#reply-setup').disabled=!replying;
-  form.querySelector('button.primary').textContent=localChoice?'一键连接 · 只听':replying?'连接并授权回复':'开始监听';
+  form.querySelector('button.primary').textContent=localChoice?(replying?'保存并启用本机 QQ':'保存并只听'):replying?'连接并启用自动回复':'开始监听';
 };
 fields.reply.onchange();
 function groupRules(input,mode){return input.value.split(/[\s,，、]+/).filter(Boolean).map(id=>({id,mode}));}
 form.onsubmit=async event=>{
   event.preventDefault();const go=form.querySelector('button.primary');go.disabled=true;
-  if(localChoice){
-    const owner=fields.owner.value.trim(),groups=groupRules(fields.listen,'listen');
-    if(!owner&&!groups.length){
-      $('#scope-needed').hidden=false;fields.owner.focus();go.disabled=false;return;
-    }
-    $('#scope-needed').hidden=true;
-    await request('connect-local',{choice:localChoice.id,owner,groups});
-    go.disabled=false;return;
-  }
   const config=Object.fromEntries(new FormData(form));
   config.mode=fields.reply.checked?'reply':'observe';
   if(fields.reply.checked){
@@ -447,10 +446,26 @@ form.onsubmit=async event=>{
   }
   config.groups=[...groupRules(fields.listen,'listen'),...groupRules(fields.mention,'mention')];
   for(const field of ['fixed','recall','keepHistory'])config[field]=fields[field].checked;
+  const calls=fields.calls.value.trim();
+  if(calls==='')delete config.calls;else config.calls=Number(calls);
   fields.accessToken.value='';
+  if(localChoice){
+    const owner=fields.owner.value.trim();
+    if(config.mode==='reply'&&(!owner||!config.modelVersion)){
+      $('#scope-needed').hidden=false;(owner?fields.model:fields.owner).focus();go.disabled=false;return;
+    }
+    if(!owner&&!config.groups.length){
+      $('#scope-needed').hidden=false;fields.owner.focus();go.disabled=false;return;
+    }
+    $('#scope-needed').hidden=true;
+    await request('connect-local',{...config,choice:localChoice.id,owner,resilient:true});
+    go.disabled=false;return;
+  }
   await request('connect',config);go.disabled=false;
 };
 stop.onclick=async()=>{stop.disabled=true;await request('stop');stop.disabled=false;};
+$('#pause').onclick=async()=>{const button=$('#pause');button.disabled=true;await request(status.paused?'resume':'pause');button.disabled=false;};
+$('#reconnect').onclick=async()=>{const button=$('#reconnect');button.disabled=true;await request('reconnect');button.disabled=false;};
 $('#clear').onclick=()=>dialog.showModal();
 $('#cancel-clear').onclick=()=>dialog.close();
 $('#apply-clear').onclick=async()=>{dialog.close();await request('clear',{confirmed:true});};

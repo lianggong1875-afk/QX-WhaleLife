@@ -49,9 +49,9 @@ try {
         'continuity/tests/lean.test.mjs','continuity/tests/quote.test.mjs',
         'continuity/tests/review-gate.test.mjs','continuity/tests/samples.test.mjs',
         'continuity/tests/settings.test.mjs','updater.test.mjs',
-        'verify-v13/independent.test.mjs','services-v07/bili-public.test.mjs',
-        'services-v07/dsh-adapter.test.mjs','services-v08/novel-art.test.mjs',
-        'services-v08/voice.test.mjs','tools-v06/memewiki.test.mjs','life/public-lookup.test.mjs'
+        'verify-v13/independent.test.mjs','services/tasks/bili-public.test.mjs',
+        'services/tasks/dsh-adapter.test.mjs','services/novel/novel-art.test.mjs',
+        'services/novel/voice.test.mjs','runtime-tools/memewiki.test.mjs','life/public-lookup.test.mjs'
     )
     $specs=@()
     foreach ($relative in $proof.modules) {

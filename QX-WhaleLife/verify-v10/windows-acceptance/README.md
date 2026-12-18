@@ -1,11 +1,13 @@
-# Windows 实机验收：在空目录验证程序和私人模式
+# Windows 实机验收（v0.10 历史脚本说明）
+
+> **历史参考**：本目录为 v0.10 阶段验收脚本，文中提及的 `feat/qx-whalelife-acceptance` 旧分支已退役。当前日用与长聊验收请使用 `refactor/gemini-architecture-consolidation` 分支下的 [verify-v13/daily-life/README.md](../../verify-v13/daily-life/README.md)。
 
 **这不是实测通过声明。** 请在 Windows 上用与候选 SHA 对应的干净源码执行。选一个尚不存在的 D 盘目录，示例如下。不要对正在使用的目录执行验收，不要提供真人资料、密钥、QQ、DSH 或付费模型。
 
 ~~~powershell
 # 在新版本 QX-WhaleLife 目录运行。此处 git rev-parse 只读；先与交接 SHA 核对。
 $sha = (git rev-parse HEAD).Trim()
-pwsh -NoProfile -NonInteractive -File .\verify-v10\windows-acceptance\Invoke-QX-WindowsTrial.ps1 -Root 'D:\QX-Windows-Acceptance-BlankA' -Commit $sha -BaselineVersion 0.8.0 -Prepare -Apply
+pwsh -NoProfile -NonInteractive -File .\verify-v10\windows-acceptance\Invoke-QX-WindowsTrial.ps1 -Root 'C:\path\to\qx-win-trial' -Commit $sha -BaselineVersion 0.8.0 -Prepare -Apply
 ~~~
 
 - 需要 Git 私仓授权、PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Windows Desktop Runtime、WebView2 Evergreen。候选应仍是 `feat/qx-whalelife-acceptance` 的分支头。若分支已更新，不要强制绕过校验。
@@ -23,6 +25,6 @@ pwsh -NoProfile -NonInteractive -File .\verify-v10\windows-acceptance\Invoke-QX-
 ~~~powershell
 $env:QX_EDGE = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $qx = (Get-Location).Path # QX-WhaleLife 仓库内的程序目录
-$upstream = 'D:\QX-Windows-Acceptance-BlankA\whalelife-pinned' # 改为已准备好的固定宿主绝对路径
+$upstream = 'C:\path\to\qx-win-trial\whalelife-pinned' # 改为已准备好的固定宿主绝对路径
 node .\verify-v10\test-native-private.mjs $qx $upstream --budget-probe
 ~~~

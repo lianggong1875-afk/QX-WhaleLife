@@ -526,3 +526,128 @@ test('Owner note replacement retains the exact retired hand-note from the old UI
     assert.equal(memory.searchOwnerNotes(text,8)[0].origin,'owner-note');
   }
 });
+
+test('N+1 regression: view, semantic dedupe and supersede stay scoped without full-table dispute or record scans',t=>{
+  const {m,state,writer}=setup(t);
+  // Seed many records across kinds, plus duplicate normalized assertions in two files.
+  const bulk=[];
+  for(let i=0;i<120;i++){
+    bulk.push({id:'bulk-hist-'+i,kind:'history',text:`历史记录编号 ${i} 的背景细节。`});
+  }
+  seed(m,bulk);
+  const dupA=[{name:'dup-a.json',text:JSON.stringify([{id:'dup-pref-a',kind:'preference',text:'偏好手冲深烘咖啡。'}])}];
+  const dupB=[{name:'dup-b.json',text:JSON.stringify([{id:'dup-pref-b',kind:'preference',text:'  偏好手冲深烘咖啡。  '}])}];
+  assert.equal(m.import(dupA,m.preview(dupA).digest).inserted,1);
+  assert.equal(m.import(dupB,m.preview(dupB).digest).inserted,1);
+  // Create semantic facts and mark one as contested via semantic-conflict.
+  const first=writer.approve(
+    chat('我最近很喜欢喝茉莉花茶。',{external_message_id:'web_n1_1',ts:start}),
+    claim('preference','喜欢喝茉莉花茶。')
+  );
+  assert.equal(first.status,'applied');
+  assert.ok(first.id);
+  const second=writer.approve(
+    chat('周末打算去植物园看多肉。',{external_message_id:'web_n1_2',ts:start}),
+    claim('commitment','周末去植物园看多肉。')
+  );
+  assert.equal(second.status,'applied');
+  assert.ok(second.id);
+  state.at=start+5000;
+  const conflictRes=writer.approve(
+    chat('其实我对茉莉花茶不太确定，好像有时喝不惯。',{external_message_id:'web_n1_3',ts:state.at}),
+    {action:'conflict',record:first.id}
+  );
+  assert.equal(conflictRes.status,'conflict');
+
+  // 1) view() via current/history/search reflects contested state for first, active for second.
+  assert.equal(m.current(first.id),null);
+  const histFirst=m.history(first.id);
+  assert.equal(histFirst.record.status,'candidate');
+  assert.equal(histFirst.record.conflict,true);
+  assert.equal(m.current(second.id).active,true);
+  const searched=m.search('茉莉花茶',10);
+  assert.equal(searched.length,1);
+  assert.equal(searched[0].conflict,true);
+
+  // 2) Semantic dedupe (matchingFacts): same text against an active non-contested fact attaches evidence
+  //    rather than creating a duplicate; same text against a contested fact does not dedupe onto the contested row.
+  state.at=start+10000;
+  const dedupeActive=writer.approve(
+    chat('再次确认：周末去植物园看多肉。',{external_message_id:'web_n1_4',ts:state.at}),
+    claim('commitment','周末去植物园看多肉。')
+  );
+  assert.equal(dedupeActive.status,'applied');
+  assert.equal(dedupeActive.id,second.id);
+  assert.equal(m.history(second.id).record.claim.evidenceIds.length,2);
+
+  state.at=start+15000;
+  const afterConflict=writer.approve(
+    chat('再说一次，喜欢喝茉莉花茶。',{external_message_id:'web_n1_5',ts:state.at}),
+    claim('preference','喜欢喝茉莉花茶。')
+  );
+  assert.equal(afterConflict.status,'applied');
+  assert.notEqual(afterConflict.id,first.id);
+  assert.equal(m.current(afterConflict.id).active,true);
+
+  // 3) supersede() retires both duplicate copies of the same kind/text without touching other kinds.
+  const prefs=m.records().filter(r=>r.kind==='preference'&&r.text.includes('手冲深烘咖啡'));
+  assert.equal(prefs.length,2);
+  const retired=m.retire(prefs[0].id,{reason:'已换口味'});
+  assert.equal(retired.status,'superseded');
+  assert.equal(m.current(prefs[0].id),null);
+  assert.equal(m.current(prefs[1].id),null);
+  assert.equal(m.history(prefs[1].id).record.status,'superseded');
+  assert.equal(m.records().filter(r=>r.kind==='history').length,120);
+
+  // 4) readOnlyDb without semantic tables (legacy schema) still works when contested/contestedOne are null.
+  const legacyRoot=mkdtempSync(join(tmpdir(),'qx-011-legacy-ro-'));
+  const baseMem=openMemory(legacyRoot,owner,{now:()=>start});
+  seed(baseMem,[{id:'ro-1',kind:'preference',text:'只读旧表偏好。'}]);
+  baseMem.close();
+  // Create a minimal arbiter DB, drop semantic tables, then reopen readOnlyDb so hasSemantics=false.
+  const prepArbiter=openArbiter(legacyRoot,owner,{now:()=>start});
+  prepArbiter.close();
+  const stripDb=new DatabaseSync(join(legacyRoot,'qx-memory.sqlite'));
+  stripDb.exec('DROP TABLE IF EXISTS qx_semantic_claims; DROP TABLE IF EXISTS qx_semantic_receipts;');
+  stripDb.close();
+  const roDb=new DatabaseSync(join(legacyRoot,'qx-memory.sqlite'));
+  try{
+    roDb.exec('PRAGMA query_only=ON; BEGIN;');
+    const roArbiter=openArbiter(legacyRoot,owner,{now:()=>start,readOnlyDb:roDb});
+    const roRows=roArbiter.records();
+    assert.equal(roRows.length,1);
+    assert.equal(roArbiter.current(roRows[0].id).text,'只读旧表偏好。');
+    assert.equal(roArbiter.search('只读旧表',5).length,1);
+    // Closing an arbiter backed by a caller-owned readOnlyDb must not close roDb.
+    roArbiter.close();
+    assert.equal(roDb.prepare('SELECT count(*) n FROM qx_memories').get().n,1);
+    roDb.exec('COMMIT;');
+  }finally{
+    roDb.close();
+    rmSync(legacyRoot,{recursive:true,force:true});
+  }
+
+  // 5) supersede must NOT retire same-text facts belonging to a different subject or world.
+  state.at=start+20000;
+  const realOwner=writer.approve(
+    chat('现实里我喜欢喝苹果汁。',{external_message_id:'web_n1_subj_1',ts:state.at}),
+    {...claim('preference','喜欢喝苹果汁。'),subject:'owner',world:'real'}
+  );
+  state.at=start+21000;
+  const realPersona=writer.approve(
+    chat('千星自己也很喜欢喝苹果汁。',{external_message_id:'web_n1_subj_2',ts:state.at}),
+    {...claim('preference','喜欢喝苹果汁。'),subject:'persona',world:'real'}
+  );
+  state.at=start+22000;
+  const gameOwner=writer.approve(
+    chat('在星露谷游戏里我也喜欢喝苹果汁。',{external_message_id:'web_n1_subj_3',ts:state.at}),
+    {...claim('preference','喜欢喝苹果汁。'),subject:'owner',world:'game'}
+  );
+  assert.ok(m.current(realOwner.id));
+  assert.ok(m.current(realPersona.id));
+  assert.ok(m.current(gameOwner.id));
+  m.retire(realOwner.id,{reason:'主人现实换口味'});
+  assert.equal(m.current(realOwner.id),null);
+  assert.ok(m.current(realPersona.id),'different subject must not be retired by same-text supersede');
+  assert.ok(m.current(gameOwner.id),'different world must not be retired by same-text supersede');
+});

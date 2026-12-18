@@ -173,7 +173,7 @@ function parseUnique(text){
   }
   return value;
 }
-export const MAX_RECORDS=10000;
+const MAX_RECORDS=10000;
 export function readSelection(files,scopeId){
   if(!Array.isArray(files)||files.length<1||files.length>128)issue("请选择 1 到 128 份资料");
   const normalized=[];

@@ -3,7 +3,7 @@
 从 QX-WhaleLife 根目录用 Node 24 执行这一条命令。把上游路径改成可信的干净 **WhaleLife v0.1.22** 源码目录（已装必要依赖，不能指向个人运行数据）。输出文件夹必须尚不存在，父目录须存在，不能位于任一源码目录中。
 
 ```powershell
-node .\verify-v12\matrix.mjs --upstream 'D:\test\whalelife-0.1.22' --out 'D:\test\matrix-01'
+node .\verify-v12\matrix.mjs --upstream 'C:\path\to\test\whalelife-0.1.22' --out 'C:\path\to\test\matrix-01'
 ```
 
 重跑时把 `matrix-01` 换成新目录名。也可用 `Test-QX-Research.ps1 -Suite Compaction-AB` 的 `matrix` 子目录。程序没有付费开关，不接收服务地址、令牌、个人聊天或配置目录。
@@ -32,8 +32,8 @@ node .\verify-v12\matrix.mjs --upstream 'D:\test\whalelife-0.1.22' --out 'D:\tes
 ## 交给千夏盲评
 
 - 默认输出的 `blind.html` 是 **8 张流程演练卡**，答案由本地规则从输入中读取或拒答，不是模型回复，不能拿它测模型语言水平。评分页沿用 v11，随机卡序，只显示合成情境、提问和回答，不含分组。只把 HTML 交给评审者；`keep-private-key.json`、请求和报告留在操作者一侧。没有评分服务，关页前需导出。
-- 若将来获准取得同一模型对合成情境的回答，可从 `synthetic-requests.json` 按每条 request 的 `sha256` 找出目标请求，将八条回答填进 `answer-template.json` 的 `answer`，不要改动其它字段。重跑上面同一条命令，指定**另一新目录**，加 `--answers 'D:\test\filled.json'`。程序检查模型标签、八个请求哈希、重复及空回答；不验证实际提供者身份，输出标记为外部填入、未经核验。本轮没有进行这一步真实模型采样。禁止混入个人资料。
-- 评分后运行 `node .\verify-v12\matrix.mjs --reveal 'D:\test\review\keep-private-key.json' --grades 'D:\test\grades.json'`。报告按轮次和组别解盲，自然、衔接、依据越高越好，工程腔干扰越低越好。不接受少评、跨批或重复卡片；不伪造人评，也不把评分文件当身份签名。
+- 若将来获准取得同一模型对合成情境的回答，可从 `synthetic-requests.json` 按每条 request 的 `sha256` 找出目标请求，将八条回答填进 `answer-template.json` 的 `answer`，不要改动其它字段。重跑上面同一条命令，指定**另一新目录**，加 `--answers 'C:\path\to\test\filled.json'`。程序检查模型标签、八个请求哈希、重复及空回答；不验证实际提供者身份，输出标记为外部填入、未经核验。本轮没有进行这一步真实模型采样。禁止混入个人资料。
+- 评分后运行 `node .\verify-v12\matrix.mjs --reveal 'C:\path\to\test\review\keep-private-key.json' --grades 'C:\path\to\test\grades.json'`。报告按轮次和组别解盲，自然、衔接、依据越高越好，工程腔干扰越低越好。不接受少评、跨批或重复卡片；不伪造人评，也不把评分文件当身份签名。
 - `report.json` 给出各组字节数、宿主估计值和结构断言。`wire_sha256` 为有序 frames（请求和观测字段）的 JSON.stringify 结果摘要，各行 `sha256` 单独计算 request。盲评随机 ID 不影响请求复核。
 
 ## 单测与页面测试

@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 : "${WHALELIFE_ROOT:?}" "${CHROMIUM:?}" "${PROOF_DIR:?}" "${DSH_WORLD_ROOT:?}" "${DSH_RC2_ROOT:?}"
-for k in QX05_CHECKOUT QX06_CHECKOUT QX07_CHECKOUT QX08_CHECKOUT QX091_CHECKOUT QX091POST_CHECKOUT QX010_CHECKOUT QX011_CHECKOUT QX012_CHECKOUT QX013_CHECKOUT QX0131_CHECKOUT QX0133_CHECKOUT QX0134_CHECKOUT QX0135_CHECKOUT QX0136_CHECKOUT; do
+for k in QX05_CHECKOUT QX05_WHALELIFE_ROOT QX06_CHECKOUT QX07_CHECKOUT QX08_CHECKOUT QX091_CHECKOUT QX091POST_CHECKOUT QX010_CHECKOUT QX011_CHECKOUT QX012_CHECKOUT QX013_CHECKOUT QX0131_CHECKOUT QX0133_CHECKOUT QX0134_CHECKOUT QX0135_CHECKOUT QX0136_CHECKOUT; do
   [[ -d "${!k:-}" ]] || { echo "Missing exact fixture: $k" >&2; exit 2; }
 done
 [[ "$PROOF_DIR" = /* && ! -e "$PROOF_DIR" ]] || { echo 'Choose a fresh absolute evidence directory' >&2; exit 2; }
@@ -34,7 +34,7 @@ capture native-soak python3 verify-v13/native-soak.py --upstream "$WHALELIFE_ROO
 wait "$modules"
 wait "$old" || printf '1\n' >"$p/v12-gate.exit"
 # Keep the native GPU pass independent of other browser work.
-capture renderer python3 room-v07/render-test.py --chromium "$CHROMIUM" --screenshots "$p/room"
+capture renderer python3 room/render-test.py --chromium "$CHROMIUM" --screenshots "$p/room"
 capture native-ui python3 native-runtime/test-native.py --upstream "$WHALELIFE_ROOT" --chromium "$CHROMIUM"
 python3 - "$p" <<'PY'
 import json,pathlib,sys

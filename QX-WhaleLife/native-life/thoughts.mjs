@@ -49,13 +49,19 @@ export function openThoughts(db,now,tx,local){
   // links get one day to meet a scheduled/completed record; legacy orphans
   // (which never carried that marker) detach on open. Matching real events
   // remain conditional for as long as they are scheduled.
+  const hasDetachable=db.prepare("SELECT 1 FROM life6_thought WHERE status='open' AND whenKey IS NOT NULL AND (progress<>'pending-event' OR created<=?) AND NOT EXISTS("+
+    "SELECT 1 FROM life6_activity a WHERE a.title=life6_thought.whenKey AND a.state IN ('scheduled','due','completed')) LIMIT 1");
   const detachLegacy=db.prepare("UPDATE life6_thought SET whenKey=NULL,progress='detached',updated=?,rev=rev+1 "+
     "WHERE status='open' AND whenKey IS NOT NULL AND progress<>'pending-event' AND NOT EXISTS("+
     "SELECT 1 FROM life6_activity a WHERE a.title=life6_thought.whenKey AND a.state IN ('scheduled','due','completed'))");
   const detachExpired=db.prepare("UPDATE life6_thought SET whenKey=NULL,progress='detached',updated=?,rev=rev+1 "+
     "WHERE status='open' AND whenKey IS NOT NULL AND progress='pending-event' AND created<=? AND NOT EXISTS("+
     "SELECT 1 FROM life6_activity a WHERE a.title=life6_thought.whenKey AND a.state IN ('scheduled','due','completed'))");
-  function repair(at){detachLegacy.run(at);detachExpired.run(at,at-PROVISIONAL_EVENT_MS);}
+  function repair(at){
+    const cutoff=at-PROVISIONAL_EVENT_MS;
+    if(!hasDetachable.get(cutoff))return;
+    detachLegacy.run(at);detachExpired.run(at,cutoff);
+  }
   repair(now());
   const confirmed=db.prepare("SELECT e.id,e.at FROM life6_event e JOIN life6_activity a ON a.id=e.activity_id "+
     "WHERE e.type='owner-completed' AND e.class='owner-reported' AND a.state='completed' AND a.title=? AND e.at>=? AND e.at<=? "+
@@ -195,6 +201,22 @@ export function openThoughts(db,now,tx,local){
       for(const ref of JSON.parse(row.refs))if(ref.startsWith('web:')&&!visible.has(ref.slice(4)))retract(scope,ref);
     }
   }
+  // Desktop thoughts created before QQ was linked live in the provisional
+  // local lane. Adopt them once into the bound master's lane. A later change
+  // of the master account never merges two real owners.
+  function claimOwner(owner){
+    const target='owner:'+owner;
+    return tx(()=>{
+      const source='owner:local';
+      if(target===source)return {scope:target,moved:0};
+      const moved=db.prepare('UPDATE life6_thought SET scope=? WHERE scope=?').run(target,source).changes;
+      const prior=db.prepare('SELECT state FROM life6_contact WHERE scope=?').get(source);
+      if(prior&&!db.prepare('SELECT 1 FROM life6_contact WHERE scope=?').get(target))
+        db.prepare('INSERT INTO life6_contact VALUES (?,?)').run(target,prior.state);
+      if(prior)db.prepare('DELETE FROM life6_contact WHERE scope=?').run(source);
+      return {scope:target,moved};
+    });
+  }
   const hasWebSource=scope=>active.all(scope).some(row=>JSON.parse(row.refs).some(ref=>ref.startsWith('web:')));
-  return {view,ready,change,retract,syncSources,hasWebSource,contact:openContact(db,now,local,ready)};
+  return {view,ready,change,retract,syncSources,hasWebSource,claimOwner,contact:openContact(db,now,local,ready)};
 }

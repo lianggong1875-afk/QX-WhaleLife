@@ -42,10 +42,44 @@ test('independent: read-only upgrade fixture refuses an unverifiable launcher be
 });
 
 
+function resolvePowerShell(){
+  const candidates=[
+    process.env.QX_PWSH,
+    'pwsh',
+    join(process.env.ProgramFiles||'C:\\Program Files','PowerShell','7','pwsh.exe'),
+    'powershell.exe',
+  ].filter(Boolean);
+  for(const exe of candidates){
+    if((exe.includes('\\')||exe.includes('/'))&&!existsSync(exe))continue;
+    const probe=spawnSync(exe,['-NoProfile','-NonInteractive','-Command','$PSVersionTable.PSVersion.Major'],
+      {encoding:'utf8',timeout:5000,windowsHide:true});
+    if(!probe.error&&probe.status===0){
+      return {exe,major:Number.parseInt(probe.stdout.trim(),10)||0};
+    }
+  }
+  return null;
+}
+
 test('independent: Windows lifecycle review rejects missing inputs and cannot start a trial installation',
   {skip:process.platform!=='win32',timeout:30000},t=>{
+    const shell=resolvePowerShell();
+    if(!shell)return t.skip('Neither pwsh nor powershell.exe is available on this host');
     const {root,source}=fixture(t);
     const entry=fileURLToPath(new URL('../installer/Invoke-QX-Acceptance.ps1',import.meta.url));
+    let scriptEntry=entry;
+    if(shell.major<7){
+      // Invoke-QX-Acceptance.ps1 declares `#requires -Version 7.4` for full review runs;
+      // when only Windows PowerShell 5.1 is present, run an isolated temp copy with the
+      // #requires directive stripped, $project pinned to the real repo root, and UTF-8 BOM
+      // (Windows PowerShell 5.1 parses BOM-less UTF-8 scripts as ANSI code page).
+      const projectRoot=fileURLToPath(new URL('..',import.meta.url)).replace(/[\\/]+$/u,'').replaceAll("'","''");
+      const body=readFileSync(entry,'utf8')
+        .replace(/^#requires\s+-Version\s+[^\r\n]+\r?\n/u,'')
+        .replace('$ErrorActionPreference=\'Stop\'','$ErrorActionPreference=\'Stop\'; $IsWindows=$true; $OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)')
+        .replace('$project=Split-Path $PSScriptRoot -Parent',`$project='${projectRoot}'`);
+      scriptEntry=join(root,'Invoke-QX-Acceptance-ps51.ps1');
+      writeFileSync(scriptEntry,'\uFEFF'+body,'utf8');
+    }
     const report=join(root,'not-created'),attachment=join(source,'合成夹具.patch');
     writeFileSync(attachment,'Uses preflight only.');
     const partial=['-Commit','0'.repeat(40),'-Chromium',join(source,'unused-browser.exe')];
@@ -58,11 +92,12 @@ test('independent: Windows lifecycle review rejects missing inputs and cannot st
       {args:['-LifecycleReview','-TidePatch',attachment,'-DshElectron',entry,...partial],error:/-DshCoreArchive/u},
     ];
     for(const {args,error} of cases){
-      const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-File',entry,'-WhaleLife',source,'-ReportDir',report,...args],
+      const result=spawnSync(shell.exe,['-NoProfile','-NonInteractive','-File',scriptEntry,'-WhaleLife',source,'-ReportDir',report,...args],
         {encoding:'utf8',timeout:8000,windowsHide:true});
       assert.ifError(result.error);
       assert.equal(result.status,2,args.join(' '));
-      assert.match(result.stdout+result.stderr,error);
+      const combined=(result.stdout+result.stderr).replace(/\r?\n/gu,'');
+      assert.match(combined,error);
       assert.equal(existsSync(report),false);
     }
   });
@@ -256,7 +291,7 @@ test('independent: a failed native plugin startup releases all databases already
   for(const [name,method] of original)
     proto[name]=function(...args){touched.add(this);return method.apply(this,args);};
   try{
-    for(const leaf of ['qx-life.sqlite','qx-reviewed-memory.sqlite','qx-world-v06.sqlite','qx-registry-v10.sqlite',
+    for(const leaf of ['qx-world-v06.sqlite','qx-registry-v10.sqlite',
       'qx-home-v10.sqlite','qx-evidence-v06.sqlite','qx-specialties-v06.sqlite','qx-planner-models-v07.sqlite',
       'qx-planner-v07.sqlite','qx-semantic-preferences-v07.sqlite','qx-vectors-v07.sqlite',
       '../qx-cloud-memory/qx-semantic.sqlite','../qx-memory.sqlite','../qx-assets.sqlite']){

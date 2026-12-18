@@ -9,7 +9,7 @@ import {readFile,mkdir,mkdtemp,rm,writeFile,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {buildPackage} from '../registry-v10/package.mjs';
+import {buildPackage} from '../registry/package.mjs';
 
 const [, , projectRaw,upstreamRaw]=process.argv;
 if(!isAbsolute(projectRaw??'')||!isAbsolute(upstreamRaw??'')){
@@ -135,7 +135,7 @@ try{
   const before=await turn(url,cookie,session,'你好，今天放轻松。');
   assert.equal(before.any,false);
   step='install-and-enable-local-modules';
-  const sample=JSON.parse(await readFile(new URL('../registry-v10/example.json',import.meta.url),'utf8'));
+  const sample=JSON.parse(await readFile(new URL('../registry/example.json',import.meta.url),'utf8'));
   const key=sample.id;
   sample.description='独立能力说明 '+canary;
   const one=await registry('install',{bundle:buildPackage(sample)});

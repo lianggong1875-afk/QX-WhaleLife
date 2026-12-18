@@ -127,7 +127,7 @@ function fixture(extra={},messagesFor=text=>[m('user',text)]) {
     return {text:'ok',toolCalls:[]};
   }};
   const sessions={services:{memory:{async sessionMeta(){return meta;}},llm,toolOrder},identities:new Map(),
-    config:{memory:{}},async modelLimit(){return {tokens:4000};},outputReserve(){return 512;},
+    config:{memory:{}},async modelLimit(){return {tokens:4000};},replyCapacity(){return {input:3488};},
     async runChat(session,text,chunk,signal,onContext,expected,incoming){
       this.identities.set(session,{persona_id:incoming.persona});
       try{

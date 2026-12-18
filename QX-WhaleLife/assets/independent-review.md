@@ -31,9 +31,9 @@
 所需：PowerShell 7.4+、Git、Node 24 x64；宿主预先从上述固定提交干净检出并按锁文件准备依赖。0.12 程序应由固定提交 `git archive` 导出或关闭自动换行的干净检出，保留原始字节，不使用安装数据目录。候选、旧程序、宿主、报告分开，使用本地固定磁盘，无链接或重解析点，报告父目录已存在、叶目录尚未创建。以下从候选 `QX-WhaleLife` 项目根执行。
 
 ```powershell
-$old = 'D:\QX-Baselines\012\QX-WhaleLife'
-$up = 'D:\QX-013-Trial\whalelife-pinned'
-pwsh -NoProfile -File .\verify-v13\Test-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'D:\QX-Reports\life-013-01' -Runs 3
+$old = 'C:\path\to\baselines\012\QX-WhaleLife'
+$up = 'C:\path\to\qx-013-trial\whalelife-pinned'
+pwsh -NoProfile -File .\verify-v13\Test-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'C:\path\to\reports\life-013-01' -Runs 3
 if ($LASTEXITCODE -ne 0) { throw '停止。查新报告目录中的 validation.json 和 upgrade\upgrade.json。' }
 ```
 
@@ -42,10 +42,10 @@ if ($LASTEXITCODE -ne 0) { throw '停止。查新报告目录中的 validation.j
 **桌面是单独可选步骤，云端未执行。** 需在 Windows 交互桌面准备 x64 .NET 10 SDK 和桌面运行库、WebView2、可用 Git 与 NuGet。确认候选已发布、提交与已审查的分支尖端一致。新试验根只许有两个可信程序目录：`qx-workspace`（HTTPS origin，完整历史，干净的候选分支，基线为祖先）和 `whalelife-pinned`。旧程序与报告仍在外面。不从正在使用的安装根调用，不用默认安装根。以下会调用既有安装器联网核对分支并还原构建依赖，**不是离线命令**。
 
 ```powershell
-$trial = 'D:\QX-013-Trial'
+$trial = 'C:\path\to\qx-013-trial'
 $sha = Read-Host '输入本次已审核的候选完整 40 位提交，不要填旧版或通配版本'
 Set-Location -LiteralPath "$trial\qx-workspace\QX-WhaleLife"
-pwsh -NoProfile -File .\verify-v13\Upgrade-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'D:\QX-Reports\desktop-013-01' -InstallDesktop -TrialRoot $trial -Commit $sha
+pwsh -NoProfile -File .\verify-v13\Upgrade-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'C:\path\to\reports\desktop-013-01' -InstallDesktop -TrialRoot $trial -Commit $sha
 if ($LASTEXITCODE -ne 0) { throw '只检查新试验根和报告，不向原安装重试。' }
 ```
 

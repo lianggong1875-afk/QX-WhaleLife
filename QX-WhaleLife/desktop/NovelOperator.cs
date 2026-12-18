@@ -26,7 +26,7 @@ internal static class NovelOperator
         var runtime = Path.GetDirectoryName(runner)!;
         if (Path.GetFileName(runner) != "start.mjs" || Path.GetFileName(runtime) != "native-runtime")
             throw new IOException("Invalid installed runner");
-        var script = Path.Combine(Path.GetDirectoryName(runtime)!, "services-v08", "Invoke-NovelArt.ps1");
+        var script = Path.Combine(Path.GetDirectoryName(runtime)!, "services","novel", "Invoke-NovelArt.ps1");
         if (!File.Exists(script)) throw new IOException("Missing installed NovelAI operator");
         var nonce = Guid.NewGuid().ToString("N");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);

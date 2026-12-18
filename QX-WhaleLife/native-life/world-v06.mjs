@@ -271,10 +271,10 @@ export function createLifeEngine(path,{now=Date.now,timeZone='Asia/Shanghai'}={}
       if(rows.length!==1||(!allowReview&&rows[0].runsReview)){writeCommand.run(receiptId,sig,null);return null;}
       const row=rows[0];
       if(action==='cancel'){
-        moveActivity.run('cancelled',at,row.id,row.rev,row.state);
+        if(!moveActivity.run('cancelled',at,row.id,row.rev,row.state).changes){writeCommand.run(receiptId,sig,null);return null;}
         event(row.id,'cancelled-'+row.id,'owner-cancelled','plan','owner',at,settings());
       }else{
-        editActivity.run(row.title,due,at,row.id,row.rev);
+        if(!editActivity.run(row.title,due,at,row.id,row.rev).changes){writeCommand.run(receiptId,sig,null);return null;}
         event(row.id,'rescheduled-'+row.id+'-'+(row.rev+1),'owner-rescheduled','plan','owner',at,settings());
       }
       writeCommand.run(receiptId,sig,row.id);

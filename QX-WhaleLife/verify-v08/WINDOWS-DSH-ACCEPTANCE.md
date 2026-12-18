@@ -5,7 +5,7 @@
 ## 新增可执行验收：真实原生宿主 → 实际操作者 CLI
 
 ~~~powershell
-node .\verify-v08\Test-QX-DshBridge.mjs --project (Get-Location).Path --whalelife (Resolve-Path -LiteralPath 'D:\QX-隔离验收\whalelife-pinned').Path
+node .\verify-v08\Test-QX-DshBridge.mjs --project (Get-Location).Path --whalelife (Resolve-Path -LiteralPath 'C:\path\to\qx-isolated\whalelife-pinned').Path
 ~~~
 
 把脚本位置换成实际保存路径；两个参数必须为绝对路径，项目 checkout 与宿主均应来自可信固定版本。无须 DSH 安装，不接受生产数据目录、端点、令牌或任务输入。内部创建独占临时数据库，启动固定 WhaleLife 原生宿主和实际项目插件，再启动真实操作者 CLI 子进程。输出仅有固定名称、系统、运行时、通过检查、状态、耗时和清理结果，不记录任何端口、令牌、会话标识、任务内容。无需 WebView2 或 Chromium。

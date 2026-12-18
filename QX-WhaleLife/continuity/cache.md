@@ -41,8 +41,8 @@
 
 ```powershell
 node --test continuity/tests/cache.test.mjs request-audit.test.mjs
-node continuity/cache-probe.mjs 'D:\test\whalelife-pinned'
-.\verify-v11\Invoke-QX-Study.ps1 -Suite C -Upstream 'D:\test\whalelife-pinned' -Out 'D:\test\cache-new'
+node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
+.\verify-v11\Invoke-QX-Study.ps1 -Suite C -Upstream 'C:\path\to\test\whalelife-pinned' -Out 'C:\path\to\test\cache-new'
 ```
 
 前两项分别验证单元边界和真实主干 + 本地 SSE 假服务：两个并发会话、三轮对话、四个基础 HTTP 请求、一次模型切换、一次流中断、一个合成只读工具、顺序变化后声明字节一致、分片与用量归属、敏感标记不出审计。第三项默认只组装。真实模型必须由本机所有者另外显式选择付费、设定预算、核对单价及范围并交互确认，详见 [本机实验脚本](../verify-v11/Invoke-QX-Study.ps1)。云端没有进行这一项。
@@ -91,7 +91,7 @@ C1 为主干当前合成请求；C2 稳定序列化；C3 尝试把**组装器明
 
 ```powershell
 node --test request-audit.test.mjs continuity/tests/cache.test.mjs continuity/tests/cache-dashboard.test.mjs
-node continuity/cache-probe.mjs 'D:\test\whalelife-pinned'
+node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
 ```
 
 回环探针使用固定主干、两场并发私聊、一次无副作用工具、六次真实 HTTP 到 127.0.0.1 的**合成 SSE**。前四次验证两个会话各有 3 次和 1 次请求、命中合成值 10/410。另两次验证成功切换和流中断，服务端刻意回不同模型名，当前宿主只能显示未知。配套单元测试另外覆盖费用隔离、日期边界、故障回滚、重复结算与原文泄露哨兵检查。没有访问真实 DeepSeek 账号、QQ 或生产存档。

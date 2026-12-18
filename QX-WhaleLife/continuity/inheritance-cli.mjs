@@ -16,6 +16,6 @@ const files=[];
 for(const path of paths){
   const stat=statSync(path);
   const names=stat.isDirectory()?readdirSync(path).filter(n=>/\.(?:md|txt|jsonl?)$/iu.test(n)).sort().map(n=>join(path,n)):[path];
-  for(const name of names)files.push({name:basename(name),text:readFileSync(name,'utf8')});
+      for(const name of names)files.push({name:basename(name),path:name,text:readFileSync(name,'utf8')});
 }
 process.stdout.write(JSON.stringify(preflightInheritance(files,{existing}),null,2)+'\n');

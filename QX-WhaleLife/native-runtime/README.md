@@ -5,7 +5,7 @@
 ## 启动契约
 
 ```powershell
-node .\native-runtime\start.mjs --upstream 'D:\QX\whalelife-pinned' --data 'D:\QX\native-data'
+node .\native-runtime\start.mjs --upstream 'C:\path\to\whalelife-pinned' --data 'C:\path\to\qx-native-data'
 ```
 
 - 需要 Node 24+、Git、上游安装好的锁定 npm 依赖，以及支持硬链接的本地数据卷（例如 NTFS）。脚本验证上游完整提交和核心/页面文件无本地变化，不安装或升级上游。保留一个长期数据根；旧试验目录、DSH、QQ、Horon 均不作为输入。

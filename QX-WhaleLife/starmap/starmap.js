@@ -747,7 +747,38 @@ async function refreshMemory() {
     status.textContent = data.coverage === 'partial'
       ? '部分来源未读到 · 已载入 ' + count + ' 条'
       : count ? '已载入 ' + count + ' 条记忆' : '这个世界还没有记忆';
-    if (data.truncated) status.textContent += ' · 仅展示近期资料';
+    var nextOffsets = data.pagination && data.pagination.nextOffsets;
+    var hasMore = nextOffsets && Object.keys(nextOffsets).some(function (k) { return nextOffsets[k] !== null; });
+    if (data.truncated && hasMore) {
+      var more = document.createElement('button');
+      more.type = 'button';
+      more.textContent = '加载更多';
+      more.style.marginLeft = '8px';
+      more.onclick = async function () {
+        more.disabled = true;
+        var merged = { worlds: data.worlds, world: data.world, persona: data.persona, tools: [], coverage: data.coverage,
+          memory: data.memory.slice(), diary: data.diary.slice(), wiki: data.wiki.slice(), notes: data.notes.slice(), truncated: false, pagination: data.pagination };
+        for (var k of ['memory', 'diary', 'wiki', 'notes']) {
+          var off = nextOffsets[k];
+          if (off === null || off === undefined) continue;
+          var r = await fetch('./data.json?world=' + encodeURIComponent(which) + '&kind=' + k + '&offset=' + off, { cache: 'no-store' });
+          if (!r.ok) continue;
+          var page = await r.json();
+          merged[k] = merged[k].concat(page[k] || []);
+          merged.pagination.nextOffsets[k] = page.pagination && page.pagination.nextOffsets ? page.pagination.nextOffsets[k] : null;
+          if (merged.pagination.nextOffsets[k] !== null) merged.truncated = true;
+        }
+        data = merged;
+        nextOffsets = merged.pagination.nextOffsets;
+        build(merged, selected && selected.data.ref);
+        var nextCount = merged.memory.length + merged.diary.length + merged.wiki.length + merged.notes.length;
+        status.textContent = '已载入 ' + nextCount + ' 条记忆';
+        if (merged.truncated) { more.disabled = false; status.append(' ', more); }
+      };
+      status.append(' · 仅展示部分资料 ', more);
+    } else if (data.truncated) {
+      status.textContent += ' · 仅展示近期资料';
+    }
   } catch (_) {
     if (request !== mapRequest) return;
     build(EMPTY_WORLD);

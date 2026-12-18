@@ -6,9 +6,9 @@
 
 | 功能 | 0.12 实际状态 | 0.13 的可执行路径 | 仍未完成或未经验证 |
 |---|---|---|---|
-| QX-MemeWiki | `tools-v06/index.mjs` 已有真正的本机 SQLite 增、查、别名、过期和分会话预览导入，不是联网百科。 | [桌面说明](../tools-v06/README.md)：原事务兼容词典、数组和 TSV。独立 [只读查询器](../tools-v06/memewiki.mjs) 可查获准使用的静态 MemeWiki 数据库，返回少量可复核的兼容包。 | 没有用户私有 memewiki-local 的精确版本、额外字段或授权词库。未同步社区数据、无自动注入或投稿。静态库要求普通 memes 表、四个字段、≤96 MiB 且 ≤50000 行，不读活动 WAL。 |
-| QX-Bilibili | 既有固定 HTTPS 匿名元数据/搜索后端、一次或持续授权、每日额度；另有手动资料和仿真样本。不是自动观看。 | [reader](../services-v07/bili.mjs) 严格提取完整站内链接中的 BV/av 编号，丢弃分享参数；过滤限制标记，展示公开简介和最多 24 个分集标题；只保存经选择的文本节选。既有 [授权与预算](../life/public-lookup.mjs) 继续生效。 | 本轮无账号单次示例 BV1xx411c7mD 实测返回 `network-or-timeout`，没有重试。不能声称本轮公网成功；匿名搜索也未获实证。无短链、登录、付费资料、视频理解、自动收藏或后台兴趣爬取。 |
-| QX-NovelAI | 桌面实际仅预览。V5 只是旧草稿模型值；本机色块不是生图。独立 [操作者](../services-v08/novel-operator.mjs) 已有 V4.5 单张预览、固定草案哈希、一次确认、预算预留、HTTPS 请求、结果校验、账本与 PNG 读取。 | [新增导出](../services-v08/gallery-export.mjs) 独立校验原图哈希、去掉 PNG 文本等附加块，导出图与 qx-art/1 侧车。相册通过原资产预览、确认、去重、撤回接收；合成图只作夹具草稿。操作步骤见 [NOVELAI.md](../services-v08/NOVELAI.md)。 | 合成 ZIP 测通到相册，不是实际扣费出图。未取得用户原插件精确版，未验证供应商现行协议、计费、V5、参考图、多角色或流式响应。无自动将令牌传给 WhaleLife 的入口。保留原像素不能证明移除水印或所有隐写信息。 |
+| QX-MemeWiki | `runtime-tools/index.mjs` 已有真正的本机 SQLite 增、查、别名、过期和分会话预览导入，不是联网百科。 | [桌面说明](../runtime-tools/README.md)：原事务兼容词典、数组和 TSV。独立 [只读查询器](../runtime-tools/memewiki.mjs) 可查获准使用的静态 MemeWiki 数据库，返回少量可复核的兼容包。 | 没有用户私有 memewiki-local 的精确版本、额外字段或授权词库。未同步社区数据、无自动注入或投稿。静态库要求普通 memes 表、四个字段、≤96 MiB 且 ≤50000 行，不读活动 WAL。 |
+| QX-Bilibili | 既有固定 HTTPS 匿名元数据/搜索后端、一次或持续授权、每日额度；另有手动资料和仿真样本。不是自动观看。 | [reader](../services/tasks/bili.mjs) 严格提取完整站内链接中的 BV/av 编号，丢弃分享参数；过滤限制标记，展示公开简介和最多 24 个分集标题；只保存经选择的文本节选。既有 [授权与预算](../life/public-lookup.mjs) 继续生效。 | 本轮无账号单次示例 BV1xx411c7mD 实测返回 `network-or-timeout`，没有重试。不能声称本轮公网成功；匿名搜索也未获实证。无短链、登录、付费资料、视频理解、自动收藏或后台兴趣爬取。 |
+| QX-NovelAI | 桌面实际仅预览。V5 只是旧草稿模型值；本机色块不是生图。独立 [操作者](../services/novel/novel-operator.mjs) 已有 V4.5 单张预览、固定草案哈希、一次确认、预算预留、HTTPS 请求、结果校验、账本与 PNG 读取。 | [新增导出](../services/novel/gallery-export.mjs) 独立校验原图哈希、去掉 PNG 文本等附加块，导出图与 qx-art/1 侧车。相册通过原资产预览、确认、去重、撤回接收；合成图只作夹具草稿。操作步骤见 [NOVELAI.md](../services/novel/NOVELAI.md)。 | 合成 ZIP 测通到相册，不是实际扣费出图。未取得用户原插件精确版，未验证供应商现行协议、计费、V5、参考图、多角色或流式响应。无自动将令牌传给 WhaleLife 的入口。保留原像素不能证明移除水印或所有隐写信息。 |
 | QX-QQ | `gateway.mjs` + `onebot.mjs` 是独立诊断网关和真实 WebSocket 客户端，不是 WhaleLife 原生私聊或 QQ 官方通道。 | 延续 [独立验收](../QQ-TRIAL.md)：固定账号、好友/群白名单、结构化 @、只观察、错账号拒绝、未知投递不重发。按账号、频道类型、会话对端分区；未导入私聊资料至群聊。本轮重新验证。 | 不是已登录 QQ。没有用户在用独立插件的发布包、授权规则和身份映射；未实现完整账号迁移、图音消息、同一私人人格的真人跨端校验或个人频道生产切换。不能将网关演练等同于安全上线。 |
 | QX-DSH | 既有 HTTP/SQLite 本机认领和回执、独立 CLI 与人工交接记录，不等于已安装的 DSH 插件。 | [dsh-qx-handoff](../services/dsh-adapter/README.md) 是可 npm 打包的独立适配器。真实 Cordis + DSH commands 0.3.0-rc.2 注册一条手工命令，要求显式启用、绑定特定工程会话。与 CLI 共用固定环回客户端。只返回必要任务号和状态，绝不自动执行。 | 只验证临时 npm 安装目录、真实命令包、合成会话及真实环回，未启动 DSH 桌面/装载用户配置。命令名在启用实例内全局可见，会话匹配不等于真人身份认证，不能挂到共享或外部消息实例。没有通用远程执行能力。 |
 | QX-Room 与兴趣 | 原 0.12 已有房间渲染、生活调度和演练记录，不等于个人世界数据已恢复。 | 本轮接入 [世界字段](world-schema.mjs)、[历史导入](world-import.mjs)、[生活节奏](rhythm.mjs) 与资产库；读取的历史、待恢复的活动与实际新回执分别处理。 | 以合成样本为准。不能推断真实房间文件均可导入，也没有在用户机器后台运行或凭空生成一次外部阅读记录。 |
@@ -23,7 +23,7 @@
 
 ## 已做专项测试及复查
 
-- Node 24.24.0，设置 WHALELIFE_ROOT 指向已核实的固定 WhaleLife 后执行 `node --test --test-concurrency=1 services-v07/*.test.mjs services-v08/*.test.mjs life/public-lookup.test.mjs tools-v06/*.test.mjs onebot.test.mjs`：本次 47/47，0 跳过。包含 OneBot 本机模拟端、权限与重放、拒绝跨会话、受限资料、词库异形/重复/有日志侧文件、合成画作与真实资产库组合、语音授权/撤回。
+- Node 24.24.0，设置 WHALELIFE_ROOT 指向已核实的固定 WhaleLife 后执行 `node --test --test-concurrency=1 services-v07/*.test.mjs services-v08/*.test.mjs life/public-lookup.test.mjs runtime-tools/*.test.mjs onebot.test.mjs`：本次 47/47，0 跳过。包含 OneBot 本机模拟端、权限与重放、拒绝跨会话、受限资料、词库异形/重复/有日志侧文件、合成画作与真实资产库组合、语音授权/撤回。
 - 设 CHROMIUM 和 WHALELIFE_ROOT 后运行 `python3 services/verify-plugin-ui.py`。实跑固定 WhaleLife、临时空目录和 Chromium/Playwright：原词库预览/确认/保留旧释义，预览出图而拒绝桌面实付，三项禁用后直接请求被拒，仅恢复词库且旧记录可读取，JSON 词典导入。无外站访问。
 - `node services/verify-dsh.mjs <固定依赖目录> [解包目录]`。实跑本项目源码、npm pack 解包和临时 npm 安装后的目录。临时安装用 `--offline --ignore-scripts --legacy-peer-deps`，真实 DSH 依赖由另一个固定的 rc2 目录提供，故并未测试自动解析所有 peer 依赖或用户桌面扩展安装器。验证默认关闭、错会话失败、认领、同号重放、人工回执、不记录原文、卸载移除命令。
 - 独立复查后修正：即使停用也清除临时令牌变量；交接两端拒绝额外敏感字段；词库重复项不再挤掉其他候选，增加静态库前后文件指纹与侧文件检查；PNG 要求非空图像块。上述测试在修正后执行。
@@ -37,4 +37,4 @@
 - QQ：独立 adapter 入口、消息段映射、私群区分、受信任账号绑定、引用与去重规则。DSH：正式宿主的版本清单、交接命令挂载条件和凭据传递约定。
 - 语音：TTS/ASR 方法签名、调用与取消、媒体流/播放中断、错误码、费用与授权模型，不需要声音样本、声纹、权重或 API Token。
 
-可复查公开来源：[MemeWiki 查询实现](https://github.com/thawline/dsh-memewiki/blob/main/lib/index.js#L527-L551)、[数据权属说明](https://github.com/thawline/dsh-memewiki/blob/main/NOTICE)、[固定命令包](https://registry.npmjs.org/@deepseek-ai/dsh-commands/0.3.0-rc.2) 中 src/index.ts 注册与 command/run、command/done 语义，以及本仓既有 [上游版本记录](../UPSTREAM-0.6.md)。这些公开材料不能证明本机版本和内容一致。
+可复查公开来源：[MemeWiki 查询实现](https://github.com/thawline/dsh-memewiki/blob/main/lib/index.js#L527-L551)、[数据权属说明](https://github.com/thawline/dsh-memewiki/blob/main/NOTICE)、[固定命令包](https://registry.npmjs.org/@deepseek-ai/dsh-commands/0.3.0-rc.2) 中 src/index.ts 注册与 command/run、command/done 语义，以及本仓既有 [上游版本记录](../docs/archive/UPSTREAM-0.6.md)。这些公开材料不能证明本机版本和内容一致。

@@ -13,7 +13,7 @@ PREFIX = '/plugins/qx-life/'
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; frame-ancestors 'self'"
 BASE = {'id':'sample.notes','name':'合成便签插件','description':'用于无外部服务的能力验收。','version':'1.0.0','state':'enabled','rev':1,'capabilities':[{'id':'notes.compose','title':'整理一则便签','description':'仅在当前测试对话整理合成内容。'}]}
 WORLD = {'session':'synthetic','world':{'now':1711200000000,'nextAt':None,'timeZone':'Asia/Shanghai','state':'available','activities':[],'events':[],'diaries':[],'policy':{'paused':False,'quietStart':'23:00','quietEnd':'07:00'}}}
-ROOT = Path(os.environ.get('QX_REGISTRY', HERE.parents[1]/'registry-v10'))
+ROOT = Path(os.environ.get('QX_REGISTRY', HERE.parents[1]/'registry'))
 backend = None
 def actual(op):
     backend.stdin.write(json.dumps(op)+'\n')

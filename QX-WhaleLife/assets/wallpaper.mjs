@@ -26,7 +26,7 @@ async function bytes(req,signal,limit){
 const json=(res,status,value)=>res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'})
   .end(JSON.stringify(value));
 
-export function openWallpapers({db,owner}){
+function openWallpapers({db,owner}){
   const {atomic,stamp}=privateStore({db,owner},`
     CREATE TABLE IF NOT EXISTS qx_wallpaper_images(
       owner TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,

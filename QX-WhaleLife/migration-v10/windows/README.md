@@ -3,7 +3,7 @@
 这不是抓取或迁移器。调用者只把允许盘点的导出文件置于独立的临时目录，把来源类型及其绝对路径列入另一个本机 JSON。**不自动遍历 DSH、WhaleLife、Horon、浏览器、日志或配置目录。** 源列表不要提交 Git。命令不联网、不写文件、不复制内容、不生成备份。若需保存报告，操作者可手动重定向到独立目录，先确认摘要中的日期也允许分享。
 
 ~~~powershell
-pwsh -NoProfile -NonInteractive -File .\migration-v10\windows\Invoke-QX-Inventory.ps1 -Spec 'D:\QX-独立验收\operator.json'
+pwsh -NoProfile -NonInteractive -File .\migration-v10\windows\Invoke-QX-Inventory.ps1 -Spec 'C:\path\to\operator.json'
 ~~~
 
 Node.js 24 也可直接运行 `inventory.mjs --spec <绝对路径>`。退出码 0 代表生成了一份报告，**不代表没有尝试受阻**；查看每个来源的 state、blockers 与 missingSources。退出码 2 代表总清单格式、路径或启动错误。报告以序号标记来源，不回显自己配置的目录、文件名、记录 ID、正文、未知字段名或原始时间。

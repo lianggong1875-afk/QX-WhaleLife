@@ -9,16 +9,11 @@ import {openRhythm} from './assets/rhythm.mjs';
 import {readWorld,worldLinks,writeWorld} from './assets/world-import.mjs';
 import {mountGallery} from './assets/gallery.mjs';
 import {mountWallpaper} from './assets/wallpaper.mjs';
+import {sendJson as respond,ownerSession} from './life-routes.ts';
 
 const PREFIX='/plugins/qx-life/';
 const owner='native-desktop-owner';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const kind=Object.freeze({json:'application/json',binary:'application/octet-stream'});
-const respond=(res:any,code:number,body:unknown)=>{
-  if(res.destroyed||res.writableEnded)return;
-  res.writeHead(code,{...headers,'Content-Type':'application/json; charset=utf-8'});
-  res.end(JSON.stringify(body));
-};
 class ClientFault extends Error {code:number;constructor(code:number,message:string){super(message);this.code=code;}}
 function requireOrigin(req:any,content:string){
   if(req.method!=='POST')throw new ClientFault(405,'仅接受 POST。');
@@ -44,16 +39,12 @@ const routes:Record<string,string[]>={read:['view','worldId','offset'],begin:['s
   cancel:['batchId'],retract:['batchId','confirmed'],world:['worldId','offset'],worldWrite:['change'],
   notebook:['query'],notebookSources:['query'],notebookWrite:['change'],inherit:['change'],rhythmWrite:['change']};
 const plain=(v:unknown)=>v!=null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
-const webId=(v:unknown)=>typeof v==='string'&&/^web_[a-f0-9]{32}$/u.test(v);
 
-export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdeas,starReview}:any){
-  const trusted=async()=>{
-    const [persona,id]=await Promise.all([ctx.sessions.currentPersona(),ctx.sessions.current()]);
-    return persona==='qx'&&webId(id)?id:null;
-  };
+export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdeas,starReview,onChanged}:any){
+  const trusted=()=>ownerSession(ctx);
   const vault=openAssetVault(dataRoot,owner);
   const db=vault.db;
-  let notebook:any,rhythm:any,findLabel:any,addLabel:any;
+  let notebook:any,rhythm:any,findLabel:any,addLabel:any,gallery:any;
   const nativeState=(worldId?:string|null,offset=0,allowMissing=false)=>readWorld(vault,{db,owner,worldId,offset,allowMissing,now:Date.now()});
   function cottageSnapshot(worldId?:string){
     const {cottage:c,revision}=readWorld(vault,{db,owner,worldId,roomOnly:true});
@@ -70,7 +61,7 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
     rhythm=openRhythm({db});
     mountWallpaper(ctx,{trusted,db,owner});
     mountStarmap(ctx,{trusted,vault,notebook,review:starReview});
-    mountGallery(ctx,{db,owner,trusted,vault,*links(kind:string|undefined,entries:any[]){
+    gallery=mountGallery(ctx,{db,owner,trusted,vault,*links(kind:string|undefined,entries:any[]){
       if(kind!=='experience')for(const {id,title} of notebook.diaryIndex())yield {kind:'diary',id,title};
       for(const {id,title,date,utc,beijing} of worldLinks(vault,kind,entries))yield {kind:utc?'experience':'diary',id,title,date:date??beijing?.slice(0,10),utc};
     }});
@@ -128,18 +119,36 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
         }
         case 'seal':return respond(res,200,vault.seal(v.batchId,{scanned:v.ids,readOnly:v.ids===undefined&&v.partial!==true}));
         case 'cancel':return respond(res,200,{result:vault.cancel(v.batchId)});
-        case 'confirm':
+        case 'confirm':{
           if(v.confirmed!==true)throw new ClientFault(400,'请在预览后确认本次继承。');
-          return respond(res,200,{receipt:vault.confirm(v.batchId,v.digest,v.ids)});
-        case 'retract':
+          const receipt=vault.confirm(v.batchId,v.digest,v.ids);
+          onChanged?.();
+          return respond(res,200,{receipt});
+        }
+        case 'retract':{
           if(v.confirmed!==true)throw new ClientFault(400,'请确认撤回这一批资产。原始源目录不会改动。');
-          return respond(res,200,{receipt:vault.retract(v.batchId)});
+          const receipt=vault.retract(v.batchId);
+          onChanged?.();
+          return respond(res,200,{receipt});
+        }
         case 'world':return respond(res,200,{world:nativeState(v.worldId,v.offset??0)});
-        case 'worldWrite':return respond(res,200,{world:writeWorld(vault,v.change,{db,owner,now:Date.now()})});
+        case 'worldWrite':{
+          const next=writeWorld(vault,v.change,{db,owner,now:Date.now()});
+          onChanged?.();
+          return respond(res,200,{world:next});
+        }
         case 'notebook':return respond(res,200,notebook.view(v.query));
         case 'notebookSources':return respond(res,200,notebook.sources(v.query));
-        case 'notebookWrite':return respond(res,200,notebook.write(v.change));
-        case 'inherit':return respond(res,200,notebook.inherit(v.change));
+        case 'notebookWrite':{
+          const next=notebook.write(v.change);
+          onChanged?.();
+          return respond(res,200,next);
+        }
+        case 'inherit':{
+          const next=notebook.inherit(v.change);
+          onChanged?.();
+          return respond(res,200,next);
+        }
         case 'rhythmWrite':rhythm.write(v.change);return respond(res,200,{rhythm:rhythm.view()});
       }
     }catch(error:any){
@@ -203,6 +212,11 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
   }
   return {chatSummary,letterShelf:notebook.letterShelf,
     readLetter:(ordinal:number,pin?:any)=>notebook.view({kind:'letter',offset:ordinal-1,limit:1},pin).items[0],
+    notebookRead:(query:any={})=>notebook.view(query),
+    notebookSources:(query:any={})=>notebook.sources(query),
+    galleryList:(query:any={})=>gallery.list(query),
+    galleryRead:(id:string)=>gallery.get(id),
+    galleryOriginal:(id:string,ref:any)=>gallery.original({id,ref}),
     cottageSnapshot,rhythm:()=>rhythm.view(),tick(info=world.snapshot()){
     if(ctx.signal.aborted)return;
     return rhythm.tick({available:info.state==='available',pending:info.activities.filter((x:any)=>x.state==='due').length});

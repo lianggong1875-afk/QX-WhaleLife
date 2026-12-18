@@ -201,3 +201,32 @@ test('a genuine cooldown can be longer than the opportunity grace without consum
   advance(1);
   assert.equal(contact.begin(scope).item.id,id);
 });
+
+test('a silent fresh-review reflection does not suppress a linked event arriving inside the one-minute check throttle',t=>{
+  const {world,thoughts}=setup(t),{contact}=thoughts;
+  // 10:00 fixture is daytime: make the review explicit, as the evening auto-review
+  // would, then leave the same real World/contact state used by production.
+  const watering=world.schedule({title:'番茄刚浇水',dueAt:world.snapshot().now});
+  world.tick();
+  assert.equal(world.snapshot().diaries.length,0);
+  world.tick({reviewNow:true});
+  const review=world.snapshot().events.find(e=>e.type==='local-review');
+  assert.ok(review);assert.equal(world.snapshot().diaries.length,1);
+  thoughts.change(scope,me,{action:'add',text:'番茄开花时想给千夏看',when:'番茄开花',visibility:'share'});
+  contact.configure(scope,{rev:0,settings:{...contact.view(scope).settings,
+    enabled:true,warmupMinutes:0,cooldownMinutes:0,quietFrom:0,quietTo:0,dailyCap:1}});
+  const reflection=contact.begin(scope,null,review);
+  assert.ok(reflection);assert.equal(reflection.item,undefined);assert.equal(reflection.event,review.id);
+  contact.finish(reflection,'silent');
+  assert.equal(contact.view(scope).reason,'silent');
+  // No clock jump and no retry of the reflection: the owner's completion is a
+  // new confirmed event in the same millisecond. s.checked must only throttle
+  // periodic polling, not swallow this linked opportunity.
+  const bloom=world.schedule({title:'番茄开花',dueAt:world.snapshot().now});
+  world.tick();
+  world.complete(bloom.id);
+  const linked=contact.begin(scope,null);
+  assert.ok(linked,'new linked opportunity was suppressed');
+  assert.equal(linked.item.event,world.snapshot().events.find(e=>e.activityId===bloom.id&&e.type==='owner-completed').id);
+  assert.equal(linked.item.text,'番茄开花时想给千夏看');
+});

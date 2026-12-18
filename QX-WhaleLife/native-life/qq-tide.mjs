@@ -18,7 +18,7 @@ const literal=/```[\s\S]*?(?:```|$)|`[^`\n]*`|“[^”]*”|「[^」]*」|‘[^�
 export function eventOf(text){
   const plain=text.replace(/^ *>.*/gmu,'').replace(literal,'#').replace(/([：:，,])\s*\n/gu,'$1');
   for(const sentence of plain.match(/[^。！？!?；;\n]+[。！？!?；;]*/gu)??[]){
-    if(/假如|假设|如果|要是|倘若|梦见|梦里|想象|想像|幻想|打算|下次|以后|算了|举例|引用|测试|提到|转述|讨论|规则|插件|故事|台词|触发|不要|别|不许|不想|不能|没有|难道|怎么可能/u.test(sentence))continue;
+    if(/假如|假设|如果|要是|倘若|梦见|梦里|想象|想像|幻想|打算|下次|以后|算了|开玩笑|闹着玩|逗你|举例|引用|测试|提到|转述|讨论|规则|插件|故事|台词|触发|不要|别|不许|不想|不能|没有|难道|怎么可能/u.test(sentence))continue;
     // A separate question after a completed gesture does not turn it into a proposal.
     const lead=sentence.trim().replace(/^(?:千星|来|嗯+)[，,]\s*/u,'').split(/[，,。！!；;]/u,1)[0];
     if(/[?？]/u.test(sentence)&&!lead.includes('了'))continue;
@@ -26,7 +26,7 @@ export function eventOf(text){
       .replace(/^(我?)刚(?:才|刚)?/u,'$1').replace(/([摸揉捏撸抱亲])了\1/gu,'$1$1');
     const act=part.replace(/^我?(?:已经|正在)?(?:轻轻地?|悄悄地?|慢慢地?)?/u,'');
     for(const [note,delta,pattern] of interactions){
-      if(pattern.test(part)||pattern.test(act))return {note,delta};
+      if(pattern.test(part)||(act!==part&&pattern.test(act)))return {note,delta};
     }
   }
   return null;
@@ -39,17 +39,55 @@ const gestures=[
   /^(?:抬头|低下?头|歪(?:了歪)?头|偏头|转身|点(?:了?点)?头|摇(?:了?摇)?头|眨(?:了?眨)?眼(?:睛)?|看着你|望着你)$/u,
   /^(?:轻笑|一?笑(?:了笑|起来|出声)?|叹(?:了)?口气|深吸(?:了)?一口气|脸红|捂脸|(?:摇摇?|甩甩?|摆动)(?:尾巴|尾鳍)|尾巴(?:轻轻)?(?:摇了摇|晃了晃|摆了摆))$/u,
 ];
+const explicitAction=/^动作[：:]\s*/u;
 function direction(part){
   const action=part.trim().replace(/^(?:动作[：:]\s*)?(?:千星|我|她)?(?:轻轻地?|悄悄地?|慢慢地?|微微|偷偷|默默|忍不住|伸手|向你|往你|朝你|又){0,3}/u,'')
     .replace(/(?:了一下|一下|了)$/u,'');
   return gestures.some(pattern=>pattern.test(action));
 }
 const marked=new RegExp(literal.source+String.raw`|（[^（）\n]+）|\([^()\n]+\)|【[^【】\n]+】|(?<!\*)\*[^*\n]+\*(?!\*)`,'gu');
+const isBoundaryBefore=(text,index)=>{
+  const before=text.slice(0,index).replace(/[ \t]+$/u,'');
+  return before.length===0||/[。！？!?；;\n]$/u.test(before);
+};
+const isBoundaryAfter=(text,end)=>{
+  const after=text.slice(end).replace(/^[ \t]+/u,'');
+  return after.length===0||/^[。！？!?；;\n]/u.test(after);
+};
+const blankSpan=/^\s*$/u;
+function classifyMatch(text,m){
+  if(!'（(【*'.includes(m.whole[0])||(m.whole[0]==='('&&/[\p{L}\p{N}_.]/u.test(text[m.start-1]??'')))return null;
+  const inner=m.whole.slice(1,-1).trim();
+  return explicitAction.test(inner)?'explicit':inner.split(/[，、,]/u).every(direction)?'gesture':null;
+}
 export function withoutActions(text){
-  return text.replace(marked,(whole,i)=>{
-    if(!'（(【*'.includes(whole[0])||whole[0]==='('&&/[\p{L}\p{N}_.]/u.test(text[i-1]??''))return whole;
-    return whole.slice(1,-1).split(/[，、,]/u).every(direction)?'':whole;
-  }).trim();
+  const matches=[...text.matchAll(marked)].map(m=>{
+    const item={whole:m[0],start:m.index,end:m.index+m[0].length};
+    return {...item,kind:classifyMatch(text,item)};
+  });
+  const strip=matches.map(()=>false);
+  // Explicit "动作：" tags strip anywhere; unmarked stage directions strip only
+  // at sentence/utterance boundaries so mid-sentence parenthetical prose stays intact.
+  for(let i=0;i<matches.length;i++){
+    const m=matches[i];
+    if(!m.kind)continue;
+    if(m.kind==='explicit'){strip[i]=true;continue;}
+    const prevEnd=i>0&&strip[i-1]?matches[i-1].end:-1;
+    if(isBoundaryBefore(text,m.start)||(prevEnd>=0&&blankSpan.test(text.slice(prevEnd,m.start))))strip[i]=true;
+  }
+  for(let i=matches.length-1;i>=0;i--){
+    const m=matches[i];
+    if(strip[i]||m.kind!=='gesture')continue;
+    const nextStart=i+1<matches.length&&strip[i+1]?matches[i+1].start:-1;
+    if(isBoundaryAfter(text,m.end)||(nextStart>=0&&blankSpan.test(text.slice(m.end,nextStart))))strip[i]=true;
+  }
+  let out='',cursor=0;
+  for(let i=0;i<matches.length;i++){
+    if(!strip[i])continue;
+    out+=text.slice(cursor,matches[i].start);
+    cursor=matches[i].end;
+  }
+  return (out+text.slice(cursor)).trim();
 }
 
 const hour=3600000,day=24*hour;
@@ -68,6 +106,7 @@ const tiers=[
   [100,'发情','此刻很想亲近，若时机合适，可以直接说自己的感受。'],
 ];
 const bounded=n=>Math.min(100,Math.max(0,n));
+const validLevel=n=>Number.isInteger(n)&&bounded(n)===n;
 function wakeUp(state,baseline,at){
   const key=localDay(at);
   const seed=createHash('sha256').update('qx:morning:'+key).digest();
@@ -111,7 +150,7 @@ export function openTide(root,account,owner,clock=Date.now){
   }
   try{
     data=JSON.parse(readFileSync(file,'utf8'));
-    if(!Number.isFinite(Date.parse(data.updatedAt))||![data.value,data.baseline].every(n=>Number.isInteger(n)&&bounded(n)===n)
+    if(!Number.isFinite(Date.parse(data.updatedAt))||![data.value,data.baseline].every(validLevel)
       ||!Array.isArray(data.events)||!Array.isArray(data.samples))throw Error('无法读取潮汐记录');
   }catch(error){
     if(error.code!=='ENOENT')throw error;
@@ -120,38 +159,48 @@ export function openTide(root,account,owner,clock=Date.now){
   }
   const anchor=()=>({at:data.updatedAt,value:data.value,warm:data.warm,wake:data.wake,enabled:data.enabled});
   const now=()=>Math.max(clock(),Date.parse(data.updatedAt));
-  function change(time,option,input){
-    const state=project(anchor(),data.baseline,time),before=state.value;
-    const at=new Date(time).toISOString();
-    let note,enabled=data.enabled,tally=data.tally;
-    if(option==='event'){
-      let {delta}=input;
-      note=input.note;
+  const cancelWake=(state,time)=>{if(state.wake?.recallAt>time)state.wake={...state.wake,gain:0,cancelled:true};};
+  const CHANGE_OPS={
+    event(state,before,time,input){
+      let {delta}=input,tally=data.tally;
       if(delta>0){
         const date=new Date(time+8*hour).toISOString().slice(0,10);
-        const bucket=tally?.[date]??{},count=bucket[note]??0;
+        const bucket=tally?.[date]??{},count=bucket[input.note]??0;
         delta=Math.max(1,Math.round(delta*Math.max(1,4-count)/4));
-        tally={[date]:{...bucket,[note]:count+1}};
+        tally={[date]:{...bucket,[input.note]:count+1}};
       }
       state.value=bounded(before+delta);
-    }else if(option==='wake'){
-      if(state.wake?.day===localDay(time))return state;
+      return {note:input.note,tally};
+    },
+    wake(state,_b,time){
+      if(state.wake?.day===localDay(time))return null;
       wakeUp(state,data.baseline,time);
-      note='睡醒';
-    }else{
-      if(option==='enabled')enabled=input;
-      else{
-        state.value=option==='reset'?data.baseline:input;
-        state.warm=0;
-        note=option==='reset'?'回到初始值':'手动调整';
-      }
-      if(state.wake?.recallAt>time)state.wake={...state.wake,gain:0,cancelled:true};
-    }
-    const events=note?[{at,note,delta:state.value-before},...data.events].slice(0,200):data.events;
+      return {note:'睡醒'};
+    },
+    enabled(state,_b,time,input){cancelWake(state,time);return {enabled:input};},
+    reset(state,_b,time){state.value=data.baseline;state.warm=0;cancelWake(state,time);return {note:'回到初始值'};},
+    value(state,_b,time,input){state.value=input;state.warm=0;cancelWake(state,time);return {note:'手动调整'};},
+  };
+  function change(time,option,input){
+    const state=project(anchor(),data.baseline,time),before=state.value;
+    const patch=CHANGE_OPS[option](state,before,time,input);
+    if(!patch)return state;
+    const at=new Date(time).toISOString();
+    const enabled=patch.enabled??data.enabled,tally=patch.tally??data.tally;
+    const events=patch.note?[{at,note:patch.note,delta:state.value-before},...data.events].slice(0,200):data.events;
     const samples=[...data.samples,{at,...state,enabled}].slice(-300);
     save({...data,...state,enabled,events,samples,tally,updatedAt:at});
     return state;
   }
+  const SET_OPS={
+    actions:v=>{if(typeof v!=='boolean')return false;save({...data,actions:v});return true;},
+    details:v=>{if(typeof v!=='boolean')return false;save({...data,details:v});return true;},
+    enabled:v=>{if(typeof v!=='boolean')return false;if(v!==data.enabled)change(now(),'enabled',v);return true;},
+    viewed:()=>{change(now(),'event',{note:'看到相关内容',delta:6});return true;},
+    wake:()=>{change(now(),'wake');return true;},
+    reset:()=>{change(now(),'reset');return true;},
+    value:v=>{if(!validLevel(v))return false;change(now(),'value',v);return true;},
+  };
   return {
     // OneBot has already verified the private peer and claimed this message's durable receipt.
     accept(text){
@@ -167,22 +216,17 @@ export function openTide(root,account,owner,clock=Date.now){
     },
     get actions(){return data.actions;},
     set(option,value){
-      if((option==='actions'||option==='details')&&typeof value==='boolean')save({...data,[option]:value});
-      else if(option==='enabled'&&typeof value==='boolean'){
-        if(value!==data.enabled)change(now(),option,value);
-      }else if(option==='viewed')change(now(),'event',{note:'看到相关内容',delta:6});
-      else if(option==='wake'||option==='reset'||option==='value'&&Number.isInteger(value)&&bounded(value)===value)change(now(),option,value);
-      else throw Error('无效潮汐设置');
+      if(!Object.hasOwn(SET_OPS,option)||!SET_OPS[option](value))throw Error('无效潮汐设置');
     },
     snapshot(){
       const time=now(),{enabled,actions,details,events,baseline}=data;
       const {voice,...current}=reading(project(anchor(),baseline,time),time);
-      const changes=[...data.samples,anchor()];
+      const changes=[...data.samples,anchor()].map(entry=>({entry,ts:Date.parse(entry.at)}));
       let i=-1;
       const history=Array.from({length:73},(_,n)=>{
         const t=time-(72-n)*hour;
-        while(i+1<changes.length&&Date.parse(changes[i+1].at)<=t)i++;
-        return i<0?null:project(changes[i],baseline,t).value;
+        while(i+1<changes.length&&changes[i+1].ts<=t)i++;
+        return i<0?null:project(changes[i].entry,baseline,t).value;
       });
       return {...current,enabled,actions,details,history,events:details?events.slice(0,5):[]};
     }

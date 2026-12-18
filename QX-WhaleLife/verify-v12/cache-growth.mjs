@@ -377,7 +377,7 @@ async function worker(src,mode){
 
 export function runCacheGrowth(upstream){
   const src=realpathSync(upstream);
-  const paths=[here,resolve(here,'../continuity'),resolve(here,'../verify-v11'),resolve(here,'../package.json'),
+  const paths=[here,resolve(here,'../continuity'),resolve(here,'../memory/core/select.mjs'),resolve(here,'../verify-v11'),resolve(here,'../package.json'),
     resolve(here,'../desktop-release.json'),resolve(here,'../native-runtime/host-release.mjs'),
     join(src,'core'),join(src,'node_modules'),join(src,'package.json')];
   const readable=new Set();

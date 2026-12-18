@@ -29,7 +29,7 @@
 <template id="private-mark"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><circle cx="12" cy="8" r="3.3"/><path d="M5.4 19c.33-3.05 3-5.2 6.6-5.2 3.55 0 6.29 2.08 6.6 5.2"/></svg></template>
 <template id="group-mark"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9.5" cy="8" r="3.05"/><path d="M3.4 18.8c.32-3.15 2.8-5.25 6.1-5.25 3.24 0 5.8 2.1 6.12 5.25M15.8 5.3a2.75 2.75 0 0 1 0 5.42m1.65 3.1a4.47 4.47 0 0 1 3.15 4.2"/></svg></template>
 <section id="settings" hidden aria-label="连接设置">
-  <div class="setting-head"><div><h2>连接设置</h2><p>在这里选接入方式和收件范围。连上之前不会接收任何消息。</p></div><button id="stop" type="button" hidden>断开连接</button></div>
+<div class="setting-head"><div><h2>连接设置</h2><p>连接会保存在本机资料目录，重启后自动恢复；断开后不再自动重连。</p></div><div class="actions"><button id="reconnect" type="button" hidden>立即重连</button><button id="pause" type="button" hidden>暂停回复</button><button id="stop" type="button" hidden>断开连接</button></div></div>
   <div class="card active-settings" id="active-settings" hidden><h3>本次连接</h3><p id="connected-status"></p><p class="help">要更改账号或范围，请先断开。不会自动登录，原有记录和设置可以分别查看。</p></div>
   <section class="card" id="private-model" hidden aria-labelledby="private-model-title">
     <div class="split"><h3 id="private-model-title">主人私聊模型</h3><span id="private-model-badge"></span></div>
@@ -90,7 +90,7 @@
     <section class="card discovery" aria-labelledby="find-title">
       <div class="split"><div><h3 id="find-title">本机接入点</h3><p id="discover-note" class="help">查看 SnowCat 或 NapCat 的已知本机配置，不查询在线状态。</p></div><button id="discover" type="button">重新查找</button></div>
       <ul id="choices" aria-label="发现的本机接入点"></ul>
-      <p class="help">选中有令牌的入口后，填好想收的私聊或群，点「一键连接 · 只听」。不用找令牌，也不会自动登录 QQ。</p>
+      <p class="help">选中有令牌的本机入口，确认主人 QQ 号和对话模型，就能正常日用。令牌留在本机配置里，不会写进 Git；连接配置、主人账号和模型会保存到本机资料目录，重启后自动恢复。</p>
       <details id="local-help" hidden>
         <summary>本机入口未配置令牌，怎么接入？</summary>
         <p>在 SnowCat 或 NapCat 的控制台打开「网络配置 → 新建 → WebSocket 服务器」。用 OneBot v11，地址填 127.0.0.1，选一个空闲端口，消息格式选分段数组，设置至少 12 个字符的独立随机令牌。保留已在用的旧入口。</p>
@@ -99,7 +99,7 @@
     </section>
     <form id="connect" autocomplete="off">
       <div class="card local-selection" id="local-selection" hidden>
-        <div><strong id="selected-source">本机授权</strong><p class="help">只看你选的聊天；不回复、不调用模型、不保存消息正文。</p></div>
+        <div><strong id="selected-source">本机授权</strong><p class="help">复用本机 OneBot 凭据；主人私聊自动回复，也可以暂停或断开。</p></div>
         <button type="button" id="manual-mode">改为手动连接</button>
       </div>
       <div class="setup">
@@ -120,10 +120,9 @@
         <fieldset id="reply-setup" hidden disabled aria-label="回复授权">
           <div class="setup">
             <label>对话模型<select name="model" required></select></label>
-            <label>本次最多调用<input type="number" required min="1" max="200" value="20" name="calls"></label>
+            <label>最多调用次数（可选）<input type="number" min="0" step="1" name="calls" placeholder="留空 = 不设次数上限"><span class="help">这是你自己设的预算；留空不会自动停用。实际费用由所选模型决定。</span></label>
           </div>
           <label>群内公开介绍<input name="publicVoice" maxlength="300" placeholder="只填写可以在群内公开的设定"></label>
-          <label class="check"><input name="recall" type="checkbox">允许我的好友私聊参考已生效的千星记忆</label>
           <label class="check"><input name="fixed" type="checkbox" required>已确认其他程序不会回复这一账号的会话</label>
           <label>允许所选模型处理已授权的消息、人设、选定记忆和明确 @，可能产生费用。近期留存怎么续接？
             <select name="transfer" required>
@@ -135,10 +134,11 @@
         </fieldset>
       </section>
       <section class="card form-section" id="history-controls"><h3>聊天记录</h3>
-        <label class="check"><input name="keepHistory" type="checkbox">在本机保留每个会话最近 100 条文字</label>
-        <p class="help">默认不保存正文。去重回执和私聊潮汐状态单独保留。主动保存的记录可在「消息 → 本机留存」查看。</p>
+        <label class="check"><input name="recall" type="checkbox" checked>允许主人私聊按需翻阅千星的记忆、日记、信件和生活资料</label>
+        <label class="check"><input name="keepHistory" type="checkbox" checked>在本机保留每个会话最近 100 条文字</label>
+        <p class="help">只带与当前话题相关的片段，不把整份档案塞给模型。去重回执和私聊潮汐状态单独保留；主动保存的记录可在「消息 → 本机留存」查看。</p>
       </section>
-      <footer><p id="scope-needed" class="help" role="status" hidden>先填写你的 QQ 号，或选一个想收消息的群。</p><button class="primary" type="submit">开始监听</button></footer>
+      <footer><p id="scope-needed" class="help" role="status" hidden>开启自动回复时，需要填写主人 QQ 号并选择对话模型。</p><button class="primary" type="submit">连接并启用</button></footer>
     </form>
   </div>
   <div class="card retention"><div><h3>管理已有留存</h3><p class="help">这里管本机副本，不影响 QQ 里的消息。</p></div><button type="button" id="clear">清除留存…</button></div>
