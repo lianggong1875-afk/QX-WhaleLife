@@ -1,6 +1,6 @@
 // The model interprets. The host supplies immutable evidence and candidate slots.
-export const subjects=['owner','persona','joint','third-party'];
-export const worlds=['real','virtual','dream','creative'];
+const subjects=['owner','persona','joint','third-party'];
+const worlds=['real','virtual','dream','creative'];
 const kinds=['preference','history','event','state','commitment'];
 const certainty=['stated','uncertain'];
 const persistenceValues=['lasting','temporary','uncertain'];

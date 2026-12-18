@@ -131,10 +131,7 @@ export async function lifePermission(dataRoot,signal){
   }catch(error){signal?.throwIfAborted();return 'full';}
 }
 
-export async function configureLifePermission(dataRoot,permission,signal,stillOwner){
-  if(!lifePermissions.includes(permission))throw Error('invalid permission');
-  const config=await loadConfig(dataRoot,signal);
-  config.permission=permission;
+async function saveConfig(dataRoot,config,signal,stillOwner){
   const path=join(dataRoot,configName),temp=path+'.'+randomUUID()+'.tmp';
   const json=JSON.stringify(config);
   if(Buffer.byteLength(json)>16384)throw Error('configuration too long');
@@ -144,6 +141,13 @@ export async function configureLifePermission(dataRoot,permission,signal,stillOw
     signal?.throwIfAborted();
     await rename(temp,path);
   }finally{await rm(temp,{force:true});}
+}
+
+export async function configureLifePermission(dataRoot,permission,signal,stillOwner){
+  if(!lifePermissions.includes(permission))throw Error('invalid permission');
+  const config=await loadConfig(dataRoot,signal);
+  config.permission=permission;
+  await saveConfig(dataRoot,config,signal,stillOwner);
 }
 
 export async function configureWorkspace(dataRoot,{directory,mode},signal,stillOwner){
@@ -156,15 +160,7 @@ export async function configureWorkspace(dataRoot,{directory,mode},signal,stillO
     await folderFiles(root,signal);
     config.folder={directory:root,mode};
   }
-  const path=join(dataRoot,configName),temp=path+'.'+randomUUID()+'.tmp';
-  const json=JSON.stringify(config);
-  if(Buffer.byteLength(json)>16384)throw Error('configuration too long');
-  await writeFile(temp,json,{flag:'wx',mode:0o600});
-  try{
-    if(!await stillOwner())throw Error('stale session');
-    signal?.throwIfAborted();
-    await rename(temp,path);
-  }finally{await rm(temp,{force:true});}
+  await saveConfig(dataRoot,config,signal,stillOwner);
 }
 
 export async function readWorkspaceNotes(dataRoot,query,signal,access='local'){

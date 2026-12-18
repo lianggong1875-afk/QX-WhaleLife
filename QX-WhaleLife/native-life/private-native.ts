@@ -14,7 +14,7 @@ import {registerPrivateApi} from './private-api.mjs';
 import {createPrivateContext} from './private-context.mjs';
 import {parseOwnerAppointment} from './chat-appointments.mjs';
 
-function syncCancelledCommitments(world:any,source:any,targets:any[],args:any){
+function syncCancelledCommitments(world:any,source:any,targets:any[],args:any,warn?:(msg:string)=>void){
   if(!world||typeof world.changeByTitle!=='function'||!Array.isArray(args?.operations))return;
   const activities=typeof world.snapshot==='function'
     ?(world.snapshot().activities??[]).filter((a:any)=>a.kind==='appointment'&&a.source==='owner'&&['scheduled','due','missed'].includes(a.state))
@@ -30,7 +30,7 @@ function syncCancelledCommitments(world:any,source:any,targets:any[],args:any){
     }
     if(!title)continue;
     const receiptId='sem-'+createHash('sha256').update(JSON.stringify([source?.id??'',title])).digest('hex').slice(0,48);
-    try{world.changeByTitle({action:'cancel',title,receiptId},false);}catch{}
+    try{world.changeByTitle({action:'cancel',title,receiptId},false);}catch{warn?.('语义取消未同步到生活日程。');}
   }
 }
 
@@ -52,7 +52,7 @@ function createSemanticBridge({ctx,world,cycle,hip,toolTurns,liveMeaning,changed
       if(signal?.aborted||!captureMeaning())return {status:'pending',changed:false};
       const result=applySemantics(source,targets,args);
       if(result.changed){
-        syncCancelledCommitments(world,source,targets,args);
+        syncCancelledCommitments(world,source,targets,args,warn);
         changed();
       }
       return result;

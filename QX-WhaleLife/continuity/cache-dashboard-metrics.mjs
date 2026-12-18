@@ -1,7 +1,8 @@
 // Pure metrics validation, sanitization, diagnosis, and rollup helpers for the cache dashboard.
 import {publicCacheModel} from './cache.mjs';
 
-export const DAY=86_400_000, ZONE=8*3_600_000, MAX_ROWS=16_384;
+const ZONE=8*3_600_000;
+export const DAY=86_400_000, MAX_ROWS=16_384;
 export const dayOf=ms=>Math.floor((ms+ZONE)/DAY)*DAY-ZONE;
 export const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
 export const positive=x=>count(x)>0;

@@ -60,8 +60,3 @@ export function publicQQSettings(value){
     transfer:value.transfer,recall:value.recall===true,keepHistory:value.keepHistory===true,
     publicVoice:value.publicVoice,updatedAt:value.updatedAt};
 }
-
-export function settingsInput(value){
-  if(!value||typeof value!=='object')return null;
-  return {...value};
-}

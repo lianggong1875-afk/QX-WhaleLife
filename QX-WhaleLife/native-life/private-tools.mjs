@@ -136,7 +136,7 @@ export function readGalleryView({galleryList},{query,offset,limitArg}){
     receipt:{galleryItems:result.items.length}};
 }
 
-export function readDiaryView({cycle},{lookup,query,offset,limitArg}){
+function readDiaryView({cycle},{lookup,query,offset,limitArg}){
   const exact=cycle.lookupDiary(query);
   if(exact)return {content:{分类:'本机生活日记，不是独立事实',日期:exact.day,原文:exact.text},receipt:{diaryMatches:1}};
   const journal=cycle.journal(lookup.before??null);

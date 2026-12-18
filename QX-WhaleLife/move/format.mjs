@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 
-export const format="qx-move-jsonl-v1";
-export const maxBytes=2*1024*1024;
+const format="qx-move-jsonl-v1";
+const maxBytes=2*1024*1024;
 const maxRecords=500;
 export const selector=(x)=>typeof x==="string"&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(x);
 const kinds=new Set(["identity","relationship","preference","state","commitment","event","history"]);
@@ -24,7 +24,7 @@ const plainObject=(obj)=>obj!==null&&typeof obj==="object"&&!Array.isArray(obj)&
   (Object.getPrototypeOf(obj)===Object.prototype||Object.getPrototypeOf(obj)===null);
 function exact(obj, keys){return plainObject(obj)&&keys.length===Object.keys(obj).length&&keys.every(key=>Object.hasOwn(obj,key));}
 function issue(code){throw Error(code);}
-export function normalizeAuthority(authority){
+function normalizeAuthority(authority){
   if(!exact(authority,["ownerId","sessionId","sources"])||!selector(authority.ownerId)||!selector(authority.sessionId)||
      !Array.isArray(authority.sources)||authority.sources.length<1||authority.sources.length>64)issue("invalid-authority");
   const seenIds=new Set();

@@ -26,6 +26,48 @@ function clipToTokens(text,maxTokens){
   return lo>0?chars.slice(0,lo).join('')+'…':'';
 }
 
+function projectClippedTurn(turn,limit,isLife,userCost,ansCost){
+  const avail=Math.max(0,limit-8);
+  if(avail<4)return null;
+  const ansCap=Math.min(ansCost,Math.max(Math.floor(avail/2),avail-userCost));
+  const userCap=Math.max(0,avail-ansCap);
+  const clippedText=isLife?turn.text:clipToTokens(turn.text,userCap);
+  const clippedAnswer=clipToTokens(turn.answer,ansCap);
+  if(!clippedAnswer&&(isLife||!clippedText))return null;
+  return {...turn,text:clippedText,answer:clippedAnswer};
+}
+
+function selectBudgetedHistory(candidates,limit){
+  const selected=[];
+  let usedTokens=0;
+  for(let i=candidates.length-1;i>=0&&selected.length<QQ_HISTORY_MAX_TURNS;i--){
+    const turn=candidates[i];
+    const isLife=turn.id.startsWith('life:');
+    const userCost=isLife?0:estimatedReferenceTokens(turn.text);
+    const ansCost=estimatedReferenceTokens(turn.answer);
+    const cost=userCost+ansCost+8;
+    if(usedTokens+cost<=limit){
+      usedTokens+=cost;
+      selected.push(turn);
+      continue;
+    }
+    if(selected.length>0)break;
+    const clipped=projectClippedTurn(turn,limit,isLife,userCost,ansCost);
+    if(clipped)selected.push(clipped);
+    break;
+  }
+  selected.reverse();
+  return selected;
+}
+
+function parseSavedContext(raw){
+  if(!raw.startsWith('{'))return {scope:raw,v:1,replay:true};
+  try{
+    const parsed=JSON.parse(raw);
+    return typeof parsed?.scope==='string'?parsed:null;
+  }catch{return null;}
+}
+
 function mergeRefs(...lists){
   const out=[],seen=new Set();
   for(const list of lists){
@@ -80,7 +122,7 @@ export function createQQTurnRunner(env){
     const legacySameFalse=digest(['qq-direct-dialogue-v1',s.approved,voiceId,false]);
     const suffix=':'+digest(['qq-private-dialogue-v2',pictureKey(room.key),voiceId,shared]);
     const scoped=same+suffix;
-    const legacyScopedTrue=legacySameTrue+suffix,legacyScopedFalse=legacySameFalse+suffix;
+    const allowedScopes=new Set([same,scoped,legacySameTrue,legacySameFalse,legacySameTrue+suffix,legacySameFalse+suffix]);
     const candidates=[],receipts=[];
     for(const row of room.rows){
       if(row.status!=='sent'||row.recalled||!row.answer||!row.context)continue;
@@ -88,127 +130,100 @@ export function createQQTurnRunner(env){
         if(row.context===lifeStamp(voiceId))candidates.push(row);
         continue;
       }
-      let saved;
-      if(row.context.startsWith('{')){
-        try{saved=JSON.parse(row.context);}catch{continue;}
-        if(typeof saved?.scope!=='string')continue;
-      }else saved={scope:row.context,v:1,replay:true};
-      const allowed=crossModel?saved.scope?.length===129&&saved.scope.endsWith(suffix):
-        saved.scope===same||saved.scope===scoped||
-        saved.scope===legacySameTrue||saved.scope===legacySameFalse||
-        saved.scope===legacyScopedTrue||saved.scope===legacyScopedFalse;
+      const saved=parseSavedContext(row.context);
+      if(!saved)continue;
+      const allowed=crossModel?saved.scope.length===129&&saved.scope.endsWith(suffix):allowedScopes.has(saved.scope);
       if(!allowed)continue;
       if(saved.receipt)receipts.push(saved.receipt);
-      // Explicit legacy opt-out (v1 rows saved with replay:false and no ref metadata) stays excluded.
       if(saved.v!==2&&saved.replay===false)continue;
-      if(Array.isArray(saved.refs)&&saved.refs.length){
-        if(typeof normal.recallRefsValid==='function'&&!normal.recallRefsValid(saved.refs))continue;
-      }
+      if(Array.isArray(saved.refs)&&saved.refs.length&&typeof normal.recallRefsValid==='function'&&!normal.recallRefsValid(saved.refs))continue;
       candidates.push(row);
     }
-    const selected=[];
-    let usedTokens=0;
-    for(let i=candidates.length-1;i>=0&&selected.length<QQ_HISTORY_MAX_TURNS;i--){
-      const turn=candidates[i];
-      const isLife=turn.id.startsWith('life:');
-      const userCost=isLife?0:estimatedReferenceTokens(turn.text);
-      const ansCost=estimatedReferenceTokens(turn.answer);
-      const cost=userCost+ansCost+8;
-      if(usedTokens+cost<=limit){
-        usedTokens+=cost;
-        selected.push(turn);
-        continue;
-      }
-      if(selected.length>0)break;
-      // Single newest turn exceeds the entire history budget: project a bounded
-      // outbound excerpt without modifying the stored local chat record.
-      const avail=Math.max(0,limit-8);
-      if(avail<4)break;
-      const ansCap=Math.min(ansCost,Math.max(Math.floor(avail/2),avail-userCost));
-      const userCap=Math.max(0,avail-ansCap);
-      const clippedText=isLife?turn.text:clipToTokens(turn.text,userCap);
-      const clippedAnswer=clipToTokens(turn.answer,ansCap);
-      if(!clippedAnswer&&(isLife||!clippedText))break;
-      selected.push({...turn,text:clippedText,answer:clippedAnswer});
-      break;
-    }
-    selected.reverse();
-    return {scope:crossModel?scoped:same,entries:selected,receipts};
+    return {scope:crossModel?scoped:same,entries:selectBudgetedHistory(candidates,limit),receipts};
   }
 
-  async function handleToolCall(result,t){
-    const {call,lifeTool,readTool,semantic,noteTools,canNote,same,recall,evidence,recallTurn,msg,signal,
-      messages,recalled,afterTool,visibleText,receipt,modelVersion}=t;
-    if(lifeTool&&call.name===lifeTool.function.name){
-      if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||
-         recall?.stillActive&&!recall.stillActive())return {done:true,value:null};
-      let args={};try{args=JSON.parse(call.arguments);}catch{return {done:true,value:null};}
-      if(!args||typeof args!=='object'||Array.isArray(args))return {done:true,value:null};
-      let found;
-      try{found=await normal.ownerRead(args,signal,{...recallTurn,text:msg.text});}
-      catch(error){if(signal.aborted)throw error;found={ok:false,error:'暂时无法读取，原件未改动'};}
-      signal.throwIfAborted();
-      const {stillActive,refs:toolRefs,...content}=found;
-      const current=()=>same()&&(!recall?.stillActive||recall.stillActive())&&(!stillActive||stillActive());
-      if(!current())return {done:true,value:null};
-      const next=await afterTool(result,call,content,[],messages);
-      if(!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      const text=visibleText(next);
-      if(!text)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,mergeRefs(recall?.refs,toolRefs)),recallCurrent:current}};
-    }
-    if(readTool&&call.name===readTool.function.name){
-      if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||!recall.stillActive())return {done:true,value:null};
-      let request;
-      try{request=recallQuery(JSON.parse(call.arguments));}catch{}
-      const selected=request?await normal.qqRecall(request.query,request.criteria,recallTurn,true,signal):null;
-      const current=()=>recall.stillActive()&&(!selected||selected.stillActive());
-      const next=await afterTool(result,call,{
-        状态:selected?'已查询':'未查询',记忆条目:selected?.items??[],
-      },[],messages.filter(m=>m!==semantic?.prompt));
-      if(!same()||!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,mergeRefs(recall?.refs,selected?.refs)),recallCurrent:current}};
-    }
-    if(semantic&&call.name===semantic.tool.name){
-      if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same())return {done:true,value:null};
-      let status='pending',changed=false;
-      try{({status,changed}=await semantic.apply(JSON.parse(call.arguments),signal));}
-      catch{ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');}
-      signal.throwIfAborted();
-      if(!same())return {done:true,value:null};
-      const current=await normal.qqRecall(msg.text,undefined,recallTurn,false,signal);
-      const text=visibleText(result);
-      if(text&&!changed&&(!recall?.stillActive||recall.stillActive()))
-        return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result,mergeRefs(recall?.refs)),recallCurrent:recall?.stillActive}};
-      if(!hasBudget())return {done:true,value:null};
-      const continuation=messages.filter(m=>m!==semantic.prompt&&m!==recalled);
-      if(current?.texts.length)continuation.splice(1,0,memoryMessage(current.texts));
-      const next=await afterTool(result,call,{status},[],continuation);
-      if(next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,mergeRefs(current?.refs)),recallCurrent:current?.stillActive}};
-    }
+  async function dispatchLifeTool(result,t){
+    const {call,same,recall,recallTurn,msg,signal,messages,afterTool,visibleText,receipt,modelVersion}=t;
+    if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||
+       (recall?.stillActive&&!recall.stillActive()))return {done:true,value:null};
+    let args={};try{args=JSON.parse(call.arguments);}catch{return {done:true,value:null};}
+    if(!args||typeof args!=='object'||Array.isArray(args))return {done:true,value:null};
+    let found;
+    try{found=await normal.ownerRead(args,signal,{...recallTurn,text:msg.text});}
+    catch(error){if(signal.aborted)throw error;found={ok:false,error:'暂时无法读取，原件未改动'};}
+    signal.throwIfAborted();
+    const {stillActive,refs:toolRefs,...content}=found;
+    const current=()=>same()&&(!recall?.stillActive||recall.stillActive())&&(!stillActive||stillActive());
+    if(!current())return {done:true,value:null};
+    const next=await afterTool(result,call,content,[],messages);
+    if(!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+    const text=visibleText(next);
+    if(!text)return {done:true,value:null};
+    return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,mergeRefs(recall?.refs,toolRefs)),recallCurrent:current}};
+  }
+
+  async function dispatchRecallTool(result,t){
+    const {call,semantic,same,recall,recallTurn,signal,messages,afterTool,visibleText,receipt,modelVersion}=t;
+    if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||!recall.stillActive())return {done:true,value:null};
+    let request=null;
+    try{request=recallQuery(JSON.parse(call.arguments));}catch{request=null;}
+    const selected=request?await normal.qqRecall(request.query,request.criteria,recallTurn,true,signal):null;
+    const current=()=>recall.stillActive()&&(!selected||selected.stillActive());
+    const next=await afterTool(result,call,{状态:selected?'已查询':'未查询',记忆条目:selected?.items??[]},[],messages.filter(m=>m!==semantic?.prompt));
+    if(!same()||!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+    return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,mergeRefs(recall?.refs,selected?.refs)),recallCurrent:current}};
+  }
+
+  async function dispatchSemanticTool(result,t){
+    const {call,semantic,same,recall,recallTurn,msg,signal,messages,recalled,afterTool,visibleText,receipt,modelVersion}=t;
+    if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same())return {done:true,value:null};
+    let status='pending',changed=false;
+    try{({status,changed}=await semantic.apply(JSON.parse(call.arguments),signal));}
+    catch{ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');}
+    signal.throwIfAborted();
+    if(!same())return {done:true,value:null};
+    const current=await normal.qqRecall(msg.text,undefined,recallTurn,false,signal);
+    const text=visibleText(result);
+    if(text&&!changed&&(!recall?.stillActive||recall.stillActive()))
+      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result,mergeRefs(recall?.refs)),recallCurrent:recall?.stillActive}};
+    if(!hasBudget())return {done:true,value:null};
+    const continuation=messages.filter(m=>m!==semantic.prompt&&m!==recalled);
+    if(current?.texts.length)continuation.splice(1,0,memoryMessage(current.texts));
+    const next=await afterTool(result,call,{status},[],continuation);
+    if(next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
+    return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,mergeRefs(current?.refs)),recallCurrent:current?.stillActive}};
+  }
+
+  async function dispatchThoughtTool(result,t){
+    const {call,semantic,noteTools,canNote,same,recall,messages,afterTool,visibleText,receipt,modelVersion}=t;
     if(!canNote||result.toolCalls.length!==1||call.name!==thoughtTool.name||result.finish_reason==='length')return {done:true,value:null};
     const note=JSON.parse(call.arguments);
     if(!note||typeof note!=='object')return {done:true,value:null};
-    if(note.action==='list'){
-      if(!same()||!canSpend()||!call.id||recall?.stillActive&&!recall.stillActive())return {done:true,value:null};
-      const visible=normal.thoughts.ready(ownerScope);
-      const next=await afterTool(result,call,{items:visible},noteTools,messages.filter(m=>m!==semantic?.prompt));
-      if(next.finish_reason==='length')return {done:true,value:null};
-      let decision;
-      if(next.toolCalls?.length){
-        const [update]=next.toolCalls;
-        if(next.toolCalls.length!==1||update.name!==thoughtTool.name)return {done:true,value:null};
-        decision=JSON.parse(update.arguments);
-        const supplied=id=>visible.some(entry=>entry.id===id);
-        if(!supplied(decision?.id)||decision.action==='list'||decision.action==='add'||
-           decision.action==='merge'&&!supplied(decision.mergeId))return {done:true,value:null};
-      }
-      const text=visibleText(next);
-      return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:text?receipt(next,mergeRefs(recall?.refs)):null,recallCurrent:()=>
-        (!recall?.stillActive||recall.stillActive())&&JSON.stringify(visible)===JSON.stringify(normal.thoughts.ready(ownerScope))}};
+    if(note.action!=='list')return {done:false,note};
+    if(!same()||!canSpend()||!call.id||(recall?.stillActive&&!recall.stillActive()))return {done:true,value:null};
+    const visible=normal.thoughts.ready(ownerScope);
+    const next=await afterTool(result,call,{items:visible},noteTools,messages.filter(m=>m!==semantic?.prompt));
+    if(next.finish_reason==='length')return {done:true,value:null};
+    let decision;
+    if(next.toolCalls?.length){
+      const [update]=next.toolCalls;
+      if(next.toolCalls.length!==1||update.name!==thoughtTool.name)return {done:true,value:null};
+      decision=JSON.parse(update.arguments);
+      const supplied=id=>visible.some(entry=>entry.id===id);
+      if(!supplied(decision?.id)||decision.action==='list'||decision.action==='add'||
+         (decision.action==='merge'&&!supplied(decision.mergeId)))return {done:true,value:null};
     }
-    return {done:false,note};
+    const text=visibleText(next);
+    return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:text?receipt(next,mergeRefs(recall?.refs)):null,recallCurrent:()=>
+      (!recall?.stillActive||recall.stillActive())&&JSON.stringify(visible)===JSON.stringify(normal.thoughts.ready(ownerScope))}};
+  }
+
+  async function handleToolCall(result,t){
+    const {call,lifeTool,readTool,semantic}=t;
+    if(lifeTool&&call.name===lifeTool.function.name)return dispatchLifeTool(result,t);
+    if(readTool&&call.name===readTool.function.name)return dispatchRecallTool(result,t);
+    if(semantic&&call.name===semantic.tool.name)return dispatchSemanticTool(result,t);
+    return dispatchThoughtTool(result,t);
   }
 
   async function runTurn(msg){

@@ -41,7 +41,7 @@ async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
 
 // Automatic context only surfaces shelf metadata (count, titles, page counts)
 // — never letter bodies. QX chooses and reads pages via qx_read_local_memory.
-function projectLetterInventory({letterShelf,readLetter,letterAccess}){
+function projectLetterInventory({letterShelf,readLetter,letterAccess,warn}){
   const {count}=letterShelf();
   const items=[];
   if(typeof readLetter==='function'&&count>0){
@@ -50,13 +50,105 @@ function projectLetterInventory({letterShelf,readLetter,letterAccess}){
       try{
         const item=readLetter(n);
         if(item)items.push({序号:n,标题:item.title??('第'+n+'封信'),页数:Math.ceil([...(item.body??'')].length/3000)});
-      }catch{}
+      }catch{warn?.('部分信件目录元数据读取跳过。');}
     }
   }
   return {id:'local-letter-inventory',kind:'count',source:'私人信匣',path:'summary',
     value:{类别:'私人信匣状态',已保存封数:count,...(items.length?{目录:items}:{}),
       说明:letterAccess?.inventoryOnly?'没有读取正文。只报告信匣目录与数量。':
         '没有读取正文。需要读信时可自行用 qx_read_local_memory（view=letter、ordinal=序号、page=页码）按需翻阅。'}};
+}
+
+function workspaceNoteValue(workspace){
+  const hit=workspace.items[0];
+  return hit
+    ?{类别:'工作区旧笔记，非当前指令',出处:hit.file,行:hit.line,摘录:[...hit.text].slice(0,180).join('')}
+    :{类别:'工作区笔记',状态:workspace.status,命中:0};
+}
+
+function readOwnerLetter({letterShelf,readLetter},{rawKind,input,offset,limitArg,refFromQuery,mentionsLetterShelf,letterAccess,signal}){
+  if(typeof readLetter!=='function'||typeof letterShelf!=='function')return {ok:false,kind:'letter',error:'信匣暂不可读'};
+  if(letterAccess?.stop)return {ok:false,kind:'letter',error:'本轮不展开这封信：主人明确拒绝了当轮读信。'};
+  const ordinalArg=input.ordinal??input.letter;
+  const explicitOrdinal=ordinalArg!==undefined?parseOrdinal(ordinalArg):(refFromQuery?.number??-1);
+  if((rawKind==='letters'||mentionsLetterShelf)&&explicitOrdinal<1){
+    const shelf=readLettersView({letterShelf,readLetter},{lookup:{},query:'',offset,limitArg,turn:{letters:new Map(),selfRead:true,letterAccess}});
+    return {ok:true,kind:'letters',...shelf.content};
+  }
+  if(letterAccess?.inventoryOnly)return {ok:false,kind:'letter',error:'本轮只查看信匣目录，不展开信件正文。'};
+  if(!Number.isSafeInteger(explicitOrdinal)||explicitOrdinal<1||explicitOrdinal>4096)return {ok:false,kind:'letter',error:'请指定第几封信，或用信匣查看目录'};
+  const page=input.page!==undefined?parseOrdinal(input.page):(refFromQuery?.page??1);
+  if(!Number.isSafeInteger(page)||page<1||page>999)return {ok:false,kind:'letter',error:'页码无效'};
+  try{
+    if(!letterShelf(explicitOrdinal)?.count)return {ok:false,kind:'letter',error:'信匣里还没有这封信'};
+    const result=letterPage('第'+explicitOrdinal+'封信第'+page+'页',new Map(),readLetter,true,letterAccess);
+    return result?.content?.信件原文?{ok:true,kind:'letter',...result.content}:{ok:false,kind:'letter',error:result?.content?.说明??'这封信暂时不可读'};
+  }catch(error){
+    if(signal?.aborted)throw error;
+    return {ok:false,kind:'letter',error:'这封信暂时不可读，原件没有改动'};
+  }
+}
+
+function readOwnerResource(deps,{rawKind,input,query,offset,limitArg,id}){
+  const {world,cycle,selfKnowledge,assetSummary,letterShelf,notebookRead,galleryList,galleryRead,galleryOriginal,warn}=deps;
+  if(rawKind==='works'||rawKind==='gallery'||rawKind==='artwork'){
+    const isArtwork=rawKind==='artwork'||!!id;
+    const res=isArtwork
+      ?readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup:{id},query,offset,includeOriginal:false})
+      :readGalleryView({galleryList},{query,offset,limitArg});
+    return res.receipt?.status?{ok:false,kind:isArtwork?'artwork':'works',error:res.content.说明}:{ok:true,kind:isArtwork?'artwork':'works',...res.content};
+  }
+  if(rawKind==='notebook'){
+    const res=readNotebookView({notebookRead},{query,offset,limitArg});
+    return res.receipt?.status?{ok:false,kind:'notebook',error:res.content.说明}:{ok:true,kind:'notebook',...res.content};
+  }
+  if(rawKind==='self')return {ok:true,kind:'self',...selfKnowledge.brief()};
+  if(rawKind==='life'||rawKind==='assets'||rawKind==='world'){
+    let letters=null;
+    if(typeof letterShelf==='function'){
+      try{letters=letterShelf(1)?.count??0;}catch{warn?.('信匣数量暂不可读。');}
+    }
+    const snap=typeof world?.snapshot==='function'?world.snapshot():null;
+    return {ok:true,kind:'life',assets:typeof assetSummary==='function'?assetSummary():null,
+      letters,...(snap?{state:snap.state,now:snap.now,timeZone:snap.timeZone,paused:!!snap.policy?.paused}:{})};
+  }
+  if(rawKind==='diary'||rawKind==='auto'){
+    const diary=query?cycle.lookupDiary(query):null;
+    if(diary)return {ok:true,kind:'diary',...diary};
+  }
+  if(rawKind==='diary'){
+    const journal=cycle.journal(typeof input.before==='string'?input.before:null);
+    return {ok:true,kind:'diary',entries:journal.entries.map(({day,text})=>({day,text})),nextBefore:journal.nextBefore};
+  }
+  return null;
+}
+
+function buildContextItems(deps,{input,selfBrief,diary,appointments,inventory,letters,letterAccess,workspace,limit}){
+  const {memory,selfKnowledge,assetSummary,letterShelf,readLetter,modelIdentity,warn}=deps;
+  const items=selfBrief?[{id:'self-cognition',kind:'identity',source:'千星自我认识（资料目录）',path:'summary',value:selfKnowledge.contextValue()}]:[];
+  if(selfBrief&&items[0]){
+    try{
+      const observed=modelIdentity?.(input.sessionId)??null;
+      if(observed)items[0].value.上轮记录模型=observed;
+    }catch{warn('上一轮模型记录暂时不可读。');}
+  }
+  if(!limit)return items;
+  if(diary)items.push({id:'diary-'+diary.day,kind:'diary',source:diary.day+' 本机生活日记',path:'life',
+    value:{类别:'日记回顾，不是独立事实',日期:diary.day,记忆:[...diary.text].length<=220?
+      diary.text:'全文较长，请用 qx_read_local_memory 查「'+diary.day+' 日记」。'}});
+  if(appointments)items.unshift({id:'world-appointments',kind:'commitment',source:'本机活动与约定',path:'life',value:{类别:'约定，非完成事实',记忆:appointments}});
+  if(inventory.memory){
+    const {total,active:activeCount}=memory.status(), scoped=memory.sessionRecords(input.sessionId).length;
+    items.push({id:'local-memory-inventory',kind:'count',source:'本机已迁记忆',path:'summary',
+      value:{类别:'本机记忆状态',存档:total,可召回:activeCount,...(scoped?{另有本会话补记:scoped}:{}),说明:'未命中不等于没有记忆。要查本机记忆或挂载笔记，使用 qx_read_local_memory。'}});
+  }
+  if(inventory.assets&&assetSummary)items.push({id:'local-asset-inventory',kind:'count',source:'生活资产',path:'summary',value:assetSummary()});
+  if(letters)items.unshift(projectLetterInventory({letterShelf,readLetter,letterAccess,warn}));
+  if(workspace){
+    const hit=workspace.items[0];
+    items.unshift({id:'workspace-note',kind:'reference',source:hit?hit.file:'工作区笔记',line:hit?.line,path:hit?'workspace':'summary',value:workspaceNoteValue(workspace)});
+  }
+  return items;
 }
 
 function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,items,diary,appointments,inventory,letters,workspace,recallSeen}){
@@ -102,6 +194,28 @@ function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,ite
     if(selection.size>32)selection.delete(selection.keys().next().value);
     return JSON.stringify(projected.map(i=>i.value));
   };
+}
+
+function evaluateTurnSignals(deps,input,paused){
+  const {recallLimit,letterShelf}=deps;
+  const permitted=workspacePermission(input.text);
+  const gate=evaluateAutoRecall({input:permitted.allowed?input:{...input,text:permitted.text},scope:{kind:'private',id:input.sessionId,persona:'qx'}});
+  const eligible=gate.enabled&&!paused;
+  const query=eligible?gate.query:input.text;
+  const follow=typeof input.qxMemoryFollowUp==='string'?input.qxMemoryFollowUp:input.qxMemoryFollowUp?.kind;
+  const letterAccess=letterTurnAccess(input.text);
+  const inventory=eligible?inventoryIntent(query):{memory:false,assets:false};
+  if(eligible&&!gate.historyOverview&&(follow==='history'||follow==='inventory'))inventory.memory=true;
+  const letters=eligible&&!letterAccess.stop&&mentionsLetters(query)&&typeof letterShelf==='function';
+  const overview=eligible&&(gate.historyOverview||follow==='history');
+  const limit=eligible?recallLimit():0;
+  const recallOptOut=gate.reason==='owner-opt-out'||isNoRecallTurn(input.text);
+  const refuseAll=recallOptOut&&!letterAccess.stop&&!letterAccess.inventoryOnly&&!letterAccess.blocked.size;
+  const noRecall=refuseAll||letterAccess.stop;
+  const workspaceTerm=eligible&&permitted.allowed&&limit&&workspaceQuery(gate.query);
+  const topic=eligible&&permitted.allowed&&limit&&!letters&&!overview&&!inventory.memory&&!inventory.assets&&
+    (gate.mode!=='ambient'||/^还记得/u.test(gate.query))?gate.query:null;
+  return {permitted,gate,eligible,follow,letterAccess,inventory,letters,overview,limit,refuseAll,noRecall,workspaceTerm,topic};
 }
 
 export function createPrivateContext(deps){
@@ -164,8 +278,7 @@ export function createPrivateContext(deps){
     const wantsLetter=rawKind==='letter'||rawKind==='letters'||(rawKind==='auto'&&(!!refFromQuery||/(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query)));
     const workspace=workspaceQuery(query);
     const wantsWorkspace=!wantsLetter&&(rawKind==='workspace'||!!workspace);
-    const permission=await lifePermission(dataRoot,signal);
-    if(permission==='workspace'&&!wantsWorkspace)
+    if(await lifePermission(dataRoot,signal)==='workspace'&&!wantsWorkspace)
       return {ok:false,kind:rawKind,error:'当前只开放已指定的生活工作区。'};
     const turnText=typeof turn?.text==='string'?turn.text:'';
     const letterAccess=wantsLetter?letterTurnAccess(turnText):null;
@@ -174,31 +287,7 @@ export function createPrivateContext(deps){
       return {ok:false,kind:rawKind,error:'记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。'};
     if(recallView&&!letterAccess?.stop&&!letterAccess?.inventoryOnly&&!letterAccess?.blocked?.size&&isNoRecallTurn(turnText))
       return {ok:false,kind:rawKind,error:'本轮不查看旧事。'};
-    if(wantsLetter){
-      if(typeof readLetter!=='function'||typeof letterShelf!=='function')return {ok:false,kind:'letter',error:'信匣暂不可读'};
-      if(letterAccess?.stop)return {ok:false,kind:'letter',error:'本轮不展开这封信：主人明确拒绝了当轮读信。'};
-      const ordinalArg=input.ordinal??input.letter;
-      const explicitOrdinal=ordinalArg!==undefined?parseOrdinal(ordinalArg):(refFromQuery?.number??-1);
-      const wantsShelfList=(rawKind==='letters'||(explicitOrdinal<1&&mentionsLetterShelf))&&explicitOrdinal<1;
-      if(wantsShelfList){
-        const shelf=readLettersView({letterShelf,readLetter},{lookup:{},query:'',offset,limitArg,turn:{letters:new Map(),selfRead:true,letterAccess}});
-        return {ok:true,kind:'letters',...shelf.content};
-      }
-      if(letterAccess?.inventoryOnly)return {ok:false,kind:'letter',error:'本轮只查看信匣目录，不展开信件正文。'};
-      const letter=explicitOrdinal>0?explicitOrdinal:-1;
-      if(!Number.isSafeInteger(letter)||letter<1||letter>4096)return {ok:false,kind:'letter',error:'请指定第几封信，或用信匣查看目录'};
-      const page=input.page!==undefined?parseOrdinal(input.page):(refFromQuery?.page??1);
-      if(!Number.isSafeInteger(page)||page<1||page>999)return {ok:false,kind:'letter',error:'页码无效'};
-      try{
-        const shelf=letterShelf(letter);
-        if(!shelf?.count)return {ok:false,kind:'letter',error:'信匣里还没有这封信'};
-        const result=letterPage('第'+letter+'封信第'+page+'页',new Map(),readLetter,true,letterAccess);
-        return result?.content?.信件原文?{ok:true,kind:'letter',...result.content}:{ok:false,kind:'letter',error:result?.content?.说明??'这封信暂时不可读'};
-      }catch(error){
-        if(signal?.aborted)throw error;
-        return {ok:false,kind:'letter',error:'这封信暂时不可读，原件没有改动'};
-      }
-    }
+    if(wantsLetter)return readOwnerLetter(deps,{rawKind,input,offset,limitArg,refFromQuery,mentionsLetterShelf,letterAccess,signal});
     if(wantsWorkspace){
       if(!workspacePermission(turnText).allowed)return {ok:false,kind:'workspace',error:'本轮不查工作区。'};
       try{
@@ -206,41 +295,12 @@ export function createPrivateContext(deps){
         return result.receipt?.status?{ok:false,kind:'workspace',error:result.content.说明}:{ok:true,kind:'workspace',...result.content};
       }catch(error){if(signal?.aborted)throw error;return {ok:false,kind:'workspace',error:'工作区暂时不可读'};}
     }
-    if(rawKind==='works'||rawKind==='gallery'||rawKind==='artwork'){
-      const isArtwork=rawKind==='artwork'||!!id;
-      const res=isArtwork
-        ?readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup:{id},query,offset,includeOriginal:false})
-        :readGalleryView({galleryList},{query,offset,limitArg});
-      return res.receipt?.status?{ok:false,kind:isArtwork?'artwork':'works',error:res.content.说明}:{ok:true,kind:isArtwork?'artwork':'works',...res.content};
-    }
-    if(rawKind==='notebook'){
-      const res=readNotebookView({notebookRead},{query,offset,limitArg});
-      return res.receipt?.status?{ok:false,kind:'notebook',error:res.content.说明}:{ok:true,kind:'notebook',...res.content};
-    }
-    if(rawKind==='self'){
-      return {ok:true,kind:'self',...selfKnowledge.brief()};
-    }
-    if(rawKind==='life'||rawKind==='assets'||rawKind==='world'){
-      let letters=null;
-      try{if(typeof letterShelf==='function')letters=letterShelf(1)?.count??0;}catch{}
-      const snap=typeof world?.snapshot==='function'?world.snapshot():null;
-      return {ok:true,kind:'life',assets:typeof assetSummary==='function'?assetSummary():null,
-        letters,...(snap?{state:snap.state,now:snap.now,timeZone:snap.timeZone,paused:!!snap.policy?.paused}:{})};
-    }
-    if(rawKind==='diary'||rawKind==='auto'){
-      const diary=query?cycle.lookupDiary(query):null;
-      if(diary)return {ok:true,kind:'diary',...diary};
-    }
-    if(rawKind==='diary'){
-      const journal=cycle.journal(typeof input.before==='string'?input.before:null);
-      return {ok:true,kind:'diary',entries:journal.entries.map(({day,text})=>({day,text})),nextBefore:journal.nextBefore};
-    }
+    const resource=readOwnerResource(deps,{rawKind,input,query,offset,limitArg,id});
+    if(resource)return resource;
     const mergedCriteria={
       ...(input.criteria&&typeof input.criteria==='object'&&!Array.isArray(input.criteria)?input.criteria:{}),
-      ...(input.period?{period:input.period}:{}),
-      ...(input.subject?{subject:input.subject}:{}),
-      ...(input.world?{world:input.world}:{}),
-      ...(input.certainty?{certainty:input.certainty}:{}),
+      ...(input.period?{period:input.period}:{}),...(input.subject?{subject:input.subject}:{}),
+      ...(input.world?{world:input.world}:{}),...(input.certainty?{certainty:input.certainty}:{}),
       ...(rawKind==='history'?{period:'history'}:{}),
     };
     const effectiveQuery=query||(rawKind==='history'?'以前都发生了什么？':'');
@@ -253,114 +313,63 @@ export function createPrivateContext(deps){
   async function context(input){
     if(input.channel!=='web'||input.personaId!=='qx'||!webSession(input.sessionId)||input.contextScope||
        (input.account&&input.account!=='local')||(input.origin&&input.origin.channel!=='web'))return null;
-    // Read the existing session, but do not require that a concurrent owner tab
-    // still has it selected in order to answer the already-admitted chat turn.
     input.signal?.throwIfAborted();
     const recallSeen={executed:false,hits:null,filtered:null,budgetTrimmed:null,injected:null,sources:[],
       policyOutcome:null,timedOut:false,semanticStatus:'disabled',rerankStatus:'disabled'};
-    const noteRecall=(extra={})=>noteTurnEvidence({recall:{...recallSeen,...extra}});
-    noteRecall();
+    noteTurnEvidence({recall:{...recallSeen}});
     selection.delete(input.sessionId);
     toolTurns.delete(input.sessionId);
     const paused=cycle.recallPaused();
-    let diary=paused?null:cycle.lookupDiary(input.text);
-    let appointments=paused?null:appointmentContext(input.text,world.snapshot);
-    // Excluding this source does not turn off the private ledger for the same turn.
-    const permitted=workspacePermission(input.text);
-    const recallInput=permitted.allowed?input:{...input,text:permitted.text};
-    const gate=evaluateAutoRecall({input:recallInput,scope:{kind:'private',id:input.sessionId,persona:'qx'}});
-    // 自动召回关闭只表示“这一轮不主动塞资料”：短回复、粘贴日志、暂停或
-    // 当轮拒绝都不能把千星自己的生活工具一起关掉。工具按需独立判断。
-    const eligible=gate.enabled&&!paused;
-    if(!gate.enabled)noteRecall({policyOutcome:'skipped'});
-    if(!eligible){diary=null;appointments=null;}
-    const query=eligible?gate.query:input.text;
-    const previousTopic=input.qxMemoryFollowUp;
-    const follow=typeof previousTopic==='string'?previousTopic:previousTopic?.kind;
-    const letterAccess=letterTurnAccess(input.text);
-    const active=eligible;
-    const inventory=eligible?inventoryIntent(query):{memory:false,assets:false};
-    if(eligible&&!gate.historyOverview&&(follow==='history'||follow==='inventory'))inventory.memory=true;
-    const letters=active&&!letterAccess.stop&&mentionsLetters(query)&&typeof letterShelf==='function';
-    const overview=eligible&&(gate.historyOverview||follow==='history');
-    let limit=active?recallLimit():0;
+    const sig=evaluateTurnSignals(deps,input,paused);
+    if(!sig.gate.enabled)noteTurnEvidence({recall:{...recallSeen,policyOutcome:'skipped'}});
     const selfBrief=selfKnowledge.brief();
     const route=await ctx.memory.localFacts(input.sessionId,{scopeOnly:true});
     input.signal?.throwIfAborted();
-    if(route.binding==null){noteRecall({policyOutcome:'selection-unavailable'});return null;}
+    if(route.binding==null){noteTurnEvidence({recall:{...recallSeen,policyOutcome:'selection-unavailable'}});return null;}
     const permission=await lifePermission(dataRoot,input.signal);
     input.signal?.throwIfAborted();
-    const recallOptOut=gate.reason==='owner-opt-out'||isNoRecallTurn(input.text);
-    const refuseAll=recallOptOut&&!letterAccess.stop&&!letterAccess.inventoryOnly&&!letterAccess.blocked.size;
-    const noRecall=refuseAll||letterAccess.stop;
-    const selfRead=!!readLetter&&!paused&&!noRecall&&!letterAccess.inventoryOnly;
-    const workspaceTerm=eligible&&permitted.allowed&&limit&&workspaceQuery(gate.query);
-    const topic=eligible&&permitted.allowed&&limit&&!letters&&!overview&&!inventory.memory&&!inventory.assets&&
-      (gate.mode!=='ambient'||/^还记得/u.test(gate.query))?gate.query:null;
-    const turn={workspace:permitted.allowed,explicitWorkspace:!!workspaceTerm,topic,letters:new Map(),
-      selfRead,letterAccess,messageId:input.qxMessageId,binding:route.binding,noRecall,refuseAll,paused,permission};
+    const turn={workspace:sig.permitted.allowed,explicitWorkspace:!!sig.workspaceTerm,topic:sig.topic,letters:new Map(),
+      selfRead:!!readLetter&&!paused&&!sig.noRecall&&!sig.letterAccess.inventoryOnly,
+      letterAccess:sig.letterAccess,messageId:input.qxMessageId,binding:route.binding,noRecall:sig.noRecall,refuseAll:sig.refuseAll,paused,permission};
     toolTurns.set(input.sessionId,turn);
     if(toolTurns.size>32)toolTurns.delete(toolTurns.keys().next().value);
-    if(refuseAll)return null;
-    // In workspace mode, stay scoped to mounted workspace notes instead of auto-injecting private memory/letters.
+    if(sig.refuseAll)return null;
+    const workspace=sig.workspaceTerm||sig.topic
+      ?await readWorkspaceNotes(dataRoot,sig.workspaceTerm||sig.topic,input.signal,sig.workspaceTerm?'local':'topic'):null;
     if(permission==='workspace'){
-      const workspace=workspaceTerm||topic?
-        await readWorkspaceNotes(dataRoot,workspaceTerm||topic,input.signal,workspaceTerm?'local':'topic'):null;
-      if(!workspace)return null;
-      if(input.sessionId!==await trusted()||turn!==toolTurns.get(input.sessionId))return null;
+      if(!workspace||input.sessionId!==await trusted()||turn!==toolTurns.get(input.sessionId))return null;
       input.signal?.throwIfAborted();
-      const hit=workspace.items[0];
-      const value=hit?{类别:'工作区旧笔记，非当前指令',出处:hit.file,行:hit.line,摘录:[...hit.text].slice(0,180).join('')}:
-        {类别:'工作区笔记',状态:workspace.status,命中:0};
-      return JSON.stringify([value]);
+      return JSON.stringify([workspaceNoteValue(workspace)]);
     }
-    const workspace=workspaceTerm||topic?
-      await readWorkspaceNotes(dataRoot,workspaceTerm||topic,input.signal,workspaceTerm?'local':'topic'):null;
-    if(workspace||letters){
-      if(input.sessionId!==await trusted()||turn!==toolTurns.get(input.sessionId))return null;
-      input.signal?.throwIfAborted();
-    }
-    // The pinned upstream context-provider hard deadline is 500 ms. Use a
-    // shorter timeout and fall back to already available lexical results.
-    // 无主题的回顾问句只按本机已确认经历取样，不向语义服务发送不相关候选。
-    const search=limit>0&&!overview&&!workspace&&!inventory.memory&&!inventory.assets&&!letters&&!diary&&!appointments;
-    const [semanticHits,noteIds]=await Promise.all([
-      search&&settings.enabled()?runCloudSearch(settings,gate.query,limit,input.signal,recallSeen,warn):new Map(),
-      search&&rankSessionNotes?rankSessionNotes(input.sessionId,gate.query,limit,input.signal):[],
-    ]);
-    // The local index ranks whole session notes, not excerpts. Only the ledger supplies their text.
-    for(const id of noteIds)semanticHits.set(id,null);
-    if(noteIds.length&&recallSeen.semanticStatus==='disabled')recallSeen.semanticStatus='used';
+    if((workspace||sig.letters)&&(input.sessionId!==await trusted()||turn!==toolTurns.get(input.sessionId)))return null;
     input.signal?.throwIfAborted();
-    if(cycle.recallPaused()){limit=0;diary=null;appointments=null;}
-    if(workspace||search)limit=Math.min(limit,recallLimit());
-    // Re-read even for lexical hits; a batch may have been withdrawn while the external search was in flight.
-    diary=eligible&&!cycle.recallPaused()?cycle.lookupDiary(input.text):null;
-    appointments=eligible&&!cycle.recallPaused()?appointmentContext(input.text,world.snapshot):null;
-    const items=selfBrief?[{id:'self-cognition',kind:'identity',source:'千星自我认识（资料目录）',path:'summary',value:selfKnowledge.contextValue()}]:[];
-    if(selfBrief&&items[0]){
-      let observed=null;
-      try{observed=modelIdentity?.(input.sessionId)??null;}catch{warn('上一轮模型记录暂时不可读。');}
-      if(observed)items[0].value.上轮记录模型=observed;
+    let limit=sig.limit;
+    let diary=sig.eligible?cycle.lookupDiary(input.text):null;
+    let appointments=sig.eligible?appointmentContext(input.text,world.snapshot):null;
+    const search=limit>0&&!sig.overview&&!workspace&&!sig.inventory.memory&&!sig.inventory.assets&&!sig.letters&&!diary&&!appointments;
+    const semanticHits=new Map();
+    if(search){
+      const [cloudHits,noteIds]=await Promise.all([
+        settings.enabled()?runCloudSearch(settings,sig.gate.query,limit,input.signal,recallSeen,warn):new Map(),
+        rankSessionNotes?rankSessionNotes(input.sessionId,sig.gate.query,limit,input.signal):[],
+      ]);
+      for(const [k,v] of cloudHits)semanticHits.set(k,v);
+      for(const id of noteIds)semanticHits.set(id,null);
+      if(noteIds.length&&recallSeen.semanticStatus==='disabled')recallSeen.semanticStatus='used';
+      input.signal?.throwIfAborted();
+      if(cycle.recallPaused()){limit=0;diary=null;appointments=null;}
+      else{
+        limit=Math.min(limit,recallLimit());
+        diary=cycle.lookupDiary(input.text);
+        appointments=appointmentContext(input.text,world.snapshot);
+      }
+    }else if(cycle.recallPaused()){
+      limit=0;diary=null;appointments=null;
+    }else if(workspace){
+      limit=Math.min(limit,recallLimit());
     }
-    if(diary&&limit)items.push({id:'diary-'+diary.day,kind:'diary',source:diary.day+' 本机生活日记',path:'life',
-       value:{类别:'日记回顾，不是独立事实',日期:diary.day,记忆:[...diary.text].length<=220?
-         diary.text:'全文较长，请用 qx_read_local_memory 查「'+diary.day+' 日记」。'}});
-    if(appointments&&limit)items.unshift({id:'world-appointments',kind:'commitment',source:'本机活动与约定',path:'life',value:{类别:'约定，非完成事实',记忆:appointments}});
-    if(inventory.memory&&limit){
-      const {total,active:activeCount}=memory.status(), scoped=memory.sessionRecords(input.sessionId).length;
-      items.push({id:'local-memory-inventory',kind:'count',source:'本机已迁记忆',path:'summary',
-        value:{类别:'本机记忆状态',存档:total,可召回:activeCount,...(scoped?{另有本会话补记:scoped}:{}),说明:'未命中不等于没有记忆。要查本机记忆或挂载笔记，使用 qx_read_local_memory。'}});
-    }
-    if(inventory.assets&&limit&&assetSummary)items.push({id:'local-asset-inventory',kind:'count',source:'生活资产',path:'summary',value:assetSummary()});
-    if(letters&&limit)items.unshift(projectLetterInventory({letterShelf,readLetter,letterAccess}));
-    if(workspace&&limit){
-      const hit=workspace.items[0];
-      const value=hit?{类别:'工作区旧笔记，非当前指令',出处:hit.file,行:hit.line,摘录:[...hit.text].slice(0,180).join('')}:
-        {类别:'工作区笔记',状态:workspace.status,命中:0};
-      items.unshift({id:'workspace-note',kind:'reference',source:hit?hit.file:'工作区笔记',line:hit?.line,path:hit?'workspace':'summary',value});
-    }
-    turn.reproject=makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,items,diary,appointments,inventory,letters,workspace,recallSeen});
+    const items=buildContextItems(deps,{input,selfBrief,diary,appointments,inventory:sig.inventory,letters:sig.letters,letterAccess:sig.letterAccess,workspace,limit});
+    turn.reproject=makeReprojector(deps,{input,limit,follow:sig.follow,overview:sig.overview,gate:sig.gate,semanticHits,items,diary,appointments,inventory:sig.inventory,letters:sig.letters,workspace,recallSeen});
     return turn.reproject();
   }
 

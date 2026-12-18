@@ -93,6 +93,55 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
       return json(res,200,{result:project?{label:project.label,note:project.note,activity:project.activity}:null});
     }catch{if(!signal.aborted&&!res.writableEnded)json(res,400,{error:"暂时无法查看工程进度。"});}
   });
+  async function handleBiliAction(input:any,session:string,signal:AbortSignal,res:any){
+    const enabled=localSwitches?.(session);
+    if(enabled&&!enabled.bili)return json(res,403,{error:"此会话已停用 B 站查询。"});
+    if(input.action==="biliGrant")return json(res,200,{result:publicLookup.status()});
+    if(input.action==="biliConfigure"){
+      try{return json(res,200,{result:publicLookup.configure(input)});}
+      catch{return json(res,409,{error:"请刷新设置，并检查每日上限是否在 1 到 200 之间。"});}
+    }
+    const revision=publicLookup.status().revision;
+    let result=await publicLookup.lookup(input,{signal});
+    if(result.reason==="not-authorized")return json(res,403,{error:"请授权本次公开查询，或开启持续授权。"});
+    if(session!==await owner(ctx))return json(res,409,{error:"会话已切换，查询结果未显示。"});
+    if(publicLookup.status().revision!==revision||enabled?.revision!==localSwitches?.(session).revision)
+      result={ok:false,reason:"revoked"};
+    if(!signal.aborted)return json(res,200,{result});
+  }
+  function handleProjectAction(input:any,session:string,scope:Scope,projectAllowed:boolean,binding:any,res:any){
+    if(!projectAllowed)return json(res,403,{error:"只在当前未绑定其他渠道的千星本机私聊管理工程进度。"});
+    if(runner?.session!==session||!valid(input.key))return json(res,409,{error:"请在此对话核对工程来源。"});
+    if(input.action==="findExperiences")return json(res,200,{result:runner.http.findExperiences(scope,input.key,input.query)});
+    if(input.confirmOwner!==true)return json(res,409,{error:"请确认工程操作。"});
+    if(input.action==="shareExperience"){
+      try{runner.http.shareExperience(scope,input.key,input);}
+      catch{return json(res,409,{error:"经历或分享范围已变化。请刷新后重新选择。"});}
+    }else if(input.action==="approveProject")runner.http.approveProject(scope,input.key,binding);
+    else if(input.action==="revokeProject")runner.http.revokeProject(scope,input.key);
+    else{
+      try{runner.http.editProject(scope,input.key,input.revision,input.note,input.share===true);}
+      catch(e:any){if(e.message==="project-changed")return json(res,409,{error:"工程进度已更新，请刷新后再编辑。"});throw e;}
+    }
+    return json(res,200,{result:runner.http.project(scope)});
+  }
+  async function handleTaskAction(input:any,session:string,scope:Scope,projectAllowed:boolean,signal:AbortSignal,res:any){
+    if(runner&&runner.session!==session)return json(res,409,{error:"目前接收端绑定在不同的对话。"});
+    const filename=await ledgerFor(scope,signal);
+    const detail=input.action==="receipt";
+    if(input.action==="status"||detail){
+      if(detail&&!projectAllowed)return json(res,403,{error:"请在当前本机私聊查看工程回执。"});
+      return json(res,200,{result:filename?readTaskReceipt(filename,scope,input.id,{detail}):null});
+    }
+    if(input.confirmOwner!==true)return json(res,403,{error:"请明确确认取消或冻结。"});
+    if(!filename)return json(res,404,{result:null,error:"没有可管理的账本。"});
+    const matching=runner?.session===session?runner.exchange:null;
+    const handle=matching??openTaskExchange(filename,{scope,runnerToken:randomBytes(32).toString('hex')});
+    try{
+      signal.throwIfAborted();
+      return json(res,200,{result:handle[input.action](scope,input.id)});
+    }finally{if(matching!==handle)handle.close();}
+  }
   ctx.web.api(base+"connections",async(req:any,res:any,{signal}:any)=>{
     try{
       const input=await readJson(req,signal);
@@ -104,102 +153,39 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
       const scope={kind:"private",id:session};
       const projectAllowed=req.headers["x-qx-checked-desktop"]===session,binding=req.headers["x-qx-binding-epoch"];
       if(projectAllowed&&runner?.session===session)runner.http.checkBinding(binding);
+      if(["biliGrant","biliConfigure","biliMetadata","biliSearch"].includes(input.action))
+        return await handleBiliAction(input,session,signal,res);
+      if(["approveProject","editProject","revokeProject","findExperiences","shareExperience"].includes(input.action))
+        return handleProjectAction(input,session,scope,projectAllowed,binding,res);
+      if(["status","receipt","cancel","markUncertain"].includes(input.action))
+        return await handleTaskAction(input,session,scope,projectAllowed,signal,res);
       let result:any;
-      switch(input.action){
-        case "read":result={runner:runner?.session===session?"ready":"off"};break;
-        case "biliGrant":case "biliConfigure":case "biliMetadata":case "biliSearch":{
-          const enabled=localSwitches?.(session);
-          if(enabled&&!enabled.bili)return json(res,403,{error:"此会话已停用 B 站查询。"});
-          if(input.action==="biliGrant")result=publicLookup.status();
-          else if(input.action==="biliConfigure"){
-            try{result=publicLookup.configure(input);}
-            catch{return json(res,409,{error:"请刷新设置，并检查每日上限是否在 1 到 200 之间。"});}
-          }else{
-            const revision=publicLookup.status().revision;
-            result=await publicLookup.lookup(input,{signal});
-            if(result.reason==="not-authorized")return json(res,403,{error:"请授权本次公开查询，或开启持续授权。"});
-            if(session!==await owner(ctx))return json(res,409,{error:"会话已切换，查询结果未显示。"});
-            if(publicLookup.status().revision!==revision||enabled?.revision!==localSwitches?.(session).revision)
-              result={ok:false,reason:"revoked"};
-          }
-          break;
-        }
-        case "dispatchView":{
-          const filename=await ledgerFor(scope,signal);
-          const latest=filename?readTaskReceipt(filename,scope):null;
-          const activeRunner=runner?.session===session?runner:null;
-          const receiver=activeRunner?.http.receiver();
-          result={...(activeRunner?{draft:activeRunner.draft,receiver:!projectAllowed&&receiver?.project?null:receiver,
-            project:projectAllowed?activeRunner.http.project(scope):null}:{}),
-            latest};
-          break;
-        }
-        case "dispatch":{
-          if(input.confirmOwner!==true||runner?.session!==session||!runner.draft||input.id!==runner.draft.id||
-              input.key!==runner.http.receiver()?.key||!input.key||runner.http.receiver()?.project)
-            return json(res,409,{error:"草稿或目标工程会话已变化，请刷新后再核对。"});
-          result=runner.http.dispatch(scope,runner.draft,input.key);
-          runner.draft=undefined;
-          break;
-        }
-        case "approveProject":case "editProject":case "revokeProject":case "findExperiences":case "shareExperience":{
-          if(!projectAllowed)return json(res,403,{error:"只在当前未绑定其他渠道的千星本机私聊管理工程进度。"});
-          if(runner?.session!==session||!valid(input.key))
-            return json(res,409,{error:"请在此对话核对工程来源。"});
-          if(input.action==="findExperiences"){
-            result=runner.http.findExperiences(scope,input.key,input.query);
-            break;
-          }
-          if(input.confirmOwner!==true)return json(res,409,{error:"请确认工程操作。"});
-          if(input.action==="shareExperience"){
-            try{runner.http.shareExperience(scope,input.key,input);}
-            catch{return json(res,409,{error:"经历或分享范围已变化。请刷新后重新选择。"});}
-          }
-          else if(input.action==="approveProject")runner.http.approveProject(scope,input.key,binding);
-          else if(input.action==="revokeProject")runner.http.revokeProject(scope,input.key);
-          else {
-            try{runner.http.editProject(scope,input.key,input.revision,input.note,input.share===true);}
-            catch(e:any){if(e.message==="project-changed")return json(res,409,{error:"工程进度已更新，请刷新后再编辑。"});throw e;}
-          }
-          result=runner.http.project(scope);
-          break;
-        }
-        case "startRunner":{
-          if(input.confirmRunner!==true||runner||pendingStart||closing)return json(res,409,{error:"启用失败，已有连接或未明确确认。"});
-          pendingStart=startRunner(scope,signal);
-          try{result=await pendingStart;}finally{pendingStart=null;}
-          signal.throwIfAborted();
-          if(!result)return json(res,409,{error:"会话已变化，未启用接收端。"});
-          break;
-        }
-        case "stopRunner":
-          if(runner?.session!==session)return json(res,409,{error:"此对话没有正在运行的连接。"});
-          await closeRunner(runner);result={runner:"off"};break;
-        case "submit":
-          if(runner?.session!==session)return json(res,409,{error:"请先启用此对话的本机连接。"});
-          result=runner.exchange.submit(scope,{id:input.id||randomUUID(),title:input.title,summary:input.summary});break;
-        case "status":case "receipt":case "cancel":case "markUncertain":{
-          if(runner&&runner.session!==session)return json(res,409,{error:"目前接收端绑定在不同的对话。"});
-          const filename=await ledgerFor(scope,signal);
-          const detail=input.action==="receipt";
-          if(input.action==="status"||detail){
-            if(detail&&!projectAllowed)return json(res,403,{error:"请在当前本机私聊查看工程回执。"});
-            result=filename?readTaskReceipt(filename,scope,input.id,{detail}):null;
-            break;
-          }
-          if(input.confirmOwner!==true)return json(res,403,{error:"请明确确认取消或冻结。"});
-          if(!filename)return json(res,404,{result:null,error:"没有可管理的账本。"});
-          const matching=runner?.session===session?runner.exchange:null;
-          const handle=matching??openTaskExchange(filename,{scope,runnerToken:randomBytes(32).toString('hex')});
-          const borrowed=matching===handle;
-          try{
-            signal.throwIfAborted();
-            result=handle[input.action](scope,input.id);
-          }finally{if(!borrowed)handle.close();}
-          break;
-        }
-        default:return json(res,400,{error:"无效请求"});
-      }
+      if(input.action==="read")result={runner:runner?.session===session?"ready":"off"};
+      else if(input.action==="dispatchView"){
+        const filename=await ledgerFor(scope,signal);
+        const activeRunner=runner?.session===session?runner:null;
+        const receiver=activeRunner?.http.receiver();
+        result={...(activeRunner?{draft:activeRunner.draft,receiver:!projectAllowed&&receiver?.project?null:receiver,
+          project:projectAllowed?activeRunner.http.project(scope):null}:{}),latest:filename?readTaskReceipt(filename,scope):null};
+      }else if(input.action==="dispatch"){
+        if(input.confirmOwner!==true||runner?.session!==session||!runner.draft||input.id!==runner.draft.id||
+          input.key!==runner.http.receiver()?.key||!input.key||runner.http.receiver()?.project)
+          return json(res,409,{error:"草稿或目标工程会话已变化，请刷新后再核对。"});
+        result=runner.http.dispatch(scope,runner.draft,input.key);
+        runner.draft=undefined;
+      }else if(input.action==="startRunner"){
+        if(input.confirmRunner!==true||runner||pendingStart||closing)return json(res,409,{error:"启用失败，已有连接或未明确确认。"});
+        pendingStart=startRunner(scope,signal);
+        try{result=await pendingStart;}finally{pendingStart=null;}
+        signal.throwIfAborted();
+        if(!result)return json(res,409,{error:"会话已变化，未启用接收端。"});
+      }else if(input.action==="stopRunner"){
+        if(runner?.session!==session)return json(res,409,{error:"此对话没有正在运行的连接。"});
+        await closeRunner(runner);result={runner:"off"};
+      }else if(input.action==="submit"){
+        if(runner?.session!==session)return json(res,409,{error:"请先启用此对话的本机连接。"});
+        result=runner.exchange.submit(scope,{id:input.id||randomUUID(),title:input.title,summary:input.summary});
+      }else return json(res,400,{error:"无效请求"});
       if(!signal.aborted)return json(res,200,{result});
     }catch{if(!signal.aborted&&!res.writableEnded)json(res,400,{error:"未能完成操作。请检查参数和连接状态。"});}
   });

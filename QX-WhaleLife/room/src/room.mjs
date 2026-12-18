@@ -117,6 +117,7 @@ function showPlace(id){
   }
   syncInteractions();
 }
+function resetView(){clearPlace();autoFrame=true;controls.reset();render();}
 function setupInteractions(){
   $('open-places').disabled=false;
   for(const [name, outside] of [['屋里',false],['院子',true]]){
@@ -131,7 +132,7 @@ function setupInteractions(){
   }
   $('open-places').onclick=()=>placesMenu.showModal();
   $('open-avatar').onclick=()=>avatarMenu.showModal();
-  $('leave-place').onclick=()=>{clearPlace();autoFrame=true;controls.reset();render();};
+  $('leave-place').onclick=resetView;
   $('save-place').onclick=()=>{
     if(!$('save-place').disabled&&ownerControls)parent.postMessage({type:'qx-room-go',place:focused},location.origin);
   };
@@ -150,7 +151,7 @@ function setupInteractions(){
     if(group===portrait.object&&!$('open-avatar').disabled){avatarMenu.showModal();return;}
     const id=group?.name.startsWith('zone_')?group.name.slice(5):'';
     if(Object.hasOwn(PLACES,id)){showPlace(id);return;}
-    if(focused){clearPlace();autoFrame=true;controls.reset();render();}
+    if(focused)resetView();
   },{signal:viewLifecycle.signal});
   wander.onchange=()=>{
     wantsWander=wander.checked;
@@ -234,7 +235,7 @@ function setup(){
   controls.minAzimuthAngle=-.42;controls.maxAzimuthAngle=.42;
   controls.update();controls.saveState();controls.addEventListener('change',render);
   controls.addEventListener('start',()=>{autoFrame=false;});
-  reset.addEventListener('click',()=>{clearPlace();autoFrame=true;controls.reset();render();},{signal:viewLifecycle.signal});
+  reset.addEventListener('click',resetView,{signal:viewLifecycle.signal});
   $('focus-persona').addEventListener('click',()=>{
     if(!portrait.object.visible)return;
     clearPlace();

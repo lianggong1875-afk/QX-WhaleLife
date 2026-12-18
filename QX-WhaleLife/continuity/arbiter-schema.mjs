@@ -5,7 +5,7 @@ export const DAY=86_400_000;
 export const stable=kind=>kind==='identity'||kind==='relationship';
 export const plain=x=>!!x&&typeof x==='object'&&Object.getPrototypeOf(x)===Object.prototype;
 export const bad=message=>{throw Error(message);};
-export const unsafe=/(?:[\x00-\x1f\x7f\u2028\u2029]|(?:api[_ -]?key|password|cookie|token|密钥|密码|验证码)\s*[:：=]|\bBearer\s|\bsk-[\w-]{12,}|-----BEGIN .*PRIVATE KEY-----)/iu;
+const unsafe=/(?:[\x00-\x1f\x7f\u2028\u2029]|(?:api[_ -]?key|password|cookie|token|密钥|密码|验证码)\s*[:：=]|\bBearer\s|\bsk-[\w-]{12,}|-----BEGIN .*PRIVATE KEY-----)/iu;
 export const textOK=(v,n)=>typeof v==='string'&&v.length<=n&&!!v.trim()&&!unsafe.test(v);
 export const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 export const within=(m,t)=>(m.observedAt==null||m.observedAt<=t)&&(m.expiresAt==null||m.expiresAt>t);

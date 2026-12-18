@@ -71,6 +71,27 @@ function provenance(row){
   return null;
 }
 const nonLife=/^(?:task|isolated|automation|scheduled|cron|project|engineering|subagent|background|tool|public|guest|plugin|group|channel|report|virtual)$/iu;
+const automationFlags=['delegated','transient','context_scope','contextScope','automated','is_automation','subagent','delegationDepth','reviewOnlyTurn','inherited'];
+const pendingFlags=['shared_space','context_excluded','deleted','withdrawn','revoked','interrupted','failed'];
+const validStatuses=new Set(['complete','completed','sent','delivered','saved','active']);
+const foreignMetaFlags=['deleted','revoked','excluded','withdrawn','shared_space','context_excluded','isGroup','is_group','sender','speakerId'];
+const foreignNullFlags=['revokedAt','withdrawnAt','group_id','groupId','group'];
+const hasTruthy=(obj,keys)=>keys.some(k=>Boolean(obj[k]));
+const hasNonNull=(obj,keys)=>keys.some(k=>obj[k]!=null);
+const matchLabel=label=>alias.get(label)??(typeof label==='string'&&nonLife.test(label)?'foreign':null);
+
+function hasForeignContext(r){
+  const contexts=[r,r.identity,r.source?.identity,r.metadata,r.meta,r.origin,r.context,r.routing,r.header,r.metadata?.identity,r.meta?.identity];
+  for(const x of contexts){
+    if(!record(x))continue;
+    if(hasTruthy(x,foreignMetaFlags)||hasNonNull(x,foreignNullFlags)||
+      (x.channel&&x.channel!=='web')||(x.conversationType&&x.conversationType!=='private')||
+      (x.chatType&&x.chatType!=='private')||(x.message_type&&x.message_type!=='private')||
+      (x.scope&&!['private','life','personal'].includes(x.scope)))return true;
+  }
+  return false;
+}
+
 function barrier(r,liveContact=false){
   if(!record(r))return 'pending';
   const channel=provenance(r);
@@ -83,23 +104,19 @@ function barrier(r,liveContact=false){
   if(r.wechatDelivery||r.delivery_id||r.deliveryId)return 'receipt';
   if(r.surfaceOp?.op==='replace'||r.is_summary===true||r.summary===true)return 'summary';
   for(const label of [r.kind,r.eventType,r.event_type,r.origin?.kind,r.origin,r.source?.kind,r.source,r.purpose,r.domain,r.branch]){
-    if(alias.has(label))return alias.get(label);
-    if(typeof label==='string'&&nonLife.test(label))return alias.get(label)??'foreign';
+    const hit=matchLabel(label);
+    if(hit)return hit;
   }
-  if(r.delegated||r.transient||r.context_scope||r.contextScope||r.automated||r.is_automation||r.subagent||r.delegationDepth||r.reviewOnlyTurn||r.inherited)return 'automation';
-  if(r.plugin||r.pluginId||r.plugin_id||r.origin?.plugin&&r.origin.plugin!=='core'&&!liveContact)return 'plugin';
-  if(r.shared_space||r.context_excluded||r.withdrawnAt!=null||r.revokedAt!=null||r.excluded===true||r.deleted||r.withdrawn||r.revoked||r.interrupted||r.failed||r.status!=null&&!['complete','completed','sent','delivered','saved','active'].includes(r.status))return 'pending';
-  if(channel)return 'foreign';
-  for(const x of [r,r.identity,r.source?.identity,r.metadata,r.meta,r.origin,r.context,r.routing,r.header,r.metadata?.identity,r.meta?.identity]){
+  if(hasTruthy(r,automationFlags))return 'automation';
+  if(r.plugin||r.pluginId||r.plugin_id||(r.origin?.plugin&&r.origin.plugin!=='core'&&!liveContact))return 'plugin';
+  if(hasTruthy(r,pendingFlags)||r.withdrawnAt!=null||r.revokedAt!=null||r.excluded===true||
+    (r.status!=null&&!validStatuses.has(r.status)))return 'pending';
+  if(channel||hasForeignContext(r))return 'foreign';
+  for(const x of [r.meta,r.metadata]){
     if(!record(x))continue;
-    if(x.deleted||x.revoked||x.excluded||x.withdrawn||x.revokedAt!=null||x.withdrawnAt!=null||
-        x.shared_space||x.context_excluded||x.group_id!=null||x.groupId!=null||x.group!=null||x.isGroup||x.is_group||x.sender||x.speakerId||
-        x.channel&&x.channel!=='web'||x.conversationType&&x.conversationType!=='private'||
-        x.chatType&&x.chatType!=='private'||x.message_type&&x.message_type!=='private'||
-        x.scope&&!['private','life','personal'].includes(x.scope))return 'foreign';
+    if(x.plugin||x.automated||x.context_scope||x.tool_call_id||
+      [x.kind,x.source,x.type,x.purpose,x.branch].some(v=>matchLabel(v)))return 'pending';
   }
-  if([r.meta,r.metadata].some(x=>record(x)&&(x.plugin||x.automated||x.context_scope||x.tool_call_id||
-    [x.kind,x.source,x.type,x.purpose,x.branch].some(v=>alias.has(v)||typeof v==='string'&&nonLife.test(v)))))return 'pending';
   return null;
 }
 function inspectText(text){
@@ -126,13 +143,64 @@ function scopeContext(opts){
   return {scope,source,sourceId,session,life:purpose==='life',technical:purpose==='engineering',
     actors:new Map(),delegated:new Set()};
 }
+function classifyWhaleLife(r,state){
+  const invalidOrigin=r.origin?.channel!=='web'||r.origin?.plugin!=='core'||r.origin?.platform!=='控制台'||
+    r.senderProfile||(r.origin?.action&&r.origin.action!==(state.role==='user'?'接收消息':'生成回复'));
+  const invalidMeta=r.type!=='message'||!web.test(r.session??'')||!state.rowId||state.rowId!==r.id||
+    r.channel!=='web'||r.account!=='local'||r.persona_id!=='qx'||(r.peer!=null&&r.peer!==r.session)||
+    r.source!=null||r.kind!=null||r.tool_protocol_original!=null||
+    (r.external_message_id&&!(typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id)));
+  if(invalidOrigin||invalidMeta)state.kind??='pending';
+  state.text=r.text;
+}
+
+function classifyDsh(r,state,ctx){
+  const isUser=r.type==='user/message',isAssistant=r.type==='assistant/message';
+  const m=isUser?r.data:r.data?.message;
+  state.rowId=key(m?.id??r.id);
+  state.ts=stamp(r.time);
+  state.role=isUser?'user':isAssistant?'assistant':null;
+  state.channel??=provenance(r.data)??provenance(m);
+  if(provenance(r.header)==='delegated'||(r.type==='request/header'&&state.channel==='delegated'))ctx.delegated.add(state.session);
+  if(ctx.delegated.has(state.session))state.channel='delegated';
+  if(state.channel)state.kind??=state.channel==='delegated'?'automation':'foreign';
+  if(!ctx.life&&!ctx.technical)state.kind??='engineering';
+  if(r.source!=null||(!isUser&&!isAssistant)||r.surfaceOp!=='append'||!state.rowId||!Number.isSafeInteger(r.seq)||r.seq<0||
+     r.data?.interrupted||(m?.role&&state.role!==m.role))state.kind??='pending';
+  if(isUser||isAssistant){
+    if(isAssistant)state.kind??=barrier(r.data);
+    state.kind??=barrier(m);
+    if(isUser&&m?.source?.kind!=='user')state.kind??='plugin';
+    if(isAssistant&&!ctx.actors.get(state.session))state.kind??='pending';
+    if(Array.isArray(m?.content)&&m.content.some(x=>['tool_call','tool_use','tool-call','toolCall'].includes(x?.type)))state.kind='tool-call';
+    state.text=textBlocks(m?.content);
+  }
+}
+
+function classifyWorld(r,state,ctx){
+  if(!ctx.life&&!ctx.technical)state.kind??='engineering';
+  if(r.source!=null||r.schemaVersion!==1||!key(r.recordId)||!key(r.sourceMessageId)||!key(r.sourceSessionId)||!key(r.worldId)||
+     r.status!=='complete'||!state.turn||!Number.isSafeInteger(r.sourceSeq)||r.sourceSeq<0)state.kind??='pending';
+  if(state.role==='assistant'&&ctx.actors.get(state.session)!==r.worldId+':'+state.turn)state.kind??='pending';
+  state.ts=stamp(r.sentAt??r.occurredAt);
+  state.text=r.content;
+}
+
+const moveTypes=new Set(['sample','dialogue','message']);
+const moveKinds=new Set(['message','dialogue','sample','exchange','positive','negative']);
+function classifyMove(r,parent,n,state){
+  const badNode=node=>node&&(node.source!=null||(node.type!=null&&!moveTypes.has(node.type))||(node.kind!=null&&!moveKinds.has(node.kind)));
+  if(badNode(parent)||badNode(r))state.kind??='pending';
+  state.role=asRole(r.role)??({'千夏':'user','千星':'assistant'})[r.speaker]??null;
+  if(!asRole(state.role))state.role=null;
+  if(parent)state.turn??='entry:'+n;
+  state.text=r.text??r.content??r.原话;
+}
+
 function classify(input,n,part,ctx,parent=null){
   const {source,scope,sourceId}=ctx;
   const r=record(input)?input:{};
   let kind=parent?barrier(parent):null;
-  // A host can mark an otherwise authentic message as an engineering
-  // exchange. Only these top-level labels are supported: generic reports,
-  // background work and context_scope tasks never take this path.
   const fields=['branch','purpose','domain'];
   const technical=['whalelife','dsh','world'].includes(source)&&fields.some(k=>r[k]==='engineering');
   if(technical){
@@ -140,87 +208,43 @@ function classify(input,n,part,ctx,parent=null){
     for(const k of fields)if(rest[k]==='engineering')delete rest[k];
     kind??=barrier(rest);
   }else kind??=barrier(input);
-  let session=key(r.session??r.sessionId??r.sourceSessionId??parent?.session??ctx.session)??sourceId;
-  let rowId=key(r.recordId??r.id??parent?.id);
-  let ts=stamp(r.ts??r.timestamp??r.occurredAt??r.observed_at??parent?.ts);
-  let role=asRole(r.role),text=r.text??r.content;
-  let turn=key(r.turnId??parent?.turnId);
-  let channel=provenance(parent)??provenance(r);
-  // Preserve hard expirations even when an authorized file is imported once.
   const msg=source==='dsh'?(r.type==='user/message'?r.data:r.data?.message):null;
+  const state={
+    kind,
+    session:key(r.session??r.sessionId??r.sourceSessionId??parent?.session??ctx.session)??sourceId,
+    rowId:key(r.recordId??r.id??parent?.id),
+    ts:stamp(r.ts??r.timestamp??r.occurredAt??r.observed_at??parent?.ts),
+    role:asRole(r.role),
+    text:r.text??r.content,
+    turn:key(r.turnId??parent?.turnId),
+    channel:provenance(parent)??provenance(r),
+  };
   const expires=r.expiresAt??r.expires_at??msg?.expiresAt??msg?.expires_at??parent?.expiresAt;
   const expiresAt=expires==null?null:stamp(expires);
-  if(expires!=null&&expiresAt===null)kind??='pending';
+  if(expires!=null&&expiresAt===null)state.kind??='pending';
   const declared=[r.session,r.sessionId,r.sourceSessionId,parent?.session,msg?.session,msg?.sessionId];
-  if(ctx.session&&session!==ctx.session||declared.some(v=>v!=null&&v!==session))kind='foreign';
-  if(source==='whalelife'){
-    if(r.type!=='message'||!web.test(r.session??'')||!rowId||rowId!==r.id||r.channel!=='web'||r.account!=='local'||
-       r.persona_id!=='qx'||r.peer!=null&&r.peer!==r.session||r.origin?.channel!=='web'||
-       r.origin?.plugin!=='core'||r.origin?.platform!=='控制台'||r.senderProfile||r.origin?.action&&
-       r.origin.action!==(role==='user'?'接收消息':'生成回复'))kind??='pending';
-    if(r.source!=null||r.kind!=null||r.tool_protocol_original!=null||r.external_message_id&&
-       !(typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id)))kind??='pending';
-    text=r.text;
-  }else if(source==='dsh'){
-    const isUser=r.type==='user/message',isAssistant=r.type==='assistant/message';
-    const m=isUser?r.data:r.data?.message;
-    rowId=key(m?.id??r.id);ts=stamp(r.time);
-    role=isUser?'user':isAssistant?'assistant':null;
-    channel??=provenance(r.data)??provenance(m);
-    if(provenance(r.header)==='delegated'||r.type==='request/header'&&channel==='delegated')
-      ctx.delegated.add(session);
-    if(ctx.delegated.has(session))channel='delegated';
-    if(channel)kind??=channel==='delegated'?'automation':'foreign';
-    if(!ctx.life&&!ctx.technical)kind??='engineering';
-    if(r.source!=null||!isUser&&!isAssistant||r.surfaceOp!=='append'||!rowId||!Number.isSafeInteger(r.seq)||r.seq<0||
-       r.data?.interrupted||m?.role&&role!==m.role)kind??='pending';
-    if(isUser||isAssistant){
-      if(isAssistant)kind??=barrier(r.data);
-      kind??=barrier(m);
-      if(isUser&&m?.source?.kind!=='user')kind??='plugin';
-      if(isAssistant&&!ctx.actors.get(session))kind??='pending';
-      if(Array.isArray(m?.content)&&m.content.some(x=>['tool_call','tool_use','tool-call','toolCall'].includes(x?.type)))kind='tool-call';
-      text=textBlocks(m?.content);
-    }
-  }else if(source==='world'){
-    if(!ctx.life&&!ctx.technical)kind??='engineering';
-    if(r.source!=null||r.schemaVersion!==1||!key(r.recordId)||!key(r.sourceMessageId)||!key(r.sourceSessionId)||!key(r.worldId)||
-       r.status!=='complete'||!turn||!Number.isSafeInteger(r.sourceSeq)||r.sourceSeq<0)kind??='pending';
-    // World assistant rows often omit channel metadata. Require a permitted user in that exact turn.
-    if(role==='assistant'&&ctx.actors.get(session)!==r.worldId+':'+turn)kind??='pending';
-    ts=stamp(r.sentAt??r.occurredAt);
-    text=r.content;
-  }else if(source==='diary'){
-    kind??='diary';
-  }else{
-    // Explicit owner export only. It is expression material, never a factual source.
-    if(parent&&(parent.type!=null&&!['sample','dialogue','message'].includes(parent.type)||
-       parent.kind!=null&&!['message','dialogue','sample','exchange','positive','negative'].includes(parent.kind)))kind??='pending';
-    if(r.source!=null||parent?.source!=null||r.type!=null&&!['message','dialogue','sample'].includes(r.type)||r.kind!=null&&
-       !['message','dialogue','sample','exchange','positive','negative'].includes(r.kind))kind??='pending';
-    role=asRole(r.role)??({'千夏':'user','千星':'assistant'})[r.speaker]??null;
-    if(!asRole(role))role=null;
-    if(parent)turn??='entry:'+n;
-    text=r.text??r.content??r.原话;
-  }
-  if(r.role!=null&&(!asRole(r.role)||role!==r.role))kind??='pending';
-  kind??=inspectText(text);
-  kind??=role??'pending';
-  if(role==='user'&&(source==='dsh'||source==='world'))
-    ctx.actors.set(session,kind==='user'?(source==='world'?r.worldId+':'+turn:true):false);
-  const spoken=kind==='user'||kind==='assistant';
-  // Engineering exports are explicitly opt-in, never eligible as examples
-  // or ordinary handoff material. Reject reports/tool payloads above first.
-  const quoteOnly=spoken&&(technical||ctx.technical&&['dsh','world'].includes(source));
-  if(quoteOnly)kind='engineering-dialogue';
+  if((ctx.session&&state.session!==ctx.session)||declared.some(v=>v!=null&&v!==state.session))state.kind='foreign';
+  if(source==='whalelife')classifyWhaleLife(r,state);
+  else if(source==='dsh')classifyDsh(r,state,ctx);
+  else if(source==='world')classifyWorld(r,state,ctx);
+  else if(source==='diary')state.kind??='diary';
+  else classifyMove(r,parent,n,state);
+  if(r.role!=null&&(!asRole(r.role)||state.role!==r.role))state.kind??='pending';
+  state.kind??=inspectText(state.text)??state.role??'pending';
+  if(state.role==='user'&&(source==='dsh'||source==='world'))
+    ctx.actors.set(state.session,state.kind==='user'?(source==='world'?r.worldId+':'+state.turn:true):false);
+  const spoken=state.kind==='user'||state.kind==='assistant';
+  const quoteOnly=spoken&&(technical||(ctx.technical&&['dsh','world'].includes(source)));
+  if(quoteOnly)state.kind='engineering-dialogue';
   const eligible=spoken&&!quoteOnly;
-  channel??=spoken?({whalelife:'desktop',dsh:'dsh-private',world:'world-private',move:'sample'})[source]:'unknown';
-  const ref={source,sourceId,rowId,line:n,part,channel};
+  const channel=state.channel??(spoken?({whalelife:'desktop',dsh:'dsh-private',world:'world-private',move:'sample'})[source]:'unknown');
+  const ref={source,sourceId,rowId:state.rowId,line:n,part,channel};
   if(source==='world'&&spoken)ref.sourceMessageId=r.sourceMessageId;
-  if(source==='whalelife'&&spoken&&role==='user'&&typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id))
+  if(source==='whalelife'&&spoken&&state.role==='user'&&typeof r.external_message_id==='string'&&webMessage.test(r.external_message_id))
     ref.messageId=r.external_message_id;
-  const id='line-'+hash([scope,source,sourceId,session,rowId??n,part]);
-  return {id,ref,scope,source,sourceId,session,turn,kind,role:spoken?role:null,text:spoken?text:'',ts,eligible,
+  const id='line-'+hash([scope,source,sourceId,state.session,state.rowId??n,part]);
+  return {id,ref,scope,source,sourceId,session:state.session,turn:state.turn,kind:state.kind,
+    role:spoken?state.role:null,text:spoken?state.text:'',ts:state.ts,eligible,
     ...(quoteOnly?{quoteOnly:true}:{}),...(expiresAt!=null?{expiresAt}:{})};
 }
 function unpack(row,source){
@@ -236,25 +260,16 @@ function unpack(row,source){
 export function lifeContextRows(rows,session,{verified,candidates}={}){
   if(!web.test(session))return rows;
   let turn,request,legacyReceipt,delegated=false,excluded;
+  const exclude=row=>{excluded??=new Set();excluded.add(row);};
   for(const row of rows){
-    if(row?.session===session&&row.persona_id==='qx'&&row.type==='plugin_context'){
-      excluded??=new Set();
-      excluded.add(row);
-      continue;
-    }
+    if(row?.session===session&&row.persona_id==='qx'&&row.type==='plugin_context'){exclude(row);continue;}
     if(row?.session!==session||row.peer!==session||row.channel!=='web'||row.account!=='local'||
        row.persona_id!=='qx'||row.context_scope)continue;
     const handoff=row.type==='tool'&&row.name==='qx_dsh_handoff'&&row.origin?.plugin==='qx-life';
     const chat=row.type==='message'&&row.origin?.plugin==='core'&&row.origin.channel==='web';
-    // A delivered greeting belongs in the visible conversation. It isn't a
-    // human statement, a style sample or evidence for a new diary.
     const contact=row.qx_life_contact===true&&row.role==='assistant'&&
       row.origin?.plugin==='qx-life'&&row.origin.channel==='web';
-    if(row.type==='message'&&barrier(row,contact)){
-      excluded??=new Set();
-      excluded.add(row);
-      continue;
-    }
+    if(row.type==='message'&&barrier(row,contact)){exclude(row);continue;}
     if(!handoff&&!chat)continue;
     const linked=row.qx_turn;
     if(linked!==turn){

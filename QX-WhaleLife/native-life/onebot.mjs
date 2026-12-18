@@ -105,6 +105,10 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     }
     return null;
   }
+  function handleFault(ws,fault){
+    if(retryOffline&&(fault==='offline'||fault==='status-unverified')){state='disconnected';ws.terminate();return;}
+    rejectBinding(ws,fault);
+  }
   function connect(){
     if(closing)return;
     state="connecting";
@@ -116,13 +120,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       try{
         const fault=await bindingFault(ws);
         if(ws!==socket||closing)return;
-        if(fault){
-          // Offline/status-unverified can be a temporary network loss. In
-          // production it enters the same reconnect loop as a closed socket;
-          // an account mismatch remains terminal and is never retried.
-          if(retryOffline&&(fault==='offline'||fault==='status-unverified')){state='disconnected';ws.terminate();return;}
-          rejectBinding(ws,fault);return;
-        }
+        if(fault){handleFault(ws,fault);return;}
         state="ready";
         reconnectAttempts=0;
         try{onReady?.();}catch{rejectBinding(ws,"storage-error");}
@@ -143,8 +141,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       if(config.ownerOnly&&observedAccount===config.account&&m.post_type==="meta_event"&&
          (m.meta_event_type==="heartbeat"&&m.status?.online===false||
           m.meta_event_type==="lifecycle"&&m.sub_type==="disable")){
-        if(retryOffline){state='disconnected';ws.terminate();return;}
-        rejectBinding(ws,"offline");return;
+        handleFault(ws,"offline");return;
       }
       if(state!=="ready")return;
       if(onRecall&&m.post_type==='notice'&&m.notice_type==='friend_recall'&&observedAccount===config.account&&
