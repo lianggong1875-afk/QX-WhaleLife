@@ -2,11 +2,11 @@
 
 ## Current Goal
 
-Restore long-running continuous chat stability (P0-L01..L04), resolve daily-life P1/P2 defects, retire redundant natural-language rules (`d07e2f5` plan), and reduce structural complexity & technical debt on `refactor/gemini-architecture-consolidation` so the candidate is maintainable and ready for owner-authorized isolated real-model / real-QQ validation.
+Consolidated into `main` (single active branch). Long-running continuous chat stability (P0-L01..L04), daily-life P1/P2 defects, deep security/reliability audit fixes (`7e675fb`), multi-phase subtraction refactors, real-data context ceiling guard, and OneBot QQ auto-connect hardening are complete and merged. Ongoing work focuses on the classified backlog below.
 
 ## Pinned Baselines
 
-- Public product branches (only 2 kept): `main` (`7e675fb`) and `refactor/gemini-architecture-consolidation` (Draft PR #2 targeting `main`; obsolete Draft PR #1 closed and all 5 stale remote branches deleted)
+- Public product branch (single branch retained): `main`
 - Previous baseline SHA: `34c5d60768e63e1d24e7c87ab9f2f99e35e86cd6`
 - Paired WhaleLife host upstream base: `1e68207c3e7322013bb1d575ffbcf9e8471091aa`
 - Previous paired host SHA / tree: `3890f66f76cb9a0f76ccecf00fef7288cfbf6ad4` / `5f314672c1e17ea0334c94aa35041ca9e746a9b1`
@@ -52,24 +52,50 @@ Restore long-running continuous chat stability (P0-L01..L04), resolve daily-life
    - Integrated the `53cd7a1` maintainability audit suite (`tools/arch-audit*.mjs` + 24 tests) and `6b280aa` daily-life 300-turn acceptance harness (`verify-v13/daily-life/` + `daily-qq-cases.mjs` + `--daily-pair` in `qq-semantic-wire.mjs`), and redacted a legacy local path from `audit/architecture-after.json`.
    - Retargeted PR #2 to `main`, closed superseded PR #1, and deleted all 5 obsolete remote branches (`codex/dot-rebuild`, `fix/qx-native-history-review`, `research/qx-semantic-rule-retirement`, `test/qx-daily-life-readiness`, `tools/qx-maintainability-audit`) plus stale local `codex/dot-refactor-base`, leaving only `main` and `refactor/gemini-architecture-consolidation`.
 
-## Verification Evidence (Synthetic / Isolated Loopback Only, Verified on `1e12c83`)
+8. **Phase 5–6 subtraction refactors (`9358622`, `74b2e44`, `f0fea07`, `b66b17c`)**:
+   - Deleted dead `native-life/inheritance-format.mjs` + test; centralized duplicate regex groups (`HISTORY_INTENT_RE`, `PRIVATE_SECRET_RE`, `UNSAFE_TEXT_RE`, `TASK_SENSITIVE_RE`); aligned 6 active docs to host `7e7f11a3`.
+   - Reduced complexity and redundant checks across `continuity/handoff.mjs`, `continuity/hippocampus-model.mjs`, `migration/recall.mjs`, `memory/auto-recall.mjs` (`raceWithSignal`, `WeakMap` precompiled aliases, `WeakSet` configured fast-path), `native-life/private-tools.mjs` (`VIEW_HANDLERS`, `PLAN_MUTATORS`, `isTrustedPrivateSession`), `native-life/private-context.mjs` (`OWNER_VIEWS`, `toOwnerResult`, single-pass pause reset), `native-life/onebot.mjs` (`RECOVER_SQL`, `failPending`, `isLiveSocket`, decomposed `onMessage`/`admitMessage`/`enqueueTurn`, `turns.clear()` on close), `native-life/qq-turn.mjs` (`parseArgs`, `toolGuard`, `finishToolReply`, `buildTurnMessages`), and `native-life/qq-tide.mjs` (`classifyMatch`, `CHANGE_OPS`, `SET_OPS`, pre-parsed `snapshot()` timestamps).
+9. **Real-data context ceiling & OneBot QQ auto-connect hardening (`a56f433`, `6152ebd`)**:
+   - Caught and fixed real-data host warning `超出本轮插件资料总量` by adding `fitsHostReference` (1024-char & `estimatedReferenceTokens <= 1024` tail-trimming) in `native-life/private-context.mjs:makeReprojector`.
+   - Hardened `native-life/onebot.mjs` auto-reconnect (`5s` backoff cap; cold-boot empty `get_login_info` treated as retryable `"status-unverified"` while preserving immediate `"account-mismatch"` revocation on genuine mismatched accounts).
 
-- **Integrated 7-suite real-host runner (`verify-v13/daily-life/run.mjs`)**: **7/7 `expectations-met`**, exit `0`:
-  - `existing-memory`, `existing-letters`, `existing-retry`: all exit `0`.
-  - `desktop` (`desktop-regressions.mjs`): `passed: true`, `25` loopback requests, exit `0`.
-  - `inheritance` (`inheritance.mjs`): `status: "ran"`, `0` defects, exit `0`.
-  - `channels` (`qq-semantic-wire.mjs --daily-pair`): `13/13` passed, `allProductExpectationsMet: true`, `54` provider requests, `26` OneBot frames, exit `0`.
-  - `seven-day` (`seven-day-host.mjs`, 300 turns): `300/300` completed replies, `0` empty turns, `0` turn errors, `0` missing prior/persona/relationship observations, `324` total requests (`300` chat + `12` tool continuations + `12` compressions), `complete: true`, `cleanTransport: true`, exit `0`.
-- **Product unit & runtime suites (all 103 `*.test.mjs`, including integrated 24 `tools/arch-audit*.test.mjs`, `verify-v12/matrix`, `gateway`, `idle-worker`, `plugin-deploy`, `native-runtime`, `verify-v13/independent`, `audit-7e675fb-fixes`)**: `664/664` passed (`0` failures; `24` skipped optional legacy-baseline tests).
+## Verification Evidence
+
+- **Independent isolated clone verification on `f0fea07` (Node 24.20.0, host `7e7f11a3`)**:
+  - Product unit suites (102 `*.test.mjs`, serial `gateway` + `idle-worker`): `662/662` passed (`0` failures, `24` skipped optional baseline tests).
+  - Docs link check (`tools/check-docs.mjs`): `380` relative links across `111` files, `0` broken; `tools/host-anchors.mjs`: `pinMatchesHost: true`, `missing: []`.
+  - Integrated 7-suite real-host runner (`verify-v13/daily-life/run.mjs`): **7/7 `expectations-met`**, exit `0` — including `seven-day` **300/300** completed replies (`0` empty, `0` errors, `324` requests: `300` chat + `12` tool + `12` compression, p50 `797ms`), `desktop` (`25` reqs), `inheritance` (`33` turns, `0` defects), `channels` (`13/13`), `existing-memory`, `existing-letters`, `existing-retry`.
+  - Maintainability audit (`34c5d60..f0fea07`): product cyclomatic sum `21086 → 21009 (-77)`, duplicate evidence groups `79 → 69 (-10)`, `>120`-line functions `51 → 50 (-1)`, `>240`-line functions `12 → 11 (-1)`, unreferenced exports `49 → 30 (-19)`, static cycles `0`.
 - **Host full suite (`npm test` with `NO_PROXY=127.0.0.1,localhost`, SHA `7e7f11a3`)**: `1387/1387` passed (`0` failures, `0` skipped); `tsc --noEmit` exit `0`.
-- **Docs link check (`tools/check-docs.mjs`)**: `378` relative Markdown links across `111` files, `0` broken; `tools/host-anchors.mjs`: `match true`, `missing none`.
-- **Maintainability incremental audit (`tools/arch-audit.mjs`, `34c5d60..e8e87c3` & host `3890f66..7e7f11a3`)**:
-  - Product production JS/TS: `>120 lines` `51 → 50 (-1)`, `>240 lines` `12 → 11 (-1)`, cyclomatic sum `21086 → 21062 (-24)`, duplicate evidence groups `79 → 72 (-7)` (with `duplicate-block` `8 → 3`, `-62.5%`), unreferenced exports `49 → 30 (-19)`, empty catches `25 → 23 (-2)`, static cycles `0`, privacy-path scan `0` leaks.
-  - Host: `core/session.ts` net `-50` lines (diary orchestration separated into `core/memory-diary.ts`), unreferenced exports `47 → 45 (-2)`.
+- **Targeted regression after `b66b17c`, `a56f433`, `6152ebd`**: QQ/native/deploy/private-context suites all passed (`0` failures).
+- **Owner-authorized live E2E & real QQ verification (`a56f433`, `6152ebd`)**:
+  - Real data snapshot + real cloud chat/embedding/reranker models (8 turns + real host restart): `8/8` natural replies, `0` plugin-context drops (`SKIPPED_CONTEXT_WARNINGS: 0`), real SQLite preference revision persisted across restart, explicit letter refusal respected, novel quote produced `0` false appointments.
+  - Real OneBot auto-connect & private messaging: zero-click auto-reconnect across host restart (`state: ready`), verified bidirectional owner private message delivery.
 
-## Remaining / Unverified Scope
+## 主干已知待修问题分类清单（Classified Remaining Issues in `main`）
 
-- Real cloud LLM naturalness, live tool choice quality, and paid API soak testing (requires explicit owner authorization).
-- Real QQ account connection and production desktop installer replacement / persona data migration (deferred pending owner decision).
-- Browser Edge/Playwright GUI E2E check for visual desktop panels (backend routes and static assets verified via HTTP/unit suites).
-- Next-round subtraction targets: progressively retiring `qq-tide` / `chat-appointments` prose regexes once real-model tool proposals are validated on live cloud models, and retiring remaining historical v0.6–v1.0 SQLite stores once live user data migration is complete.
+以下问题已明确分类记录，便于后续按优先级分批收敛（不阻塞当前主干合并与搬家）：
+
+### 1. 存储碎片化（P1 · 架构债）
+- **现状**：已退役 `qx-life.sqlite` 并改为懒加载 `qx-reviewed-memory.sqlite`，但普通桌面启动仍挂载 11+ 个历史版本化 SQLite 库（含 `v06` / `v07` / `v10` 遗留命名）。
+- **后续方向**：在全量搬家稳定运行后，按业务域逐步收敛为 3–4 个清晰域库（记忆账本 / 生活资产 / 渠道与运行态），保留无损迁移脚本。
+
+### 2. 前端单文件巨石（P1 · 维护债）
+- **现状**：前端视图仍以超大单闭包脚本为主：`starmap/starmap.js`（~1885 行）、`native-life/life.js`（~910 行）、`assets/ui/assets.js`（~665 行）、`native-life/private-ui.js`（~585 行）、`assets/ui/gallery-ui.js`（~505 行）、`native-life/qq.js`（~473 行）。
+- **后续方向**：按面板视图与数据请求层做模块化拆分，不引入重型前端构建依赖。
+
+### 3. 自然语言正则尾巴（P2 · 语义债）
+- **现状**：`native-life/qq-tide.mjs`、`native-life/chat-appointments.mjs`、`migration/format.mjs`、`migration/letter-access.mjs`、`continuity/handoff.mjs`（B 类转述状态机）、`continuity/quote.mjs`、`native-life/private-tools.mjs` / `private-context.mjs`（B 类旧前缀兼容）仍保留 ~160+ 条自然语言硬猜正则。
+- **后续方向**：结合真云端模型长期日用表现，逐步将剩余语义/情绪/意图判断交给模型工具调用，同步迁移旧金样本单测。
+
+### 4. 模块边界与历史目录包袱（P2 · 工程债）
+- **现状**：生产模块 `continuity/cache-reconcile.mjs` 仍反向导入 `verify-v11/transport.mjs`；历史目录 `install-v05`/`install-v06` 与 `verify-v05..v12` 仍有部分脚本被 `package.json`、`installer/Invoke-QX-Acceptance.ps1` 与单测直接引用。
+- **后续方向**：先将生产所需传输辅助模块迁入 `continuity/`，迁出 `verify-v05/resources.mjs` 入口，再将无引用的历史验收与安装目录成组归档。
+
+### 5. 发版基线与更新渠道收口（P2 · 发布债）
+- **现状**：`native-runtime/` 保留 21 份历史 hash 清单，而 `managedProgramFiles` 中约 56 个新拆分模块尚未固化到最新发版 hash 基线；`desktop-release.json` 中 `updateChannel` 仍记录旧分支名 `fix/qx-013-stability`（须与 `updater.mjs` / `upgrade-isolated.mjs` 测试同步改向 `main`）；自主宿主 `whalelife` 仍留有 1 处上游自带静态循环依赖。
+- **后续方向**：发版前刷新受管文件 hash 基线、统一 `updateChannel` 至 `main`，并择机解开宿主遗留循环依赖。
+
+### 6. 自动化 GUI 渲染验收缺口（P2 · 验收债）
+- **现状**：本轮已完成后端 HTTP、单测、300 轮长聊、真模型实机与真 QQ 实机验证，但 Playwright / Edge 浏览器渲染自动化脚本（如 `native-assets-ui.py`、`test-native.py`）尚未在最新主干补跑。
+- **后续方向**：补充最新版桌面 WebView2 / 浏览器面板自动化渲染回归。

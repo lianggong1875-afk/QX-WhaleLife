@@ -1,12 +1,12 @@
-# 开发状态 · 2026-12-18
+# 开发状态 · 2026-12-19
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `7e7f11a3d3f442ccf66c3fab46a5ec1983839561`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前公开仓仅保留主干 `main` 与架构收敛开发分支 `refactor/gemini-architecture-consolidation`（Draft PR #2 指向 `main`）；本轮只在独立宿主检出、临时目录、合成资料和本机回环中验证，没有发布、执行日用安装切换、连接真实 QQ 或调用付费模型。
+**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `7e7f11a3d3f442ccf66c3fab46a5ec1983839561`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。架构收敛与长聊修复已完成并合入唯一主干 `main`，所有历史开发/研究分支已清理。
 
-## 重构候选
+## 主干收敛与分类待修清单
 
-本轮架构收敛（P0 长聊修复、P1/P2 日用缺陷修复、安全/可靠性审计修复、SQLite 事务与 HTTP 路由去重、旧库退役及文档对账）在 `refactor/gemini-architecture-consolidation` 持续推进，最新进度见 [DEVELOPMENT-PROGRESS.md](docs/DEVELOPMENT-PROGRESS.md)，历史交接基线见 [Codex 独立复审交接](FINAL-REVIEW.md)。
+本轮主干合入包含：P0 长聊阻断修复（300/300 七日宿主长测通过）、P1/P2 日用缺陷修复、安全与可靠性审计修复、SQLite 事务与 HTTP 路由统一、旧库退役、多轮减法重构、真实数据上下文预算保护及 OneBot 自动重连加固。详细验证证据与**主干已知待修问题分类清单**（P1 存储碎片化、P1 前端单文件巨石、P2 自然语言正则尾巴、P2 模块边界与历史目录包袱、P2 发版基线与更新渠道收口、P2 自动化 GUI 渲染验收缺口）见 [DEVELOPMENT-PROGRESS.md](docs/DEVELOPMENT-PROGRESS.md)，历史交接基线见 [Codex 独立复审交接](FINAL-REVIEW.md)。
 
 ## 交接快照已完成
 
