@@ -1,25 +1,38 @@
 // Windows/Node: pinned WhaleLife + actual desktop and OneBot paths, loopback completion only.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {dirname,basename,isAbsolute,join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {DatabaseSync} from 'node:sqlite';
-import {HOST_PIN} from '../native-runtime/host-release.mjs';
-import {openAssetVault} from '../assets/vault.mjs';
-import {openNotebook} from '../assets/notebook.mjs';
+import {dailyQQExercise} from './daily-qq-cases.mjs';
 
-const [upstream,mode]=process.argv.slice(2);
+const [upstream,mode,dailyOutput,dailyProduct,expectedProductSHA]=process.argv.slice(2);
 assert.ok(isAbsolute(upstream??''));
-assert.ok(['--baseline','--diary-only','--candidate','--owner-read'].includes(mode));
+assert.ok(['--baseline','--diary-only','--candidate','--owner-read','--daily-pair'].includes(mode));
+const isDaily=mode==='--daily-pair';
+if(isDaily)assert.ok(isAbsolute(dailyOutput??''),'--daily-pair requires an absolute new output directory');
 const ownerRead=mode==='--owner-read',candidate=mode==='--candidate'||ownerRead;
-const root=fileURLToPath(new URL('..',import.meta.url));
+if(isDaily&&dailyProduct)assert.ok(isAbsolute(dailyProduct),'--daily-pair product path must be absolute');
+const root=isDaily&&dailyProduct?await realpath(dailyProduct):fileURLToPath(new URL('..',import.meta.url));
+const git=(project,...args)=>execFileSync('git',['-C',project,...args],{encoding:'utf8'}).trim();
+const productSHA=isDaily?git(root,'rev-parse','HEAD'):null;
+if(isDaily&&dailyProduct){
+  assert.equal(git(root,'status','--porcelain','--untracked-files=all','--','.'),'','external product checkout must be clean');
+  if(expectedProductSHA)assert.equal(productSHA,expectedProductSHA,'must test the expected product commit');
+}
+const source=file=>import(pathToFileURL(join(root,file)).href);
+const {HOST_PIN}=await source('native-runtime/host-release.mjs');
+const {openAssetVault}=await source('assets/vault.mjs');
+const {openNotebook}=await source('assets/notebook.mjs');
+const daily=isDaily?dailyQQExercise(await source('memory/core/select.mjs')):null;
+if(isDaily)assert.equal(git(upstream,'rev-parse','HEAD'),HOST_PIN,'must test the exact paired host');
 const {WebSocket,WebSocketServer}=createRequire(join(upstream,'package.json'))('ws');
 const osTemp=await realpath(tmpdir());
 const stage=await mkdtemp(join(osTemp,'qx-semantic-qq-'));
@@ -119,6 +132,13 @@ const loop=createServer(async(req,res)=>{
     const body=JSON.parse(raw);
     posted.push(body);
     if(!body.stream)assert.fail('fixture needs the actual native streaming path');
+    if(daily){
+      const {content,tool}=daily.respond(body);
+      const delta=tool?{...toolDelta(tool.name,tool.args),...(content?{content}:{})}:{content};
+      res.writeHead(200,{'Content-Type':'text/event-stream'}).end(
+        'data: '+JSON.stringify({model:body.model,choices:[{index:0,delta,finish_reason:tool?'tool_calls':'stop'}]})+'\n\ndata: [DONE]\n\n');
+      return;
+    }
     const latest=body.messages.findLast(m=>m.role==='user')?.content;
     let content='收到这条合成消息。',delta,finish_reason='stop',reasoning;
     const planner=body.messages[0].content.includes('delayMinutes');
@@ -233,7 +253,9 @@ const loop=createServer(async(req,res)=>{
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>/^(PATH|SYSTEMROOT|WINDIR|PATHEXT|COMSPEC)$/iu.test(key)));
 const deadline=ms=>delay(ms,null,{ref:false}).then(()=>{throw Error('fixture timeout');});
 let child,exited,url,session,cookie,connection;
+const webProof=[],lifecycle=[];
 async function launch(){
+  const started=performance.now();
   child=spawn(process.execPath,[join(root,'native-runtime','start.mjs'),'--upstream',upstream,'--data',data],
     {env:{...env,HOME:stage,USERPROFILE:stage,APPDATA:stage,LOCALAPPDATA:stage,TEMP:stage,TMP:stage,TMPDIR:stage},
       stdio:['pipe','pipe','inherit'],windowsHide:true});
@@ -250,11 +272,15 @@ async function launch(){
   assert.equal(response.status,200);
   cookie=response.headers.get('set-cookie').split(';',1)[0];
   session=(await post('/api/session/current',{})).id;
+  if(daily)lifecycle.push({event:'ready',ms:Math.round(performance.now()-started)});
 }
 async function close(){
   if(!child||child.exitCode!==null)return;
   child.stdin.end('stop\n');
-  try{assert.equal((await Promise.race([exited,deadline(12000)]))[0],0);}
+  try{
+    assert.equal((await Promise.race([exited,deadline(12000)]))[0],0);
+    if(daily)lifecycle.push({event:'stopped',exit:0});
+  }
   finally{if(child.exitCode===null){child.kill();await exited;}}
 }
 async function post(route,body){
@@ -263,6 +289,12 @@ async function post(route,body){
   const v=await r.json();
   assert.equal(r.status,200,route+' '+JSON.stringify(v));
   return v;
+}
+async function get(route){
+  const r=await fetch(url+route,{headers:{Cookie:cookie,Origin:url},signal:AbortSignal.timeout(15000)});
+  const value=await r.json();
+  assert.equal(r.status,200,route+' '+JSON.stringify(value));
+  return value;
 }
 const plugin=(name,body)=>post('/plugins/qx-life/'+name,{session,...body});
 async function wait(check,label){
@@ -278,8 +310,10 @@ async function web(text){
   const socket=new WebSocket(url.replace('http:','ws:')+'/ws/chat',{headers:{Cookie:cookie,Origin:url}});
   try{
     await Promise.race([once(socket,'open'),deadline(8000)]);
+    const chunks=[];
     const done=new Promise((resolve,reject)=>socket.on('message',frame=>{
       const r=JSON.parse(String(frame));
+      if(daily&&r.type==='chunk'&&typeof r.text==='string')chunks.push(r.text);
       if(r.type==='done')resolve();
       if(r.type==='error')reject(Error(String(r.message??r.error)));
     }));
@@ -290,6 +324,7 @@ async function web(text){
     if(failures.length)throw failures[0];
     const body=posted.slice(start).findLast(x=>x.messages.some(r=>r.role==='user'&&r.content===text));
     assert.ok(body,JSON.stringify(posted.slice(start).map(x=>x.messages).map(rs=>rs.map(r=>r.role))));
+    if(daily)webProof.push({prompt:text,reply:chunks.join('')});
     return body;
   }finally{socket.terminate();}
 }
@@ -302,7 +337,7 @@ async function openQQ(options={}){
   const spec={action:'connect',connection:null,mode:'reply',url:'ws://127.0.0.1:'+gateway.address().port,
     account:String(account),owner:String(owner),groups:[{id:'821',mode:'listen'},{id:'822',mode:'mention'}],
     accessToken:'SYNTHETIC_QX_QQ_TOKEN',fixed:true,transfer:true,recall:true,model,
-    modelVersion:models.find(x=>x.id===model)?.version,calls:20,keepHistory:candidate,...options};
+    modelVersion:models.find(x=>x.id===model)?.version,calls:20,keepHistory:candidate||!!daily,...options};
   ({connection}=await qq(spec));
   await wait(async()=>(await qq({action:'read',connection})).state==='ready','mock QQ ready');
 }
@@ -314,8 +349,9 @@ async function sendQQ(text,{room='private:'+owner,user=owner,status='sent',menti
   peer.send(JSON.stringify({post_type:'message',message_type:group?'group':'private',sub_type:group?'normal':'friend',
     self_id:account,user_id:user,message_id:id,...(group?{group_id:group}:{}),
     message:[...(mention?[{type:'at',data:{qq:String(account)}}]:[]),{type:'text',data:{text}}]}));
-  await wait(async()=>(await qq({action:'read',connection,room})).room.rows.some(row=>row.id===String(id)&&row.status===status),
-    room+' '+status);
+  const terminal=['sent','observed','noted','draft','not_sent','generation_failed','actions_only','uncertain'];
+  await wait(async()=>(await qq({action:'read',connection,room})).room.rows.some(row=>row.id===String(id)&&
+    (row.status===status||daily&&terminal.includes(row.status))),room+' '+status);
   return posted.slice(start).findLast(x=>x.messages.some(r=>r.role==='user'&&r.content===text));
 }
 const memorySystem=x=>x.messages.filter(r=>r.role==='system'&&String(r.content).startsWith('相关往事'));
@@ -330,18 +366,20 @@ try{
     providers:[{id:'fixture',name:'合成语义',protocol:'openai-compatible',base_url:'http://127.0.0.1:'+loop.address().port+'/v1',api_key:'isolated'}],
     models:[{id:'fixture',type:'chat',name:'合成语义',model:'fixture',provider:'fixture',enabled:true,context_window:32768},
       ...(candidate?[{id:'fixture-strict',type:'chat',name:'合成严格协议',model:'fixture-strict',provider:'fixture',enabled:true,context_window:32768,
-        parameters:{enable_thinking:true},reasoning_compatibility:{completed_history:'quoted'}}]:[])],
+        parameters:{enable_thinking:true},reasoning_compatibility:{completed_history:'quoted'}}]:[]),
+      ...(daily?[{id:'fixture-next',type:'chat',name:'合成第二模型',model:'fixture-next',provider:'fixture',enabled:true,context_window:32768},
+        {id:'fixture-narrow',type:'chat',name:'合成窄窗口',model:'fixture-narrow',provider:'fixture',enabled:true,context_window:8192}]:[])],
     model_bindings:{chat:'fixture'},personas:{qx:{name:'千星',file:'memory/personas/qx.md',model:'fixture',permission:'ask'}},
     channels:{...defaultConfig.channels,web:{persona:'qx',permission:'ask'}}};
   await writeFile(join(host,'memory','personas','qx.md'),'我是千星。这是只认合成数据的隔离验证。');
   await writeFile(join(config,'config.json'),JSON.stringify(conf));
   await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');
-  if(ownerRead){
+  if(ownerRead||daily){
     const vault=openAssetVault(data);
     try{
       let at=Date.now();
       const book=openNotebook({vault,now:()=>++at});
-      const second=book.write({action:'create',kind:'letter',title:'合成第二封',body:letterTwo}).item;
+      const second=book.write({action:'create',kind:'letter',title:'合成第二封',body:daily?.secondLetter??letterTwo}).item;
       const first=book.write({action:'create',kind:'letter',title:'合成第一封',body:letterOne}).item;
       assert.equal(book.letterShelf(1).ref.id,first.id);
       assert.equal(book.letterShelf(2).ref.id,second.id);
@@ -354,6 +392,27 @@ try{
       recallPaused:false,modelId:'fixture',dailyAt:'23:59'}});
   };
   await configure();
+  if(daily){
+    await mkdir(dailyOutput);
+    const {samples}=daily;
+    let error=null;
+    try{
+      await daily.run({web,sendQQ,openQQ,shutQQ,qq,pr,world,plugin,post,get,close,launch,posted,talk,
+        snapshot:()=>({session,connection,nextQQ:wireId,owner}),
+        revoke:message_id=>peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:account,user_id:owner,message_id})),
+        wait});
+    }catch(e){error=e?.message??String(e);process.exitCode=1;}
+    await close();
+    const receipt={scenario:'synthetic daily desktop and QQ',productSHA,pinnedHost,platform:process.platform,
+      node:process.version,realQQ:false,paidModelCalls:0,providerLoopback:true,oneBotLoopback:true,
+      providerRequests:posted.length,oneBotFrames:talk.length,webReplies:webProof.length,emptyWebReplies:webProof.filter(x=>!x.reply).length,
+      lifecycle,completed:error===null,error,providerErrors:failures.map(e=>e?.message??String(e)),samples,
+      allProductExpectationsMet:error===null&&samples.length>0&&samples.every(s=>s.pass)};
+    await writeFile(join(dailyOutput,'cross-channel.json'),JSON.stringify(receipt,null,2)+'\n');
+    await writeFile(join(dailyOutput,'synthetic-wire.json'),JSON.stringify({posted,talk,webProof})+'\n');
+    console.log(JSON.stringify(receipt));
+    if(!receipt.allProductExpectationsMet)process.exitCode=1;
+  }else{
   if(candidate){
     await openQQ({model:'fixture-strict'});
     await sendQQ(strictQuestion);
@@ -654,6 +713,7 @@ try{
   }
   assert.deepEqual(failures,[]);
   console.log(JSON.stringify(result));
+  }
 }finally{
   try{await close();}catch{process.exitCode=1;}
   for(const socket of gateway.clients)socket.terminate();

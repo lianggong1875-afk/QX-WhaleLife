@@ -162,7 +162,8 @@ with tempfile.TemporaryDirectory(prefix='qx-life-assets-ui-') as td,sync_playwri
         panel.locator('[data-world="harvest"]').click()
         expect(panel.locator('#status')).to_contain_text('已保存')
         expect(panel.locator('#crop-name')).to_have_text('暂无植物')
-        panel.locator('#world-inventory').locator('..').locator('summary').click()
+        # Inventory is displayed directly in the current room panel.
+        expect(panel.locator('#world-inventory')).to_be_visible()
         expect(panel.locator('#world-inventory')).to_contain_text('番茄')
         panel.locator('nav [data-tab="notebook"]').click()
         panel.locator('[data-book="letter"]').click()
@@ -170,11 +171,25 @@ with tempfile.TemporaryDirectory(prefix='qx-life-assets-ui-') as td,sync_playwri
         panel.locator('nav [data-tab="move"]').click()
         page.on('dialog',lambda dialog:dialog.accept())
         retract=panel.get_by_role('button',name='撤回这一批',exact=True)
-        for pending in range(retract.count(),0,-1):
+        # After restarting, wait for the two existing receipts before iterating.
+        expect(retract).to_have_count(2)
+        for pending in range(2,0,-1):
             retract.first.click()
             expect(retract).to_have_count(pending-1)
             expect(panel.locator('#status')).to_contain_text('已撤回')
         panel.locator('nav [data-tab="room"]').click()
+        if not panel.locator('#world-empty').is_visible():
+            # Record product HTTP state separately from the still-rendered room.
+            vault_state = page.request.post(ref[0]+'/plugins/qx-life/assets-state',data={'action':'read'}).json()
+            world = vault_state.get('world') or {}
+            proof['rollbackProbe'] = {
+                'httpWorldMode':world.get('mode'),
+                'httpCottagePresent':bool(world.get('cottage')),
+                'httpVisibleWorlds':len(world.get('worlds',[])),
+                'batchStates':[b.get('state') for b in vault_state.get('batches',[])],
+                'uiRoomSource':panel.locator('#world-source').text_content(),
+                'uiInventory':panel.locator('#world-inventory').text_content()
+            }
         expect(panel.locator('#world-empty')).to_be_visible()
         expect(panel.locator('#world-scene')).to_be_hidden()
         expect(panel.locator('#plant-art')).to_have_text('')

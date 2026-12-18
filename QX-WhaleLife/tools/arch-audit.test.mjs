@@ -1,0 +1,80 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const cli = fileURLToPath(new URL('./arch-audit.mjs', import.meta.url));
+
+test('CLI separates committed snapshots and working tree while tracking exact moves', t => {
+  if (!process.env.QX_TS_PATH && !process.env.WHALELIFE_ROOT) {
+    t.skip('audit requires the existing host TypeScript; set WHALELIFE_ROOT or QX_TS_PATH');
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'qx-audit-cli-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const root = join(dir, 'product');
+  mkdirSync(root);
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], {encoding: 'utf8'});
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'user.name', 'QX synthetic fixture');
+  const put = (path, value) => writeFileSync(join(root, path), value);
+  put('old.mjs', 'export function stay() {\n  return 1;\n}\n');
+  put('same.mjs', 'export function used() {\n  return 2;\n}\n');
+  put('api.mjs', 'export const oldValue = 1;\n');
+  put('consumer.mjs', "import {oldValue} from './api.mjs';\nconsole.log(oldValue);\n");
+  writeFileSync(join(dir, '.env'), 'PRIVATE_FIXTURE_ONLY=never-print-this-sentinel');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD').trim();
+  renameSync(join(root, 'old.mjs'), join(root, 'new.mjs'));
+  put('same.mjs', '// only a comment\nexport function used() {\n  return 2;\n}\n');
+  const status = git('status', '--porcelain');
+  const output = join(dir, 'out.json');
+  function run(...args) {
+    const md = execFileSync(process.execPath, [cli, '--root', root, '--json', output, ...args], {encoding: 'utf8'});
+    const raw = readFileSync(output, 'utf8');
+    rmSync(output);
+    assert(!md.includes('never-print-this-sentinel') && !raw.includes('never-print-this-sentinel'));
+    return {md, data: JSON.parse(raw)};
+  }
+  const {md, data} = run('--base', base, '--working-tree');
+  assert.match(md, /新增 0，删除 0，重命名 1，修改 1/);
+  assert.equal(data.product.delta.metrics.productionCode, 0);
+  assert.equal(data.product.delta.functions.changed.length, 0);
+  assert.equal(data.product.delta.functions.moved[0].after.file, 'new.mjs');
+  assert.equal(data.product.candidate.revision, null);
+  assert(data.repositoryHygiene.some(x => x.path === '.env'));
+  assert.equal(run('--base', base, '--head', 'HEAD').data.product.delta.files.length, 0);
+  put('same.mjs', "import './bad.js';\nexport const load = name => import(name);\n");
+  const unresolved = run('--base', base, '--working-tree');
+  assert.deepEqual(unresolved.data.product.delta.unresolved.added.map(ref => ref.spec), ['./bad.js', null]);
+  assert.match(unresolved.md, /^1\. 本地字面量依赖缺失：same\.mjs:1 → "\.\/bad\.js"/m);
+  assert.match(unresolved.md, /动态表达式无法静态解析：same\.mjs:2/);
+  git('add', 'product/same.mjs');
+  git('commit', '-qm', 'missing and unknown imports');
+  const bad = git('rev-parse', 'HEAD').trim();
+  const fixed = run('--base', bad, '--head', base);
+  assert.deepEqual(fixed.data.product.delta.unresolved.removed.map(ref => ref.spec), ['./bad.js', null]);
+  assert.match(fixed.md, /本地字面量缺失：新增 0、消除 1；动态表达式不可静态判断：新增 0、消除 1/);
+  git('reset', '--soft', base);
+  git('restore', '--staged', 'product/same.mjs');
+  put('same.mjs', '// only a comment\nexport function used() {\n  return 2;\n}\n');
+  put('api.mjs', 'export const newValue = 1;\n');
+  put('consumer.mjs', "import {newValue} from './api.mjs';\nconsole.log(newValue);\n");
+  const renamed = run('--base', base, '--working-tree').data.product.delta;
+  assert.deepEqual(renamed.exports.added.map(v => v.name), ['newValue']);
+  assert.deepEqual(renamed.exports.removed.map(v => v.name), ['oldValue']);
+  assert.deepEqual(renamed.unreferenced.added, []);
+  assert.deepEqual(renamed.unreferenced.removed, []);
+  put('same.mjs', "import './new.mjs';\nexport function used() { return 2; }\n");
+  const rootEdge = run('--base', base, '--working-tree');
+  assert(rootEdge.data.product.delta.dependencies.added.some(e => e.from === 'same.mjs' && e.to === 'new.mjs'));
+  assert.doesNotMatch(rootEdge.md, /跨目录依赖/);
+  put('same.mjs', '// only a comment\nexport function used() {\n  return 2;\n}\n');
+  git('restore', '--', 'product/api.mjs', 'product/consumer.mjs');
+  assert.equal(git('status', '--porcelain'), status);
+});
