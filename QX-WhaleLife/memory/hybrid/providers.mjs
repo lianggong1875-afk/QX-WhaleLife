@@ -37,8 +37,10 @@ export function normalizeVector(value,dims){
   return Float32Array.from(value,n=>n/norm);
 }
 async function readResponse(resp){
-  if(!resp?.ok||!resp.body||!resp.headers?.get("content-type")?.toLowerCase().includes("application/json"))
+  if(!resp?.ok||!resp.body||!resp.headers?.get("content-type")?.toLowerCase().includes("application/json")){
+    await resp?.body?.cancel?.().catch(()=>{});
     throw Error("memory-provider-response");
+  }
   const length=Number(resp.headers.get("content-length")??0);
   if(Number.isFinite(length)&&length>MAX_BODY){await resp.body.cancel();throw Error("memory-provider-response");}
   const reader=resp.body.getReader(), chunks=[];
@@ -108,7 +110,7 @@ export function localSemanticModel(models,key,type){
   if(typeof key!=='string'||!/^[A-Za-z0-9_-]{1,96}$/.test(key))return null;
   try{
     const c=models.connection(key), u=new URL(c.base_url);
-    if(c.type!==type||c.protocol!=='openai-compatible'||u.protocol!=='http:'||u.hostname!=='127.0.0.1'||
+    if(c.type!==type||c.protocol!=='openai-compatible'||u.protocol!=='http:'||!loopback(u)||
        !u.port||u.username||u.password||u.search||u.hash||!/^\/v1\/?$/.test(u.pathname)||c.proxy_url)return null;
     if(type==='embedding'&&(!Number.isInteger(c.dimensions)||c.dimensions<1||c.dimensions>8192))return null;
     const url=new URL(type==='embedding'?'embeddings':'rerank',u.href.replace(/\/?$/,'/')).href;

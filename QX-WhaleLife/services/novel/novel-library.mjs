@@ -161,9 +161,11 @@ export function openNovelLibrary(dataRoot){
         if(!used.has(name)){used.add(name);chars.push(row.tags.trim().replace(/\s+/gu,' '));}
         return '';
       });
-      const style=presets.styles.find(x=>x.id===(styleId===null?null:styleId??presets.activeStyleId));
+      const wantedStyle=styleId===null?undefined:styleId??presets.activeStyleId;
+      const style=wantedStyle!=null?presets.styles.find(x=>x.id===wantedStyle):undefined;
       if(used.size)prompt=prompt.replace(/(?:,\s*){2,}/gu,', ').replace(/^[\s,]+|[\s,]+$/gu,'');
-      if(style?.tags.trim())prompt=style.tags.trim().replace(/\s+/gu,' ')+', '+prompt;
+      const styleTags=style?.tags?.trim().replace(/\s+/gu,' ');
+      if(styleTags)prompt=prompt?styleTags+', '+prompt:styleTags;
       if(prompt.length>2400)throw Error('合成后的主提示词超过 2400 字，请缩短画面描述或更换画风。');
       const selected=[...new Set([...(draft.characters??[]),...chars])];
       return {...draft,prompt,...(selected.length?{characters:selected}:{})};

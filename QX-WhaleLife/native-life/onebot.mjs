@@ -86,6 +86,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     clearTimeout(reconnectTimer);
     ws.removeAllListeners("close");
     for(const p of [...pending.values()])if(p.ws===ws)p.finish(null);
+    turns.clear();
     ws.terminate();
     onRevoked?.(reason);
   }

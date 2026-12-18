@@ -1,5 +1,6 @@
 import {DatabaseSync} from "node:sqlite";
 import {randomUUID} from "node:crypto";
+import {lstatSync,openSync,closeSync} from "node:fs";
 
 export class HomeError extends Error {
   constructor(code){super(code);this.code=code;}
@@ -20,6 +21,11 @@ const checkOptimistic=(id,rev)=>{if(!token(id)||!Number.isSafeInteger(rev)||rev<
 
 export function createHomeLedger({file,now=Date.now}={}){
   if(typeof file!=="string"||!file.length||typeof now!=="function")fail("bad-input");
+  if(file!==":memory:"){
+    try{closeSync(openSync(file,"wx",0o600));}catch(e){if(e.code!=="EEXIST")throw e;}
+    const st=lstatSync(file);
+    if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)fail("unsafe-store");
+  }
   const db=new DatabaseSync(file);
   const stamp=()=>{const t=now();if(!Number.isSafeInteger(t)||t<0)fail("clock-invalid");return t;};
   try{

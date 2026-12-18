@@ -49,13 +49,19 @@ export function openThoughts(db,now,tx,local){
   // links get one day to meet a scheduled/completed record; legacy orphans
   // (which never carried that marker) detach on open. Matching real events
   // remain conditional for as long as they are scheduled.
+  const hasDetachable=db.prepare("SELECT 1 FROM life6_thought WHERE status='open' AND whenKey IS NOT NULL AND (progress<>'pending-event' OR created<=?) AND NOT EXISTS("+
+    "SELECT 1 FROM life6_activity a WHERE a.title=life6_thought.whenKey AND a.state IN ('scheduled','due','completed')) LIMIT 1");
   const detachLegacy=db.prepare("UPDATE life6_thought SET whenKey=NULL,progress='detached',updated=?,rev=rev+1 "+
     "WHERE status='open' AND whenKey IS NOT NULL AND progress<>'pending-event' AND NOT EXISTS("+
     "SELECT 1 FROM life6_activity a WHERE a.title=life6_thought.whenKey AND a.state IN ('scheduled','due','completed'))");
   const detachExpired=db.prepare("UPDATE life6_thought SET whenKey=NULL,progress='detached',updated=?,rev=rev+1 "+
     "WHERE status='open' AND whenKey IS NOT NULL AND progress='pending-event' AND created<=? AND NOT EXISTS("+
     "SELECT 1 FROM life6_activity a WHERE a.title=life6_thought.whenKey AND a.state IN ('scheduled','due','completed'))");
-  function repair(at){detachLegacy.run(at);detachExpired.run(at,at-PROVISIONAL_EVENT_MS);}
+  function repair(at){
+    const cutoff=at-PROVISIONAL_EVENT_MS;
+    if(!hasDetachable.get(cutoff))return;
+    detachLegacy.run(at);detachExpired.run(at,cutoff);
+  }
   repair(now());
   const confirmed=db.prepare("SELECT e.id,e.at FROM life6_event e JOIN life6_activity a ON a.id=e.activity_id "+
     "WHERE e.type='owner-completed' AND e.class='owner-reported' AND a.state='completed' AND a.title=? AND e.at>=? AND e.at<=? "+

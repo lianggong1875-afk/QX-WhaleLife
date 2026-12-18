@@ -159,7 +159,8 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
   }
   for(const action of ['data.json','read.json']){
     ctx.web.page(base+action,async(req:any,res:any)=>{
-      if(req.headers['sec-fetch-site']==='cross-site')return reply(res,403,{error:'请在千星桌面打开。'});
+      const fetchSite=req.headers['sec-fetch-site'];
+      if(fetchSite&&fetchSite!=='same-origin'&&fetchSite!=='none')return reply(res,403,{error:'请在千星桌面打开。'});
       const parsed=parseStarmapRequest(new URL(req.url??'','http://localhost'),action);
       if('error' in parsed)return reply(res,400,{error:parsed.error});
       try{

@@ -50,9 +50,9 @@ export function openRegistry(file,{now=Date.now}={}){
     if(!Number.isSafeInteger(at)||at<0)fail('invalid-clock',500);
     return at;
   }
-  function tx(fn){
+  function tx(fn,write=true){
     if(closed)fail('closed',503);
-    db.exec('BEGIN IMMEDIATE');
+    db.exec(write?'BEGIN IMMEDIATE':'BEGIN');
     try{const result=fn();db.exec('COMMIT');return result;}
     catch(e){db.exec('ROLLBACK');throw e;}
   }
@@ -190,5 +190,5 @@ export function openRegistry(file,{now=Date.now}={}){
       default:fail('invalid-operation');
     }
     return {...snapshot(scope),...(result?{result}:{})};
-  });},close(){if(!closed){closed=true;db.close();}}};
+  },op.action!=='read');},close(){if(!closed){closed=true;db.close();}}};
 }

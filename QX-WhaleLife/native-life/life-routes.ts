@@ -106,15 +106,17 @@ export function registerLifeApis(ctx:any,{db,review,world,ledger,tools,semantic,
   });
   ctx.web.api(base+"world", async (req:any,res:any,{signal}:any)=>{
     try{
+      if(req.headers.origin&&req.headers.origin!=="http://"+req.headers.host)return send(res,403,{error:"只接受本机控制台请求。"});
       const v=await readBoundedJson(req,res,signal,8192);
       if(!v)return;
       if(await ctx.sessions.currentPersona()!=="qx")return send(res,403,{error:"请先在原生对话里切换到千星。"});
       const session=await ctx.sessions.current();
       signal.throwIfAborted();
-      const allowed:any={read:[],plan:["title","dueAt","nextAction"],reschedule:["id","title","dueAt","rev"],cancel:["id","rev"],
-        complete:["id","rev","session"],policy:["paused","quietStart","quietEnd","rev"],review:[],withdraw:["date"]};
+      const allowed:any={read:["session"],plan:["title","dueAt","nextAction","session"],reschedule:["id","title","dueAt","rev","session"],cancel:["id","rev","session"],
+        complete:["id","rev","session"],policy:["paused","quietStart","quietEnd","rev","session"],review:["session"],withdraw:["date","session"]};
       if(!Object.hasOwn(allowed,v.action)||Object.keys(v).some(k=>k!=="action"&&!allowed[v.action].includes(k)))
         return send(res,400,{error:"无效操作"});
+      if(v.session!==undefined&&v.session!==session)return send(res,409,{error:"当前会话已变化，请刷新后再操作。"});
       if(v.action==="plan")world.schedule({title:v.title,dueAt:v.dueAt,kind:"appointment",source:"owner",nextAction:v.nextAction});
       if(v.action==="reschedule")world.reschedule(v.id,{title:v.title,dueAt:v.dueAt,rev:v.rev});
       if(v.action==="cancel")world.cancel(v.id,v.rev);
@@ -186,8 +188,13 @@ export function registerLifeApis(ctx:any,{db,review,world,ledger,tools,semantic,
   });
   ctx.web.api(base+"data", async (req:any,res:any,{signal}:any)=>{
     try {
+      if(req.headers.origin&&req.headers.origin!=="http://"+req.headers.host)return send(res,403,{error:"只接受本机控制台请求。"});
       const input=await readBoundedJson(req,res,signal,8192);
       if(!input)return;
+      const persona=await ctx.sessions.currentPersona();
+      const session=await ctx.sessions.current();
+      signal.throwIfAborted();
+      if(persona!=="qx"||!validId(session))return send(res,403,{error:"请先在原生聊天里选择千星会话。"});
       if(Object.keys(input).some(k=>!["action","revision","id","time","label","status"].includes(k)))
         return send(res,400,{error:"无效请求"});
       return send(res,200,input.action==="read"?db.get(scope):db.update(scope,input));

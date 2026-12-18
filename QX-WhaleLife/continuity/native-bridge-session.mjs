@@ -17,22 +17,25 @@ export function noteSources(notes,reference,messages){
   if(!notes.length)return [];
   if(reference?.content?.startsWith(refTitle)){
     const newline=reference.content.indexOf('\n');
-    const parts=JSON.parse(reference.content.slice(newline+1));
-    const data=parts.find(row=>row.plugin==='qx-life')?.text;
-    if(typeof data==='string'&&data.startsWith('[')){
-      for(const row of JSON.parse(data)){
-        if(!['history','已生效的历史记忆选摘'].includes(row.类别))continue;
-        for(const note of notes)if(row.记忆===noteClip(note.text,230))sources.add(note.id);
+    try{
+      const parts=JSON.parse(reference.content.slice(newline+1));
+      const data=Array.isArray(parts)?parts.find(row=>row?.plugin==='qx-life')?.text:null;
+      if(typeof data==='string'&&data.startsWith('[')){
+        for(const row of JSON.parse(data)){
+          if(!['history','已生效的历史记忆选摘'].includes(row?.类别))continue;
+          for(const note of notes)if(row.记忆===noteClip(note.text,230))sources.add(note.id);
+        }
       }
-    }
+    }catch{ /* ignore non-JSON plugin frames */ }
   }
   const calls=new Set();
   for(const message of messages){
     if(message.role==='assistant'){
       for(const call of message.tool_calls??[])if(call.function?.name==='qx_read_local_memory')calls.add(call.id);
     }else if(message.role==='tool'&&calls.has(message.tool_call_id)){
-      const response=JSON.parse(message.content);
-      if(response.ok!==true||!Array.isArray(response.result?.记忆条目))continue;
+      let response;
+      try{response=JSON.parse(message.content);}catch{continue;}
+      if(response?.ok!==true||!Array.isArray(response.result?.记忆条目))continue;
       for(const hit of response.result.记忆条目){
         const note=notes.find(note=>note.id===hit.id&&hit.记忆===noteClip(note.text,240));
         if(note)sources.add(note.id);
