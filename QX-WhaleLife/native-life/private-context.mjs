@@ -1,6 +1,7 @@
 /** Private chat context assembly, QQ recall, and on-demand ownerRead for mountPrivate. */
 import {noteTurnEvidence} from './continuity/turn-scope.mjs';
 import {appendRecallItems} from './memory/cloud.mjs';
+import {estimatedReferenceTokens} from './memory/core/select.mjs';
 import {appointmentContext} from './chat-appointments.mjs';
 import {evaluateAutoRecall,raceWithSignal} from './memory/auto-recall.mjs';
 import {isNoRecallTurn} from './migration/recall.mjs';
@@ -153,6 +154,11 @@ function buildContextItems(deps,{input,selfBrief,diary,appointments,inventory,le
   return items;
 }
 
+function fitsHostReference(projected){
+  const out=JSON.stringify(projected.map(i=>i.value));
+  return out.length<=2048&&[...out].length<=1024&&estimatedReferenceTokens(out,'qx-life')<=1024?out:null;
+}
+
 function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,items,diary,appointments,inventory,letters,workspace,recallSeen}){
   const {cycle,hip,recallLimit,pendingTargets,selection}=deps;
   const directory=items.find(i=>i.id==='self-cognition');
@@ -170,9 +176,19 @@ function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,ite
     const stats={};
     appendRecallItems(projected,rows,{overview,mode:gate.mode,semanticHits,
       pendingTargets:rows.length?pendingTargets({channel:'web',scope:input.sessionId,nativeId:input.qxMessageId}):undefined,stats});
-    const proofs=projected.map(({value,...proof})=>proof);
-    // The fixed self directory has its own budget. It must not crowd out retrieved facts.
+    // The fixed self directory has its own budget. It must not crowd out retrieved facts,
+    // yet the combined envelope must still fit the host's 1024-char / 1024-token ceiling.
     if(directory)projected.unshift(directory);
+    let encoded=projected.length?fitsHostReference(projected):null;
+    while(projected.length>1&&!encoded){
+      const dropped=projected.pop();
+      if(dropped&&dropped!==directory&&executed&&stats.added>0){
+        stats.added--;
+        stats.trimmed=(stats.trimmed??0)+1;
+      }
+      encoded=fitsHostReference(projected);
+    }
+    const proofs=projected.filter(i=>i!==directory).map(({value,...proof})=>proof);
     // appendRecallItems splits candidate rows into added (injected), trimmed (token/char budget),
     // and duplicate (same id already projected). Keep budgetTrimmed separate from filtered so
     // budget truncation is not conflated with non-budget filtering/dedupe.
@@ -193,10 +209,10 @@ function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,ite
     recallSeen.policyOutcome=executed?(rows.length?'selected':'empty'):'skipped';
     noteTurnEvidence({recall:recallSeen,
       candidates:{selected:executed?rows.length:null,budgetTrimmed:trimmed,actuallyInput:stats.added}});
-    if(!projected.length){selection.delete(input.sessionId);return null;}
+    if(!encoded){selection.delete(input.sessionId);return null;}
     selection.set(input.sessionId,proofs);
     if(selection.size>32)selection.delete(selection.keys().next().value);
-    return JSON.stringify(projected.map(i=>i.value));
+    return encoded;
   };
 }
 
