@@ -12,6 +12,9 @@ export {
 const BYTES = 256 * 1024;
 const MAX_JOBS = 32;
 const MAX_RECEIPTS = 100_000;
+const RECOVER_SQL = "UPDATE qq_receipts SET status='uncertain' WHERE status='submitting'; UPDATE qq_receipts SET status='interrupted' WHERE status='accepted';";
+const toPeerId = peer => { const n = Number(peer); return Number.isSafeInteger(n) ? n : peer; };
+const replyReceipt = reply => reply.status === "ok" && reply.retcode === 0 ? actionId(reply.data?.message_id) : null;
 
 export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onRevoked,onRecall,onEvict,beforeDeliver,beforeReconnect,keepHistory=false,groupDrafts=false,retryOffline=false,timeout=2500,reconnectDelay=1000}){
   const db=new DatabaseSync(database);
@@ -20,8 +23,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     status TEXT NOT NULL, receipt TEXT, updated INTEGER NOT NULL,
     PRIMARY KEY(account,kind,peer,id)
   );
-  UPDATE qq_receipts SET status='uncertain' WHERE status='submitting';
-  UPDATE qq_receipts SET status='interrupted' WHERE status='accepted';`);}catch(e){db.close();throw e;}
+  ${RECOVER_SQL}`);}catch(e){db.close();throw e;}
   let history;
   try{if(keepHistory)history=openBodyLedger(db,config);}catch(e){db.close();throw e;}
   function atomic(fn){
@@ -75,8 +77,10 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     },wait);
     reconnectTimer.unref();
   }
+  const failPending=ws=>{for(const p of [...pending.values()])if(!ws||p.ws===ws)p.finish(null);};
+  const isLiveSocket=ws=>!closing&&ws===socket&&state==="ready"&&ws.readyState===WebSocket.OPEN;
   function markDisconnected(ws){
-    for(const p of [...pending.values()])if(p.ws===ws)p.finish(null);
+    failPending(ws);
     if(ws!==socket||closing)return;
     scheduleReconnect(ws);
   }
@@ -85,7 +89,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     state=reason;
     clearTimeout(reconnectTimer);
     ws.removeAllListeners("close");
-    for(const p of [...pending.values()])if(p.ws===ws)p.finish(null);
+    failPending(ws);
     turns.clear();
     ws.terminate();
     onRevoked?.(reason);
@@ -110,6 +114,65 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     if(retryOffline&&(fault==='offline'||fault==='status-unverified')){state='disconnected';ws.terminate();return;}
     rejectBinding(ws,fault);
   }
+  function admitMessage(ws,msg){
+    const at=Date.now();
+    const admit=()=>{
+      if(!claim.run(config.account,msg.kind,msg.peer,msg.message,at).changes)return false;
+      return history?history.add(msg,at):[];
+    };
+    let evicted;
+    try{evicted=history?atomic(admit):admit();if(!evicted)return false;}
+    catch{rejectBinding(ws,"storage-error");return false;}
+    receiptCount++;
+    try{
+      if(evicted.length)onEvict?.(msg,evicted);
+      roomEvent?.(msg,"accepted",at);
+    }catch{rejectBinding(ws,"storage-error");return false;}
+    return true;
+  }
+  function enqueueTurn(ws,msg){
+    const room=msg.kind+":"+msg.peer;
+    const task=(turns.get(room)??Promise.resolve()).then(()=>{
+      if(closing||ws!==socket||state!=="ready"){stat(msg,"not_sent");return;}
+      return turn(ws,msg);
+    });
+    turns.set(room,task);busy.add(task);
+    const finish=()=>{busy.delete(task);if(turns.get(room)===task)turns.delete(room);};
+    void task.then(finish,finish);
+  }
+  function onMessage(ws,raw,isBinary){
+    if(closing||ws!==socket||isBinary||raw.length>BYTES)return;
+    let m;try{m=JSON.parse(raw.toString("utf8"));}catch{return;}
+    if(typeof m?.echo==="string"){
+      const p=pending.get(m.echo);
+      if(p?.ws===ws)p.finish(m);
+      return;
+    }
+    const observedAccount=numeric(m?.self_id);
+    if(observedAccount&&observedAccount!==config.account){rejectBinding(ws,"account-mismatch");return;}
+    if(config.ownerOnly&&observedAccount===config.account&&m.post_type==="meta_event"&&
+       (m.meta_event_type==="heartbeat"&&m.status?.online===false||
+        m.meta_event_type==="lifecycle"&&m.sub_type==="disable")){
+      handleFault(ws,"offline");return;
+    }
+    if(state!=="ready")return;
+    if(onRecall&&m.post_type==='notice'&&m.notice_type==='friend_recall'&&observedAccount===config.account){
+      const uid=numeric(m.user_id),id=actionId(m.message_id);
+      if(config.allowPrivate.has(uid)&&id){
+        try{
+          onRecall(id);
+          update.run('recalled',null,Date.now(),config.account,'private',uid,id);
+        }catch{rejectBinding(ws,'storage-error');}
+        return;
+      }
+    }
+    if(paused)return;
+    const msg=messageEvent(m,config);
+    if(!msg||busy.size>=MAX_JOBS||receiptCount>=MAX_RECEIPTS)return;
+    if(!admitMessage(ws,msg))return;
+    if(!msg.shouldReply){stat(msg,"observed");return;}
+    enqueueTurn(ws,msg);
+  }
   function connect(){
     if(closing)return;
     state="connecting";
@@ -127,60 +190,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
         try{onReady?.();}catch{rejectBinding(ws,"storage-error");}
       }catch{if(ws===socket&&!closing)ws.terminate();}
     });
-    ws.on("message",(raw,isBinary)=>{
-      if(closing||ws!==socket||isBinary||raw.length>BYTES)return;
-      let m;try{m=JSON.parse(raw.toString("utf8"));}catch{return;}
-      if(typeof m?.echo==="string"){
-        const p=pending.get(m.echo);
-        if(p?.ws===ws)p.finish(m);
-        return;
-      }
-      const observedAccount=numeric(m?.self_id);
-      if(observedAccount&&observedAccount!==config.account){
-        rejectBinding(ws,"account-mismatch");return;
-      }
-      if(config.ownerOnly&&observedAccount===config.account&&m.post_type==="meta_event"&&
-         (m.meta_event_type==="heartbeat"&&m.status?.online===false||
-          m.meta_event_type==="lifecycle"&&m.sub_type==="disable")){
-        handleFault(ws,"offline");return;
-      }
-      if(state!=="ready")return;
-      if(onRecall&&m.post_type==='notice'&&m.notice_type==='friend_recall'&&observedAccount===config.account&&
-         config.allowPrivate.has(numeric(m.user_id))&&actionId(m.message_id)){
-        try{
-          const id=actionId(m.message_id);
-          onRecall(id);
-          update.run('recalled',null,Date.now(),config.account,'private',numeric(m.user_id),id);
-        }catch{rejectBinding(ws,'storage-error');}
-        return;
-      }
-      if(paused)return;
-      const msg=messageEvent(m,config);
-      if(!msg||busy.size>=MAX_JOBS||receiptCount>=MAX_RECEIPTS)return;
-      const at=Date.now();
-      const admit=()=>{
-        if(!claim.run(config.account,msg.kind,msg.peer,msg.message,at).changes)return false;
-        return history?history.add(msg,at):[];
-      };
-      let evicted;
-      try{evicted=history?atomic(admit):admit();if(!evicted)return;}
-      catch{rejectBinding(ws,"storage-error");return;}
-      receiptCount++;
-      try{
-        if(evicted.length)onEvict?.(msg,evicted);
-        roomEvent?.(msg,"accepted",at);
-      }
-      catch{rejectBinding(ws,"storage-error");return;}
-      if(!msg.shouldReply){stat(msg,"observed");return;}
-      const room=msg.kind+":"+msg.peer;
-      const task=(turns.get(room)??Promise.resolve()).then(()=>{
-        if(closing||ws!==socket||state!=="ready"){stat(msg,"not_sent");return;}
-        return turn(ws,msg);
-      });
-      turns.set(room,task);busy.add(task);
-      const finish=()=>{busy.delete(task);if(turns.get(room)===task)turns.delete(room);};
-      void task.then(finish,finish);
-    });
+    ws.on("message",(raw,isBinary)=>onMessage(ws,raw,isBinary));
   }
   async function turn(ws,msg){
     let v;
@@ -190,7 +200,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     if(typeof v?.text!=="string"||(!v.text.trim()&&!(msg.kind==="private"&&v.note))||v.status!=="generated"||v.duplicate||v.text.length>1800){
       stat(msg,v?.status==="actions_only"?"actions_only":"not_sent");return;
     }
-    if(ws!==socket||state!=="ready"||ws.readyState!==WebSocket.OPEN){stat(msg,"not_sent");return;}
+    if(!isLiveSocket(ws)){stat(msg,"not_sent");return;}
     if(groupDrafts&&msg.kind==="group"){
       if(beforeDeliver&&!beforeDeliver(msg,v)){stat(msg,"not_sent");return;}
       stat(msg,"draft",null,v);return;
@@ -199,20 +209,18 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       const fault=await bindingFault(ws);
       if(fault){stat(msg,"not_sent");rejectBinding(ws,fault);return;}
     } catch {stat(msg,"not_sent");return;}
-    if(closing||ws!==socket||state!=="ready"||ws.readyState!==WebSocket.OPEN){stat(msg,"not_sent");return;}
+    if(!isLiveSocket(ws)){stat(msg,"not_sent");return;}
     if(beforeDeliver&&!beforeDeliver(msg,v)){stat(msg,"not_sent");return;}
     if(!v.text.trim()){stat(msg,"noted");return;}
     // The reply segment uses only the ID of the trusted incoming message in this peer.
     const idField=msg.kind==="group"?"group_id":"user_id";
-    const asSafeNumber=Number(msg.peer);
-    const peer=Number.isSafeInteger(asSafeNumber)?asSafeNumber:msg.peer;
     stat(msg,"submitting");
     if(closing||state!=="ready")return;
     try{
-      const reply=await rpc(ws,msg.kind==="group"?"send_group_msg":"send_private_msg",{[idField]:peer,message:[
+      const reply=await rpc(ws,msg.kind==="group"?"send_group_msg":"send_private_msg",{[idField]:toPeerId(msg.peer),message:[
         {type:"reply",data:{id:msg.message}},{type:"text",data:{text:v.text}},
       ]});
-      const receipt=reply.status==="ok"&&reply.retcode===0?actionId(reply.data?.message_id):null;
+      const receipt=replyReceipt(reply);
       // Provider error after submission does not prove no delivery; there is no replay.
       stat(msg,receipt?"sent":"uncertain",receipt,receipt?v:null);
     }catch{stat(msg,"uncertain");}
@@ -221,8 +229,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
   function ownerTarget(){
     if(!config.ownerOnly||config.allowPrivate.size!==1||!config.reply||paused||closing||state!=='ready')return null;
     const [peer]=config.allowPrivate,ws=socket;
-    const available=()=>!closing&&!paused&&state==='ready'&&config.reply&&ws===socket&&
-      ws.readyState===WebSocket.OPEN&&!busy.size&&receiptCount<MAX_RECEIPTS;
+    const available=()=>!paused&&config.reply&&isLiveSocket(ws)&&!busy.size&&receiptCount<MAX_RECEIPTS;
     async function verify(){
       if(!available())return false;
       const fault=await bindingFault(ws);
@@ -230,7 +237,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       return available();
     }
     async function send(turn,text,context,submit){
-      if(!text||text.length>1800||!await verify()||!available())return 'changed';
+      if(!text||text.length>1800||!await verify())return 'changed';
       const id='life:'+turn,at=Date.now();
       const msg={kind:'private',peer,message:id,text:'',sender:config.account,outbound:true};
       if(!submit())return 'changed';
@@ -238,10 +245,9 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
         if(!claim.run(config.account,'private',peer,id,at).changes)return 'unknown';
         receiptCount++;
         update.run('submitting',null,at,config.account,'private',peer,id);
-        const reply=await rpc(ws,'send_private_msg',{user_id:Number.isSafeInteger(Number(peer))?Number(peer):peer,
-          message:[{type:'text',data:{text}}]});
+        const reply=await rpc(ws,'send_private_msg',{user_id:toPeerId(peer),message:[{type:'text',data:{text}}]});
         if(closing)return 'unknown';
-        const receipt=reply.status==='ok'&&reply.retcode===0?actionId(reply.data?.message_id):null;
+        const receipt=replyReceipt(reply);
         const result={text,context};
         const evicted=atomic(()=>{
           update.run(receipt?'sent':'uncertain',receipt,Date.now(),config.account,'private',peer,id);
@@ -284,9 +290,9 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       if(closing)return;
       // Closing while sending leaves a persisted unknown outcome. Never retry it on startup.
       closing=true;state="stopped";clearTimeout(reconnectTimer);
-      for(const p of [...pending.values()])p.finish(null);
+      failPending(null);turns.clear();
       socket?.terminate();
-      try{db.exec("UPDATE qq_receipts SET status='uncertain' WHERE status='submitting'; UPDATE qq_receipts SET status='interrupted' WHERE status='accepted';");}
+      try{db.exec(RECOVER_SQL);}
       finally{db.close();}
     },
   };
