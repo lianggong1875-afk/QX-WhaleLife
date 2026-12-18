@@ -6,7 +6,7 @@ Restore long-running continuous chat stability (P0-L01..L04), resolve daily-life
 
 ## Pinned Baselines
 
-- Public product branch: `refactor/gemini-architecture-consolidation` (Draft PR #2 targeting `codex/dot-rebuild`)
+- Public product branches (only 2 kept): `main` (`7e675fb`) and `refactor/gemini-architecture-consolidation` (Draft PR #2 targeting `main`; obsolete Draft PR #1 closed and all 5 stale remote branches deleted)
 - Previous baseline SHA: `34c5d60768e63e1d24e7c87ab9f2f99e35e86cd6`
 - Paired WhaleLife host upstream base: `1e68207c3e7322013bb1d575ffbcf9e8471091aa`
 - Previous paired host SHA / tree: `3890f66f76cb9a0f76ccecf00fef7288cfbf6ad4` / `5f314672c1e17ea0334c94aa35041ca9e746a9b1`
@@ -40,31 +40,36 @@ Restore long-running continuous chat stability (P0-L01..L04), resolve daily-life
    - Decomposed highest-CC handlers along real business boundaries (`native-life/continuity-native.ts`, `native-life/connections-v07.ts`, `native-life/private-context.mjs`, `native-life/qq-turn.mjs`, `native-life/starmap-native.ts`, `continuity/extract.mjs`).
    - Deduplicated atomic config persistence (`migration/workspace-notes.mjs`), offline fault handling (`native-life/onebot.mjs`), view reset (`room/src/room.mjs`), and blank-span regex (`native-life/qq-tide.mjs`).
    - Deleted dead `settingsInput` (`native-life/qq-settings.mjs`), un-exported 21 genuinely internal symbols, and replaced silent empty catches in refactored context/cancel paths with explicit warnings.
-6. **Deep security/reliability audit verification & fixes (against `7e675fb` audit report)**:
+6. **Deep security/reliability audit verification & fixes (`3b9b7c0`, against `7e675fb` audit report)**:
    - **P0**: Fixed `Promise.race` unhandled rejection crash paths in `planner/index.mjs` and `memory/auto-recall.mjs`; settled in-flight `novel-art.mjs` runs cleanly on `close()`; checked `.changes` in `world-v06.mjs:changeByTitle()` before inserting reschedule/cancel events.
    - **P1**: Fixed `desktop/DesktopInstall.cs` stop deadlock via stdin EOF fallback and guarded `MainWindow.cs` `async void` shutdown handlers (`dotnet build` 0 errors); enabled single-row revocation for null-`rowId` imported lines (`continuity/extract-store.mjs`) and bounded/mtime-validated `createLifeContextRows` caches (`continuity/extract.mjs`); allowed Windows `ino === 0n` & non-blocking `decision`/`experiences` reads in `services/dsh-adapter/index.mjs`; rolled omitted-year dates forward across year-end in `native-life/chat-appointments.mjs`.
    - **P2/P3**: Cancelled failed provider response streams and allowed `[::1]` in `memory/hybrid/providers.mjs`; tightened `starmap-native.ts` `Sec-Fetch-Site` check to `same-origin`/`none`; fixed `novel-library.mjs` `styleId === null` & empty prompt trailing comma; added symlink/hardlink guard in `home/ledger.mjs`; added persona/session/Origin guards on `life-routes.ts` `/data` & `/world`; eliminated idle read-path write locks in `thoughts.mjs` and `registry/store.mjs`; guarded `noteSources()` `JSON.parse` and cleared `turns` on `onebot.mjs:rejectBinding()`; tightened `auto-recall.mjs` `\bexception\b` marker.
    - Confirmed 3 report items (`novel-art.mjs` SSE blank-line dispatch, `semantic-memory.mjs` targetless `conflict`, `cache.mjs` `prior.delete`) are intentional, test-enforced protocol invariants, and 3 items (`NO_RECALL`, `starmap read.json` offset, `qx-memory-authority.mjs`) were already resolved prior to this pass.
+7. **Subtraction refactor, legacy store retirement, tool/harness integration & branch cleanup (`2cf02de`, `e8e87c3`, `1e12c83`)**:
+   - Unified 10 duplicated SQLite `BEGIN IMMEDIATE / COMMIT / ROLLBACK` wrappers onto shared `assets/private-store.mjs:transaction` (`home/ledger`, `memory/cloud`, `memory/core/store`, `memory/hybrid`, `migration`, `move/ledger`, `planner`, `registry/store`, `runtime-tools`, `services/tasks/task-exchange`), keeping `verify-v12/matrix.mjs` `--permission` allowlist aligned.
+   - Unified 8 duplicated HTTP JSON/Origin/ownerSession helper copies onto `native-life/life-routes.ts` (`sendJson`, `sameOrigin`, `readBoundedJson`, `ownerSession`).
+   - Retired legacy v0.5 `qx-life.sqlite` + `/plugins/qx-life/data` route and removed `world.mjs` from `managedProgramFiles` (`ProfileBackup.ps1` continues preserving historical user files); made legacy `qx-reviewed-memory.sqlite` lazy-open only when pre-existing on disk or in isolated move mode (`native-life/index.ts`, `continuity/native-bridge.mjs`).
+   - Integrated the `53cd7a1` maintainability audit suite (`tools/arch-audit*.mjs` + 24 tests) and `6b280aa` daily-life 300-turn acceptance harness (`verify-v13/daily-life/` + `daily-qq-cases.mjs` + `--daily-pair` in `qq-semantic-wire.mjs`), and redacted a legacy local path from `audit/architecture-after.json`.
+   - Retargeted PR #2 to `main`, closed superseded PR #1, and deleted all 5 obsolete remote branches (`codex/dot-rebuild`, `fix/qx-native-history-review`, `research/qx-semantic-rule-retirement`, `test/qx-daily-life-readiness`, `tools/qx-maintainability-audit`) plus stale local `codex/dot-refactor-base`, leaving only `main` and `refactor/gemini-architecture-consolidation`.
 
-## Verification Evidence (Synthetic / Isolated Loopback Only)
+## Verification Evidence (Synthetic / Isolated Loopback Only, Verified on `1e12c83`)
 
-- **300-turn seven-day real-host test (`seven-day-host.mjs`)**: `300/300` user messages, `300/300` completed replies, `0` empty turns, `0` findings, `12` tool continuations, `12` compressions, `3` starts / `3` stops (2 restarts), `persistedUsers: 300`, `persistedAssistants: 300`, `missingPriorObserved: 0`, `personaMissing: 0`, `relationshipMissing: 0`, preference retired (`蓝莓藤图案` `superseded` → `青鸟羽纹` `current`).
-- **Desktop regressions (`desktop-regressions.mjs`)**: `25` loopback requests, `0` failures, exit `0`.
-- **Inheritance flow (`inheritance.mjs`)**: `33` turns, `56` requests, `0` defects, exit `0` (41/41 wiki listed and readable, immediate `view:self` refresh after import).
-- **QQ cross-channel (`qq-semantic-wire.mjs --daily-pair`)**: `13/13` passed, `allProductExpectationsMet: true`, `54` provider requests, `26` OneBot frames, exit `0`.
-- **QQ owner-read wire (`qq-semantic-wire.mjs --owner-read`)**: `ok: true`, `92` provider calls, `34` OneBot frames, exit `0`.
-- **Existing real-host flows**: `real-host-memory-flow`, `real-host-letter-flow`, `real-host-failed-retry` all `ok: true`, exit `0`.
-- **Product unit & runtime suites (all 97 `*.test.mjs`, including `verify-v11/study`, `verify-v12/cache-growth`, `verify-v12/matrix`, `gateway`, `idle-worker`, `plugin-deploy`, `host-release`, `host-anchors`)**: `635/635` passed (`0` failures; `24` skipped optional legacy-baseline tests).
-- **Host full suite (`npm test` with `NO_PROXY=127.0.0.1,localhost`)**: `1387/1387` passed (`0` failures, `0` skipped); `tsc --noEmit` exit `0`.
-- **Independent host patch rebuild**: applying `host/whalelife.patch` onto `1e68207c` reproduces exact `whaleLifeTree` (`52961ea9...`) and `whaleLifeCommit` (`7e7f11a3...`).
-- **Docs link check (`tools/check-docs.mjs`)**: `378` relative Markdown links across `110` files, `0` broken.
-- **Maintainability incremental audit (`53cd7a1`, `34c5d60..20923f7` & `3890f66..7e7f11a3`)**:
-  - Product: `>120 lines` `62 → 60 (-2)`, `>240 lines` `16 → 15 (-1)`, cyclomatic sum `26168 → 26144 (-24)`, duplicate evidence groups `157 → 151 (-6)`, unreferenced exports `63 → 42 (-21)`, empty catches `42 → 40 (-2)`, static cycles `0`.
-  - Host: `core/session.ts` net `-50` lines (diary orchestration cleanly separated into `core/memory-diary.ts`), unreferenced exports `47 → 45 (-2)`, forwarders `80 → 78 (-2)`.
+- **Integrated 7-suite real-host runner (`verify-v13/daily-life/run.mjs`)**: **7/7 `expectations-met`**, exit `0`:
+  - `existing-memory`, `existing-letters`, `existing-retry`: all exit `0`.
+  - `desktop` (`desktop-regressions.mjs`): `passed: true`, `25` loopback requests, exit `0`.
+  - `inheritance` (`inheritance.mjs`): `status: "ran"`, `0` defects, exit `0`.
+  - `channels` (`qq-semantic-wire.mjs --daily-pair`): `13/13` passed, `allProductExpectationsMet: true`, `54` provider requests, `26` OneBot frames, exit `0`.
+  - `seven-day` (`seven-day-host.mjs`, 300 turns): `300/300` completed replies, `0` empty turns, `0` turn errors, `0` missing prior/persona/relationship observations, `324` total requests (`300` chat + `12` tool continuations + `12` compressions), `complete: true`, `cleanTransport: true`, exit `0`.
+- **Product unit & runtime suites (all 103 `*.test.mjs`, including integrated 24 `tools/arch-audit*.test.mjs`, `verify-v12/matrix`, `gateway`, `idle-worker`, `plugin-deploy`, `native-runtime`, `verify-v13/independent`, `audit-7e675fb-fixes`)**: `664/664` passed (`0` failures; `24` skipped optional legacy-baseline tests).
+- **Host full suite (`npm test` with `NO_PROXY=127.0.0.1,localhost`, SHA `7e7f11a3`)**: `1387/1387` passed (`0` failures, `0` skipped); `tsc --noEmit` exit `0`.
+- **Docs link check (`tools/check-docs.mjs`)**: `378` relative Markdown links across `111` files, `0` broken; `tools/host-anchors.mjs`: `match true`, `missing none`.
+- **Maintainability incremental audit (`tools/arch-audit.mjs`, `34c5d60..e8e87c3` & host `3890f66..7e7f11a3`)**:
+  - Product production JS/TS: `>120 lines` `51 → 50 (-1)`, `>240 lines` `12 → 11 (-1)`, cyclomatic sum `21086 → 21062 (-24)`, duplicate evidence groups `79 → 72 (-7)` (with `duplicate-block` `8 → 3`, `-62.5%`), unreferenced exports `49 → 30 (-19)`, empty catches `25 → 23 (-2)`, static cycles `0`, privacy-path scan `0` leaks.
+  - Host: `core/session.ts` net `-50` lines (diary orchestration separated into `core/memory-diary.ts`), unreferenced exports `47 → 45 (-2)`.
 
 ## Remaining / Unverified Scope
 
 - Real cloud LLM naturalness, live tool choice quality, and paid API soak testing (requires explicit owner authorization).
 - Real QQ account connection and production desktop installer replacement / persona data migration (deferred pending owner decision).
-- Browser Edge/Playwright GUI E2E check for visual desktop panels (not run in this round; backend routes and static assets verified via HTTP/unit suites).
-- Remaining architectural opportunities for future rounds: shared SQLite transaction helper (coordinated with `plugin-deploy.mjs`), further retiring `qq-tide` / `chat-appointments` prose matching once real-model tool proposals are validated on live cloud models, and host `core/memory-diary.ts` budget tuning under real-world multi-week logs.
+- Browser Edge/Playwright GUI E2E check for visual desktop panels (backend routes and static assets verified via HTTP/unit suites).
+- Next-round subtraction targets: progressively retiring `qq-tide` / `chat-appointments` prose regexes once real-model tool proposals are validated on live cloud models, and retiring remaining historical v0.6–v1.0 SQLite stores once live user data migration is complete.
