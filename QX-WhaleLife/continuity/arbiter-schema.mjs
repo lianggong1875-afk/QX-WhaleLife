@@ -21,12 +21,13 @@ const changes=`SELECT c.seq AS version,c.action,c.at,c.successor,a.actor,a.reaso
                WHERE c.owner=? AND c.id=? `;
 const inactive=`b.withdrawnAt IS NOT NULL OR m.status<>'current' OR m.expiresAt<=? OR m.observedAt>?`;
 const facts=`SELECT m.*,b.origin,c.seq AS version,a.reason FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
-  JOIN (SELECT owner,id,max(seq) AS seq FROM qx_memory_changes GROUP BY owner,id) c ON c.owner=m.owner AND c.id=m.id
+  JOIN qx_memory_changes c ON c.seq=(SELECT max(seq) FROM qx_memory_changes WHERE owner=m.owner AND id=m.id)
   LEFT JOIN qx_rulings a ON a.seq=c.seq WHERE m.owner=? AND b.withdrawnAt IS NULL `;
 const newest=' ORDER BY m.createdAt DESC,m.line,m.id';
 
 const ddl=`CREATE INDEX IF NOT EXISTS qx_memory_revision ON qx_memory_changes(owner,id,seq);
   CREATE INDEX IF NOT EXISTS qx_memory_created ON qx_memories(owner,createdAt DESC,line,id);
+  CREATE INDEX IF NOT EXISTS qx_memory_active_created ON qx_memories(owner,status,createdAt DESC,line,id);
   CREATE INDEX IF NOT EXISTS qx_memory_successor ON qx_memory_changes(owner,successor);
   CREATE TABLE IF NOT EXISTS qx_rulings(
     seq INTEGER PRIMARY KEY REFERENCES qx_memory_changes(seq),

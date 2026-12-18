@@ -155,7 +155,8 @@ export function createArbiterViews(ctx){
     });
   }
   function projectRows(rows,{includeLegacy=false,history=false,includeCandidates=false,forAdjudication=false}={}){
-    const manual=new Set(stmts.explicit.all(owner).map(r=>r.id));
+    const needsManual=rows.some(row=>row.origin==='automatic'&&['owner-statement','owner-edit'].includes(row.evidence));
+    const manual=needsManual?new Set(stmts.explicit.all(owner).map(r=>r.id)):new Set();
     const claims=new Map((stmts.claimRows?.all(owner)??[]).map(r=>[r.id,r]));
     const disputes=disputeMap(),t=now();
     return rows.flatMap(row=>{
@@ -175,35 +176,82 @@ export function createArbiterViews(ctx){
         ...(proof&&{claim}),...(proof?.state.startsWith('evicted')&&{sourceEvicted:true})}];
     });
   }
-  // Process-local read cache keyed by SQLite data_version + total_changes + query flags.
+  // Process-local read cache keyed by SQLite data_version + total_changes + query flags (at most 4 keys).
   // Any write through this connection bumps total_changes; any write from another connection
-  // bumps PRAGMA data_version. Read-only snapshots never mutate inside their transaction.
+  // bumps PRAGMA data_version. Returned rows are cloned on exit so caller mutations cannot
+  // pollute cached records, supersedes arrays, or nested claim objects.
   const dataVerStmt=ctx.sql('PRAGMA data_version');
   const totalChgStmt=ctx.sql('SELECT total_changes() AS n');
   const rowsCache=new Map();
   const cacheStamp=()=>`${dataVerStmt.get().data_version}:${totalChgStmt.get().n}`;
+  function pagedCurrentRows(t,offset,limit){
+    if(limit<=0)return [];
+    const target=offset+limit;
+    const out=[];
+    let sqlOffset=0;
+    const batchSize=Math.max(32,Math.min(256,target*2));
+    let disputes=null,manual=null;
+    const getDisputes=()=>disputes??=disputeMap();
+    const getManual=()=>manual??=new Set(stmts.explicit.all(owner).map(r=>r.id));
+    for(;;){
+      const raw=stmts.currentRows.all(owner,t,t,batchSize,sqlOffset);
+      if(!raw.length)break;
+      sqlOffset+=raw.length;
+      for(const row of raw){
+        const proof=stmts.claimAt?.get(owner,row.id)??null;
+        if(proof?.state==='withdrawn')continue;
+        const needsManual=row.origin==='automatic'&&['owner-statement','owner-edit'].includes(row.evidence);
+        const unverified=needsManual&&clearLegacy(row,getManual()),missing=unlocated(row);
+        if(unverified||missing)continue;
+        const claim=proof&&JSON.parse(proof.body);
+        const contestedAt=stmts.contested?getDisputes().get(row.id):undefined;
+        if(doubtful(row,contestedAt,claim))continue;
+        const {owner:_ignored,...fixed}=row;
+        out.push({...fixed,supersedes:typeof row.supersedes==='string'?JSON.parse(row.supersedes):row.supersedes,
+          status:'current',...(proof&&{claim}),...(proof?.state.startsWith('evicted')&&{sourceEvicted:true})});
+        if(out.length>=target)return out.slice(offset,target);
+      }
+      if(raw.length<batchSize)break;
+    }
+    return out.slice(offset,target);
+  }
   const records=({history=false,includeCandidates=false,offset=0,limit=-1}={})=>read(()=>{
     const t=now();
     const key=`${history?1:0}:${includeCandidates?1:0}`;
     const stamp=cacheStamp();
     const cached=rowsCache.get(key);
-    let selected;
-    if(cached&&cached.stamp===stamp&&cached.t===t){
-      selected=cached.selected;
-    }else if(cached&&cached.stamp===stamp&&t>=cached.t&&t<cached.nextBoundary){
-      selected=cached.selected;
-    }else{
-      const rows=history||includeCandidates?stmts.allRows.all(owner):stmts.currentRows.all(owner,t,t,-1,0);
-      selected=projectRows(rows,{history,includeCandidates,includeLegacy:includeCandidates});
-      // Check both selected rows AND future-scheduled rows (which were excluded by observedAt<=t)
-      // so advancing `now` past a future row's observedAt or an active row's expiresAt invalidates the cache.
-      const nextExp=stmts.nextBoundary.get(owner,t,owner,t)?.t;
-      const nextBoundary=nextExp??Infinity;
-      if(rowsCache.size>8)rowsCache.clear();
-      rowsCache.set(key,{stamp,t,nextBoundary,selected});
+    const hit=cached&&cached.stamp===stamp&&(cached.t===t||(t>=cached.t&&t<cached.nextBoundary));
+    if(hit){
+      const slice=limit===-1?cached.selected.slice(offset):cached.selected.slice(offset,offset+limit);
+      return slice.map(cloneRow);
     }
-    return limit===-1?selected.slice(offset):selected.slice(offset,offset+limit);
+    // On cache miss for a bounded page of current records, push LIMIT/OFFSET down into SQLite
+    // via bounded batching instead of materializing all 10k active rows.
+    if(!history&&!includeCandidates&&limit>0){
+      return pagedCurrentRows(t,offset,limit);
+    }
+    const rows=history||includeCandidates?stmts.allRows.all(owner):stmts.currentRows.all(owner,t,t,-1,0);
+    const selected=projectRows(rows,{history,includeCandidates,includeLegacy:includeCandidates});
+    // Check both selected rows AND future-scheduled rows (which were excluded by observedAt<=t)
+    // so advancing `now` past a future row's observedAt or an active row's expiresAt invalidates the cache.
+    const nextExp=stmts.nextBoundary.get(owner,t,owner,t)?.t;
+    const nextBoundary=nextExp??Infinity;
+    rowsCache.set(key,{stamp,t,nextBoundary,selected});
+    const slice=limit===-1?selected.slice(offset):selected.slice(offset,offset+limit);
+    return slice.map(cloneRow);
   });
+  function rawRecords({history=false,includeCandidates=false}={}){
+    const t=now();
+    const key=`${history?1:0}:${includeCandidates?1:0}`;
+    const stamp=cacheStamp();
+    const cached=rowsCache.get(key);
+    if(cached&&cached.stamp===stamp&&(cached.t===t||(t>=cached.t&&t<cached.nextBoundary)))return cached.selected;
+    const rows=history||includeCandidates?stmts.allRows.all(owner):stmts.currentRows.all(owner,t,t,-1,0);
+    const selected=projectRows(rows,{history,includeCandidates,includeLegacy:includeCandidates});
+    const nextExp=stmts.nextBoundary.get(owner,t,owner,t)?.t;
+    rowsCache.set(key,{stamp,t,nextBoundary:nextExp??Infinity,selected});
+    return selected;
+  }
   const indexable=({audit=false}={})=>read(()=>{
     if(!audit)return records().filter(r=>r.kind!=='identity');
     const rows=api.indexable({audit:true});
@@ -276,8 +324,14 @@ export function createArbiterViews(ctx){
   }
   function status(){
     return read(()=>{
-      const state=api.status(),reviewing=records({includeCandidates:true}).filter(x=>x.unverified||x.unlocated||x.conflict);
-      return {...state,active:records().length,candidates:[...reviewing,...state.candidates
+      const state=api.status(),all=rawRecords({includeCandidates:true});
+      let active=0;
+      const reviewing=[];
+      for(const x of all){
+        if(x.status==='current')active++;
+        else if(x.unverified||x.unlocated||x.conflict)reviewing.push(cloneRow(x));
+      }
+      return {...state,active,candidates:[...reviewing,...state.candidates
         .filter(row=>typed(row.id)?.state!=='withdrawn')].slice(0,50),
         counts:{...state.counts,candidate:state.counts.candidate+reviewing.length}};
     });
@@ -286,4 +340,16 @@ export function createArbiterViews(ctx){
     ...core,projectRows,records,
     publicApi:{history,records,indexable,status,invalidated,layers,chatRewindEffects},
   };
+}
+function cloneClaim(claim){
+  if(!claim||typeof claim!=='object')return claim;
+  const copy={...claim};
+  if(Array.isArray(claim.evidenceIds))copy.evidenceIds=[...claim.evidenceIds];
+  return copy;
+}
+function cloneRow(row){
+  const copy={...row};
+  if(Array.isArray(row.supersedes))copy.supersedes=[...row.supersedes];
+  if(row.claim)copy.claim=cloneClaim(row.claim);
+  return copy;
 }
