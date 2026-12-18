@@ -9,7 +9,7 @@ import {openRhythm} from './assets/rhythm.mjs';
 import {readWorld,worldLinks,writeWorld} from './assets/world-import.mjs';
 import {mountGallery} from './assets/gallery.mjs';
 import {mountWallpaper} from './assets/wallpaper.mjs';
-import {sendJson as respond,ownerSession} from './life-routes.ts';
+import {headers,sendJson as respond,ownerSession} from './life-routes.ts';
 
 const PREFIX='/plugins/qx-life/';
 const owner='native-desktop-owner';

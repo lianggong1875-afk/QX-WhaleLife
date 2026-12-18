@@ -5,7 +5,7 @@ import {validId} from "./memory/core/select.mjs";
 import {isPrivateWebId} from "./continuity/settings.mjs";
 
 const base = "/plugins/qx-life/";
-const headers = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+export const headers = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 export const sendJson = (res:any,status:number,data:unknown) => {
   if(res.destroyed||res.writableEnded)return;
   res.writeHead(status, {...headers,"Content-Type":"application/json; charset=utf-8"});

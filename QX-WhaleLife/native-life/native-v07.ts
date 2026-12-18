@@ -7,7 +7,7 @@ import {openPublicLookup} from './life/public-lookup.mjs';
 import {createPlannerScheduler} from './planner/scheduler.mjs';
 import {createLocalPlanner} from './planner/index.mjs';
 import {mountConnectionsV07} from './connections-v07.ts';
-import {sendJson as json,ownerSession as owner} from './life-routes.ts';
+import {headers,sendJson as json,ownerSession as owner} from './life-routes.ts';
 
 const base='/plugins/qx-life/';
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
