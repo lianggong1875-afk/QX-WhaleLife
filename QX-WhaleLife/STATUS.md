@@ -2,11 +2,11 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `4256ee76301dc81163970925771d4ece925d2b23`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前重构候选为 `codex/dot-rebuild`；本轮只在独立宿主检出、临时目录、合成资料和本机回环中验证，没有发布、执行日用安装切换、连接真实 QQ 或调用付费模型。
+**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `3890f66f76cb9a0f76ccecf00fef7288cfbf6ad4`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前架构收敛分支为 `refactor/gemini-architecture-consolidation`；本轮只在独立宿主检出、临时目录、合成资料和本机回环中验证，没有发布、执行日用安装切换、连接真实 QQ 或调用付费模型。
 
 ## 重构候选
 
-本轮改动、删旧、复验命令与仍未验证的发布关口见 [Codex 独立复审交接](FINAL-REVIEW.md)。以下独立复核、构建数字和历史记录保留为交接基线，不代表当前分支全量通过。
+本轮架构收敛（P1/P2 缺陷修复、记忆/SQLite 性能索引与缓存优化、长模块拆分、语义目录迁移及文档对账）基于 `codex/dot-rebuild` 继续推进，历史交接基线见 [Codex 独立复审交接](FINAL-REVIEW.md)。
 
 ## 交接快照已完成
 

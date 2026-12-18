@@ -18,19 +18,19 @@
 
 | 现路径（受管/现役部分） | 目标路径 | 主要调用者/连带更新 |
 | --- | --- | --- |
-| `memory-v05/select.mjs`、`store.mjs` | `memory/core/select.mjs`、`store.mjs` | `memory-v06`、`v07`、`v08` 内部 import，`native-life/index.ts`、`gateway.mjs`、`continuity/native-bridge.mjs`、`memory/cloud.mjs` 相关路径、基准与测试。 |
-| `memory-v06/lifecycle.mjs`、`store.mjs` | `memory/lifecycle/lifecycle.mjs`、`store.mjs` | `memory-v07/hybrid.mjs`、`native-life/index.ts`、迁移/诊断验证。 |
-| `memory-v07/hybrid.mjs`、`index.mjs`、`providers.mjs` | `memory/hybrid/hybrid.mjs`、`index.mjs`、`providers.mjs` | `memory/cloud.mjs`、`native-life/semantic-native-v07.ts`、`private-native.ts` 间接依赖、`continuity/native-bridge.mjs`、基准。 |
-| `memory-v08/auto-recall.mjs` | `memory/auto-recall.mjs` | `native-life/private-native.ts`、`continuity/native-bridge.mjs`。 |
+| 已完成：`memory-v05/` | `memory/core/` | 全仓 import、部署清单与测试已同步；SQLite 与 `providerId` 保留不变。 |
+| 已完成：`memory-v06/` | `memory/lifecycle/` | 全仓 import、部署清单与测试已同步。 |
+| 已完成：`memory-v07/` | `memory/hybrid/` | 全仓 import、部署清单与测试已同步。 |
+| 已完成：`memory-v08/` | `memory/auto-recall.mjs` | 全仓 import、部署清单与测试已同步。 |
 | 已完成：`tools-v06/` | `runtime-tools/` | 现役调用与插件清单同步，仓库开发工具仍在 `tools/`。 |
 | 已完成：`planner-v07/` | `planner/` | 插件发货清单、测试及现役引用同步调整；数据库与旧指纹保留。 |
 | 已完成：`room-v07/` | `room/` | 同步两处 iframe、受管清单和验收；房间资源字节、存档与旧发布指纹不变。 |
-| `services-v07/bili.mjs`、`runner-http.mjs`、`task-exchange.mjs` | `services/bili.mjs`、`services/tasks/runner-http.mjs`、`task-exchange.mjs` | `life/public-lookup.mjs`、`native-life/native-v07.ts`、`services/verify-dsh*.mjs`、相关测试/CLI 引用。其余测试适配器同批归位或按生命周期冻结。 |
-| `services-v08/novel-protocol.mjs`、`novel-library.mjs` 及独立操作器/图库导出/PowerShell/凭据脚本 | `services/novel/…`（公共协议与库）及 `services/novel/operator/…`（独立操作器） | `native-life/novel-native-v08.ts` 的固定路径、`desktop/NovelOperator.cs` 的脚本路径、`continuity/native-bridge.mjs`、`services-v08/novel-art.test.mjs`、`verify-v13/art-readback-edge.mjs`、`novel-operator-desktop.mjs` 与 `NOVELAI.md`。 |
-| `home-v10/{mount,ledger,native-api}.mjs` 与页面资源 | `home/…` | `native-life/index.ts`、`native-life/home-v10` 入口名、URL `/plugins/qx-life/home-v10/home.html`、浏览器夹具和文档。目标目录稳定后 URL 可同步改为 `/home/`，但旧数据文件位置不变。 |
-| `registry-v10/sdk.mjs`、`store.mjs`、`package.mjs`；`registry-v10.ts`、`registry-ui.js` | `registry/…`；`registry-native.ts`、`registry-ui.js` | `native-life/index.ts`、`registry-ui`/页面资源、示例包校验与测试。 |
-| `move-v10/reference.mjs`、`trial-gate.mjs`、`ledger.mjs`、`format.mjs`；`move-native-v10.ts` | `move/…`；`move-native.ts` | `native-life/index.ts`、`move-v10/trial-transport.mjs` 等迁移驱动、账本测试；账本文件路径/格式不改。 |
-| `language-v08/`（离线审计）、`memory-bench-v10/`（基准）、`context-audit-v10/`（审计） | `tools/language-audit/`、`benchmarks/memory/`、`tools/context-audit/` | 只影响开发者命令与文档；可最后做，不与运行链耦合。 |
+| 已完成：`services-v07/` | `services/tasks/` | 全仓 import、部署清单与测试已同步。 |
+| 已完成：`services-v08/` | `services/novel/` | 协议、图库、独立操作器、桌面脚本路径（`Invoke-NovelArt.ps1`）与测试已同步。 |
+| 已完成：`home-v10/` | `home/` | 插件挂载、部署清单与测试已同步；保留 `/plugins/qx-life/home-v10/` 路由与旧数据文件名兼容。 |
+| 已完成：`registry-v10/` | `registry/` | 插件挂载、部署清单与测试已同步；保留 `qx-registry-v10.sqlite` 兼容。 |
+| 已完成：`move-v10/` | `move/` | 插件挂载、部署清单、CLI 与测试已同步；保留旧账本路径格式兼容。 |
+| 已完成：`language-v08/`、`memory-bench-v10/`、`context-audit-v10/` | `tools/language-audit/`、`benchmarks/memory/`、`tools/context-audit/` | 开发审计与基准目录已归位，命令与测试全部通过。 |
 
 `install-v05…09`、`verify-v05…13`、历史文件基线不在移动范围。`move-v10`/`migration-v10` 中不随插件发货的 CLI 与夹具留在原工具目录待最后评估，避免与运行链迁移混批。
 

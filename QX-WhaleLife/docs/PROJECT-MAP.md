@@ -63,24 +63,23 @@ Windows 桌面壳 / 命令行
 
 | 路径 | 现在做什么 | 生命周期 |
 | --- | --- | --- |
-| `memory-v05/` | 分域记忆存储、选择与授权过滤，是后续记忆层的基础 | 现役，优先迁移命名 |
-| `memory-v06/` | 生命周期账本、证据与取代／撤回 | 现役 |
-| `memory-v07/` | 混合检索、可插拔向量索引与语义提供者 | 现役 |
-| `memory-v08/` | 原生私人会话的自动召回门控 | 现役 |
-| `memory/`、`migration/`、`move-v10/` | 云端记忆辅助、旧资料导入、受控搬家账本 | 现役或受管能力 |
+| `memory/core/` | 分域记忆存储、选择与授权过滤（原 `memory-v05/`） | 现役基础层 |
+| `memory/lifecycle/` | 生命周期账本、证据与取代／撤回（原 `memory-v06/`） | 现役 |
+| `memory/hybrid/` | 混合检索、可插拔向量索引与语义提供者（原 `memory-v07/`） | 现役 |
+| `memory/auto-recall.mjs` | 原生私人会话的自动召回门控（原 `memory-v08/auto-recall.mjs`） | 现役 |
+| `memory/`、`migration/`、`move/` | 云端记忆辅助、旧资料导入与信件解析、受控搬家账本（原 `move-v10/`） | 现役或受管能力 |
 | `runtime-tools/`、`planner/`、`room/` | 插件工具、日程规划、3D 房间页面 | 现役 |
-| `services-v07/`、`services-v08/` | 任务交换／传输／B 站读取；NovelAI 协议、图库与独立操作器 | 现役；并非目录里每个测试/旧适配器都发货 |
-| `home-v10/`、`registry-v10/` | “想做的事”账本页面、受限能力注册表 | 现役 |
+| `services/tasks/`、`services/novel/` | 任务交换／传输／B 站读取（原 `services-v07/`）；NovelAI 协议、图库与独立操作器（原 `services-v08/`） | 现役；并非目录里每个测试/旧适配器都发货 |
+| `home/`、`registry/` | “想做的事”账本页面（原 `home-v10/`）、受限能力注册表（原 `registry-v10/`） | 现役 |
 
-`-vNN` 来自各轮演进的目录名，不是可同时安装的多版本，也不是说旧版本还在并行写入。精确分类见 [模块生命周期](MODULE-LIFECYCLE.md)。
+现役运行时目录已全部完成语义目录迁移；仅历史验收目录 `verify-v*`、冻结安装器 `install-v05/v06` 与 SQLite 数据文件名保留原名以保障兼容。精确分类见 [模块生命周期](MODULE-LIFECYCLE.md)。
 
 ### 离线工具与验收
 
 | 路径 | 职责 |
 | --- | --- |
-| `tools/` | 仓库开发工具：`check-docs.mjs`、`host-anchors.mjs`、`arch-audit.mjs`，不是宿主插件。 |
-| `language-v08/`、`memory-bench-v10/`、`context-audit-v10/` | 语言／上下文结构化审计、记忆基准与离线回放。 |
-| `migration-v07/`、`migration-v10/`、`move-v10/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
+| `tools/`、`benchmarks/` | 仓库开发工具：`check-docs.mjs`、`host-anchors.mjs`、`arch-audit.mjs`、`language-audit/`、`context-audit/` 与 `benchmarks/memory/`，不是宿主插件。 |
+| `migration-v07/`、`migration-v10/`、`move/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
 | `verify-v05/` … `verify-v13/` | 各轮验收脚本、合成夹具与证据摘要；不是通用运行时依赖。旧套件若不接当前 `npm test` 或文档入口，冻结保留。 |
 | `tests/`、`*.test.mjs` | 紧邻实现的 Node 内置测试与模拟宿主夹具。 |
 

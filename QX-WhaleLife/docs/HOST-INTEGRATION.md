@@ -2,7 +2,7 @@
 
 ## 配对与唯一事实源
 
-- [desktop-release.json](../desktop-release.json) 锁定 `whaleLifeCommit = 4256ee76301dc81163970925771d4ece925d2b23`。QX 包版本仍沿用 `0.13.10`，运行配对只看宿主提交，不看分支名或包版本。
+- [desktop-release.json](../desktop-release.json) 锁定 `whaleLifeCommit = 3890f66f76cb9a0f76ccecf00fef7288cfbf6ad4`。QX 包版本仍沿用 `0.13.10`，运行配对只看宿主提交，不看分支名或包版本。
 - 宿主来源是 WhaleLife `1e68207`，经自带聊天修改到 `5bd86346`，再接入自主化宿主变更。公开仓只交付 [宿主源码补丁](../../host/whalelife.patch)，由准备脚本重建配对提交。旧 `5bd86346` 只用于历史回归。
 - `native-runtime/start.mjs` 启动前核对宿主 `HEAD` 等于 pin、`core`/`market`/依赖清单等受跟踪程序无本地改动且已执行 `npm ci`；不一致时以退出码 3 拒绝启动。
 

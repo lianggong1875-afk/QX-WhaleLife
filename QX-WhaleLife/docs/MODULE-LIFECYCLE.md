@@ -18,26 +18,25 @@
 | `native-life/`（清单中裸文件名及页面资源） | `qx-life` 插件入口、页面、QQ/私人/生活/资产/注册表/搬家接线 | 单一挂载点；新增运行文件必须登记清单。 |
 | `continuity/` 的受管子集 | 缓存、预算交接、上下文、对话实报、连续性、撤回、仲裁与语义记忆 | 私人作用域与“一个事实写入方”是硬约束。 |
 | `assets/`、`capabilities/`、`life/`、`diagnostics/` | 图库/笔记/壁纸等资产、书签能力样例、生活循环、记忆证据诊断 | 只按清单发货；程序与个人数据分根。 |
-| `memory-v05/` | `store.mjs` 分域审核记忆库；`select.mjs` 授权过滤与选择 | **现役基础层**。`memory-v06`、`v07`、`v08`、`gateway.mjs`、`continuity/native-bridge.mjs`、`native-life` 都仍依赖；不是历史死代码。 |
-| `memory-v06/` | `lifecycle.mjs` 生命周期/取代替换；`store.mjs` 账本 | 被 `memory-v07` 与 `native-life` 使用。 |
-| `memory-v07/` | `providers.mjs`、`index.mjs`、`hybrid.mjs` 语义与混合召回 | 被 `memory/cloud.mjs`、`native-life/semantic-native-v07.ts` 等使用。 |
-| `memory-v08/` | `auto-recall.mjs` 原生私人自动召回门控 | 被 `native-life/private-native.ts` 与 `continuity/native-bridge.mjs` 使用；不是可选遗留实验。 |
-| `memory/`、`migration/` 的受管文件 | 云端记忆辅助；旧资料导入/作用域与记录整理 | `migration/` 同时是当前导入器，不与归档目录混淆。 |
+| `memory/core/` | `store.mjs` 分域审核记忆库；`select.mjs` 授权过滤与选择（原 `memory-v05/`） | **现役基础层**。`memory/lifecycle`、`memory/hybrid`、`memory/auto-recall.mjs`、`gateway.mjs`、`continuity/native-bridge.mjs`、`native-life` 均依赖。 |
+| `memory/lifecycle/` | `lifecycle.mjs` 生命周期/取代替换；`store.mjs` 账本（原 `memory-v06/`） | 被 `memory/hybrid` 与 `native-life` 使用。 |
+| `memory/hybrid/` | `providers.mjs`、`index.mjs`、`hybrid.mjs` 语义与混合召回（原 `memory-v07/`） | 被 `memory/cloud.mjs`、`native-life/semantic-native-v07.ts` 等使用。 |
+| `memory/auto-recall.mjs` | 原生私人自动召回门控（原 `memory-v08/auto-recall.mjs`） | 被 `native-life/private-native.ts` 与 `continuity/native-bridge.mjs` 使用。 |
+| `memory/`、`migration/` 的受管文件 | 云端记忆辅助（含 `cloud-format.mjs`）；旧资料导入、信件解析（`letter-access.mjs`）与记录整理 | `migration/` 同时是当前导入器，不与归档目录混淆。 |
 | `runtime-tools/` | `index.mjs` 及本地百科等插件工具 | 仍由 `native-life/index.ts` 打开；不是仓库开发 `tools/`。 |
 | `planner/` | 本地日程/草案与闹钟调度、预算 | 被 `native-life/native-v07.ts` 使用；输出是建议，不自行执行现实动作。 |
 | `room/` | World Room 适配页面、`room.bundle.js`、样式与来源许可 | 页面资源随插件交付；改生成物时按其 `rebuild.mjs` 和完整性校验处理。 |
-| `services-v07/` 的受管三文件 | `bili.mjs`、`runner-http.mjs`、`task-exchange.mjs`：受限 B 站匿名读取与任务交换/传输 | 其余 `runner-cli.mjs`、`fake-runner.mjs` 与测试/旧 DSH 适配用于验证，不是同一发货层。 |
-| `services-v08/` | `novel-protocol.mjs`、`novel-library.mjs` 随插件；`novel-art.mjs`、`novel-operator.mjs`、`gallery-export.mjs`、PowerShell 操作器供独立 NovelAI 出图/图库流程 | 桌面壳直接调用 `Invoke-NovelArt.ps1`；凭据只走独立 DPAPI 操作器，不进模型/插件/群聊。 |
-| `home-v10/`、`registry-v10/`、`move-v10/` 的受管子集 | 想做的事账本、受限数据包注册 SDK、隔离搬家账目/门控 | `home-v10`、`registry-v10`、`move-v10` 的 CLI/测试/fixture 不全发货；目录名为现役历史命名。 |
+| `services/tasks/` 的受管三文件 | `bili.mjs`、`runner-http.mjs`、`task-exchange.mjs`：受限 B 站匿名读取与任务交换/传输（原 `services-v07/`） | 其余 `runner-cli.mjs`、`fake-runner.mjs` 与测试/旧 DSH 适配用于验证，不是同一发货层。 |
+| `services/novel/` | `novel-protocol.mjs`、`novel-library.mjs` 随插件；`novel-art.mjs`、`novel-operator.mjs`、`gallery-export.mjs`、PowerShell 操作器供独立 NovelAI 出图/图库流程（原 `services-v08/`） | 桌面壳直接调用 `Invoke-NovelArt.ps1`；凭据只走独立 DPAPI 操作器，不进模型/插件/群聊。 |
+| `home/`、`registry/`、`move/` 的受管子集 | 想做的事账本（原 `home-v10/`）、受限数据包注册 SDK（原 `registry-v10/`）、隔离搬家账目/门控（原 `move-v10/`） | CLI/测试/fixture 不全发货；SQLite 文件名与 URL 保持历史兼容。 |
 | `native-life/native-v07.ts`、`semantic-native-v07.ts`、`novel-native-v08.ts`、`move-native-v10.ts`、`registry-v10.ts` | 各能力的插件挂载文件 | 与业务目录一起迁移命名，不能只改目录不改这些入口。 |
 
 ## 现役：开发、诊断与发布工具
 
 | 路径 | 用途 | 是否随日常插件发货 |
 | --- | --- | --- |
-| `tools/arch-audit.mjs`、`tools/check-docs.mjs`、`tools/host-anchors.mjs` | 架构盘点、文档链接、零热替换/pin 检查 | 否，仓库开发工具。 |
-| `language-v08/`、`context-audit-v10/`、`memory-bench-v10/` | 语言/上下文审计、记忆基准与回放 | 否；合成数据与显式输入。 |
-| `migration-v07/`、`migration-v10/`、`move-v10/` CLI | 只读预演、Windows 导出盘点、隔离搬家 | 仅受管运行时子集随插件；CLI 为操作工具。 |
+| `tools/arch-audit.mjs`、`tools/check-docs.mjs`、`tools/host-anchors.mjs`、`tools/language-audit/`、`tools/context-audit/`、`benchmarks/memory/` | 架构盘点、文档链接、零热替换/pin 检查、语言/上下文审计、记忆基准与回放 | 否，仓库开发/审计工具。 |
+| `migration-v07/`、`migration-v10/`、`move/` CLI | 只读预演、Windows 导出盘点、隔离搬家 | 仅受管运行时子集随插件；CLI 为操作工具。 |
 | `installer/` 与根 `Open-QX-Desktop.ps1`、`Start-QX-Trial.ps1`、`Update-QX.ps1` | 当前 Windows 安装、启停、验收辅助与显式更新入口 | 否；默认路径与验证边界见其 README，不在本轮文档改动中重写安装器。 |
 | `verify-v05/` … `verify-v13/` | 各轮真实宿主、浏览器、长期记忆、渠道、隔离升级等验收驱动/证据 | 否。被当前 `package.json`、脚本或文档使用的继续维护；未接入的旧套件冻结。 |
 | `tests/` 与共置 `*.test.mjs` | 单元、回环、部署、契约回归 | 否。测试清单由 `package.json` 与各套件入口决定。 |
