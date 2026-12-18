@@ -37,7 +37,7 @@ async function handleReadAction(deps,{v,session,signal,res}){
 }
 
 async function handlePreviewOrImport(deps,{v,session,signal,res}){
-  const {memory,settings,previews,background,localArchivePreview}=deps;
+  const {memory,settings,previews,changed,localArchivePreview}=deps;
   if(v.action==='preview'){
     const fromNative=v.source==='whalelife-local';
     let files=v.files;
@@ -65,7 +65,7 @@ async function handlePreviewOrImport(deps,{v,session,signal,res}){
       return response(res,409,{error:'旧事实或会话已变化。没有写入，请重新预览。'});
   }
   const receipt=memory.import(p.files,p.digest);
-  background();
+  changed();
   return response(res,200,receipt);
 }
 

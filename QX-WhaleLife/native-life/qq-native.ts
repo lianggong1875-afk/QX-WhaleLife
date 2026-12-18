@@ -9,6 +9,7 @@ import {modelSelection,dialogueModel} from './continuity/dialogue-model.mjs';
 import {loadQQSettings,saveQQSettings} from './qq-settings.mjs';
 import {createQQTurnRunner} from './qq-turn.mjs';
 import {registerQQConsoleRoutes} from './qq-api.mjs';
+import {applyAppointment,readQQAppointment} from './chat-appointments.mjs';
 
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -134,6 +135,12 @@ function openQQ(ctx:any,database:string,normal:any,v:any,onRevoked:(info:string)
         if(organize&&msg.kind==='private'&&msg.peer===owner){
           try{organize.stageQQ({key:pictureKey(room.key),id:msg.message,at,text:msg.text});}
           catch{ctx.logger.warn('QQ 原话已按本次设置保留，记忆暂未整理。');}
+        }
+        if(normal.world&&msg.kind==='private'&&msg.peer===owner){
+          try{
+            const cmd=readQQAppointment(msg,pictureKey(room.key),at??Date.now());
+            if(cmd&&!cmd.nextAction)applyAppointment(normal.world,cmd,false);
+          }catch{ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。');}
         }
         // Keep the hint on this verified envelope, never on the public row or in saved history.
         if(msg.kind==='private')msg.tide=s.tide?.accept(msg.text);

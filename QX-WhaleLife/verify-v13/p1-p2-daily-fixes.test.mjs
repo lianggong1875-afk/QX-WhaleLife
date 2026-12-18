@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readAppointment,readQQAppointment,applyAppointment} from '../native-life/chat-appointments.mjs';
+import {withoutActions} from '../native-life/qq-tide.mjs';
+import {createLifeEngine} from '../native-life/world-v06.mjs';
+
+const ownerRow=(text,id='web_msg_001')=>({
+  type:'message',role:'user',channel:'web',account:'local',persona_id:'qx',
+  origin:{channel:'web',plugin:'core',platform:'控制台'},
+  session:'web_0123456789abcdef0123456789abcdef',
+  external_message_id:id,
+  ts:'2026-12-18T04:00:00.000Z',
+  text,
+});
+
+test('P1-D02: prose starting with 记住 does not schedule appointments while explicit reminders still work',()=>{
+  assert.equal(readAppointment(ownerRow('记住明天下午三点喝咖啡只是小说里的台词')),null);
+  assert.equal(readAppointment(ownerRow('记一下明天下午三点开会是剧里的设定')),null);
+  const reminder=readAppointment(ownerRow('明天下午三点提醒我喝水','web_msg_002'));
+  assert.equal(reminder?.action,'schedule');
+  assert.equal(reminder?.title,'喝水');
+  assert.equal(reminder?.dueAt,Date.parse('2026-12-19T07:00:00.000Z'));
+  const direct=readAppointment(ownerRow('提醒我明天下午三点看茶书','web_msg_003'));
+  assert.equal(direct?.action,'schedule');
+  assert.equal(direct?.title,'看茶书');
+});
+
+test('P1-Q03: owner private QQ cancel command cancels a desktop-scheduled World appointment while group chat is rejected',()=>{
+  const now=Date.parse('2026-12-18T04:00:00.000Z');
+  const world=createLifeEngine(':memory:',{now:()=>now});
+  try{
+    const created=readAppointment(ownerRow('约定 2026-12-20 15:00 彩绳灯座预约','web_sched_001'));
+    assert.ok(applyAppointment(world,created,false));
+    assert.equal(world.snapshot().activities.find(a=>a.title==='彩绳灯座预约')?.state,'scheduled');
+    // Group chat cannot cancel owner appointments
+    assert.equal(readQQAppointment({kind:'group',message:'g1',text:'取消约定 彩绳灯座预约',at:now},'group:822'),null);
+    // Owner private QQ cancels the exact World appointment
+    const qqCmd=readQQAppointment({kind:'private',message:'q1',text:'取消约定 彩绳灯座预约',at:now},'private:owner');
+    assert.equal(qqCmd?.action,'cancel');
+    assert.ok(applyAppointment(world,qqCmd,false));
+    assert.equal(world.snapshot().activities.find(a=>a.title==='彩绳灯座预约')?.state,'cancelled');
+  }finally{world.close();}
+});
+
+test('P2-Q02: withoutActions strips boundary stage directions and explicit tags while preserving mid-sentence parenthetical prose with or without spaces',()=>{
+  assert.equal(withoutActions('说明（点头）是我们的信号'),'说明（点头）是我们的信号');
+  assert.equal(withoutActions('说明 （点头） 是我们的信号'),'说明 （点头） 是我们的信号');
+  assert.equal(withoutActions('原来如此（我昨天才知道）'),'原来如此（我昨天才知道）');
+  assert.equal(withoutActions('这个功能（测试版）还挺好用'),'这个功能（测试版）还挺好用');
+  assert.equal(withoutActions('（点头）我听到了'),'我听到了');
+  assert.equal(withoutActions('  （点头） 我听到了'),'我听到了');
+  assert.equal(withoutActions('我听到了。（点头）'),'我听到了。');
+  assert.equal(withoutActions('说明（动作：点头）是我们的信号'),'说明是我们的信号');
+});

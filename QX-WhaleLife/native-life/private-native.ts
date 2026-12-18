@@ -1,4 +1,5 @@
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {openArbiter,bindOwnerLedger,admitOwnerTurn} from './continuity/arbiter.mjs';
 import {QX_OWNER as owner,isPrivateWebId as webSession} from './continuity/settings.mjs';
 import {mountContinuity} from './continuity-native.ts';
@@ -11,8 +12,29 @@ import {openSelfCognition} from './self-cognition.mjs';
 import {registerPrivateTools} from './private-tools.mjs';
 import {registerPrivateApi} from './private-api.mjs';
 import {createPrivateContext} from './private-context.mjs';
+import {parseOwnerAppointment} from './chat-appointments.mjs';
 
-function createSemanticBridge({ctx,cycle,hip,toolTurns,liveMeaning,changed,warn,ledger}){
+function syncCancelledCommitments(world:any,source:any,targets:any[],args:any){
+  if(!world||typeof world.changeByTitle!=='function'||!Array.isArray(args?.operations))return;
+  const activities=typeof world.snapshot==='function'
+    ?(world.snapshot().activities??[]).filter((a:any)=>a.kind==='appointment'&&a.source==='owner'&&['scheduled','due','missed'].includes(a.state))
+    :[];
+  for(const op of args.operations){
+    if(op?.action!=='cancel')continue;
+    const item=Number.isInteger(op.target)?targets[op.target]:targets.find((t:any)=>t?.slot===op.target);
+    if(!item||item.kind!=='commitment'||typeof item.text!=='string')continue;
+    let title=parseOwnerAppointment(item.text,'sem-probe',source?.at)?.title??null;
+    if(!title){
+      const matches=activities.filter((a:any)=>a.title&&item.text.includes(a.title));
+      if(matches.length===1)title=matches[0].title;
+    }
+    if(!title)continue;
+    const receiptId='sem-'+createHash('sha256').update(JSON.stringify([source?.id??'',title])).digest('hex').slice(0,48);
+    try{world.changeByTitle({action:'cancel',title,receiptId},false);}catch{}
+  }
+}
+
+function createSemanticBridge({ctx,world,cycle,hip,toolTurns,liveMeaning,changed,warn,ledger}){
   const {stage,openSource,semanticQueue,semanticTargets,applySemantics,semanticStatus,retract,evictQQ,clearSemanticQQ,isLegacySource}=ledger;
   const takeMeaning=()=>cycle.shouldCapture()&&!ctx.signal.aborted;
   const captureMeaning=()=>takeMeaning()&&!cycle.recallPaused()&&hip.currentConfig().enabled;
@@ -29,7 +51,10 @@ function createSemanticBridge({ctx,cycle,hip,toolTurns,liveMeaning,changed,warn,
     return {source,prompt,tool:meaningFunction,apply(args:any,signal?:AbortSignal){
       if(signal?.aborted||!captureMeaning())return {status:'pending',changed:false};
       const result=applySemantics(source,targets,args);
-      if(result.changed)changed();
+      if(result.changed){
+        syncCancelledCommitments(world,source,targets,args);
+        changed();
+      }
       return result;
     }};
   }
@@ -182,7 +207,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
   let readMeaningFn:any=async()=>[];
   const {hip,cachePolicy,reviewPending,modelIdentity,modelHistory}=mountContinuity(ctx,{dataRoot,memory,world,cycle,trusted,changed,readMeaning:(arg:any)=>readMeaningFn(arg)});
   const recallLimit=()=>{const limits=cachePolicy();return limits.revision===0?5:limits.recallCount;};
-  const {takeMeaning,readMeaning,refreshMeaningTool,semantic}=createSemanticBridge({ctx,cycle,hip,toolTurns,liveMeaning,changed,warn,ledger});
+  const {takeMeaning,readMeaning,refreshMeaningTool,semantic}=createSemanticBridge({ctx,world,cycle,hip,toolTurns,liveMeaning,changed,warn,ledger});
   readMeaningFn=readMeaning;
   refreshMeaningTool();
   ctx.effect(()=>ctx.memory.registerMeaning(semantic.webPrompt));
@@ -230,6 +255,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
     projectExperiences:{current:memory.current,search:memory.searchOwnerNotes},
     memoryOverview(){const {total,active,counts}=memory.status();return {total,active,pending:counts.candidate,paused:cycle.recallPaused()};},
     starReview(){return {memories:memory.records(),journal:cycle.journal()};},
+    invalidateSelf(){selfKnowledge.invalidate();},
     qqRecall,recallRefsValid,ownerRead,
     registerWorldReceipt(id:string){return memory.contribute('world',{id,kind:'owner-confirmed-completion'});},
     context,

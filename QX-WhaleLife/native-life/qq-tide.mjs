@@ -46,8 +46,14 @@ function direction(part){
   return gestures.some(pattern=>pattern.test(action));
 }
 const marked=new RegExp(literal.source+String.raw`|（[^（）\n]+）|\([^()\n]+\)|【[^【】\n]+】|(?<!\*)\*[^*\n]+\*(?!\*)`,'gu');
-const isBoundaryBefore=(text,index)=>index===0||/[。！？!?；;\n\s]$/u.test(text.slice(0,index));
-const isBoundaryAfter=(text,end)=>end===text.length||/^[。！？!?；;\n\s]/u.test(text.slice(end));
+const isBoundaryBefore=(text,index)=>{
+  const before=text.slice(0,index).replace(/[ \t]+$/u,'');
+  return before.length===0||/[。！？!?；;\n]$/u.test(before);
+};
+const isBoundaryAfter=(text,end)=>{
+  const after=text.slice(end).replace(/^[ \t]+/u,'');
+  return after.length===0||/^[。！？!?；;\n]/u.test(after);
+};
 export function withoutActions(text){
   const matches=[...text.matchAll(marked)].map(m=>({whole:m[0],start:m.index,end:m.index+m[0].length}));
   const isCandidate=m=>{

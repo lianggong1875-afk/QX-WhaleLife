@@ -25,14 +25,16 @@ const typeByPath=(path:string,archived:boolean)=>{
   if(/^conversations\//iu.test(path))return 'memory';
   return noteFile.test(path)?'notes':'';
 };
-const limits={memory:24,diary:16,wiki:16,notes:24};
+const limits={memory:24,diary:16,wiki:64,notes:24};
+type StarmapKind=keyof typeof limits;
+const kinds=Object.keys(limits) as StarmapKind[];
 function reply(res:any,code:number,value:unknown){
   res.writeHead(code,{...headers,'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify(value));
 }
 
 export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
-  function project(session:string,which:string,ref?:string){
+  function project(session:string,which:string,ref?:string,opts:{offset?:number,limit?:number,kind?:StarmapKind,query?:string,readOffset?:number}={}){
     const entries=vault.list();
     const archived=listWorldArchives(vault,entries);
     const selected=archived.find((entry:any)=>entry.id===which);
@@ -49,35 +51,46 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
       }
       return which==='local';
     });
-    const rows:Record<string,any[]>={memory:[],diary:[],wiki:[],notes:[]};
+    const rows:Record<StarmapKind,any[]>={memory:[],diary:[],wiki:[],notes:[]};
+    const seen:Record<StarmapKind,number>={memory:0,diary:0,wiki:0,notes:0};
     const contents=new Map<string,string>();
+    const offset=opts.offset??0;
+    const filterKind=opts.kind;
+    const needle=opts.query?opts.query.trim().toLowerCase():'';
     const capacity={...limits};
+    if(opts.limit!==undefined){
+      for(const k of kinds)capacity[k]=opts.limit;
+    }
     let partial=false,truncated=false;
-    const add=(kind:keyof typeof limits,id:string,title:string,day:string,body:string)=>{
+    const add=(kind:StarmapKind,id:string,title:string,day:string,body:string)=>{
       if(!body)return;
+      if(filterKind&&filterKind!==kind)return;
+      if(needle&&!title.toLowerCase().includes(needle)&&!body.toLowerCase().includes(needle))return;
+      const itemRef=key(session,which,kind,id,title,day,body);
+      if(contents.has(itemRef))return;
+      contents.set(itemRef,body);
+      if(ref)return;
+      const index=seen[kind]++;
+      if(index<offset)return;
       if(rows[kind].length>=capacity[kind]){truncated=true;return;}
-      const ref=key(session,which,kind,id,title,day,body);
-      if(contents.has(ref))return;
-      rows[kind].push({id:ref,ref,title:trim(title,80),date:day,text:trim(body,320)});
-      contents.set(ref,body);
+      rows[kind].push({id:itemRef,ref:itemRef,title:trim(title,80),date:day,text:trim(body,320)});
     };
     let persona:{name:string,role:string,summary:string,traits:string[][]}={name:'千星',role:'本机私聊',summary:'',traits:[]};
     if(which==='local'){
       const {memories,journal}=review();
       // Keep the notebook's existing slots when the daily journal grows.
-      capacity.diary+=journal.entries.length;
+      if(opts.limit===undefined)capacity.diary+=journal.entries.length;
       if(journal.nextBefore)truncated=true;
       for(const {day,text} of journal.entries){
         add('diary','private-diary-'+day,'生活日记 · '+day,day,text);
       }
-      if(memories.length>limits.memory)truncated=true;
       persona.summary=memories.filter((r:any)=>r.kind==='identity').slice(0,2).map((r:any)=>trim(r.text,150)).join(' · ');
-      for(const r of memories.slice(0,limits.memory)){
+      for(const r of memories){
         add('memory',r.id,trim(r.text,40),date(r.observedAt??r.createdAt),r.text);
       }
       const localIds=new Set(list.map((item:any)=>item.id));
       for(const [kind,shelf] of [['diary','diary'],['notes','thought']] as const){
-        const page=notebook.view({kind:shelf,limit:limits[kind]});
+        const page=notebook.view({kind:shelf,limit:ref?256:offset+capacity[kind]+1});
         if(page.nextOffset!=null)truncated=true;
         for(const r of page.items){
           if(r.status==='unavailable'){partial=true;continue;}
@@ -97,10 +110,9 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
         if(selected&&/^(?:archive\.sqlite(?:3)?|conversations\/[^/]+\.jsonl)$/iu.test(path))partial=true;
         continue;
       }
-      const kind=typeByPath(path,!!selected);
+      const kind=typeByPath(path,!!selected) as StarmapKind|'';
       const isPersona=selected&&path==='persona.md';
       if(!kind&&!isPersona)continue;
-      if(kind&&rows[kind].length>=capacity[kind]){truncated=true;continue;}
       if(item.size>128*1024){partial=true;continue;}
       let body;
       try{body=vault.read(item.id,128*1024).toString('utf8');}catch{partial=true;continue;}
@@ -109,8 +121,7 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
         persona={name:trim(extract('名字'),80)||'千星',role:'已继承世界人设',summary:trim(extract('她是谁')||extract('我是谁'),700),traits:['性格','说话方式','愿景','补充'].flatMap(label=>{const value=trim(extract(label),350);return value?[[label,value]]:[];})};
       }else if(kind==='notes'&&noteFile.test(path)){
         const lines=body.split(/\r?\n/u).filter((x:string)=>x.trim());
-        if(lines.length>limits.notes)truncated=true;
-        for(const [n,line] of lines.slice(-limits.notes).reverse().entries()){
+        for(const [n,line] of [...lines].reverse().entries()){
           add(kind,item.id+':'+n,trim(line,38),date(line.trim().replace(/^-\s+/u,'')),line);
         }
       }else if(kind){
@@ -120,9 +131,14 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
     }
     if(ref){
       const content=contents.get(ref);
-      return content===undefined?null:{content:content.slice(0,4000),nextOffset:content.length>4000?4000:null};
+      if(content===undefined)return null;
+      const start=Math.min(opts.readOffset??0,content.length);
+      return {content:content.slice(start,start+4000),nextOffset:start+4000<content.length?start+4000:null};
     }
-    return {worlds,world:which,persona,...rows,tools:[],truncated,coverage:partial?'partial':'ready'};
+    const nextOffsets=Object.fromEntries(kinds.map(k=>[k,offset+rows[k].length<seen[k]?offset+rows[k].length:null])) as Record<StarmapKind,number|null>;
+    return {worlds,world:which,persona,...rows,tools:[],truncated,
+      pagination:{offset,totals:{...seen},nextOffsets},
+      coverage:partial?'partial':'ready'};
   }
 
   for(const [name,mime] of [['starmap.html','text/html'],['starmap.css','text/css'],['starmap.js','text/javascript']]){
@@ -139,12 +155,26 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
       const address=new URL(req.url??'','http://localhost');
       const ref=address.searchParams.get('ref');
       const which=address.searchParams.get('world')??'local';
+      const rawOffset=address.searchParams.get('offset');
+      const rawLimit=address.searchParams.get('limit');
+      const rawKind=address.searchParams.get('kind');
+      const rawQuery=address.searchParams.get('q');
       if(req.headers['sec-fetch-site']==='cross-site')return reply(res,403,{error:'请在千星桌面打开。'});
       if(!worldKey.test(which)||action==='read.json'&&(!ref||!refKey.test(ref)))return reply(res,400,{error:'无效的世界或记忆。'});
+      const parseNonNeg=(v:string|null)=>v===null?undefined:/^\d{1,7}$/u.test(v)?Number(v):NaN;
+      const offset=parseNonNeg(rawOffset);
+      const limit=parseNonNeg(rawLimit);
+      if(Number.isNaN(offset)||Number.isNaN(limit)||(limit!==undefined&&(limit<1||limit>100)))
+        return reply(res,400,{error:'无效的分页参数。'});
+      if(rawKind!==null&&!kinds.includes(rawKind as StarmapKind))
+        return reply(res,400,{error:'无效的资料分类。'});
+      if(rawQuery!==null&&rawQuery.length>120)
+        return reply(res,400,{error:'检索词过长。'});
       try{
         const session=await trusted();
         if(!session)return reply(res,403,{error:'请选择千星的本机私聊。'});
-        const value=project(session,which,action==='read.json'?ref!:undefined);
+        const value=project(session,which,action==='read.json'?ref!:undefined,
+          action==='read.json'?{readOffset:offset??0}:{offset:offset??0,limit,kind:(rawKind as StarmapKind|null)??undefined,query:rawQuery??undefined});
         if(!value)return reply(res,404,{error:'记录已撤回或世界已变更，请刷新。'});
         reply(res,200,value);
       }catch{

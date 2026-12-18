@@ -46,7 +46,7 @@ const routes:Record<string,string[]>={read:['view','worldId','offset'],begin:['s
 const plain=(v:unknown)=>v!=null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
 const webId=(v:unknown)=>typeof v==='string'&&/^web_[a-f0-9]{32}$/u.test(v);
 
-export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdeas,starReview}:any){
+export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdeas,starReview,onChanged}:any){
   const trusted=async()=>{
     const [persona,id]=await Promise.all([ctx.sessions.currentPersona(),ctx.sessions.current()]);
     return persona==='qx'&&webId(id)?id:null;
@@ -128,18 +128,36 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
         }
         case 'seal':return respond(res,200,vault.seal(v.batchId,{scanned:v.ids,readOnly:v.ids===undefined&&v.partial!==true}));
         case 'cancel':return respond(res,200,{result:vault.cancel(v.batchId)});
-        case 'confirm':
+        case 'confirm':{
           if(v.confirmed!==true)throw new ClientFault(400,'请在预览后确认本次继承。');
-          return respond(res,200,{receipt:vault.confirm(v.batchId,v.digest,v.ids)});
-        case 'retract':
+          const receipt=vault.confirm(v.batchId,v.digest,v.ids);
+          onChanged?.();
+          return respond(res,200,{receipt});
+        }
+        case 'retract':{
           if(v.confirmed!==true)throw new ClientFault(400,'请确认撤回这一批资产。原始源目录不会改动。');
-          return respond(res,200,{receipt:vault.retract(v.batchId)});
+          const receipt=vault.retract(v.batchId);
+          onChanged?.();
+          return respond(res,200,{receipt});
+        }
         case 'world':return respond(res,200,{world:nativeState(v.worldId,v.offset??0)});
-        case 'worldWrite':return respond(res,200,{world:writeWorld(vault,v.change,{db,owner,now:Date.now()})});
+        case 'worldWrite':{
+          const next=writeWorld(vault,v.change,{db,owner,now:Date.now()});
+          onChanged?.();
+          return respond(res,200,{world:next});
+        }
         case 'notebook':return respond(res,200,notebook.view(v.query));
         case 'notebookSources':return respond(res,200,notebook.sources(v.query));
-        case 'notebookWrite':return respond(res,200,notebook.write(v.change));
-        case 'inherit':return respond(res,200,notebook.inherit(v.change));
+        case 'notebookWrite':{
+          const next=notebook.write(v.change);
+          onChanged?.();
+          return respond(res,200,next);
+        }
+        case 'inherit':{
+          const next=notebook.inherit(v.change);
+          onChanged?.();
+          return respond(res,200,next);
+        }
         case 'rhythmWrite':rhythm.write(v.change);return respond(res,200,{rhythm:rhythm.view()});
       }
     }catch(error:any){

@@ -76,7 +76,7 @@ export function apply(ctx:any) {
   let considerContact:(()=>void)|undefined;
   if(!isolatedMove){
     assets=mountLifeAssets(ctx,{dataRoot,world,ownerMemory:()=>normal?.memoryOverview(),
-      starReview:()=>normal.starReview(),
+      starReview:()=>normal.starReview(),onChanged:()=>normal?.invalidateSelf?.(),
       previousIdeas:(id:string)=>(legacyIdeas?.get({kind:"private",ownerId:"native-owner",sessionId:id},{limit:4}).items??[])
         .filter((item:any)=>item.status==="open"||item.status==="planned").map((item:any)=>({title:item.title}))});
     normal=mountPrivate(ctx,dataRoot,world,{rankSessionNotes:semantic!.rankSessionNotes,assetSummary:assets.chatSummary,letterShelf:assets.letterShelf,readLetter:assets.readLetter,
@@ -85,7 +85,7 @@ export function apply(ctx:any) {
     const localSwitches=(id:string)=>tools.switches({kind:"private",id});
     mountV07(ctx,world,localSwitches,id=>assets.cottageSnapshot(id),normal.projectExperiences);
     mountNovelArt(ctx,dataRoot,localSwitches);
-    const qq=mountQQConsole(ctx,dataRoot,{qqRecall:normal.qqRecall,recallRefsValid:normal.recallRefsValid,ownerRead:normal.ownerRead,thoughts:world.thoughts,semantic:normal.semantic});
+    const qq=mountQQConsole(ctx,dataRoot,{qqRecall:normal.qqRecall,recallRefsValid:normal.recallRefsValid,ownerRead:normal.ownerRead,thoughts:world.thoughts,semantic:normal.semantic,world});
     considerContact=mountThoughts(ctx,world,qq,assets.rhythm,dataRoot);
   }
   if(isolatedMove){
