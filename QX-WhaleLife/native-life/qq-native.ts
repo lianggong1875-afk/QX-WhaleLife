@@ -181,7 +181,7 @@ function openQQ(ctx:any,database:string,normal:any,v:any,onRevoked:(info:string)
       const voice=await readFile(process.env.QX_QQ_PERSONA!,{encoding:'utf8',signal});
       const active=currentModel();
       if(!active||!rooms.size)return;
-      const history=privateHistory(voice,s.lastRecall);
+      const history=privateHistory(voice);
       return {id:s.modelId,choices:crossModel?chatModels(ctx,receiver):[],
         ...dialogueModel(active.selected,history.receipts)};
     },

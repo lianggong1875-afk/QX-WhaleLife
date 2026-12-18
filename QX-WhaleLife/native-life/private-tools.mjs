@@ -1,7 +1,7 @@
 /** Transient read/plan tools (qx_read_local_memory, qx_life_plan) for mountPrivate. */
 import {recallValue} from './memory/cloud.mjs';
 import {recallQuery,recallSchema} from './migration/recall.mjs';
-import {readWorkspaceNotes,readWorkspaceNote,listWorkspaceNotes,lifePermission,workspaceQuery,letterPage} from './migration/workspace-notes.mjs';
+import {readWorkspaceNotes,readWorkspaceNote,listWorkspaceNotes,lifePermission,workspaceQuery,letterPage,parseLetterRef} from './migration/workspace-notes.mjs';
 
 const noRead=(status,detail)=>({content:{状态:'未读取',说明:detail},receipt:{status}});
 const rowText=row=>typeof row?.text==='string'?row.text:typeof row?.content==='string'?row.content:
@@ -192,7 +192,10 @@ export function registerPrivateTools(deps){
       (letterTalk?'本轮不展开这封信：':'')+'记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。');
     if(recallView&&turn.refuseAll)return noRead('owner-opt-out',
       (letterTalk?'本轮不展开这封信：':'')+'主人这一轮明确不想回忆旧事；这条限制只对这一轮有效，不是永远关闭。');
-    if((view==='letters'||view==='letter')&&turn.letterAccess?.stop)return noRead('owner-opt-out',
+    const wantsLetterBody=view==='letter'||(view==='letters'&&(lookup.ordinal!==undefined||!!parseLetterRef(query)));
+    if(wantsLetterBody&&(turn.letterAccess?.stop||turn.letterAccess?.inventoryOnly))return noRead('owner-opt-out',
+      turn.letterAccess.inventoryOnly?'本轮只查看信匣目录，不展开信件正文。':'本轮不展开这封信：主人明确拒绝了当轮读信。');
+    if(view==='letters'&&turn.letterAccess?.stop)return noRead('owner-opt-out',
       '本轮不展开这封信：主人明确拒绝了当轮读信。');
     try{
       return await dispatchLifeView(deps,{lookup,turn,session,signal});

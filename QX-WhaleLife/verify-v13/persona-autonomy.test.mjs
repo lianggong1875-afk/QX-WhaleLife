@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,realpath,rm,writeFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {letterRequest,letterTurnAccess,letterPage,configureWorkspace,configureLifePermission,lifePermission,listWorkspaceNotes,readWorkspaceNote,readWorkspaceNotes} from '../migration/workspace-notes.mjs';
+import {letterTurnAccess,letterPage,configureWorkspace,configureLifePermission,lifePermission,listWorkspaceNotes,readWorkspaceNote,readWorkspaceNotes} from '../migration/workspace-notes.mjs';
 import {isNoRecallTurn,noRecallText,recallQuery,recallSchema} from '../migration/recall.mjs';
 import {deployManagedLife} from '../native-runtime/plugin-deploy.mjs';
 import {createLifeEngine} from '../native-life/world-v06.mjs';
@@ -22,10 +22,11 @@ const natural=[
 test('ordinary intimate phrasing never becomes a blanket recall refusal',()=>{
   for(const text of natural){
     assert.equal(isNoRecallTurn(text),false,text);
-    assert.equal(letterTurnAccess(text,null).stop,false,text);
-    assert.equal(letterTurnAccess(text,letterRequest(text)).stop,false,text);
-    assert.equal(letterTurnAccess(text,null).allowed,null,text);
-    assert.equal(letterTurnAccess(text,null).blocked.size,0,text);
+    const acc=letterTurnAccess(text);
+    assert.equal(acc.stop,false,text);
+    assert.equal(acc.inventoryOnly,false,text);
+    assert.equal(acc.allowed,null,text);
+    assert.equal(acc.blocked.size,0,text);
   }
 });
 
@@ -36,16 +37,16 @@ test('explicit refusal and positive permission clauses coexist cleanly in one se
   assert.equal(isNoRecallTurn('不用我说你也能看信吧'),false);
   assert.equal(isNoRecallTurn('今天不想回忆这些'),true);
   assert.equal(isNoRecallTurn('先别看那封信'),true);
-  assert.equal(letterRequest('别忘了看第一封信')?.mode,'read');
-  assert.equal(letterRequest('不用再问我就能看信')?.mode,'read');
+  assert.equal(letterTurnAccess('别忘了看第一封信').stop,false);
+  assert.equal(letterTurnAccess('不用再问我就能看信').stop,false);
 });
 
 test('explicit refusal stays effective only for the named scope or turn',()=>{
   assert.equal(noRecallText.test('今天不想回忆这些'),true);
   assert.equal(noRecallText.test('先别看那封信'),true);
-  assert.equal(letterTurnAccess('先别看那封信',letterRequest('先别看那封信')).stop,true);
+  assert.equal(letterTurnAccess('先别看那封信').stop,true);
   const mixed='请读第二封信，不要再给我看第一封信。';
-  const access=letterTurnAccess(mixed,letterRequest(mixed));
+  const access=letterTurnAccess(mixed);
   assert.equal(access.read,true);
   assert.equal(access.allowed,null,'explicitly blocking letter 1 should not fabricate an allowlist that blocks letter 3');
   assert.deepEqual([...access.blocked], [1]);
@@ -54,10 +55,10 @@ test('explicit refusal stays effective only for the named scope or turn',()=>{
   assert.equal(letterPage('第1封信第2页',pins,read,true,access).receipt.status,'owner-opt-out');
   assert.equal(letterPage('第2封信第2页',pins,read,true,access).content.信件原文,'第二封信正文第二页');
   const narrow='先只读第一封信，第二封以后再说。';
-  const one=letterTurnAccess(narrow,letterRequest(narrow));
+  const one=letterTurnAccess(narrow);
   assert.deepEqual([...one.allowed], [1]);
   assert.deepEqual([...one.blocked], [2]);
-  assert.equal(letterRequest('两封都读一下。')?.target,'pair');
+  assert.equal(letterTurnAccess('两封都读一下。').stop,false);
 });
 
 test('tool grammar exposes diary, gallery, world, self, models and workspace without invented query text',()=>{

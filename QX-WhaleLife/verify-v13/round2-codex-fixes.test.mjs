@@ -14,17 +14,16 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {dirname} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {letterRequest,letterTurnAccess} from '../migration/letter-access.mjs';
+import {letterTurnAccess} from '../migration/letter-access.mjs';
 import {isNoRecallTurn} from '../migration/recall.mjs';
 import {openArbiter} from '../continuity/arbiter.mjs';
 import {deployManagedLife} from '../native-runtime/plugin-deploy.mjs';
 
 test('P1-01: natural-language letter and recall access handles reminders, compound refusals, double negations, quotes, and mixed scopes',()=>{
   const check=text=>{
-    const req=letterRequest(text);
-    const acc=letterTurnAccess(text,req);
+    const acc=letterTurnAccess(text);
     const noRecall=isNoRecallTurn(text);
-    return {req,acc,noRecall};
+    return {acc,noRecall};
   };
 
   // Positive reminders & autonomous permission grants -> allowed, not no-recall

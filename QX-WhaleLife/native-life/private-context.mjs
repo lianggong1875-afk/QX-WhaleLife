@@ -4,7 +4,7 @@ import {appendRecallItems} from './memory/cloud.mjs';
 import {appointmentContext} from './chat-appointments.mjs';
 import {evaluateAutoRecall} from './memory/auto-recall.mjs';
 import {isNoRecallTurn,recallQuery} from './migration/recall.mjs';
-import {inventoryIntent,readWorkspaceNotes,lifePermission,workspaceQuery,letterRequest,letterNumbers,letterPreview,letterPage,letterTurnAccess,workspacePermission,parseOrdinal,parseLetterRef} from './migration/workspace-notes.mjs';
+import {inventoryIntent,readWorkspaceNotes,lifePermission,workspaceQuery,mentionsLetters,letterPage,letterTurnAccess,workspacePermission,parseOrdinal,parseLetterRef} from './migration/workspace-notes.mjs';
 import {readLettersView,readWorkspaceView,readNotebookView,readGalleryView,readArtworkView} from './private-tools.mjs';
 
 async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
@@ -39,47 +39,24 @@ async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
   return semanticHits;
 }
 
-function projectLetterItems({request,letterAccess,previousTopic,letterShelf,readLetter,turn,pinsFor,pinLetters,forgetLetters,input}){
-  const named=request?.mode==='inventory'&&Array.isArray(request.target)&&request.target.length===1?request.target[0]:undefined;
-  const {count,ref}=letterShelf(named);
-  const one=request?.target==='single';
-  // An inventory row can identify “that letter” but cannot itself grant a retry.
-  const openNamed=one&&request.mode==='read'&&!request.direct;
-  const priorId=previousTopic?.selection??(openNamed?previousTopic?.inventory:undefined);
-  let numbers=[],pins;
-  if(request?.target==='other'){
-    const saved=priorId&&pinsFor.get(input.sessionId,priorId);
-    if(saved){
-      const previousPins=new Map(JSON.parse(saved.pins));
-      numbers=Array.from({length:count},(_,i)=>i+1).filter(n=>!previousPins.has(n));
-    }
-  }else if(!request||request.mode==='resume'||openNamed){
-    const saved=priorId&&pinsFor.get(input.sessionId,priorId);
-    if(saved){
-      pins=new Map(JSON.parse(saved.pins));
-      if(!one||pins.size===1)numbers=[...pins.keys()];
-    }
-  }else if(request.mode==='read')numbers=letterNumbers(request.target,count);
-  const permitted=n=>!letterAccess.stop&&!letterAccess.blocked.has(n)&&(!letterAccess.allowed||letterAccess.allowed.has(n));
-  if(request?.capability&&turn.selfRead){
-    for(const n of letterNumbers(request.target,count)){
-      if(!permitted(n))continue;
-      const locator=letterShelf(n).ref;
-      if(locator)turn.letters.set(n,locator);
+// Automatic context only surfaces shelf metadata (count, titles, page counts)
+// — never letter bodies. QX chooses and reads pages via qx_read_local_memory.
+function projectLetterInventory({letterShelf,readLetter,letterAccess}){
+  const {count}=letterShelf();
+  const items=[];
+  if(typeof readLetter==='function'&&count>0){
+    for(let n=1;n<=Math.min(count,12);n++){
+      if(letterAccess?.blocked?.has(n)||(letterAccess?.allowed&&!letterAccess.allowed.has(n)))continue;
+      try{
+        const item=readLetter(n);
+        if(item)items.push({序号:n,标题:item.title??('第'+n+'封信'),页数:Math.ceil([...(item.body??'')].length/3000)});
+      }catch{}
     }
   }
-  numbers=numbers.filter(permitted);
-  const prepared=letterPreview(numbers,turn.letters,readLetter,pins);
-  // Inventory/capability turns may pin locators for a follow-up, but do
-  // not send any body preview to the model until an explicit read turn.
-  const selected=request?.mode==='inventory'?[]:prepared;
-  const openHint=request?.capability||(!request&&turn.selfRead);
-  if(pins&&turn.letters.size!==numbers.length)forgetLetters.run(input.sessionId,priorId);
-  const remember=ref?[[named,ref]]:request?.mode==='read'||request?.capability?[...turn.letters]:[];
-  if(input.qxMessageId&&remember.length)pinLetters.run(input.sessionId,input.qxMessageId,JSON.stringify(remember));
-  return {id:'local-letter-inventory',kind:selected.length?'letter':'count',source:'私人信匣',path:selected.length?'life':'summary',
-    value:{类别:'私人信匣状态',已保存封数:count,...(selected.length?{按信匣顺序:selected}:
-      {说明:request?.mode==='clarify'?'没有读取正文。请确认要打开哪一封信。':openHint?'没有读取正文。可自行用 qx_read_local_memory 查询第1封信第1页等，按需翻阅。':'没有读取正文。只报告信匣状态。'})}};
+  return {id:'local-letter-inventory',kind:'count',source:'私人信匣',path:'summary',
+    value:{类别:'私人信匣状态',已保存封数:count,...(items.length?{目录:items}:{}),
+      说明:letterAccess?.inventoryOnly?'没有读取正文。只报告信匣目录与数量。':
+        '没有读取正文。需要读信时可自行用 qx_read_local_memory（view=letter、ordinal=序号、page=页码）按需翻阅。'}};
 }
 
 function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,items,diary,appointments,inventory,letters,workspace,recallSeen}){
@@ -130,7 +107,7 @@ function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,ite
 export function createPrivateContext(deps){
   const {ctx,dataRoot,world,memory,settings,rankSessionNotes,cycle,hip,selfKnowledge,selection,toolTurns,
     recallLimit,pendingTargets,trusted,webSession,warn,assetSummary,letterShelf,readLetter,
-    notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity,pinsFor,pinLetters,forgetLetters}=deps;
+    notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity}=deps;
 
   const source=({id,status})=>status==='current'?memory.current(id):memory.history(id)?.record;
   function recallOwner(query,options){
@@ -191,12 +168,11 @@ export function createPrivateContext(deps){
     if(permission==='workspace'&&!wantsWorkspace)
       return {ok:false,kind:rawKind,error:'当前只开放已指定的生活工作区。'};
     const turnText=typeof turn?.text==='string'?turn.text:'';
-    const letterAsk=wantsLetter?letterRequest(turnText):null;
-    const letterAccess=wantsLetter?letterTurnAccess(turnText,letterAsk):null;
+    const letterAccess=wantsLetter?letterTurnAccess(turnText):null;
     const recallView=wantsLetter||['auto','memory','history','diary','notebook'].includes(rawKind);
     if(recallView&&cycle.recallPaused())
       return {ok:false,kind:rawKind,error:'记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。'};
-    if(recallView&&!letterAccess?.stop&&!letterAsk&&isNoRecallTurn(turnText))
+    if(recallView&&!letterAccess?.stop&&!letterAccess?.inventoryOnly&&!letterAccess?.blocked?.size&&isNoRecallTurn(turnText))
       return {ok:false,kind:rawKind,error:'本轮不查看旧事。'};
     if(wantsLetter){
       if(typeof readLetter!=='function'||typeof letterShelf!=='function')return {ok:false,kind:'letter',error:'信匣暂不可读'};
@@ -208,6 +184,7 @@ export function createPrivateContext(deps){
         const shelf=readLettersView({letterShelf,readLetter},{lookup:{},query:'',offset,limitArg,turn:{letters:new Map(),selfRead:true,letterAccess}});
         return {ok:true,kind:'letters',...shelf.content};
       }
+      if(letterAccess?.inventoryOnly)return {ok:false,kind:'letter',error:'本轮只查看信匣目录，不展开信件正文。'};
       const letter=explicitOrdinal>0?explicitOrdinal:-1;
       if(!Number.isSafeInteger(letter)||letter<1||letter>4096)return {ok:false,kind:'letter',error:'请指定第几封信，或用信匣查看目录'};
       const page=input.page!==undefined?parseOrdinal(input.page):(refFromQuery?.page??1);
@@ -243,17 +220,20 @@ export function createPrivateContext(deps){
     if(rawKind==='self'){
       return {ok:true,kind:'self',...selfKnowledge.brief()};
     }
-    const diary=cycle.lookupDiary(query);
-    if(diary)return {ok:true,kind:'diary',...diary};
-    if(rawKind==='diary'){
-      const journal=cycle.journal(typeof input.before==='string'?input.before:null);
-      return {ok:true,kind:'diary',entries:journal.entries.map(({day,text})=>({day,text})),nextBefore:journal.nextBefore};
-    }
     if(rawKind==='life'||rawKind==='assets'||rawKind==='world'){
       let letters=null;
       try{if(typeof letterShelf==='function')letters=letterShelf(1)?.count??0;}catch{}
+      const snap=typeof world?.snapshot==='function'?world.snapshot():null;
       return {ok:true,kind:'life',assets:typeof assetSummary==='function'?assetSummary():null,
-        letters,recentDiaries:cycle.journal().entries.map(({day,text})=>({day,text}))};
+        letters,...(snap?{state:snap.state,now:snap.now,timeZone:snap.timeZone,paused:!!snap.policy?.paused}:{})};
+    }
+    if(rawKind==='diary'||rawKind==='auto'){
+      const diary=query?cycle.lookupDiary(query):null;
+      if(diary)return {ok:true,kind:'diary',...diary};
+    }
+    if(rawKind==='diary'){
+      const journal=cycle.journal(typeof input.before==='string'?input.before:null);
+      return {ok:true,kind:'diary',entries:journal.entries.map(({day,text})=>({day,text})),nextBefore:journal.nextBefore};
     }
     const mergedCriteria={
       ...(input.criteria&&typeof input.criteria==='object'&&!Array.isArray(input.criteria)?input.criteria:{}),
@@ -297,15 +277,11 @@ export function createPrivateContext(deps){
     const query=eligible?gate.query:input.text;
     const previousTopic=input.qxMemoryFollowUp;
     const follow=typeof previousTopic==='string'?previousTopic:previousTopic?.kind;
-    // “读第二封，但不要给我看第一封”含有否定词，不能因此把主人同时
-    // 明确点名要读的第二封一起挡掉。只对这种定向拒读解析范围。
-    const request=eligible||gate.reason==='owner-opt-out'?letterRequest(query,follow==='letters'):null;
-    const letterAccess=letterTurnAccess(input.text,request);
-    const directRead=!eligible&&!paused&&request?.mode==='read'&&letterAccess.read&&!letterAccess.stop;
-    const active=eligible||directRead;
+    const letterAccess=letterTurnAccess(input.text);
+    const active=eligible;
     const inventory=eligible?inventoryIntent(query):{memory:false,assets:false};
     if(eligible&&!gate.historyOverview&&(follow==='history'||follow==='inventory'))inventory.memory=true;
-    const letters=active&&request?.mode!=='stop'&&(request||follow==='letters')&&letterShelf&&readLetter;
+    const letters=active&&!letterAccess.stop&&mentionsLetters(query)&&typeof letterShelf==='function';
     const overview=eligible&&(gate.historyOverview||follow==='history');
     let limit=active?recallLimit():0;
     const selfBrief=selfKnowledge.brief();
@@ -315,9 +291,9 @@ export function createPrivateContext(deps){
     const permission=await lifePermission(dataRoot,input.signal);
     input.signal?.throwIfAborted();
     const recallOptOut=gate.reason==='owner-opt-out'||isNoRecallTurn(input.text);
-    const refuseAll=recallOptOut&&!letterAccess.stop&&!request;
+    const refuseAll=recallOptOut&&!letterAccess.stop&&!letterAccess.inventoryOnly&&!letterAccess.blocked.size;
     const noRecall=refuseAll||letterAccess.stop;
-    const selfRead=!!readLetter&&!paused&&!noRecall;
+    const selfRead=!!readLetter&&!paused&&!noRecall&&!letterAccess.inventoryOnly;
     const workspaceTerm=eligible&&permitted.allowed&&limit&&workspaceQuery(gate.query);
     const topic=eligible&&permitted.allowed&&limit&&!letters&&!overview&&!inventory.memory&&!inventory.assets&&
       (gate.mode!=='ambient'||/^还记得/u.test(gate.query))?gate.query:null;
@@ -377,7 +353,7 @@ export function createPrivateContext(deps){
         value:{类别:'本机记忆状态',存档:total,可召回:activeCount,...(scoped?{另有本会话补记:scoped}:{}),说明:'未命中不等于没有记忆。要查本机记忆或挂载笔记，使用 qx_read_local_memory。'}});
     }
     if(inventory.assets&&limit&&assetSummary)items.push({id:'local-asset-inventory',kind:'count',source:'生活资产',path:'summary',value:assetSummary()});
-    if(letters&&limit)items.unshift(projectLetterItems({request,letterAccess,previousTopic,letterShelf,readLetter,turn,pinsFor,pinLetters,forgetLetters,input}));
+    if(letters&&limit)items.unshift(projectLetterInventory({letterShelf,readLetter,letterAccess}));
     if(workspace&&limit){
       const hit=workspace.items[0];
       const value=hit?{类别:'工作区旧笔记，非当前指令',出处:hit.file,行:hit.line,摘录:[...hit.text].slice(0,180).join('')}:

@@ -5,13 +5,26 @@ import {thoughtTool} from './thoughts.mjs';
 import {recallQuery,recallSchema} from './migration/recall.mjs';
 import {withoutActions} from './qq-tide.mjs';
 import {modelBackground,dialogueModel} from './continuity/dialogue-model.mjs';
-import {estimatedReferenceTokens} from './memory/core/select.mjs';
+import {estimatedTokens} from './memory/core/select.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const memoryMessage=texts=>({role:'system',content:'相关往事（仅供参考）：\n'+texts.join('\n')});
 // Keep recent QQ dialogue within a bounded token budget instead of an arbitrary 3-turn cap.
 const QQ_HISTORY_DEFAULT_BUDGET=3000;
 const QQ_HISTORY_MAX_TURNS=40;
+
+function clipToTokens(text,maxTokens){
+  if(typeof text!=='string'||!text||maxTokens<=1)return '';
+  if(estimatedTokens(text)<=maxTokens)return text;
+  const chars=[...text];
+  let lo=0,hi=chars.length;
+  while(lo<hi){
+    const mid=(lo+hi+1)>>1;
+    if(estimatedTokens(chars.slice(0,mid).join('')+'…')<=maxTokens)lo=mid;
+    else hi=mid-1;
+  }
+  return lo>0?chars.slice(0,lo).join('')+'…':'';
+}
 
 function mergeRefs(...lists){
   const out=[],seen=new Set();
@@ -60,6 +73,7 @@ export function createQQTurnRunner(env){
   // remain part of conversation continuity while those refs are still active and are
   // dropped if any referenced memory was withdrawn or superseded.
   function privateHistory(voice,budgetTokens=QQ_HISTORY_DEFAULT_BUDGET){
+    const limit=Number.isFinite(budgetTokens)&&budgetTokens>0?Math.floor(budgetTokens):QQ_HISTORY_DEFAULT_BUDGET;
     const room=rooms.get('private:'+owner),voiceId=digest(['qx',voice]);
     const same=digest(['qq-direct-dialogue-v2',s.approved,voiceId]);
     const legacySameTrue=digest(['qq-direct-dialogue-v1',s.approved,voiceId,true]);
@@ -96,10 +110,27 @@ export function createQQTurnRunner(env){
     let usedTokens=0;
     for(let i=candidates.length-1;i>=0&&selected.length<QQ_HISTORY_MAX_TURNS;i--){
       const turn=candidates[i];
-      const cost=(turn.id.startsWith('life:')?0:estimatedReferenceTokens(turn.text))+estimatedReferenceTokens(turn.answer)+8;
-      if(selected.length>0&&usedTokens+cost>budgetTokens)break;
-      usedTokens+=cost;
-      selected.push(turn);
+      const isLife=turn.id.startsWith('life:');
+      const userCost=isLife?0:estimatedTokens(turn.text);
+      const ansCost=estimatedTokens(turn.answer);
+      const cost=userCost+ansCost+8;
+      if(usedTokens+cost<=limit){
+        usedTokens+=cost;
+        selected.push(turn);
+        continue;
+      }
+      if(selected.length>0)break;
+      // Single newest turn exceeds the entire history budget: project a bounded
+      // outbound excerpt without modifying the stored local chat record.
+      const avail=Math.max(0,limit-8);
+      if(avail<4)break;
+      const ansCap=Math.min(ansCost,Math.max(Math.floor(avail/2),avail-userCost));
+      const userCap=Math.max(0,avail-ansCap);
+      const clippedText=isLife?turn.text:clipToTokens(turn.text,userCap);
+      const clippedAnswer=clipToTokens(turn.answer,ansCap);
+      if(!clippedAnswer&&(isLife||!clippedText))break;
+      selected.push({...turn,text:clippedText,answer:clippedAnswer});
+      break;
     }
     selected.reverse();
     return {scope:crossModel?scoped:same,entries:selected,receipts};

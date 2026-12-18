@@ -1,14 +1,10 @@
 /** Pure helpers and provenance / follow-up-topic inspection for QX native-bridge. */
 import {admitOwnerTurn} from './arbiter.mjs';
 import {evaluateAutoRecall} from '../memory/auto-recall.mjs';
-import {inventoryIntent,letterRequest,workspacePermission} from '../migration/workspace-notes.mjs';
+import {inventoryIntent} from '../migration/workspace-notes.mjs';
 
 export const crossCue=/上(?:次|回).{0,10}(?:聊|说|谈)|接着(?:聊|说)|继续刚才的话题/u;
 const statusFollowUp=text=>/^(?:那[, ]*)?(?:现在|目前)(?:(?:情况)?(?:怎么样|如何)(?:了|呢|吗)?|呢)[?。!]*$/u.test(text.normalize('NFKC').trim());
-const continuingLetter=text=>{
-  const request=letterRequest(workspacePermission(text).text,true);
-  return request?.mode==='resume'||request?.mode==='read'&&!request.direct;
-};
 export const eventMs=ts=>typeof ts==='number'?ts:typeof ts==='string'?Date.parse(ts):NaN;
 export const signalFor=turn=>turn.signal??AbortSignal.timeout(400);
 export const refTitle='【本轮插件参考资料】';
@@ -48,7 +44,7 @@ export function noteSources(notes,reference,messages){
 
 function recentMemoryTopic(rows,turn,hidden,revision,owner){
   const now=Date.now();
-  let selection,historyOnly=false;
+  let historyOnly=false;
   const scope={kind:'private',id:turn.sessionId,persona:'qx'};
   for(let i=rows.length-1;i>=0;i--){
     const row=rows[i];
@@ -66,12 +62,6 @@ function recentMemoryTopic(rows,turn,hidden,revision,owner){
     if(!gate.enabled)return null;
     if(gate.historyOverview)return 'history';
     if(historyOnly)return null;
-    const letter=letterRequest(workspacePermission(gate.query).text,true);
-    if(letter?.mode==='resume')continue;
-    if(letter?.mode==='stop'||letter?.mode==='clarify')return null;
-    if(letter?.mode==='read')selection??=row.id;
-    if(letter?.direct)return {kind:'letters',selection,inventory:letter.mode==='inventory'?row.id:undefined};
-    if(letter?.mode==='read')continue;
     return inventoryIntent(gate.query).memory?'inventory':null;
   }
   return null;
@@ -100,7 +90,7 @@ export function createSessionDecorator({owner,settings,memory,decorateHandoff,ed
       !expiredDuring.get(owner,room,admittedAt,Date.now());
     const hidden=new Set(JSON.parse(marker));
     const status=statusFollowUp(turn.text);
-    const follow=status||continuingLetter(turn.text);
+    const follow=status;
     if(!hidden.size&&!follow&&!memory.hasLedger())return decorateHandoff(sessions,turn);
     let topic;
     const services=sessions.services,engine=services.memoryEngine;
@@ -125,7 +115,7 @@ export function createSessionDecorator({owner,settings,memory,decorateHandoff,ed
         }
         if(follow&&topic===undefined){
           const candidate=recentMemoryTopic(rows,turn,hidden,sessions.identities?.get(id)?.persona_revision,owner);
-          topic=status||candidate?.kind==='letters'?candidate:null;
+          topic=status?candidate:null;
         }
         return rows.filter(row=>!hidden.has(row.id));
       },

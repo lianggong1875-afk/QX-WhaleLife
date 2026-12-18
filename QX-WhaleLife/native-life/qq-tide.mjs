@@ -39,17 +39,44 @@ const gestures=[
   /^(?:抬头|低下?头|歪(?:了歪)?头|偏头|转身|点(?:了?点)?头|摇(?:了?摇)?头|眨(?:了?眨)?眼(?:睛)?|看着你|望着你)$/u,
   /^(?:轻笑|一?笑(?:了笑|起来|出声)?|叹(?:了)?口气|深吸(?:了)?一口气|脸红|捂脸|(?:摇摇?|甩甩?|摆动)(?:尾巴|尾鳍)|尾巴(?:轻轻)?(?:摇了摇|晃了晃|摆了摆))$/u,
 ];
+const explicitAction=/^动作[：:]\s*/u;
 function direction(part){
   const action=part.trim().replace(/^(?:动作[：:]\s*)?(?:千星|我|她)?(?:轻轻地?|悄悄地?|慢慢地?|微微|偷偷|默默|忍不住|伸手|向你|往你|朝你|又){0,3}/u,'')
     .replace(/(?:了一下|一下|了)$/u,'');
   return gestures.some(pattern=>pattern.test(action));
 }
 const marked=new RegExp(literal.source+String.raw`|（[^（）\n]+）|\([^()\n]+\)|【[^【】\n]+】|(?<!\*)\*[^*\n]+\*(?!\*)`,'gu');
+const isBoundaryBefore=(text,index)=>index===0||/[。！？!?；;\n\s]$/u.test(text.slice(0,index));
+const isBoundaryAfter=(text,end)=>end===text.length||/^[。！？!?；;\n\s]/u.test(text.slice(end));
 export function withoutActions(text){
-  return text.replace(marked,(whole,i)=>{
-    if(!'（(【*'.includes(whole[0])||whole[0]==='('&&/[\p{L}\p{N}_.]/u.test(text[i-1]??''))return whole;
-    return whole.slice(1,-1).split(/[，、,]/u).every(direction)?'':whole;
-  }).trim();
+  const matches=[...text.matchAll(marked)].map(m=>({whole:m[0],start:m.index,end:m.index+m[0].length}));
+  const isCandidate=m=>{
+    if(!'（(【*'.includes(m.whole[0])||m.whole[0]==='('&&/[\p{L}\p{N}_.]/u.test(text[m.start-1]??''))return false;
+    const inner=m.whole.slice(1,-1).trim();
+    return explicitAction.test(inner)||inner.split(/[，、,]/u).every(direction);
+  };
+  const strip=matches.map(()=>false);
+  // Explicit "动作：" tags strip anywhere; unmarked stage directions strip only
+  // at sentence/utterance boundaries so mid-sentence parenthetical prose stays intact.
+  for(let i=0;i<matches.length;i++){
+    if(!isCandidate(matches[i]))continue;
+    const inner=matches[i].whole.slice(1,-1).trim();
+    if(explicitAction.test(inner)){strip[i]=true;continue;}
+    const prevEnd=i>0&&strip[i-1]?matches[i-1].end:-1;
+    if(isBoundaryBefore(text,matches[i].start)||(prevEnd>=0&&/^\s*$/u.test(text.slice(prevEnd,matches[i].start))))strip[i]=true;
+  }
+  for(let i=matches.length-1;i>=0;i--){
+    if(strip[i]||!isCandidate(matches[i]))continue;
+    const nextStart=i+1<matches.length&&strip[i+1]?matches[i+1].start:-1;
+    if(isBoundaryAfter(text,matches[i].end)||(nextStart>=0&&/^\s*$/u.test(text.slice(matches[i].end,nextStart))))strip[i]=true;
+  }
+  let out='',cursor=0;
+  for(let i=0;i<matches.length;i++){
+    if(!strip[i])continue;
+    out+=text.slice(cursor,matches[i].start);
+    cursor=matches[i].end;
+  }
+  return (out+text.slice(cursor)).trim();
 }
 
 const hour=3600000,day=24*hour;

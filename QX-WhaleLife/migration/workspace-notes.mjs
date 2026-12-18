@@ -4,7 +4,7 @@ import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {isNoRecallTurn,noRecallText,recallTopic} from './recall.mjs';
 
-export {parseOrdinal,letterRequest,letterNumbers,letterTurnAccess,parseLetterRef,letterPage,letterPreview} from './letter-access.mjs';
+export {parseOrdinal,mentionsLetters,letterTurnAccess,parseLetterRef,letterPage} from './letter-access.mjs';
 
 const localNote=/^[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,115}\.md$/iu;
 const secrets=/(?:api[ _-]?key|access[ _-]?token|password|cookie|密钥|密码|验证码)\s*[:：=]|\bBearer\s|\bsk-[\w-]{12,}|-----BEGIN .*PRIVATE KEY-----/iu;

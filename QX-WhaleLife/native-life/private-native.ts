@@ -186,13 +186,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
   readMeaningFn=readMeaning;
   refreshMeaningTool();
   ctx.effect(()=>ctx.memory.registerMeaning(semantic.webPrompt));
-  const {db,stage,originalIds,pendingTargets}=ledger;
-  db.exec(`CREATE TABLE IF NOT EXISTS qx_letter_selection(
-    session TEXT NOT NULL, message TEXT NOT NULL, pins TEXT NOT NULL, PRIMARY KEY(session,message)
-  ) STRICT`);
-  const pinsFor=db.prepare('SELECT pins FROM qx_letter_selection WHERE session=? AND message=?');
-  const pinLetters=db.prepare('INSERT INTO qx_letter_selection VALUES(?,?,?)');
-  const forgetLetters=db.prepare('DELETE FROM qx_letter_selection WHERE session=? AND message=?');
+  const {stage,originalIds,pendingTargets}=ledger;
   registerPrivateTools({ctx,dataRoot,world,memory,cycle,hip,selfKnowledge,recallLimit,pendingTargets,originalIds,
     toolTurns,trusted,webSession,warn,letterShelf,readLetter,notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity,modelHistory});
   ctx.on('channel/reply',(row:any)=>{
@@ -228,7 +222,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
   });
   registerPrivateApi({ctx,dataRoot,memory,settings,cycle,previews,selection,toolTurns,trusted,changed,background,refreshMeaningTool,localArchivePreview});
   const {qqRecall,recallRefsValid,ownerRead,context}=createPrivateContext({ctx,dataRoot,world,memory,settings,rankSessionNotes,cycle,hip,selfKnowledge,selection,toolTurns,
-    recallLimit,pendingTargets,trusted,webSession,warn,assetSummary,letterShelf,readLetter,notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity,pinsFor,pinLetters,forgetLetters});
+    recallLimit,pendingTargets,trusted,webSession,warn,assetSummary,letterShelf,readLetter,notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity});
   return {
     semantic,
     sessionNotes:memory.sessionNotes,
