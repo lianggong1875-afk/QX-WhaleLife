@@ -5,9 +5,28 @@ import {thoughtTool} from './thoughts.mjs';
 import {recallQuery,recallSchema} from './migration/recall.mjs';
 import {withoutActions} from './qq-tide.mjs';
 import {modelBackground,dialogueModel} from './continuity/dialogue-model.mjs';
+import {estimatedReferenceTokens} from './memory/core/select.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const memoryMessage=texts=>({role:'system',content:'相关往事（仅供参考）：\n'+texts.join('\n')});
+// Keep recent QQ dialogue within a bounded token budget instead of an arbitrary 3-turn cap.
+const QQ_HISTORY_DEFAULT_BUDGET=3000;
+const QQ_HISTORY_MAX_TURNS=40;
+
+function mergeRefs(...lists){
+  const out=[],seen=new Set();
+  for(const list of lists){
+    if(!Array.isArray(list))continue;
+    for(const ref of list){
+      if(!ref||typeof ref.id!=='string')continue;
+      const key=ref.id+':'+ref.status+':'+ref.version;
+      if(seen.has(key))continue;
+      seen.add(key);
+      out.push({id:ref.id,version:ref.version,status:ref.status,sourceEvicted:ref.sourceEvicted??null});
+    }
+  }
+  return out;
+}
 
 function buildTools({canNote,shared,recall,canSpend,normal,semantic}){
   const noteTools=canNote?[{type:'function',function:thoughtTool}]:[];
@@ -35,31 +54,55 @@ function buildTools({canNote,shared,recall,canSpend,normal,semantic}){
 export function createQQTurnRunner(env){
   const {ctx,normal,rooms,roomOf,pictureKey,owner,ownerScope,shared,crossModel,publicVoice,organize,control,lifeStamp,currentModel,hasBudget,canSpend,s}=env;
 
-  // Revision already belongs to the acknowledged QQ row. Existing bare hashes
-  // keep their exact replay rights; a memory-grounded answer is never replayed.
-  function privateHistory(voice,withRecall){
+  // Project confirmed private QQ dialogue within the active model/consent boundary.
+  // History is keyed by approved model/voice scope, not by whether auto-recall happened
+  // to be active or paused on a single turn. Turns that depended on specific memory refs
+  // remain part of conversation continuity while those refs are still active and are
+  // dropped if any referenced memory was withdrawn or superseded.
+  function privateHistory(voice,budgetTokens=QQ_HISTORY_DEFAULT_BUDGET){
     const room=rooms.get('private:'+owner),voiceId=digest(['qx',voice]);
-    const same=digest(['qq-direct-dialogue-v1',s.approved,voiceId,withRecall]);
+    const same=digest(['qq-direct-dialogue-v2',s.approved,voiceId]);
+    const legacySameTrue=digest(['qq-direct-dialogue-v1',s.approved,voiceId,true]);
+    const legacySameFalse=digest(['qq-direct-dialogue-v1',s.approved,voiceId,false]);
     const suffix=':'+digest(['qq-private-dialogue-v2',pictureKey(room.key),voiceId,shared]);
-    const scoped=same+suffix,entries=[],receipts=[];
+    const scoped=same+suffix;
+    const legacyScopedTrue=legacySameTrue+suffix,legacyScopedFalse=legacySameFalse+suffix;
+    const candidates=[],receipts=[];
     for(const row of room.rows){
       if(row.status!=='sent'||row.recalled||!row.answer||!row.context)continue;
       if(row.id.startsWith('life:')){
-        if(row.context===lifeStamp(voiceId))entries.push(row);
+        if(row.context===lifeStamp(voiceId))candidates.push(row);
         continue;
       }
       let saved;
       if(row.context.startsWith('{')){
         try{saved=JSON.parse(row.context);}catch{continue;}
         if(typeof saved?.scope!=='string')continue;
-      }else saved={scope:row.context,replay:true};
+      }else saved={scope:row.context,v:1,replay:true};
       const allowed=crossModel?saved.scope?.length===129&&saved.scope.endsWith(suffix):
-        saved.scope===same||saved.scope===scoped;
+        saved.scope===same||saved.scope===scoped||
+        saved.scope===legacySameTrue||saved.scope===legacySameFalse||
+        saved.scope===legacyScopedTrue||saved.scope===legacyScopedFalse;
       if(!allowed)continue;
       if(saved.receipt)receipts.push(saved.receipt);
-      if(saved.replay===true)entries.push(row);
+      // Explicit legacy opt-out (v1 rows saved with replay:false and no ref metadata) stays excluded.
+      if(saved.v!==2&&saved.replay===false)continue;
+      if(Array.isArray(saved.refs)&&saved.refs.length){
+        if(typeof normal.recallRefsValid==='function'&&!normal.recallRefsValid(saved.refs))continue;
+      }
+      candidates.push(row);
     }
-    return {scope:crossModel?scoped:same,entries:entries.slice(-3),receipts};
+    const selected=[];
+    let usedTokens=0;
+    for(let i=candidates.length-1;i>=0&&selected.length<QQ_HISTORY_MAX_TURNS;i--){
+      const turn=candidates[i];
+      const cost=(turn.id.startsWith('life:')?0:estimatedReferenceTokens(turn.text))+estimatedReferenceTokens(turn.answer)+8;
+      if(selected.length>0&&usedTokens+cost>budgetTokens)break;
+      usedTokens+=cost;
+      selected.push(turn);
+    }
+    selected.reverse();
+    return {scope:crossModel?scoped:same,entries:selected,receipts};
   }
 
   async function handleToolCall(result,t){
@@ -74,14 +117,14 @@ export function createQQTurnRunner(env){
       try{found=await normal.ownerRead(args,signal,{...recallTurn,text:msg.text});}
       catch(error){if(signal.aborted)throw error;found={ok:false,error:'暂时无法读取，原件未改动'};}
       signal.throwIfAborted();
-      const {stillActive,...content}=found;
+      const {stillActive,refs:toolRefs,...content}=found;
       const current=()=>same()&&(!recall?.stillActive||recall.stillActive())&&(!stillActive||stillActive());
       if(!current())return {done:true,value:null};
       const next=await afterTool(result,call,content,[],messages);
       if(!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
       const text=visibleText(next);
       if(!text)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,true),recallCurrent:current}};
+      return {done:true,value:{status:'generated',text,modelVersion,context:receipt(next,mergeRefs(recall?.refs,toolRefs)),recallCurrent:current}};
     }
     if(readTool&&call.name===readTool.function.name){
       if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same()||!canSpend()||!recall.stillActive())return {done:true,value:null};
@@ -93,7 +136,7 @@ export function createQQTurnRunner(env){
         状态:selected?'已查询':'未查询',记忆条目:selected?.items??[],
       },[],messages.filter(m=>m!==semantic?.prompt));
       if(!same()||!current()||next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,true),recallCurrent:current}};
+      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,mergeRefs(recall?.refs,selected?.refs)),recallCurrent:current}};
     }
     if(semantic&&call.name===semantic.tool.name){
       if(result.toolCalls.length!==1||result.finish_reason==='length'||!call.id||!same())return {done:true,value:null};
@@ -105,13 +148,13 @@ export function createQQTurnRunner(env){
       const current=await normal.qqRecall(msg.text,undefined,recallTurn,false,signal);
       const text=visibleText(result);
       if(text&&!changed&&(!recall?.stillActive||recall.stillActive()))
-        return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result,true),recallCurrent:recall?.stillActive}};
+        return {done:true,value:{status:'generated',text,modelVersion,context:receipt(result,mergeRefs(recall?.refs)),recallCurrent:recall?.stillActive}};
       if(!hasBudget())return {done:true,value:null};
       const continuation=messages.filter(m=>m!==semantic.prompt&&m!==recalled);
       if(current?.texts.length)continuation.splice(1,0,memoryMessage(current.texts));
       const next=await afterTool(result,call,{status},[],continuation);
       if(next.finish_reason==='length'||next.toolCalls?.length)return {done:true,value:null};
-      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,true),recallCurrent:current?.stillActive}};
+      return {done:true,value:{status:'generated',text:visibleText(next),modelVersion,context:receipt(next,mergeRefs(current?.refs)),recallCurrent:current?.stillActive}};
     }
     if(!canNote||result.toolCalls.length!==1||call.name!==thoughtTool.name||result.finish_reason==='length')return {done:true,value:null};
     const note=JSON.parse(call.arguments);
@@ -131,7 +174,7 @@ export function createQQTurnRunner(env){
            decision.action==='merge'&&!supplied(decision.mergeId))return {done:true,value:null};
       }
       const text=visibleText(next);
-      return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:receipt(next,Boolean(text)),recallCurrent:()=>
+      return {done:true,value:{status:'generated',text,note:decision,modelVersion,context:text?receipt(next,mergeRefs(recall?.refs)):null,recallCurrent:()=>
         (!recall?.stillActive||recall.stillActive())&&JSON.stringify(visible)===JSON.stringify(normal.thoughts.ready(ownerScope))}};
     }
     return {done:false,note};
@@ -152,8 +195,11 @@ export function createQQTurnRunner(env){
     if(!active)return null;
     const {provider,version:modelVersion,selected}=active;
     if(privateChat)s.lastRecall=evidence!==null;
-    const history=privateChat?privateHistory(voice,s.lastRecall):null;
-    const receipt=(answer,replay=false)=>history?JSON.stringify({scope:history.scope,replay,
+    const contextWindow=Number.isSafeInteger(provider?.context_window)&&provider.context_window>0?provider.context_window:8192;
+    const historyBudget=Math.max(1200,Math.min(12000,Math.floor(contextWindow*0.4)));
+    const history=privateChat?privateHistory(voice,historyBudget):null;
+    const receipt=(answer,refs=[])=>history?JSON.stringify({v:2,scope:history.scope,
+      ...(refs.length?{refs}:{}),
       receipt:{...selected,reported:answer.reported_model??null,at:Date.now()}}):null;
     const messages=[{role:'system',content:voice}];
     const recalled=evidence?.length?memoryMessage(evidence):null;
@@ -214,8 +260,9 @@ export function createQQTurnRunner(env){
     const answer=visibleText(result);
     if(!answer&&!note)return {status:'actions_only'};
     if(answer.length>1800)return null;
-    // A reply grounded in the private ledger remains a receipt, not a second source of that memory.
-    return {status:'generated',text:answer,note,modelVersion,context:receipt(result,!evidence?.length),
+    // Keep visible dialogue continuous while tagging any recalled memory refs so
+    // withdrawn/superseded memories are excluded from future history projections.
+    return {status:'generated',text:answer,note,modelVersion,context:receipt(result,mergeRefs(recall?.refs)),
       recallCurrent:evidence?.length?recall.stillActive:undefined};
   }
 
