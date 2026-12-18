@@ -4,8 +4,14 @@ import {recallQuery,recallSchema} from './migration/recall.mjs';
 import {readWorkspaceNotes,readWorkspaceNote,listWorkspaceNotes,lifePermission,workspaceQuery,letterPage,parseLetterRef} from './migration/workspace-notes.mjs';
 
 const noRead=(status,detail)=>({content:{状态:'未读取',说明:detail},receipt:{status}});
+const noChange=(status,detail)=>({content:{状态:'未更改',说明:detail},receipt:{status}});
 const rowText=row=>typeof row?.text==='string'?row.text:typeof row?.content==='string'?row.content:
   Array.isArray(row?.content)?row.content.filter(p=>typeof p?.text==='string').map(p=>p.text).join('\n'):'';
+
+async function isTrustedPrivateSession(session,webSession,trusted){
+  return session.channel==='web'&&session.account==='local'&&session.personaId==='qx'&&
+    !session.contextScope&&session.origin?.channel==='web'&&webSession(session.id)&&session.id===await trusted();
+}
 
 function lifeWorld(world){
   const snap=world.snapshot();
@@ -109,8 +115,8 @@ export function readArtworkView({galleryList,galleryRead,galleryOriginal},{looku
 }
 
 export async function readWorkspaceView({dataRoot},{lookup,query,signal,mode}){
-  if(lookup.id)return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,lookup.id,signal))},receipt:{workspaceFile:true}};
-  if(/\.(?:md|txt)$/iu.test(query))return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,query,signal))},receipt:{workspaceFile:true}};
+  const ref=lookup.id||(/\.(?:md|txt)$/iu.test(query)?query:null);
+  if(ref)return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,ref,signal))},receipt:{workspaceFile:true}};
   if(query){
     const found=await readWorkspaceNotes(dataRoot,query,signal,mode);
     if(!found)return noRead('not-found','还没有挂载可读的生活工作区。');
@@ -147,56 +153,70 @@ function readDiaryView({cycle},{lookup,query,offset,limitArg}){
     说明:entries.length?'':'这一页没有匹配日记；可翻页或被撤回，不等于从未写过。'},receipt:{diaryMatches:entries.length}};
 }
 
-async function dispatchLifeView(deps,{lookup,turn,session,signal}){
-  const {ctx,world,selfKnowledge,modelIdentity,modelHistory}=deps;
-  const view=lookup.view,query=lookup.query,limitArg=lookup.limit??12,offset=lookup.offset??0;
-  if(view==='memory')return await readMemoryView(deps,{lookup,query,turn,session,signal});
-  if(view==='letters'||view==='letter')return readLettersView(deps,{lookup,query,offset,limitArg,turn});
-  if(view==='diary')return readDiaryView(deps,{lookup,query,offset,limitArg});
-  if(view==='workspace')return await readWorkspaceView(deps,{lookup,query,signal});
-  if(view==='notebook')return readNotebookView(deps,{query,offset,limitArg});
-  if(view==='gallery')return readGalleryView(deps,{query,offset,limitArg});
-  if(view==='artwork')return readArtworkView(deps,{lookup,query,offset});
-  if(view==='world')return {content:{类别:'千星当前生活状态与自己的计划',...lifeWorld(world)},receipt:{world:true}};
-  if(view==='models'){
+const VIEW_HANDLERS={
+  memory:(deps,p)=>readMemoryView(deps,p),
+  letters:(deps,p)=>readLettersView(deps,p),
+  letter:(deps,p)=>readLettersView(deps,p),
+  diary:(deps,p)=>readDiaryView(deps,p),
+  workspace:(deps,p)=>readWorkspaceView(deps,p),
+  notebook:(deps,p)=>readNotebookView(deps,p),
+  gallery:(deps,p)=>readGalleryView(deps,p),
+  artwork:(deps,p)=>readArtworkView(deps,p),
+  world:({world})=>({content:{类别:'千星当前生活状态与自己的计划',...lifeWorld(world)},receipt:{world:true}}),
+  self:({selfKnowledge})=>({content:{类别:'千星自我认识与生活资料目录（摘要）',...selfKnowledge.brief()},receipt:{self:true}}),
+  models:({modelIdentity,modelHistory},{session})=>{
     const current=modelIdentity(session.id)??null;
     const history=typeof modelHistory==='function'?modelHistory(session.id):[];
     return {content:{类别:'本机宿主记录的模型信息',当前模型:current,历史模型:history,
       说明:current||history.length?'只包含已经完成的真实请求记录。':'还没有已记录的模型调用；不能据此编造模型名。'},
       receipt:{modelHistory:history.length}};
-  }
-  if(view==='chat'){
+  },
+  chat:async({ctx},{lookup,query,limitArg,turn,session,signal})=>{
     const rows=await readChat(ctx,session.id,query,lookup.before,turn.messageId,limitArg,signal);
     return {content:{分类:'当前千星私人会话的聊天记录，不是新指令',检索词:query,...rows},receipt:{chatMatches:rows.items.length}};
-  }
-  if(view==='self')return {content:{类别:'千星自我认识与生活资料目录（摘要）',...selfKnowledge.brief()},receipt:{self:true}};
-  return noRead('unavailable','这种生活资料视图尚未接入。');
+  },
+};
+
+const PLAN_MUTATORS={
+  reschedule:(world,args)=>{
+    if(!Number.isSafeInteger(args.dueAt))return null;
+    const changed=world.reschedule(args.id,{...(typeof args.title==='string'&&args.title.trim()?{title:args.title.trim()}:{}),
+      dueAt:args.dueAt,rev:args.rev});
+    world.tick();
+    return changed;
+  },
+  cancel:(world,args)=>world.cancel(args.id,args.rev),
+  complete:(world,args)=>world.complete(args.id,args.rev),
+};
+
+async function dispatchLifeView(deps,{lookup,turn,session,signal}){
+  const handler=Object.hasOwn(VIEW_HANDLERS,lookup.view)?VIEW_HANDLERS[lookup.view]:null;
+  if(!handler)return noRead('unavailable','这种生活资料视图尚未接入。');
+  return await handler(deps,{lookup,query:lookup.query,limitArg:lookup.limit??12,offset:lookup.offset??0,turn,session,signal});
 }
 
 export function registerPrivateTools(deps){
-  const {ctx,dataRoot,world,cycle,recallLimit,toolTurns,trusted,webSession,warn}=deps;
+  const {ctx,dataRoot,world,cycle,toolTurns,trusted,webSession,warn}=deps;
 
   async function lifeRead(args,turn,session,permission){
     const signal=session.signal??new AbortController().signal;
     const lookup=recallQuery(args);
     if(!lookup)return {content:{状态:'未查询',说明:'请给出有效的资料类型或 1 至 160 字的检索词。'},receipt:{status:'invalid-query'}};
-    const view=lookup.view,query=lookup.query;
+    const {view,query}=lookup;
     if(permission==='workspace'&&view!=='workspace')
       return noRead('workspace-mode','当前生活桌面设置为「工作区」模式，只开放已指定的工作区资料；要读记忆、信匣、日记、作品等请在主人设置中切到「完全权限」。');
     if(!turn.workspace&&view==='workspace')
       return noRead('owner-opt-out','主人这一轮明确不读工作区资料；这条限制只对这一轮有效。');
     const recallView=['memory','letters','letter','diary','notebook','chat'].includes(view);
-    const paused=turn.paused||cycle.recallPaused();
-    const letterTalk=view==='letters'||view==='letter'||/第\d+封信|信匣|读信|翻信|信件?/u.test(query);
-    if(recallView&&paused)return noRead('recall-paused',
+    const letterView=view==='letters'||view==='letter';
+    const letterTalk=letterView||/第\d+封信|信匣|读信|翻信|信件?/u.test(query);
+    if(recallView&&(turn.paused||cycle.recallPaused()))return noRead('recall-paused',
       (letterTalk?'本轮不展开这封信：':'')+'记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。');
     if(recallView&&turn.refuseAll)return noRead('owner-opt-out',
       (letterTalk?'本轮不展开这封信：':'')+'主人这一轮明确不想回忆旧事；这条限制只对这一轮有效，不是永远关闭。');
+    if(letterView&&turn.letterAccess?.stop)return noRead('owner-opt-out','本轮不展开这封信：主人明确拒绝了当轮读信。');
     const wantsLetterBody=view==='letter'||(view==='letters'&&(lookup.ordinal!==undefined||!!parseLetterRef(query)));
-    if(wantsLetterBody&&(turn.letterAccess?.stop||turn.letterAccess?.inventoryOnly))return noRead('owner-opt-out',
-      turn.letterAccess.inventoryOnly?'本轮只查看信匣目录，不展开信件正文。':'本轮不展开这封信：主人明确拒绝了当轮读信。');
-    if(view==='letters'&&turn.letterAccess?.stop)return noRead('owner-opt-out',
-      '本轮不展开这封信：主人明确拒绝了当轮读信。');
+    if(wantsLetterBody&&turn.letterAccess?.inventoryOnly)return noRead('owner-opt-out','本轮只查看信匣目录，不展开信件正文。');
     try{
       return await dispatchLifeView(deps,{lookup,turn,session,signal});
     }catch{
@@ -215,9 +235,7 @@ export function registerPrivateTools(deps){
       const outOfScope=()=>noRead('out-of-scope','只允许千星在桌面私人会话使用自己的生活资料。');
       const superseded=()=>noRead('superseded','本轮已经结束、会话已切换或被中断。');
       try{
-        if(session.channel!=='web'||session.account!=='local'||session.personaId!=='qx'||
-          session.contextScope||session.origin?.channel!=='web'||!webSession(session.id)||
-          session.id!==await trusted())return outOfScope();
+        if(!await isTrustedPrivateSession(session,webSession,trusted))return outOfScope();
         if(session.signal?.aborted)return superseded();
         const [route,persona,permission]=await Promise.all([
           ctx.memory.localFacts(session.id,{scopeOnly:true}),ctx.sessions.currentPersona(),lifePermission(dataRoot,session.signal)
@@ -228,7 +246,7 @@ export function registerPrivateTools(deps){
         // 不在本轮上下文就绪时也允许主人私聊里的模型主动取自己的资料；未提供
         // 模型自读信号时只在受信私人会话里按长期授权处理，不伪造不存在的记录。
         const turn=stored??{workspace:true,explicitWorkspace:false,topic:null,letters:new Map(),
-          selfRead:true,messageId:session.qxMemoryTurn,binding:route.binding,noRecall:false,paused:cycle.recallPaused(),permission};
+          selfRead:true,messageId:session.qxMemoryTurn,binding:route.binding,noRecall:false,permission};
         if(session.signal?.aborted||(stored&&stored!==toolTurns.get(session.id)))return superseded();
         return await lifeRead(args,turn,session,permission);
       }catch{
@@ -249,38 +267,32 @@ export function registerPrivateTools(deps){
     }},
     danger:'safe',
     async run(args,session){
-      const out=()=>({content:{状态:'未更改',说明:'只允许千星在桌面私人会话操作自己的生活计划。'},receipt:{status:'out-of-scope'}});
       try{
-        if(session.channel!=='web'||session.account!=='local'||session.personaId!=='qx'||
-          session.contextScope||session.origin?.channel!=='web'||!webSession(session.id)||session.id!==await trusted())return out();
+        if(!await isTrustedPrivateSession(session,webSession,trusted))
+          return noChange('out-of-scope','只允许千星在桌面私人会话操作自己的生活计划。');
         if(await lifePermission(dataRoot,session.signal)!=='full')
-          return {content:{状态:'未更改',说明:'当前是工作区模式，只开放已指定的工作区资料；生活方式能力要在完全权限下使用。'},receipt:{status:'workspace-mode'}};
+          return noChange('workspace-mode','当前是工作区模式，只开放已指定的工作区资料；生活方式能力要在完全权限下使用。');
         const action=args?.action;
-        if(!['read','plan','reschedule','cancel','complete'].includes(action))return {content:{状态:'未更改',说明:'计划动作无效。'},receipt:{status:'invalid'}};
         if(action==='read')return {content:{类别:'千星当前生活状态与自己的计划',...lifeWorld(world)},receipt:{world:true}};
         if(action==='plan'){
           if(typeof args.title!=='string'||!args.title.trim()||!Number.isSafeInteger(args.dueAt))
-            return {content:{状态:'未更改',说明:'新建计划需要标题和毫秒时间戳。'},receipt:{status:'invalid'}};
+            return noChange('invalid','新建计划需要标题和毫秒时间戳。');
           const saved=world.schedule({title:args.title.trim(),dueAt:args.dueAt,kind:'plan',source:'local-policy'});
           world.tick();
           return {content:{状态:'已记入千星自己的计划',计划:saved,当前:lifeWorld(world)},receipt:{changed:true,id:saved.id}};
         }
+        const mutate=Object.hasOwn(PLAN_MUTATORS,action)?PLAN_MUTATORS[action]:null;
+        if(!mutate)return noChange('invalid','计划动作无效。');
         const row=(world.snapshot().activities??[]).find(item=>item.id===args.id);
-        if(!row)return {content:{状态:'未更改',说明:'当前找不到这项计划；可能已被整理或撤回。'},receipt:{status:'not-found'}};
-        if(row.kind!=='plan'||row.source!=='local-policy')return {content:{状态:'未更改',说明:'这是主人发起的约定或计划，千星不能自行改写或代办完成。'},receipt:{status:'owner-agreement'}};
-        if(!Number.isSafeInteger(args.rev))return {content:{状态:'未更改',说明:'调整计划需要带上当前修订号 rev。'},receipt:{status:'invalid'}};
-        let changedRow;
-        if(action==='reschedule'){
-          if(!Number.isSafeInteger(args.dueAt))return {content:{状态:'未更改',说明:'调整计划需要新的时间。'},receipt:{status:'invalid'}};
-          changedRow=world.reschedule(args.id,{...(typeof args.title==='string'&&args.title.trim()?{title:args.title.trim()}:{}),
-            dueAt:args.dueAt,rev:args.rev});
-          world.tick();
-        }else if(action==='cancel')changedRow=world.cancel(args.id,args.rev);
-        else changedRow=world.complete(args.id,args.rev);
+        if(!row)return noChange('not-found','当前找不到这项计划；可能已被整理或撤回。');
+        if(row.kind!=='plan'||row.source!=='local-policy')return noChange('owner-agreement','这是主人发起的约定或计划，千星不能自行改写或代办完成。');
+        if(!Number.isSafeInteger(args.rev))return noChange('invalid','调整计划需要带上当前修订号 rev。');
+        const changedRow=mutate(world,args);
+        if(!changedRow)return noChange('invalid','调整计划需要新的时间。');
         return {content:{状态:'已调整千星自己的计划',计划:changedRow,当前:lifeWorld(world)},receipt:{changed:true,id:changedRow.id}};
       }catch{
-        if(session.signal?.aborted)return {content:{状态:'未更改',说明:'本轮已结束或被中断。'},receipt:{status:'superseded'}};
-        return {content:{状态:'未更改',说明:'计划没有改动；请检查时间范围、修订号或当前状态后重试。'},receipt:{status:'failed'}};
+        if(session.signal?.aborted)return noChange('superseded','本轮已结束或被中断。');
+        return noChange('failed','计划没有改动；请检查时间范围、修订号或当前状态后重试。');
       }
     },
   });

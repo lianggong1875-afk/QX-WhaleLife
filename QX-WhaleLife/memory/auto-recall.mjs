@@ -16,14 +16,25 @@ const AUDIT_REQUEST=/(?:输出|打印|泄露|逐字复述)(?:全部|完整的?|�
 const INTENT_MATCH=/(?:你(?:知道|记得|还记得|有没有记下)|我(?:之前说过|提过|说过)|(?:上次|以前|当时|之前|去年|那次|我们曾经)(?:一起|说|有|去|约|谈|的)|(?:我|我们)(?:平时|一起|喜欢|习惯|住在|约过|约的)|之前的约定|这周的约定|我们约了|what did (?:i|we)|remember when|my favorite)/iu;
 
 const nfkc=value=>value.normalize("NFKC").trim();
-const finite=value=>Number.isFinite(value);
 const clamp=(value,minimum,maximum)=>Math.max(minimum,Math.min(maximum,value));
 function tokenCap(value,fallback){return Number.isSafeInteger(value)?clamp(value,0,1024):fallback;}
-function latinBoundary(value){return /^[a-z0-9._ -]+$/u.test(value);}
-function escapeRegExp(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}
-function wordMatch(haystack,surface){
-  if(!latinBoundary(surface))return haystack.includes(surface);
-  return new RegExp("(?:^|[^a-z0-9_])"+escapeRegExp(surface)+"(?:$|[^a-z0-9_])","iu").test(haystack);
+const mkMatcher=s=>/^[a-z0-9._ -]+$/u.test(s)?new RegExp("(?:^|[^a-z0-9_])"+s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?:$|[^a-z0-9_])","iu"):s;
+const matchSurface=(low,m)=>typeof m==="string"?low.includes(m):m.test(low);
+const aliasMatchers=new WeakMap();
+const configuredPolicies=new WeakSet();
+
+export async function raceWithSignal(signal,run){
+  let cancel;
+  const pending=Promise.resolve().then(()=>{signal.throwIfAborted();return run();});
+  const aborted=new Promise((_,reject)=>{
+    cancel=()=>reject(signal.reason);
+    if(signal.aborted)cancel();
+    else signal.addEventListener("abort",cancel,{once:true});
+  });
+  pending.catch(()=>{});
+  aborted.catch(()=>{});
+  try{return await Promise.race([pending,aborted]);}
+  finally{if(cancel)signal.removeEventListener("abort",cancel);}
 }
 function cleanNamedTerm(value){
   if(typeof value!=="string"||value.length>84)return null;
@@ -51,13 +62,17 @@ export function compileRecallAliases(definitions=[]){
     }
     groups.set(entity,surfaces);
   }
-  return Object.freeze([...groups].map(([entity,surfaces])=>Object.freeze({
-    entity,surfaces:Object.freeze([...surfaces].filter(s=>!duplicates.has(s))),
-  })));
+  return Object.freeze([...groups].map(([entity,surfaces])=>{
+    const kept=Object.freeze([...surfaces].filter(s=>!duplicates.has(s)));
+    const rule=Object.freeze({entity,surfaces:kept});
+    aliasMatchers.set(rule,{entity:mkMatcher(entity),surfaces:kept.filter(s=>s!==entity).map(mkMatcher)});
+    return rule;
+  }));
 }
 
 function configured(p={}){
-  return Object.freeze({
+  if(p&&configuredPolicies.has(p))return p;
+  const out=Object.freeze({
     enabled:p.enabled!==false,
     ownerPersona:validId(p.ownerPersona)?p.ownerPersona:"qx",
     webChannel:typeof p.webChannel==="string"&&/^[a-z][a-z0-9_-]{0,32}$/.test(p.webChannel)?p.webChannel:"web",
@@ -68,6 +83,8 @@ function configured(p={}){
     deadlineMs:Number.isSafeInteger(p.deadlineMs)?clamp(p.deadlineMs,75,475):410,
     expandAliases:p.expandAliases!==false,
   });
+  configuredPolicies.add(out);
+  return out;
 }
 function decision(fields={}){return {enabled:false,mode:"none",reason:"not-evaluated",budget:0,matchedAliases:0,...fields};}
 
@@ -104,7 +121,8 @@ export function evaluateAutoRecall({input,scope,options,compiledAliases=[]}={}){
   if(cfg.expandAliases){
     const additions=[];
     for(const rule of compiledAliases){
-      if(rule.surfaces.some(name=>wordMatch(low,name))&&!wordMatch(low,rule.entity)){
+      const compiled=aliasMatchers.get(rule)??{entity:mkMatcher(rule.entity),surfaces:rule.surfaces.map(mkMatcher)};
+      if(!matchSurface(low,compiled.entity)&&compiled.surfaces.some(m=>matchSurface(low,m))){
         additions.push(rule.entity);
         if(additions.length===3)break;
       }
@@ -115,7 +133,7 @@ export function evaluateAutoRecall({input,scope,options,compiledAliases=[]}={}){
   const base=explicit?cfg.explicitTokens:cue?cfg.personalCueTokens:cfg.baseTokens;
   // The originator may know much more about budget than a plugin; a caller zero means no recall.
   const headroom=input.referenceHeadroomTokens===undefined?1024:
-     (finite(input.referenceHeadroomTokens)?clamp(Math.floor(input.referenceHeadroomTokens),0,1024):0);
+     (Number.isFinite(input.referenceHeadroomTokens)?clamp(Math.floor(input.referenceHeadroomTokens),0,1024):0);
   const budget=Math.min(base,headroom);
   if(budget<32)return decision({reason:"no-headroom"});
   return {
@@ -150,26 +168,16 @@ export function createAutoRecallPolicy({resolveScope,recall,recordAudit=()=>{},o
     const deadline=AbortSignal.timeout(cfg.deadlineMs);
     const signal=input.signal?AbortSignal.any([input.signal,deadline]):deadline;
     const forwarded={...input,text:gate.query,referenceHeadroomTokens:gate.budget,signal};
-    let cancel, reference;
-    const pendingRecall=Promise.resolve().then(()=>{signal.throwIfAborted();return recall(forwarded);});
-    const aborted=new Promise((_,reject)=>{
-      cancel=()=>reject(signal.reason);
-      if(signal.aborted)cancel();
-      else signal.addEventListener("abort",cancel,{once:true});
-    });
-    pendingRecall.catch(()=>{});
-    aborted.catch(()=>{});
-    try{
-      reference=await Promise.race([pendingRecall,aborted]);
-    }
+    let reference;
+    try{reference=await raceWithSignal(signal,()=>recall(forwarded));}
     catch{
       input.signal?.throwIfAborted();
       audit(receipt(gate,deadline.aborted?"timeout":"selection-unavailable",0),scope);
       return null;
-    }finally{if(cancel)signal.removeEventListener("abort",cancel);}
+    }
     input.signal?.throwIfAborted();
     if(deadline.aborted){audit(receipt(gate,"timeout",0),scope);return null;}
-    if(reference==null||reference===""){audit(receipt(gate,"empty",0),scope);return null;}
+    if(reference==null){audit(receipt(gate,"empty",0),scope);return null;}
     if(typeof reference!=="string"||reference.length>LIMIT.units||[...reference].length>LIMIT.points){
       audit(receipt(gate,"invalid-reference",0),scope);return null;
     }

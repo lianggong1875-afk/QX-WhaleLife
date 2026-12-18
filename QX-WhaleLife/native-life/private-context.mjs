@@ -2,10 +2,12 @@
 import {noteTurnEvidence} from './continuity/turn-scope.mjs';
 import {appendRecallItems} from './memory/cloud.mjs';
 import {appointmentContext} from './chat-appointments.mjs';
-import {evaluateAutoRecall} from './memory/auto-recall.mjs';
-import {isNoRecallTurn,recallQuery} from './migration/recall.mjs';
+import {evaluateAutoRecall,raceWithSignal} from './memory/auto-recall.mjs';
+import {isNoRecallTurn} from './migration/recall.mjs';
 import {inventoryIntent,readWorkspaceNotes,lifePermission,workspaceQuery,mentionsLetters,letterPage,letterTurnAccess,workspacePermission,parseOrdinal,parseLetterRef} from './migration/workspace-notes.mjs';
 import {readLettersView,readWorkspaceView,readNotebookView,readGalleryView,readArtworkView} from './private-tools.mjs';
+
+const toOwnerResult=(kind,res)=>res.receipt?.status?{ok:false,kind,error:res.content.说明}:{ok:true,kind,...res.content};
 
 async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
   const semanticHits=new Map();
@@ -13,15 +15,9 @@ async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
   const remoteStats={semantic:'disabled',rerank:'disabled'};
   const small=AbortSignal.timeout(385);
   const signal=inputSignal?AbortSignal.any([small,inputSignal]):small;
-  let onAbort;
   try{
-    const remote=await Promise.race([
-      settings.search(query,{signal,limit:Math.min(4,limit),deadlineAt:Date.now()+355,report:remoteStats}),
-      new Promise((_,reject)=>{
-        onAbort=()=>reject(signal.reason);
-        if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true});
-      }),
-    ]);
+    const remote=await raceWithSignal(signal,()=>
+      settings.search(query,{signal,limit:Math.min(4,limit),deadlineAt:Date.now()+355,report:remoteStats}));
     if(!signal.aborted){
       for(const hit of remote)semanticHits.set(hit.id,hit);
       if(remoteStats.semantic&&remoteStats.semantic!=='disabled')
@@ -35,7 +31,7 @@ async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
       if(small.aborted)recallSeen.timedOut=true;
       warn('本轮语义检索失败，仅使用本机资料。');
     }
-  }finally{if(onAbort)signal.removeEventListener('abort',onAbort);}
+  }
   return semanticHits;
 }
 
@@ -89,44 +85,50 @@ function readOwnerLetter({letterShelf,readLetter},{rawKind,input,offset,limitArg
   }
 }
 
-function readOwnerResource(deps,{rawKind,input,query,offset,limitArg,id}){
-  const {world,cycle,selfKnowledge,assetSummary,letterShelf,notebookRead,galleryList,galleryRead,galleryOriginal,warn}=deps;
-  if(rawKind==='works'||rawKind==='gallery'||rawKind==='artwork'){
-    const isArtwork=rawKind==='artwork'||!!id;
-    const res=isArtwork
-      ?readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup:{id},query,offset,includeOriginal:false})
-      :readGalleryView({galleryList},{query,offset,limitArg});
-    return res.receipt?.status?{ok:false,kind:isArtwork?'artwork':'works',error:res.content.说明}:{ok:true,kind:isArtwork?'artwork':'works',...res.content};
+function readOwnerLife({world,assetSummary,letterShelf,warn}){
+  let letters=null;
+  if(typeof letterShelf==='function'){
+    try{letters=letterShelf(1)?.count??0;}catch{warn?.('信匣数量暂不可读。');}
   }
-  if(rawKind==='notebook'){
-    const res=readNotebookView({notebookRead},{query,offset,limitArg});
-    return res.receipt?.status?{ok:false,kind:'notebook',error:res.content.说明}:{ok:true,kind:'notebook',...res.content};
-  }
-  if(rawKind==='self')return {ok:true,kind:'self',...selfKnowledge.brief()};
-  if(rawKind==='life'||rawKind==='assets'||rawKind==='world'){
-    let letters=null;
-    if(typeof letterShelf==='function'){
-      try{letters=letterShelf(1)?.count??0;}catch{warn?.('信匣数量暂不可读。');}
-    }
-    const snap=typeof world?.snapshot==='function'?world.snapshot():null;
-    return {ok:true,kind:'life',assets:typeof assetSummary==='function'?assetSummary():null,
-      letters,...(snap?{state:snap.state,now:snap.now,timeZone:snap.timeZone,paused:!!snap.policy?.paused}:{})};
-  }
-  if(rawKind==='diary'||rawKind==='auto'){
+  const snap=typeof world?.snapshot==='function'?world.snapshot():null;
+  return {ok:true,kind:'life',assets:typeof assetSummary==='function'?assetSummary():null,
+    letters,...(snap?{state:snap.state,now:snap.now,timeZone:snap.timeZone,paused:!!snap.policy?.paused}:{})};
+}
+
+function readOwnerWorks({galleryList,galleryRead,galleryOriginal},{rawKind,query,offset,limitArg,id}){
+  const isArtwork=rawKind==='artwork'||!!id;
+  const res=isArtwork
+    ?readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup:{id},query,offset,includeOriginal:false})
+    :readGalleryView({galleryList},{query,offset,limitArg});
+  return toOwnerResult(isArtwork?'artwork':'works',res);
+}
+
+const OWNER_VIEWS={
+  works:readOwnerWorks,gallery:readOwnerWorks,artwork:readOwnerWorks,
+  notebook:({notebookRead},{query,offset,limitArg})=>toOwnerResult('notebook',readNotebookView({notebookRead},{query,offset,limitArg})),
+  self:({selfKnowledge})=>({ok:true,kind:'self',...selfKnowledge.brief()}),
+  life:readOwnerLife,assets:readOwnerLife,world:readOwnerLife,
+  diary:({cycle},{input,query})=>{
     const diary=query?cycle.lookupDiary(query):null;
     if(diary)return {ok:true,kind:'diary',...diary};
-  }
-  if(rawKind==='diary'){
     const journal=cycle.journal(typeof input.before==='string'?input.before:null);
     return {ok:true,kind:'diary',entries:journal.entries.map(({day,text})=>({day,text})),nextBefore:journal.nextBefore};
-  }
-  return null;
+  },
+  auto:({cycle},{query})=>{
+    const diary=query?cycle.lookupDiary(query):null;
+    return diary?{ok:true,kind:'diary',...diary}:null;
+  },
+};
+
+function readOwnerResource(deps,ctx){
+  const handler=Object.hasOwn(OWNER_VIEWS,ctx.rawKind)?OWNER_VIEWS[ctx.rawKind]:null;
+  return handler?handler(deps,ctx):null;
 }
 
 function buildContextItems(deps,{input,selfBrief,diary,appointments,inventory,letters,letterAccess,workspace,limit}){
   const {memory,selfKnowledge,assetSummary,letterShelf,readLetter,modelIdentity,warn}=deps;
   const items=selfBrief?[{id:'self-cognition',kind:'identity',source:'千星自我认识（资料目录）',path:'summary',value:selfKnowledge.contextValue()}]:[];
-  if(selfBrief&&items[0]){
+  if(selfBrief){
     try{
       const observed=modelIdentity?.(input.sessionId)??null;
       if(observed)items[0].value.上轮记录模型=observed;
@@ -153,22 +155,24 @@ function buildContextItems(deps,{input,selfBrief,diary,appointments,inventory,le
 
 function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,items,diary,appointments,inventory,letters,workspace,recallSeen}){
   const {cycle,hip,recallLimit,pendingTargets,selection}=deps;
+  const directory=items.find(i=>i.id==='self-cognition');
+  const rest=directory?items.filter(i=>i!==directory):items;
   // The same turn can change a fact after its first request. Reuse the
   // selected topic and cached ranks; do not repeat vector or workspace I/O.
   return ()=>{
     if(cycle.recallPaused())return null;
     const currentLimit=Math.min(limit,recallLimit());
-    const rows=currentLimit&&follow!=='inventory'
+    const executed=Boolean(currentLimit&&follow!=='inventory');
+    const rows=executed
       ?hip.recall(follow==='history'?'以前都发生了什么？':gate.query,{rankedIds:[...semanticHits.keys()],
         limit:currentLimit,session:input.sessionId}):[];
-    const projected=items.filter(i=>i.id!=='self-cognition');
+    const projected=[...rest];
     const stats={};
     appendRecallItems(projected,rows,{overview,mode:gate.mode,semanticHits,
       pendingTargets:rows.length?pendingTargets({channel:'web',scope:input.sessionId,nativeId:input.qxMessageId}):undefined,stats});
+    const proofs=projected.map(({value,...proof})=>proof);
     // The fixed self directory has its own budget. It must not crowd out retrieved facts.
-    const directory=items.find(i=>i.id==='self-cognition');
     if(directory)projected.unshift(directory);
-    const executed=Boolean(currentLimit&&follow!=='inventory');
     // appendRecallItems splits candidate rows into added (injected), trimmed (token/char budget),
     // and duplicate (same id already projected). Keep budgetTrimmed separate from filtered so
     // budget truncation is not conflated with non-budget filtering/dedupe.
@@ -190,7 +194,7 @@ function makeReprojector(deps,{input,limit,follow,overview,gate,semanticHits,ite
     noteTurnEvidence({recall:recallSeen,
       candidates:{selected:executed?rows.length:null,budgetTrimmed:trimmed,actuallyInput:stats.added}});
     if(!projected.length){selection.delete(input.sessionId);return null;}
-    selection.set(input.sessionId,projected.filter(i=>i.id!=='self-cognition').map(({value,...proof})=>proof));
+    selection.set(input.sessionId,proofs);
     if(selection.size>32)selection.delete(selection.keys().next().value);
     return JSON.stringify(projected.map(i=>i.value));
   };
@@ -234,7 +238,6 @@ export function createPrivateContext(deps){
   async function qqRecall(query,criteria,turn,explicit=false,signal){
     if(cycle.recallPaused())return null;
     if(await lifePermission(dataRoot,signal)==='workspace')return null;
-    if(!explicit&&isNoRecallTurn(query))return null;
     const gate=explicit?{enabled:true,query}:evaluateAutoRecall({input:{channel:'qq',personaId:'qx',sessionId:'qq-owner',text:query},
       scope:{kind:'private',id:'qq-owner',persona:'qx'},options:{webChannel:'qq'}});
     if(!gate.enabled)return null;
@@ -247,12 +250,7 @@ export function createPrivateContext(deps){
     const refs=picks.filter(row=>delivered.has(row.id)).map(row=>({
       id:row.id,version:row.version,status:row.status,sourceEvicted:row.sourceEvicted??null,
     }));
-    return {texts:items.map(item=>JSON.stringify(item)),items,refs,stillActive:()=>
-      !cycle.recallPaused()&&picks.every(row=>{
-        if(!delivered.has(row.id))return true;
-        const fresh=source(row);
-        return fresh?.version===row.version&&fresh?.status===row.status&&fresh?.sourceEvicted===row.sourceEvicted;
-      })};
+    return {texts:items.map(item=>JSON.stringify(item)),items,refs,stillActive:()=>!cycle.recallPaused()&&recallRefsValid(refs)};
   }
 
   function recallRefsValid(refs){
@@ -292,7 +290,7 @@ export function createPrivateContext(deps){
       if(!workspacePermission(turnText).allowed)return {ok:false,kind:'workspace',error:'本轮不查工作区。'};
       try{
         const result=await readWorkspaceView({dataRoot},{lookup:{id},query:workspace??query,signal,mode:'local'});
-        return result.receipt?.status?{ok:false,kind:'workspace',error:result.content.说明}:{ok:true,kind:'workspace',...result.content};
+        return toOwnerResult('workspace',result);
       }catch(error){if(signal?.aborted)throw error;return {ok:false,kind:'workspace',error:'工作区暂时不可读'};}
     }
     const resource=readOwnerResource(deps,{rawKind,input,query,offset,limitArg,id});
@@ -357,16 +355,15 @@ export function createPrivateContext(deps){
       for(const id of noteIds)semanticHits.set(id,null);
       if(noteIds.length&&recallSeen.semanticStatus==='disabled')recallSeen.semanticStatus='used';
       input.signal?.throwIfAborted();
-      if(cycle.recallPaused()){limit=0;diary=null;appointments=null;}
-      else{
-        limit=Math.min(limit,recallLimit());
+    }
+    if(cycle.recallPaused()){
+      limit=0;diary=null;appointments=null;
+    }else if(search||workspace){
+      limit=Math.min(limit,recallLimit());
+      if(search){
         diary=cycle.lookupDiary(input.text);
         appointments=appointmentContext(input.text,world.snapshot);
       }
-    }else if(cycle.recallPaused()){
-      limit=0;diary=null;appointments=null;
-    }else if(workspace){
-      limit=Math.min(limit,recallLimit());
     }
     const items=buildContextItems(deps,{input,selfBrief,diary,appointments,inventory:sig.inventory,letters:sig.letters,letterAccess:sig.letterAccess,workspace,limit});
     turn.reproject=makeReprojector(deps,{input,limit,follow:sig.follow,overview:sig.overview,gate:sig.gate,semanticHits,items,diary,appointments,inventory:sig.inventory,letters:sig.letters,workspace,recallSeen});

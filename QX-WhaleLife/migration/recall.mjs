@@ -25,7 +25,7 @@ const cues={
   commitment:/约定|约好|约了|安排|约过|未完成|没(?:有)?(?:做完|收尾|完成|办完)|说好|答应|待办|继续(?:昨天|上次)|承诺|有什么计划|appointment|promise/iu,
   history:/历史[:：]|还记得那次|那一次|过去的事|以前的事|往事|共同经历|我们曾经|昨天的?日记|昨天.*(?:做了|经历|发生|干了)|回顾|回忆|上次一起|remember when/iu,
 };
-const stop=/^(?:我们|你们|他们|什么|怎么|知道|还有|时候|最近|一个|以前|当时|最近|现在|那次|之前|昨天|喜欢|历史|记得|得我|我的|你的|那个|这件|没有|我们|已经|是不是|还记|一起|告诉|天的|一下|一下子|可以|关于|这次|提到|上次|今天|明天|当时|用户|不是|目前|应该|the|a|and|your|that|does|you|what|who|have|with|this|remember|can)$/iu;
+const stop=/^(?:我们|你们|他们|什么|怎么|知道|还有|时候|最近|一个|以前|当时|现在|那次|之前|昨天|喜欢|历史|记得|得我|我的|你的|那个|这件|没有|已经|是不是|还记|一起|告诉|天的|一下|一下子|可以|关于|这次|提到|上次|今天|明天|用户|不是|目前|应该|the|a|and|your|that|does|you|what|who|have|with|this|remember|can)$/iu;
 function terms(input){
   const pieces=new Set();
   for(const word of input.match(/[\p{Script=Han}]+|[\p{Letter}\d_]+/gu)??[]){
@@ -128,17 +128,18 @@ const recallFields={
 };
 export const recallSchema={type:'object',required:[],additionalProperties:false,properties:recallFields};
 export function recallQuery(args){
-  if(!args||typeof args!=='object'||Array.isArray(args)||
-     Object.keys(args).some(key=>!Object.hasOwn(recallFields,key)||recallFields[key].enum&&!recallFields[key].enum.includes(args[key])))
-    return null;
-  const {query,period,subject,world,certainty,view='memory',id,ordinal,page,offset,limit,before}=args;
-  if(query!==undefined&&(typeof query!=='string'||query.length>160))return null;
-  if(view==='memory'&&(typeof query!=='string'||!query.trim()))return null;
-  for(const [value,min,max] of [[ordinal,1,4096],[page,1,999],[offset,0,4096],[limit,1,50]]){
-    if(value!==undefined&&(!Number.isSafeInteger(value)||value<min||value>max))return null;
+  if(!args||typeof args!=='object'||Array.isArray(args))return null;
+  for(const [k,v] of Object.entries(args)){
+    const f=Object.hasOwn(recallFields,k)&&recallFields[k];
+    if(!f)return null;
+    if(v===undefined)continue;
+    if(f.enum&&!f.enum.includes(v))return null;
+    if(f.type==='string'&&(typeof v!=='string'||v.length>f.maxLength))return null;
+    if(f.type==='integer'&&(!Number.isSafeInteger(v)||v<f.minimum||v>f.maximum))return null;
   }
-  if(id!==undefined&&(typeof id!=='string'||!id.trim()||id.length>160))return null;
-  if(before!==undefined&&(typeof before!=='string'||before.length>20))return null;
+  const {query,period,subject,world,certainty,view='memory',id,ordinal,page,offset,limit,before}=args;
+  if(view==='memory'&&(typeof query!=='string'||!query.trim()))return null;
+  if(id!==undefined&&!id.trim())return null;
   return {query:(query??'').trim(),criteria:{period,subject,world,certainty},view,id,ordinal,page,offset,limit,before};
 }
 // 只停掉这一轮明确拒绝回忆旧事的分句，不收回千星长期生活权限。
@@ -214,7 +215,7 @@ export function choose(rows,query,{rankedIds=[],limit=5,now=Date.now(),ageWeight
   const seen=new Set(),out=[];
   let generic=0;
   for(const {row,direct,lexical,scoreByMeaning} of scored){
-    const key=folded(row.text);
+    const key=foldedText(row);
     if(seen.has(key))continue;
     // A broad question such as "我是谁" must not dump every unconnected note.
     if(direct&&!lexical&&!scoreByMeaning&&generic++>=2)continue;
