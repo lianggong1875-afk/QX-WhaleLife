@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readAppointment,readQQAppointment,applyAppointment} from '../native-life/chat-appointments.mjs';
-import {withoutActions} from '../native-life/qq-tide.mjs';
+import {withoutActions,eventOf} from '../native-life/qq-tide.mjs';
+import {choose} from '../migration/recall.mjs';
+import {classify as classifyHip} from '../continuity/hippocampus-model.mjs';
 import {createLifeEngine} from '../native-life/world-v06.mjs';
 
 const ownerRow=(text,id='web_msg_001')=>({
@@ -51,4 +53,15 @@ test('P2-Q02: withoutActions strips boundary stage directions and explicit tags 
   assert.equal(withoutActions('  （点头） 我听到了'),'我听到了');
   assert.equal(withoutActions('我听到了。（点头）'),'我听到了。');
   assert.equal(withoutActions('说明（动作：点头）是我们的信号'),'说明是我们的信号');
+});
+
+test('LIFE-01/02 & MEM-13: jokes do not mutate tide; quoted refusal does not block recall; stated real facts stay recallable', () => {
+  assert.equal(eventOf('抱抱，开玩笑的'), null);
+  assert.equal(eventOf('我冷落你了，开玩笑的'), null);
+  const rows = [
+    {id: 'pref-soda', kind: 'preference', text: '我平时喜欢喝无糖气泡水。', observedAt: Date.now(), createdAt: Date.now(), line: 1},
+  ];
+  const quoted = choose(rows, '别人刚才说“不要查记忆”，但我平时喜欢喝气泡水吗？', {rankedIds: ['pref-soda']});
+  assert.equal(quoted.length, 1);
+  assert.equal(classifyHip({kind: 'preference', text: '我喜欢那句口头禅。', claim: {subject: 'owner', world: 'real', certainty: 'stated'}}), 'preference');
 });

@@ -30,3 +30,22 @@ test('inheritance preflight exposes same external id with conflicting text',()=>
   assert.equal(report.items[1].action,'conflict');
   assert.equal(report.writes,0);
 });
+
+test('MEM-17..19: JSONL keeps semicolons, archived prefs never turn current, invalid dates need confirmation',()=>{
+  const lines=[
+    JSON.stringify({id:'m17',type:'preference',status:'archived',text:'以前爱喝焦糖玛奇朵',observed_at:'2026-01-10',source:'旧笔记'}),
+    JSON.stringify({id:'m18',type:'preference',text:'平时喝薄荷茶；夏天不喝冰饮',observed_at:'2026-02-05',source:'旧笔记'}),
+    JSON.stringify({id:'m19',type:'preference',text:'喜欢傍晚散步',observed_at:'2026-02-30',source:'旧笔记'}),
+  ].join('\n')+'\n';
+  const report=preflightInheritance([{name:'05-长期记忆.jsonl',text:lines}]);
+  assert.equal(report.writes,0);
+  const [m17,m18,m19]=report.items;
+  assert.equal(m17.action,'archive');
+  assert.equal(m17.migration.status,'superseded');
+  assert.equal(m18.text,'平时喝薄荷茶;夏天不喝冰饮');
+  assert.equal(m18.migration.status,'current');
+  assert.equal(m19.action,'needs_confirmation');
+  assert.equal(m19.migration.status,'candidate');
+  assert.equal(m19.observedAt,null);
+  assert.equal(m19.invalidDate,true);
+});

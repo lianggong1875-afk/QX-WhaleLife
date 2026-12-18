@@ -18,7 +18,7 @@ const literal=/```[\s\S]*?(?:```|$)|`[^`\n]*`|“[^”]*”|「[^」]*」|‘[^�
 export function eventOf(text){
   const plain=text.replace(/^ *>.*/gmu,'').replace(literal,'#').replace(/([：:，,])\s*\n/gu,'$1');
   for(const sentence of plain.match(/[^。！？!?；;\n]+[。！？!?；;]*/gu)??[]){
-    if(/假如|假设|如果|要是|倘若|梦见|梦里|想象|想像|幻想|打算|下次|以后|算了|举例|引用|测试|提到|转述|讨论|规则|插件|故事|台词|触发|不要|别|不许|不想|不能|没有|难道|怎么可能/u.test(sentence))continue;
+    if(/假如|假设|如果|要是|倘若|梦见|梦里|想象|想像|幻想|打算|下次|以后|算了|开玩笑|闹着玩|逗你|举例|引用|测试|提到|转述|讨论|规则|插件|故事|台词|触发|不要|别|不许|不想|不能|没有|难道|怎么可能/u.test(sentence))continue;
     // A separate question after a completed gesture does not turn it into a proposal.
     const lead=sentence.trim().replace(/^(?:千星|来|嗯+)[，,]\s*/u,'').split(/[，,。！!；;]/u,1)[0];
     if(/[?？]/u.test(sentence)&&!lead.includes('了'))continue;
@@ -54,6 +54,7 @@ const isBoundaryAfter=(text,end)=>{
   const after=text.slice(end).replace(/^[ \t]+/u,'');
   return after.length===0||/^[。！？!?；;\n]/u.test(after);
 };
+const blankSpan=/^\s*$/u;
 export function withoutActions(text){
   const matches=[...text.matchAll(marked)].map(m=>({whole:m[0],start:m.index,end:m.index+m[0].length}));
   const isCandidate=m=>{
@@ -69,12 +70,12 @@ export function withoutActions(text){
     const inner=matches[i].whole.slice(1,-1).trim();
     if(explicitAction.test(inner)){strip[i]=true;continue;}
     const prevEnd=i>0&&strip[i-1]?matches[i-1].end:-1;
-    if(isBoundaryBefore(text,matches[i].start)||(prevEnd>=0&&/^\s*$/u.test(text.slice(prevEnd,matches[i].start))))strip[i]=true;
+    if(isBoundaryBefore(text,matches[i].start)||(prevEnd>=0&&blankSpan.test(text.slice(prevEnd,matches[i].start))))strip[i]=true;
   }
   for(let i=matches.length-1;i>=0;i--){
     if(strip[i]||!isCandidate(matches[i]))continue;
     const nextStart=i+1<matches.length&&strip[i+1]?matches[i+1].start:-1;
-    if(isBoundaryAfter(text,matches[i].end)||(nextStart>=0&&/^\s*$/u.test(text.slice(matches[i].end,nextStart))))strip[i]=true;
+    if(isBoundaryAfter(text,matches[i].end)||(nextStart>=0&&blankSpan.test(text.slice(matches[i].end,nextStart))))strip[i]=true;
   }
   let out='',cursor=0;
   for(let i=0;i<matches.length;i++){

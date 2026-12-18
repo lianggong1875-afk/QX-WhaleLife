@@ -5,10 +5,10 @@ import {digest,folded} from '../migration/format.mjs';
 import {virtual} from './handoff.mjs';
 
 export const DAY=86_400_000,ZONE=8*3600_000;
-export const defaults={enabled:true,dailyDays:1,weeklyDays:7,monthlyDays:30,
+const defaults={enabled:true,dailyDays:1,weeklyDays:7,monthlyDays:30,
   halfLives:{engineering:2,chat:10,daily:30,interest:90,shared:730,relationship:1825}};
 export const cycles=['daily','weekly','monthly'];
-export const plain=v=>v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
+const plain=v=>v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
 export const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 export const bound=(v,n=20)=>int(v,1,100)?v:n;
 export const fail=message=>{throw Error(message);};
@@ -39,7 +39,7 @@ export const labels={identity:'稳定身份',relationship:'关系',self:'自我�
 export function classify(x){
   const t=x.text;
   if(['identity','relationship'].includes(x.kind))return x.kind;
-  if(/(?:语言习惯|表达样本|口头禅|说话样本)/u.test(t))return 'language';
+  if((!x.claim||x.kind==='history')&&/(?:语言习惯|表达样本|口头禅|说话样本)/u.test(t))return 'language';
   if(x.claim?x.claim.world==='virtual':virtual.test(t))return 'virtual';
   if(['history','event'].includes(x.kind)&&x.claim?.subject==='joint')return 'shared';
   if(x.kind==='state')return mood.test(t)?'mood':'state';
@@ -56,7 +56,7 @@ export function classify(x){
   return 'daily';
 }
 
-export function basis(facet){
+function basis(facet){
   if(['identity','fact','commitment','plan'].includes(facet))return null;
   if(['engineering','chat','shared','relationship'].includes(facet))return facet;
   if(['state','mood','language'].includes(facet))return 'chat';
@@ -71,7 +71,7 @@ export function heat(row,facet,signal,config,at){
   return .5**(Math.max(0,at-reference)/DAY/config.halfLives[family]);
 }
 
-export function interest(t){
+function interest(t){
   const last=t.split(/[，,；;]/u).at(-1).trim();
   const subject=last.startsWith('我')?last:'我'+last;
   return prefTerm.test(subject)?entity(subject.replace(prefTerm,'')):'';

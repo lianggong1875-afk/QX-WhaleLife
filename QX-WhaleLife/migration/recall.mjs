@@ -1,7 +1,7 @@
 // The private host supplies one user turn, not the previous transcript. We never
 // rank source descriptions or append all of the imported notes by default.
 import {folded} from "./format.mjs";
-import {stripMetaPrefix,reportedClause,doubleNegClause,isScopedLetterNegation} from "./letter-access.mjs";
+import {stripMetaPrefix,reportedClause,doubleNegClause,isScopedLetterNegation,quotePattern} from "./letter-access.mjs";
 
 // 仅未指定主题的回顾才按历史类型选摘，带具体对象的仍需匹配。
 const overviewPattern=/^(?:(?:你)?(?:还)?记得[, ]*)?(?:我们|咱们)?(?:之前|以前|过去|从前|先前|曾经)(?:我们|咱们)?(?:都|到底|究竟)?(?:发生|经历|做)(?:过|了)?(?:什么(?:事(?:情)?)?|哪些(?:事(?:情)?|经历))(?:吗|呢|啊)?\s*[?。.!]*$/u;
@@ -46,7 +46,7 @@ const segmenter=new Intl.Segmenter("zh",{granularity:"word"});
 const namedPreference=topic=>[...segmenter.segment(topic.replace(cues.preference,""))]
   .filter(x=>x.isWordLike&&x.segment.length>1&&!stop.test(x.segment)).map(x=>x.segment);
 const ack=/^(?:[嗯好啊哦哈呀行啦]+|谢谢|多谢|收到|可以了|知道了|早安|晚安|你好|hello|thanks|ok)[\s\p{P}\p{S}]*$/iu;
-const optOut=/(?:不(?:要|用|需要)|别)(?:使用|查|提起?|回忆|检索|翻)(?:我|以前|过去|之前|私人|旧|的)*?(?:记忆|历史|往事|聊天|资料|记录)|^\s*(?:```|\{|\[\{|工程日志|system:|tool:)/iu;
+const nonChatPrefix=/^\s*(?:```|\{|\[\{|工程日志|system:|tool:)/iu;
 const claimSubjects=Object.freeze(['owner','persona','joint','third-party']);
 const claimWorlds=Object.freeze(['real','virtual','dream','creative']);
 // Formation compares a new turn with facts that may change. Common words
@@ -147,7 +147,7 @@ export function recallQuery(args){
 export const noRecallText=/(?:今天|现在|这会儿|这轮|暂时|先)?(?:(?<!要|需)不要|(?<!用)不用|(?<!需)不需要|(?<!想)不想|别再|别|不必|不许|禁止|请勿)(?:再|去|帮我|给我)?(?:回忆|回想|提起?|翻阅|翻看?|回看?|翻|查|检索|查看|查找|搜索|读取|召回|引用|看|读|打开|拆开)(?:(?:一下|一?翻|一?查)?(?:我的|你的|我们(?:的)?|自己(?:的)?|(?:那|这|两|二|2)封|那些|这些|那个|这个|那|这)?(?:以前|之前|过往|过去|往事|旧事|旧有|旧账|旧?(?:记忆|历史|日记|信件?|对话|聊天(?:记录)?|记录)|这些|那些))|(?:今天|现在|这会儿|这轮|暂时|先)?(?:(?<!要|需)不要|(?<!用)不用|(?<!需)不需要|(?<!想)不想|别再|别|不必|不许|禁止|请勿)(?:把|将)?(?:(?:那|这|两|二|2)封)?(?:以前|之前|过往|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录)(?:翻出来|拿出来|带进来|塞进来|发给|传给)|(?:不要|请勿)使用(?:我的)?记忆|(?:without|do not use|don't use) (?:memory|past (?:messages|chats))/iu;
 export function isNoRecallTurn(text){
   if(typeof text!=='string')return false;
-  const stripped=text.normalize('NFKC').replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu,' ');
+  const stripped=text.normalize('NFKC').replace(quotePattern,' ');
   const clauses=stripped.split(/[，,。；;！!？?\n]+/u).map(x=>x.trim()).filter(Boolean);
   return clauses.some(clause=>{
     if(reportedClause.test(clause))return false;
@@ -171,7 +171,7 @@ const historyKind=kind=>kind==="history"||kind==="event";
 export function choose(rows,query,{rankedIds=[],limit=5,now=Date.now(),ageWeightFor,explicitTopic=false}={}){
   const input=typeof query==="string"?folded(query):"";
   limit=limitFor(limit);
-  if(!input||input.length>4096||!limit||ack.test(input)||optOut.test(input))return [];
+  if(!input||input.length>4096||!limit||ack.test(input)||nonChatPrefix.test(input)||isNoRecallTurn(query))return [];
   const exact=rows.find(row=>row.id===input);
   if(exact)return [exact];
   const overview=isOverview(input);
