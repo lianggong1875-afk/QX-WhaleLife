@@ -8,7 +8,7 @@ const HISTORY=/^(?:历史[:：]|回顾过往[:：]|archive:\s|(?:你)?还记得(
 const EXPLICIT=/^(?:请)?(?:在(?:这个|当前)会话中)?(?:查找|查看|检查|搜索|回顾|引用)(?:一下)?(?:以前的|之前的|历史)?(?:记忆|聊天记录)[:：\s]?/u;
 const DIAGNOSTIC_MARKERS=[
  /(?:^|\n)\s*(?:traceback \(most recent call last\)|工程日志)\s*[:：]/u,
- /\b(?:stack trace|powershell (?:profile|syntax)|exception|stderr|stdout|node:(?:internal|fs)|git diff|tool_calls|test suite)\b/u,
+ /\b(?:stack trace|powershell (?:profile|syntax)|stderr|stdout|node:(?:internal|fs)|git diff|tool_calls|test suite)\b|(?:^|\s)(?:uncaught |unhandled |runtime )?exception\s*[:(]/iu,
  /(?:构建日志|报错栈|白盒测试日志|工程断点|适配层回归|反编译日志|函数调用参数|源码输出)/u,
  /(?:^|\n)\s*(?:at\s+\S.+:\d+:\d+\)?|File ".*", line \d+|#\s*(?:failures|tests)\s*=)/u,
 ];
@@ -151,15 +151,16 @@ export function createAutoRecallPolicy({resolveScope,recall,recordAudit=()=>{},o
     const signal=input.signal?AbortSignal.any([input.signal,deadline]):deadline;
     const forwarded={...input,text:gate.query,referenceHeadroomTokens:gate.budget,signal};
     let cancel, reference;
+    const pendingRecall=Promise.resolve().then(()=>{signal.throwIfAborted();return recall(forwarded);});
+    const aborted=new Promise((_,reject)=>{
+      cancel=()=>reject(signal.reason);
+      if(signal.aborted)cancel();
+      else signal.addEventListener("abort",cancel,{once:true});
+    });
+    pendingRecall.catch(()=>{});
+    aborted.catch(()=>{});
     try{
-      reference=await Promise.race([
-        Promise.resolve().then(()=>{signal.throwIfAborted();return recall(forwarded);}),
-        new Promise((resolve,reject)=>{
-          cancel=()=>reject(signal.reason);
-          if(signal.aborted)cancel();
-          else signal.addEventListener("abort",cancel,{once:true});
-        }),
-      ]);
+      reference=await Promise.race([pendingRecall,aborted]);
     }
     catch{
       input.signal?.throwIfAborted();

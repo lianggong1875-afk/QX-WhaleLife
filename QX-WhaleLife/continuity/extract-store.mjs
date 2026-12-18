@@ -41,15 +41,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS qx_speech_archive ON qx_dialogue_rows(owner,so
 export const dialogueVisibleSQL=` FROM qx_dialogue_rows r JOIN qx_dialogue_batches b
   ON b.owner=r.owner AND b.sourceId=r.sourceId WHERE r.owner=? AND b.withdrawn=0
   AND NOT EXISTS (SELECT 1 FROM qx_dialogue_hidden h WHERE h.owner=r.owner AND h.source=b.source
-    AND h.session=r.session AND h.rowId=json_extract(r.entry,'$.ref.rowId') AND h.part=json_extract(r.entry,'$.ref.part')) `;
+    AND h.session=r.session AND h.rowId=COALESCE(json_extract(r.entry,'$.ref.rowId'),r.id) AND h.part=json_extract(r.entry,'$.ref.part')) `;
 const visible=dialogueVisibleSQL+` AND r.kind<>'engineering-dialogue' AND (
   json_extract(r.entry,'$.expiresAt') IS NULL OR
   CASE json_type(r.entry,'$.expiresAt') WHEN 'integer' THEN json_extract(r.entry,'$.expiresAt')
     ELSE 1000*unixepoch(json_extract(r.entry,'$.expiresAt'),'subsec') END > 1000*unixepoch('subsec')) `;
 const hideRows=`INSERT OR IGNORE INTO qx_dialogue_hidden
-  SELECT r.owner,b.source,r.session,json_extract(r.entry,'$.ref.rowId'),json_extract(r.entry,'$.ref.part')
+  SELECT r.owner,b.source,r.session,COALESCE(json_extract(r.entry,'$.ref.rowId'),r.id),json_extract(r.entry,'$.ref.part')
   FROM qx_dialogue_rows r JOIN qx_dialogue_batches b ON b.owner=r.owner AND b.sourceId=r.sourceId
-  WHERE json_type(r.entry,'$.ref.rowId')='text' `;
+  WHERE COALESCE(json_extract(r.entry,'$.ref.rowId'),r.id) IS NOT NULL `;
 function rowLimit(n=32){
   if(!Number.isSafeInteger(n)||n<1||n>1000)throw Error('无效的查询上限');
   return n;
@@ -78,7 +78,8 @@ export function openDialogue(db,scope,extractFn){
     if(!row||row.scope!==scope||!key(row.sourceId)||!key(row.session)||!sources.has(row.source))return true;
     const origin=batch.get(scope,row.sourceId);
     if(origin?.withdrawn||origin&&origin.source!==row.source)return true;
-    return Boolean(row.ref?.rowId&&tombstone.get(scope,row.source,row.session,row.ref.rowId,row.ref.part??0));
+    const hideKey=row.ref?.rowId??row.id;
+    return Boolean(hideKey&&tombstone.get(scope,row.source,row.session,hideKey,row.ref?.part??0));
   }
   function ingest(rows,options={}){
     if(options.scope!==undefined&&options.scope!==scope)throw Error('不允许切换本地分区');

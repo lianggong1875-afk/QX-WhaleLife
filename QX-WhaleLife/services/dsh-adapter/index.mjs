@@ -30,9 +30,10 @@ export function apply(ctx,config={}){
         if(workingDirectory.host(session))return null;
         const directory=workingDirectory.get(session);
         const file=statSync(directory,{bigint:true,throwIfNoEntry:false});
-        if(!file?.isDirectory()||!file.ino)return null;
+        if(!file?.isDirectory())return null;
+        const workspaceId=file.ino?file.dev+":"+file.ino:"path:"+createHash("sha256").update(realpathSync(directory)).digest("hex");
         const preset=permissionPresets.current(session);
-        return {workspaceId:file.dev+":"+file.ino,receiver:{directory,preset,
+        return {workspaceId,receiver:{directory,preset,
           sandbox:preset==="custom"?"custom":permissionPresets.resolve(preset).sandbox,
           approval:approval.overrideOf(session)??approval.config.policy??"ask"}};
       };
@@ -105,7 +106,6 @@ export function apply(ctx,config={}){
       recordInput:false,
       async handler({agent,rawInput,attachments,signal}){
         if(life.signal.aborted||signal?.aborted||agent?.session?.id!==sessionId||attachments?.length||!token)return denied();
-        if(busy)return uncertain();
         if(typeof rawInput!=="string"||rawInput.length>1600||/[\r\n]/u.test(rawInput))return invalid();
         const text=rawInput.trim();
         const claim=/^claim +([A-Za-z0-9_-]{1,128})$/u.exec(text);
@@ -113,10 +113,9 @@ export function apply(ctx,config={}){
         const receive=text==="receive",watch=/^watch +(.{1,120})$/u.exec(text);
         const reading=text==="decision"||text==="experiences";
         if(!claim&&!finish&&!receive&&!watch&&!reading)return invalid();
-        busy=true;
-        try{
-          const gate=signal?AbortSignal.any([signal,life.signal]):life.signal;
-          if(reading){
+        const gate=signal?AbortSignal.any([signal,life.signal]):life.signal;
+        if(reading){
+          try{
             const active=tracking;
             const matches=()=>active&&tracking===active&&active.session===agent.session&&projectBinding?.(agent.session)?.source===active.source;
             if(!matches()||agent.status!=="idle")return denied();
@@ -125,7 +124,11 @@ export function apply(ctx,config={}){
               return {kind:"error",text:"无法读取，请在千星桌面核对当前私聊和工程授权。"};
             if(text==="experiences")return {kind:"success",text:r.value.length?"千星分享的经历：\n"+r.value.join("\n"):"当前没有共享经历。"};
             return {kind:"success",text:r.value?"千星共享决定： "+r.value:"当前没有共享决定。"};
-          }
+          }catch{return uncertain();}
+        }
+        if(busy)return uncertain();
+        busy=true;
+        try{
           if(watch){
             const selected=projectBinding?.(agent.session);
             if(!selected||agent.status!=="idle")return {kind:"error",text:"请从已登记的本机项目中打开这个空闲会话。"};

@@ -65,7 +65,11 @@ function readWhen(input,reference){
     if(h<12)h+=12;
     if(period==='下午'&&h>18||period==='傍晚'&&(h<16||h>19)||period==='晚上'&&h<18)return null;
   }
-  const dueAt=cstMinute(day+' '+pad(h)+':'+pad(m));
+  let dueAt=cstMinute(day+' '+pad(h)+':'+pad(m));
+  if(full&&!full[1]&&now!==null&&(dueAt===null||dueAt<=now)){
+    const nextYear=(new Date(now+CST).getUTCFullYear()+1)+'-'+pad(full[2])+'-'+pad(full[3]);
+    dueAt=cstMinute(nextYear+' '+pad(h)+':'+pad(m));
+  }
   if(dueAt===null||now!==null&&dueAt<=now)return null;
   return {dueAt,rest:input.slice(date[0].length+clock[0].length).trim()};
 }

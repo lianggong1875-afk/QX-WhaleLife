@@ -219,6 +219,8 @@ export function createLocalPlanner(path,{invoke,now=Date.now,timeoutMs=TIMEOUT_D
         maxOutputTokens:OUTPUT_MAX,signal:combined,
       });
     });
+    invocation.catch(()=>{});
+    interrupted.catch(()=>{});
     let proposal,status;
     try{
       proposal=parse(kind,await Promise.race([invocation,interrupted]),source);

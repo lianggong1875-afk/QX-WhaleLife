@@ -123,6 +123,8 @@ export function openNovelArt(path,{enabled=false,mode="provider",getApiKey,trans
  const now=()=>{const n=clock();check(Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000-900000,"invalid-clock");return n;};
  const tx=fn=>{db.exec("BEGIN IMMEDIATE");try{const v=fn();db.exec("COMMIT");return v;}catch(e){db.exec("ROLLBACK");throw e;}};
  const onlyEnabled=()=>check(enabled,"novel-art-disabled");
+ let closed=false;
+ const active=new Map();
  function grant(scope,draft,confirmation){
   onlyEnabled();const s=key(scope),p=previewNovelArt(draft);
   const units=confirmation?.estimateUnits;
@@ -172,9 +174,12 @@ export function openNovelArt(path,{enabled=false,mode="provider",getApiKey,trans
   // Once submitted, retain the reservation and never retry automatically. A provider may
   // have charged before network failure, even if an image or actual invoice is unavailable.
   let bytes=null,failure=null;
+  const runKey=s+"\0"+gid;
+  const runAbort=new AbortController();
+  active.set(runKey,{scope:s,id:gid,controller:runAbort});
   try{
    const timeout=AbortSignal.timeout(timeoutMs);
-   const abort=signal?AbortSignal.any([signal,timeout]):timeout;
+   const abort=signal?AbortSignal.any([signal,timeout,runAbort.signal]):AbortSignal.any([timeout,runAbort.signal]);
    const fn=mode==="fixture"?transport:globalThis.fetch;
    const response=await fn(p.url,{method:"POST",redirect:"error",credentials:"omit",signal:abort,headers:{
     "content-type":"application/json",accept:p.streaming?"text/event-stream":"application/zip, application/octet-stream",
@@ -187,7 +192,10 @@ export function openNovelArt(path,{enabled=false,mode="provider",getApiKey,trans
   }catch(error){
    bytes=null;
    failure=["provider-http-unconfirmed","provider-response-format","provider-response-size","invalid-provider-image"].includes(error?.message)?error.message:"provider-network-or-cancelled";
+  }finally{
+   active.delete(runKey);
   }
+  if(closed)return {id:gid,requestHash:p.requestHash,model:p.model,reservedUnits:null,state:"unconfirmed",source,imageSha:null,failure:failure??"provider-network-or-cancelled"};
   const state=failure?"unconfirmed":mode==="fixture"?"fixture":"provider-image";
   check(finish.run(state,bytes,bytes?sha(bytes):null,failure,s,gid).changes,"art-receipt-conflict");
   return rowView(get.get(s,gid));
@@ -196,6 +204,16 @@ export function openNovelArt(path,{enabled=false,mode="provider",getApiKey,trans
   readArt(scope,id){const r=art.get(key(scope),asId(id));if(!r)return null;
     check(r.image&&sha(r.image)===r.image_sha,"art-integrity-mismatch");
     return {data:Buffer.from(r.image),mime:"image/png",source:r.source,sha256:r.image_sha};},
-  close:()=>db.close(),
+  close(){
+   if(closed)return;
+   try{
+    tx(()=>{
+     for(const entry of active.values()){
+      entry.controller.abort();
+      finish.run("unconfirmed",null,null,"provider-network-or-cancelled",entry.scope,entry.id);
+     }
+    });
+   }finally{closed=true;active.clear();db.close();}
+  },
  });
 }

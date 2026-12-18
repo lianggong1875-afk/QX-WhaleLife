@@ -328,14 +328,31 @@ async function executionAppends(path){
 export function createLifeContextRows(host){
   if(!host)return lifeContextRows;
   const root=join(host,'logs','executions'),sessions=new Map(),runs=new Map();
-  const indexes=session=>{
-    if(!sessions.has(session))sessions.set(session,(async()=>{
+  const MAX_CACHE=64;
+  const put=(map,k,v)=>{map.delete(k);map.set(k,v);if(map.size>MAX_CACHE)map.delete(map.keys().next().value);return v;};
+  const indexes=async session=>{
+    try{
       const folder=join(root,session);
-      if(!(await lstat(root)).isDirectory()||!(await lstat(folder)).isDirectory())return [];
-      return (await readdir(folder,{withFileTypes:true})).filter(file=>file.isFile()&&executionFiles.test(file.name))
+      const [rootStat,dirStat]=await Promise.all([lstat(root),lstat(folder)]);
+      if(!rootStat.isDirectory()||!dirStat.isDirectory())return [];
+      const cached=sessions.get(session);
+      if(cached&&cached.mtimeMs===dirStat.mtimeMs)return cached.files;
+      const files=(await readdir(folder,{withFileTypes:true})).filter(file=>file.isFile()&&executionFiles.test(file.name))
         .map(file=>file.name).sort();
-    })().catch(absentEvidence));
-    return sessions.get(session);
+      put(sessions,session,{mtimeMs:dirStat.mtimeMs,files});
+      return files;
+    }catch(error){return absentEvidence(error);}
+  };
+  const readRun=async path=>{
+    try{
+      const st=await lstat(path);
+      if(!st.isFile())return new Set();
+      const cached=runs.get(path);
+      if(cached&&cached.mtimeMs===st.mtimeMs&&cached.size===st.size)return cached.ids;
+      const ids=new Set(await executionAppends(path));
+      put(runs,path,{mtimeMs:st.mtimeMs,size:st.size,ids});
+      return ids;
+    }catch(error){return new Set(absentEvidence(error));}
   };
   return async(rows,session)=>{
     const candidates=new Map(),direct=lifeContextRows(rows,session,{candidates});
@@ -345,9 +362,7 @@ export function createLifeContextRows(host){
       const at=new Date(receipt.ts).toISOString().replace(/\D/gu,'');
       const name=files.findLast(file=>file.slice(0,17)<=at);
       if(!name)continue;
-      const path=join(root,session,name);
-      if(!runs.has(path))runs.set(path,executionAppends(path).catch(absentEvidence).then(ids=>new Set(ids)));
-      const ids=await runs.get(path);
+      const ids=await readRun(join(root,session,name));
       for(const input of inputs)if(ids.has(appendKey(input.external_message_id,input.ts)))verified.add(input);
     }
     return verified.size?lifeContextRows(rows,session,{verified}):direct;
