@@ -6,7 +6,6 @@ import {TextDecoder} from 'node:util';
 export const managedProgramFiles=Object.freeze([
   'chat-appointments.mjs',
   'self-cognition.mjs',
-  'inheritance-format.mjs',
   'continuity-native.ts',
   'continuity-ui.js',
   'continuity-tools-ui.js',

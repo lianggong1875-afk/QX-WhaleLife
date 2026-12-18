@@ -1,4 +1,6 @@
-# Windows 实机验收：在空目录验证程序和私人模式
+# Windows 实机验收（v0.10 历史脚本说明）
+
+> **历史参考**：本目录为 v0.10 阶段验收脚本，文中提及的 `feat/qx-whalelife-acceptance` 旧分支已退役。当前日用与长聊验收请使用 `refactor/gemini-architecture-consolidation` 分支下的 [verify-v13/daily-life/README.md](../../verify-v13/daily-life/README.md)。
 
 **这不是实测通过声明。** 请在 Windows 上用与候选 SHA 对应的干净源码执行。选一个尚不存在的 D 盘目录，示例如下。不要对正在使用的目录执行验收，不要提供真人资料、密钥、QQ、DSH 或付费模型。
 

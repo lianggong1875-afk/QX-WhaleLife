@@ -1,10 +1,10 @@
-import { checkedScope, estimatedReferenceTokens, validId } from "./core/select.mjs";
+import { HISTORY_INTENT_RE, checkedScope, estimatedReferenceTokens, validId } from "./core/select.mjs";
 import {historyOverview,isNoRecallTurn} from "../migration/recall.mjs";
 
 const LIMIT=Object.freeze({points:1024,units:2048,estimate:1024});
 const ACK=/^(?:嗯+[嗯啊哈哼哇呢]*|好+[呀啊呗吧的呢哇哒嗷]*|是的|对的?|没错|收到|了解了?|明白了?|行[呀啊的吧]?|可以了?|知道了|懂了|谢谢[你啦哦]?|谢[啦了]|多谢|辛苦了|拜拜|早上好|晚安[呀啊哦]?|哈哈+|呵呵+|你好|还行|确实|赞|OK|got it|sure|yes|no|right|yep|thanks|thank you|hiya|hello|good night|fine)$/iu;
 const PUNCT_ONLY=/^[\p{P}\p{S}\p{Cf}\s]*$/u;
-const HISTORY=/^(?:历史[:：]|回顾过往[:：]|archive:\s|(?:你)?还记得(?:当时|以前|那次)|能否回忆(?:以前|当时|那次)|(?:请)?查(?:一下)?以前的记录|what did (?:we|i) (?:say|do) (?:last|back) )/iu;
+const EN_HISTORY=/^what did (?:we|i) (?:say|do) (?:last|back) /iu;
 const EXPLICIT=/^(?:请)?(?:在(?:这个|当前)会话中)?(?:查找|查看|检查|搜索|回顾|引用)(?:一下)?(?:以前的|之前的|历史)?(?:记忆|聊天记录)[:：\s]?/u;
 const DIAGNOSTIC_MARKERS=[
  /(?:^|\n)\s*(?:traceback \(most recent call last\)|工程日志)\s*[:：]/u,
@@ -93,7 +93,7 @@ export function evaluateAutoRecall({input,scope,options,compiledAliases=[]}={}){
   if(isNoRecallTurn(query))return decision({reason:"owner-opt-out"});
   if(AUDIT_REQUEST.test(query))return decision({reason:"technical-audit-request"});
   const overview=historyOverview(query);
-  const historical=overview||HISTORY.test(query);
+  const historical=overview||HISTORY_INTENT_RE.test(query)||EN_HISTORY.test(query);
   const explicit=historical||EXPLICIT.test(query);
   const low=query.toLowerCase();
   // A paste can contain a chunk that resembles a personal query; never infer intent from its payload.

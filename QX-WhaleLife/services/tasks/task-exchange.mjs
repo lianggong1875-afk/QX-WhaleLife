@@ -8,9 +8,9 @@ const KIND=new Set(["succeeded","failed","uncertain"]);
 const PROGRESS=new Set(["ended","failed","stopped"]);
 const MAX_OUTSTANDING=256;
 const digest=v=>createHash("sha256").update(v).digest();
-const restricted=/\b(?:authorization\s*[:=]|bearer\s+[A-Za-z0-9._~+\/-]{8,}|(?:api[-_ ]?key|access[-_ ]?token|password|cookie|secret)\s*[:=]|sk-[A-Za-z0-9_-]{12,})|https?:\/\/[^\s]*[?&](?:token|key|secret|auth|sig)=|(?:^|[\s(])[A-Za-z]:[\\/]|(?:^|\s)(?:~\/|\/home\/|\/Users\/)|-----BEGIN [A-Z ]+PRIVATE KEY-----/iu;
-const privateFields=/\b(?:sessdata|bili[_-]?jct|skey|api[_ -]?(?:key|token)(?:[_-]?raw)?|cookie|authorization|password|secret|access[_-]?token|refresh[_-]?token)["']?\s*[:=]/iu;
-const shareable=(value,max)=>typeof value==="string"&&value.trim()&&value.length<=max&&!/[\p{Cc}\p{Cf}]/u.test(value)&&!restricted.test(value)&&!privateFields.test(value);
+export const TASK_SENSITIVE_RE=/(?:\b(?:sessdata|bili[_-]?jct|skey|api[_ -]?(?:key|token)(?:[_-]?raw)?|cookie|authorization|password|secret|access[_-]?token|refresh[_-]?token)["']?\s*[:=]|\bbearer\s+|\bsk-[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/iu;
+const restrictedPath=/https?:\/\/[^\s]*[?&](?:token|key|secret|auth|sig)=|(?:^|[\s(])[A-Za-z]:[\\/]|(?:^|\s)(?:~\/|\/home\/|\/Users\/)/iu;
+const shareable=(value,max)=>typeof value==="string"&&value.trim()&&value.length<=max&&!/[\p{Cc}\p{Cf}]/u.test(value)&&!TASK_SENSITIVE_RE.test(value)&&!restrictedPath.test(value);
 const textValue=(value,max)=>{check(shareable(value,max),"invalid-or-sensitive-summary");return value.trim().replace(/ {2,}/gu," ");};
 const validToken=t=>typeof t==="string"&&/^[A-Za-z0-9_-]{32,128}$/u.test(t);
 const toRow=row=>{

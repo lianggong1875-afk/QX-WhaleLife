@@ -1,9 +1,8 @@
-import {checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../core/select.mjs";
+import {HISTORY_INTENT_RE as historyIntent,checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../core/select.mjs";
 import {lexicalScore,lifecycleState} from "../lifecycle/lifecycle.mjs";
 import {normalizeVector} from "./providers.mjs";
 
 const maxSource=2000, maxOutput=8, maxDocuments=20;
-const historyIntent=/^(?:历史[:：]|回顾过往[:：]|archive:\s|(?:你)?还记得(?:当时|以前|那次)|能否回忆(?:以前|当时|那次)|(?:请)?查(?:一下)?以前的记录)/iu;
 const classify=(mode,text)=>mode==="historical"||(mode===undefined&&historyIntent.test(text.trim()));
 const sourceState=row=>row&&validId(row.id)&&row.state==="approved"&&!row.tombstoned&&!row.supersededBy;
 export function eligibleRecords({scope,records,grants,signal,now,index,historical}){
