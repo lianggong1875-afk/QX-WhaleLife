@@ -143,7 +143,7 @@ try{
     pluginRunsEvenWithToolsOff:true,explicitWebBindingSharesHistory:true};
   if(checkGate){
     const {installPrivateCache}=await import('./cache.mjs');
-    const {leanRequest}=await import('../verify-v11/native-frames.mjs');
+    const {leanRequest}=await import('./lean.mjs');
     const observed=[],reports=[];
     let enabled=false;
     disposeGate=installPrivateCache(app,{contextPolicy,enabled:()=>enabled,cacheEnabled:()=>true,

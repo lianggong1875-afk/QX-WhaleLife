@@ -5,8 +5,9 @@ import {lstatSync,readFileSync,readdirSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {LIFE, NOW, PROMPT, RELATIONSHIP, SENTINEL, ZONE} from './stimuli.mjs';
-import {LEGACY_TOOL_GUIDANCE,looksEngineering} from '../continuity/lean.mjs';
+import {LEGACY_TOOL_GUIDANCE,leanRequest,looksEngineering} from '../continuity/lean.mjs';
 import {HOST_PIN} from '../native-runtime/host-release.mjs';
+export {leanRequest};
 
 export const HOST_SHA = HOST_PIN;
 // Pinned whalelife-owned@7e7f11a3d3f442ccf66c3fab46a5ec1983839561 core/*.ts sha256 digest.
@@ -75,22 +76,4 @@ export async function openHost(selected) {
     return capture({messages,tools,model});
   }
   return {frame,nativeDiary,layout};
-}
-
-// Legacy wire-control fixture. The managed host now selects this text at assembly.
-// This never replaces the persona/system frame, data boundaries, or injected facts.
-const ORIGINAL='【工具执行】不设固定调用轮数。围绕当前任务高效推进，完成后及时答复；明确受阻或继续尝试没有新信息时，说明已确认结果和未完成原因后结束。复用已有结果，不重复查询；不要盲目重试结果不确定的外部动作。需要排查时可自行使用inspect_execution按需查档，不必等待用户提出。';
-export function leanRequest(req,text){
-  if(looksEngineering(text)||!Array.isArray(req?.messages))return req;
-  const frame=req.messages[0];
-  if(frame?.role!=='system'||typeof frame.content!=='string')return req;
-  const match=frame.content.lastIndexOf('\n'+ORIGINAL);
-  if(match<0)return req;
-  const rest=frame.content.slice(match+1+ORIGINAL.length);
-  // The recognized section is at the end of the system rules for standard
-  // and DeepSeek layouts. Unknown layouts are left alone.
-  if(rest&&!/^\n【(?:主干时间|当前时间|本轮|时间|当前交流)/u.test(rest))return req;
-  const messages=[...req.messages];
-  messages[0]={...frame,content:frame.content.slice(0,match+1)+LEGACY_TOOL_GUIDANCE+rest};
-  return {...req,messages};
 }

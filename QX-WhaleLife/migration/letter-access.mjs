@@ -37,6 +37,7 @@ const deferredTime=/(?:以后再说|等(?:一)?会儿?再|等一下再|稍后再
 const letterAction=/(?:打开|拆开|拆信|读(?!过(?!去))|念|翻开|翻阅|查阅|查看|看一?看|看一[下遍]|看(?=那|这|第|两|二|信)|朗读|回看|看看)/u;
 const scopedLetterNeg=/第\s*(?:[一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封/u;
 const inventoryClause=/(?:只|仅|光)(?:告诉|说|报|确认|问|看|要|听|查).{0,10}(?:几封|多少封?|数量|封数|有无|有没有|是否|标题|目录)|(?:只|就)(?:要|看|问|听)?(?:标题|目录)|有几封就告诉我几封|(?:只是?|就)(?:问|想确认|确认).{0,8}(?:有没有|在不在|有多少|有几封|存不存在)/u;
+const countQuestion=/(?:信匣|私人信[匣箱]|信件|书信|信里).{0,8}(?:有)?(?:几封|多少封?|封数|数量|有没有)|(?:^|[^\p{L}\p{N}])(?:有几封信|多少封信|几封信)/u;
 const letterNoun=/(?:信匣|信件|书信|旧信|来信|写信|读信|看信|翻信|拆信|那封|这封)|(?<![短微电])信(?!息|号|用)/u;
 const bareBodyRefusal=/^(?:今天|现在|这会儿|这轮|暂时|先|也|就|都|请|你|千万)*(?:不要|不用|不必|不需要|不想|别再|别|不许|禁止|不准|请勿|无需|暂缓|先不)(?:让?你)?(?:再|去|先)?(?:(?:把|将)?(?:它|它们|正文|原文|内容|里面))?(?:打开|拆开|拆|读|翻开|翻阅|看|念|展开)(?:一下|看看|了|吧)?$/u;
 
@@ -94,7 +95,7 @@ export function letterTurnAccess(text){
   if(typeof text!=='string'||!text.trim())return {read:true,allowed:null,blocked:new Set(),stop:false,inventoryOnly:false};
   const stripped=text.normalize('NFKC').replace(quotePattern,' ');
   const blocked=new Set();
-  let allowed=null,stop=false,inventoryOnly=false,exclusive=false,hasRefusal=false;
+  let allowed=null,stop=false,inventoryOnly=false,exclusive=false,hasRefusal=false,asksInventory=false,modelRefusal=false;
   const clauses=stripped.split(clauseSplit).map(x=>x.trim()).filter(Boolean);
   const mentionsLetterContext=clauses.some(c=>!reportedClause.test(c)&&(
     letterNoun.test(c)||scopedLetterNeg.test(c)||mentionsLetters(c)
@@ -109,10 +110,13 @@ export function letterTurnAccess(text){
     }
     if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(body)){nums.add(1);nums.add(2);}
     if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(body)){
-      stop=true;continue;
+      stop=true;modelRefusal=true;continue;
     }
     if(inventoryClause.test(body)&&!directNeg.test(body)){
       inventoryOnly=true;continue;
+    }
+    if(!directNeg.test(body)&&countQuestion.test(body)){
+      asksInventory=true;
     }
     if(clauseRefusesLetter(body)||/先放(?:一放|着|下)/u.test(body)){
       hasRefusal=true;
@@ -129,7 +133,10 @@ export function letterTurnAccess(text){
       allowed??=new Set();for(const n of nums)allowed.add(n);
     }
   }
-  if(inventoryOnly&&!allowed)return {read:false,allowed:null,blocked,stop:false,inventoryOnly:true};
+  if(stop&&asksInventory&&!modelRefusal&&!allowed&&!blocked.size){
+    inventoryOnly=true;
+  }
+  if(inventoryOnly&&!allowed&&!modelRefusal)return {read:false,allowed:null,blocked,stop:false,inventoryOnly:true};
   if(stop)return {read:false,allowed:null,blocked,stop:true,inventoryOnly:false};
   if(allowed){
     for(const n of blocked)allowed.delete(n);

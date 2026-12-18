@@ -635,7 +635,7 @@ test('QQ native console isolates durable room history, owner identity, current m
   assert.doesNotMatch(JSON.stringify(owner[1]),/OWNER_RECALL|琥珀色/);
   assert.doesNotMatch(JSON.stringify(owner),/NO_|ONLY_GROUP/);
   assert.ok(!group.tools?.length);
-  assert.deepEqual((owner[0].tools??[]).map(t=>t.function.name).sort(),['qx_read_owner_life','qx_read_shared_memory','qx_thought']);
+  assert.deepEqual((owner[0].tools??[]).map(t=>t.function.name).sort(),['qx_owner_appointment','qx_read_owner_life','qx_read_shared_memory','qx_thought']);
   assert.deepEqual((owner[1].tools??[]).map(t=>t.function.name),['qx_thought']);
   emit(10,222,'LIMIT');
   await until(async()=>(await rows('group:222')).some(r=>r.status==='not_sent'));
@@ -1195,10 +1195,10 @@ test('QQ native console isolates durable room history, owner identity, current m
       registerHooks({load(url,context,next){
         const loaded=next(url,context);
         if(!url.endsWith('/qx-life/world-v06.mjs'))return loaded;
-        const source=String(loaded.source),anchor="{now=Date.now,timeZone=";
-        if(!source.includes(anchor))throw Error('test clock injection lost its World dependency');
+        const source=String(loaded.source),anchor=/\\{\\s*now\\s*=\\s*Date\\.now\\s*,\\s*timeZone\\s*=/;
+        if(!anchor.test(source))throw Error('test clock injection lost its World dependency');
         return {...loaded,source:"import {readFileSync as fixtureRead} from 'node:fs';const fixtureNow=()=>Number(fixtureRead("+
-          ${JSON.stringify(JSON.stringify(clockPath))}+",'utf8'));\\n"+source.replace(anchor,"{now=fixtureNow,timeZone=")};
+          ${JSON.stringify(JSON.stringify(clockPath))}+",'utf8'));\\n"+source.replace(anchor,"{ now = fixtureNow, timeZone =")};
       }});`);
     host=launch(stage,{env:{...process.env,NODE_OPTIONS:'--import='+pathToFileURL(preload).href}});({url}=await host.ready);
     cookie=await login();({session,models}=await call({action:'locate'}));
