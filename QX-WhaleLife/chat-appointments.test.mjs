@@ -59,7 +59,7 @@ test('the owner may explicitly schedule the existing local activity review, not 
     const saved=applyAppointment(world,approved);
     assert.equal(saved.dueAt,cstMinute('2027-01-02 09:00'));
     assert.equal(world.snapshot().activities.find(row=>row.id===saved.id).nextAction,'world-review');
-    for(const text of ['明天上午九点提醒我'+review,'安排明天上午九点提醒我'+review,'记一下明天上午九点'+review,
+    for(const text of ['明天上午九点提醒我'+review,'安排明天上午九点提醒我'+review,'设置提醒明天上午九点'+review,
       '请安排明天上午九点整理本机活动回顾','约定 2027-01-02 09:00 '+review,'请安排明天上午九点浇花']){
       const plain=phrase(text,2);
       assert.equal(plain?.action,'schedule',text);
@@ -73,12 +73,12 @@ test('the owner may explicitly schedule the existing local activity review, not 
 test('specific day and minute, China time, no clock drift at midnight, leap-year boundary and localized notation',()=>{
   for(const [text,date] of [
     ['今天凌晨一点一刻，记得提醒我出门','2027-01-01 01:15'],
-    ['千星，帮我记一下，今天上午九点零五分出门','2027-01-01 09:05'],
+    ['千星，帮我设个提醒，今天上午九点零五分出门','2027-01-01 09:05'],
     ['提醒我明天18:30出门','2027-01-02 18:30'],
     ['后天晚上八点三刻提醒我出门','2027-01-03 20:45'],
     ['下周一中午十二点提醒我出门！','2027-01-04 12:00'],
     ['本周天15:00提醒我出门','2027-01-03 15:00'],
-    ['我最近有一个安排：2027年1月4日早上八点，出门。','2027-01-04 08:00'],
+    ['添加约定：2027年1月4日早上八点，出门。','2027-01-04 08:00'],
     ['设置提醒：1月20号下午两点十五分，出门','2027-01-20 14:15'],
     ['请帮我把出门的提醒改到2027-01-31 16:00','2027-01-31 16:00'],
     ['帮我安排明天晚上七点钟出门','2027-01-02 19:00'],
@@ -97,7 +97,7 @@ test('specific day and minute, China time, no clock drift at midnight, leap-year
 test('casual mentions, ambiguous or invalid times, malformed provenance and multi-actions do not mutate',()=>{
   const text='明天下午三点提醒我取快递';
   for(const value of [
-    '明天下午三点要取快递','他叫我：明天下午三点提醒我取快递','明天三点提醒我出门',
+    '明天下午三点要取快递','记住明天下午三点喝咖啡只是小说里的台词','他叫我：明天下午三点提醒我取快递','明天三点提醒我出门',
     '如果可以，明天下午三点提醒我取快递','明天下午三点提醒我出门吗','提醒我明天下午三点出门？',
     '提醒我明天13:00到18:00出门','明天24:00提醒我出门','明天上午九点六十分提醒我出门',
     '明天上午九点三十提醒我出门','今天凌晨零点提醒我出门','明天25点提醒我出门',
