@@ -71,7 +71,8 @@ test('tool grammar exposes diary, gallery, world, self, models and workspace wit
   assert.equal(recallQuery({query:'   '}),null);
   assert.equal(recallQuery({view:'models',unknown:true}),null);
   assert.equal(recallQuery({view:'models',limit:0}),null);
-  assert.ok(recallQuery({view:'world',action:'plan',title:'去晒被子',dueAt:Date.now()+3600000}));
+  // Write-only qx_life_plan fields (action/title/dueAt/rev) belong exclusively to qx_life_plan's own schema, not read-only recallSchema.
+  assert.equal(recallQuery({view:'world',action:'plan',title:'去晒被子',dueAt:Date.now()+3600000}),null);
 });
 
 test('full permission is the default and workspace mode preserves only its selected notes',async t=>{

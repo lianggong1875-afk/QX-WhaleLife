@@ -1,6 +1,7 @@
 // The private host supplies one user turn, not the previous transcript. We never
 // rank source descriptions or append all of the imported notes by default.
 import {folded} from "./format.mjs";
+import {stripMetaPrefix,reportedClause,doubleNegClause,isScopedLetterNegation} from "./letter-access.mjs";
 
 // 仅未指定主题的回顾才按历史类型选摘，带具体对象的仍需匹配。
 const overviewPattern=/^(?:(?:你)?(?:还)?记得[, ]*)?(?:我们|咱们)?(?:之前|以前|过去|从前|先前|曾经)(?:我们|咱们)?(?:都|到底|究竟)?(?:发生|经历|做)(?:过|了)?(?:什么(?:事(?:情)?)?|哪些(?:事(?:情)?|经历))(?:吗|呢|啊)?\s*[?。.!]*$/u;
@@ -124,10 +125,6 @@ const recallFields={
   offset:{type:'integer',minimum:0,maximum:4096},
   limit:{type:'integer',minimum:1,maximum:50},
   before:{type:'string',maxLength:20,description:'翻页游标或日期。'},
-  action:{type:'string',enum:['read','plan','reschedule','cancel','complete'],description:'qx_life_plan 的动作。'},
-  title:{type:'string',maxLength:160},
-  dueAt:{type:'integer'},
-  rev:{type:'integer',minimum:0},
 };
 export const recallSchema={type:'object',required:[],additionalProperties:false,properties:recallFields};
 export function recallQuery(args){
@@ -137,24 +134,28 @@ export function recallQuery(args){
   const {query,period,subject,world,certainty,view='memory',id,ordinal,page,offset,limit,before}=args;
   if(query!==undefined&&(typeof query!=='string'||query.length>160))return null;
   if(view==='memory'&&(typeof query!=='string'||!query.trim()))return null;
-  for(const [value,min,max] of [[ordinal,1,4096],[page,1,999],[offset,0,4096],[limit,1,50],[args.rev,0,Number.MAX_SAFE_INTEGER]]){
+  for(const [value,min,max] of [[ordinal,1,4096],[page,1,999],[offset,0,4096],[limit,1,50]]){
     if(value!==undefined&&(!Number.isSafeInteger(value)||value<min||value>max))return null;
   }
   if(id!==undefined&&(typeof id!=='string'||!id.trim()||id.length>160))return null;
   if(before!==undefined&&(typeof before!=='string'||before.length>20))return null;
-  if(args.title!==undefined&&(typeof args.title!=='string'||!args.title.trim()||args.title.length>160))return null;
-  if(args.dueAt!==undefined&&(!Number.isSafeInteger(args.dueAt)||args.dueAt<0))return null;
   return {query:(query??'').trim(),criteria:{period,subject,world,certainty},view,id,ordinal,page,offset,limit,before};
 }
-// 只停掉这一轮对旧事的自动/主动回忆，不是永久关闭千星的生活能力。
-// 注意：正向提醒/放权句（「别忘了看信」「不用再问我就能看信」「别问我能不能读信」「不用我说你也能看信吧」）不是拒读。
-const positiveRecallClause=/(?:(?:别|不要)(?:忘了|忘记|漏了?|错过)|(?:不用|不必|不需要|无需|别)(?:再)?(?:问(?:我)?|征求|请示|等(?:我)?|经过我|我(?:说|提|提醒|点名|批准|同意)))/u;
-export const noRecallText=/(?:今天|现在|这会儿|这轮|暂时|先)?(?:不(?:要|用|需要|想)|别|不想|不必|不用|别再)(?:再|去|帮我|给我)?(?:回忆|回想|提起?|翻看?|回看?|翻|查|检索|看|读|打开|拆开)(?:(?:一下|一?翻|一?查)?(?:我的|你的|我们(?:的)?|自己(?:的)?|(?:那|这|第[一二三四五六七八九十\d]+|两|二|2)封|那些|这些|那个|这个|那|这)?(?:以前|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录|这些|那些))|(?:今天|现在|这会儿|这轮|暂时|先)?(?:不(?:要|用|需要|想)|别|不想|不必|不用|别再)(?:把|将)?(?:(?:那|这|第[一二三四五六七八九十\d]+|两|二|2)封)?(?:以前|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录)(?:翻出来|拿出来|带进来|塞进来|发给|传给)/u;
+// 只停掉这一轮明确拒绝回忆旧事的分句，不收回千星长期生活权限。
+// 仅拒绝具体「第N封信」属于信件局部限制，交给 letterTurnAccess，不升级成全局禁忆。
+// (?<!要|需|想|用) 避免把「要不要翻信」「想不想看记忆」这类自主选择问句误判为拒绝。
+export const noRecallText=/(?:今天|现在|这会儿|这轮|暂时|先)?(?:(?<!要|需)不要|(?<!用)不用|(?<!需)不需要|(?<!想)不想|别再|别|不必|不许|禁止|请勿)(?:再|去|帮我|给我)?(?:回忆|回想|提起?|翻阅|翻看?|回看?|翻|查|检索|查看|查找|搜索|读取|召回|引用|看|读|打开|拆开)(?:(?:一下|一?翻|一?查)?(?:我的|你的|我们(?:的)?|自己(?:的)?|(?:那|这|两|二|2)封|那些|这些|那个|这个|那|这)?(?:以前|之前|过往|过去|往事|旧事|旧有|旧账|旧?(?:记忆|历史|日记|信件?|对话|聊天(?:记录)?|记录)|这些|那些))|(?:今天|现在|这会儿|这轮|暂时|先)?(?:(?<!要|需)不要|(?<!用)不用|(?<!需)不需要|(?<!想)不想|别再|别|不必|不许|禁止|请勿)(?:把|将)?(?:(?:那|这|两|二|2)封)?(?:以前|之前|过往|过去|往事|旧事|旧账|记忆|历史|日记|信件?|旧信|聊天记录)(?:翻出来|拿出来|带进来|塞进来|发给|传给)|(?:不要|请勿)使用(?:我的)?记忆|(?:without|do not use|don't use) (?:memory|past (?:messages|chats))/iu;
 export function isNoRecallTurn(text){
   if(typeof text!=='string')return false;
   const stripped=text.normalize('NFKC').replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu,' ');
   const clauses=stripped.split(/[，,。；;！!？?\n]+/u).map(x=>x.trim()).filter(Boolean);
-  return clauses.some(clause=>!positiveRecallClause.test(clause)&&noRecallText.test(clause));
+  return clauses.some(clause=>{
+    if(reportedClause.test(clause))return false;
+    const body=stripMetaPrefix(clause);
+    if(!body||doubleNegClause.test(body))return false;
+    if(isScopedLetterNegation(body))return false;
+    return noRecallText.test(body);
+  });
 }
 
 // Relevance ranks candidates only after structured provenance agrees with the query.

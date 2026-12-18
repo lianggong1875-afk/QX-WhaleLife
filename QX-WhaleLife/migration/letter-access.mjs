@@ -6,8 +6,39 @@ const letterSource=/(?:私人信[匣箱]|信匣|信件|(?:把|将)信(?=念给|�
 const allLetters=/(?:所有|全部)的?(?:来信|信件|信(?=[\s!?,。;呢吗吧请都再]|$))|(?:信匣|信件|来信)(?:里的?信?)?(?:全?都|全部(?=再|重新|继续|读|打开|看|念))/u;
 const letterBodyAction=/(?:打开|拆开|拆信|读(?!过(?!去))|念|翻开|翻阅|查阅|查看|看一?看|看一[下遍]|看(?=那|这|第|两|二|我(?:的|写的|给你写的)信|信)|读到|朗读|总结|回看|看看|(?:写|讲|说|提到)(?:了|的)?(?:什么|哪些)|(?:正文|原文|内容|结尾|开头)(?:是|有)(?:什么|哪些))/u;
 const letterCountOnly=/(?:只(?:确认|问|说|告诉我).{0,12}(?:有无|有没有|是否|存了)|封数|有?(?:几|多少)封|数量|标题|目录|(?:有没有|是否有|有无)(?:我|你|旧|新|原来|留的|写过的?|给你的?)*(?:的)?(?:信|来信)(?:[?。!吗呢\s]|$))/u;
-const positivePermissionClause=/(?:(?:别|不要)(?:忘了|忘记|漏了?|错过)|(?:不用|不必|不需要|无需|别)(?:再)?(?:问(?:我)?|征求|请示|等(?:我)?|经过我|我(?:说|提|提醒|点名|批准|同意)))/u;
-const letterStop=/(?:不要|不用|不必|不需要|不想|别|不许|请勿|无需|暂缓|没(?:有)?让|不)(?:让?你(?:自己)?)?(?:再|重新|继续|接着|帮我|给我|试着|去|要)*(?:(?:把|将)[^,。;]{0,28})?(?:重试|试试|念|看见|看到|读|查|翻|看|打开|拆开|(?:发送|发|传|交|提供)(?:给|到)(?:模型|供应商))/u;
+const quotePattern=/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu;
+// Strip leading meta-modifiers ("别忘了…", "不用再问我…") before testing whether the
+// remainder actually negates a read/recall action. This cleanly separates reminders
+// ("别忘了看信" -> "看信") from compound refusals ("别忘了今天别读第一封信" -> "今天别读第一封信",
+// "不用问我也别读信" -> "也别读信") without maintaining separate clause whitelists.
+const metaLead=/^(?:(?:请|你|千星|记得|注意)[，, ]*)*(?:(?:别|不要|切勿)(?:忘了|忘记|漏了?|错过)|(?:不用|不必|不需要|无需|别)(?:再)?(?:问(?:我)?|征求(?:我)?|请示(?:我)?|等(?:我)?|经过我|等我(?:说|同意|批准|点头)|我(?:说|提|提醒|点名|批准|同意)))(?:了|吗|呢|呀|啊|也|就|都|便|还|可以|能|会|应该|直接|自己)*/u;
+export const reportedClause=/^(?:(?:他|她|别人|有人|朋友|对方|刚才有人)(?:跟我|对我|跟你)?(?:说|问|讲|提到)|(?:如果|假如|假设)(?:我|你|有人)?(?:说|问))/u;
+// Explicit double-negation of a refusal ("不是不让你读", "并非不能看", "没有不让读") is not a refusal.
+export const doubleNegClause=/(?:不是|并非|并没有|没有|并非不)(?:不让|不要|不许|不能|禁止|拦着)/u;
+export function stripMetaPrefix(clause){
+  let cur=clause.trim(),next;
+  while((next=cur.replace(metaLead,'').trim())!==cur)cur=next;
+  return cur;
+}
+// Negation must directly govern the reading/recall verb phrase (not an unrelated outer verb
+// like "忘", "问", or "等"). Only temporal/object fillers may sit between negator and verb.
+// Lookbehind (?<!要|需|能|可|会|该|用) prevents polar-question pairs ("要不要", "能不能",
+// "会不会") from being misread as direct negations.
+const directNeg=/(?:(?<!要|需)不要|(?<!用)不用|不必|(?<!需)不需要|(?<!想)不想|别再|别|不许|禁止|不准|请勿|无需|暂缓|没(?:有)?让|没叫|先不|(?<![要需能可会该用是])不)(?:让?你(?:自己)?)?(?:再|重新|继续|接着|去|来|帮我|给我|试着|要|现在|今天|这会儿|这轮|暂时|先)*(?:(?:把|将)[^，,。；;]{0,28})?(?:重试|试试|念|看见|看到|读|查|翻|看|打开|拆开|提|发给|传给|交给|(?:发送|发|传|交|提供)(?:给|到)(?:模型|供应商|对话|上下文))/u;
+const deferredTime=/(?:以后再说|等(?:一)?会儿?再|等一下再|稍后再|下次再|晚点再|改天再|明天再)(?:读|看|翻|打开|拆|念|查|说|提)?/u;
+const scopedLetterNeg=/第\s*(?:[一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封/u;
+export function isScopedLetterNegation(body){
+  return scopedLetterNeg.test(body)&&directNeg.test(body);
+}
+function clauseRefusesLetter(clause){
+  if(reportedClause.test(clause))return false;
+  const body=stripMetaPrefix(clause);
+  if(!body||doubleNegClause.test(body))return false;
+  if(directNeg.test(body)||deferredTime.test(body))return true;
+  const when=body.search(/以后|回头|下次|稍后|晚点|等会|等一下|[明后改]天/u);
+  return when>=0&&when<body.search(letterBodyAction);
+}
+const letterStop=directNeg;
 
 export function parseOrdinal(s){
   if(typeof s==='number')return Number.isSafeInteger(s)&&s>0?s:-1;
@@ -76,10 +107,9 @@ export function letterRequest(query,recent=false){
   if(clauses.some(part=>letterCountOnly.test(part)&&!letterStop.test(part)&&asksForInfo(part)))
     return {mode:'inventory',direct,target:subject};
   const deferred=part=>{
-    if(positivePermissionClause.test(part))return false;
-    if(letterStop.test(part)||/先放(?:一放|着|下)/u.test(part))return true;
-    const when=part.search(/以后|回头|下次|稍后|晚点|等会|等一下|[明后改]天/u);
-    return when>=0&&when<part.search(letterBodyAction);
+    const body=stripMetaPrefix(part);
+    if(!body)return false;
+    return clauseRefusesLetter(part)||/先放(?:一放|着|下)/u.test(body);
   };
   const attempt=part=>letterSource.test(part)&&/(?:再试|重新试|试试|试一试|试一下|重试)(?:看)?(?=私人信|信匣|信件|来信|[那这第]|[两二2]封|[吧呢吗 ]*$)/u.test(part);
   const requested=clauses.filter(part=>{
@@ -95,7 +125,7 @@ export function letterRequest(query,recent=false){
     if(!requested.length||excluded.includes(null))return {mode:'stop',direct,target};
     if(!Array.isArray(target)||!excluded.every(Array.isArray)||target.some(n=>excluded.flat().includes(n)))return unclear;
   }
-  const repeat=text.replace(positivePermissionClause,' ').search(/再|重新|继续|接着|重读|重看/u);
+  const repeat=clauses.map(stripMetaPrefix).join(' ').search(/再|重新|继续|接着|重读|重看/u);
   const again=requested.some(attempt)||repeat>=0&&letterBodyAction.test(text.slice(repeat));
   if((!direct&&target===null)||(again&&(target===null||target==='single')))return {mode:'resume',direct,target};
   // Re-opening "all" after a previous read must not grow with a newly imported
@@ -127,34 +157,31 @@ function selectedLetter(number,readLetter,pin){
 // 同一句里可以“读第二封，但别看第一封”。拒绝只挡明确提到的那封，
 // 不能让一个否定分句把主人同时点名要读的另一封一起关掉。
 export function letterTurnAccess(text,request=null){
-  const stripped=text.normalize('NFKC').replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu,' ');
+  const stripped=text.normalize('NFKC').replace(quotePattern,' ');
   const blocked=new Set();let allowed=null,asks=false,stop=false;
   let exclusive=false;
   for(const clause of stripped.split(/[，,。；;！!？?\n]+/u).map(x=>x.trim()).filter(Boolean)){
+    if(reportedClause.test(clause))continue;
+    const body=stripMetaPrefix(clause);
+    if(!body)continue;
     const nums=new Set();
-    for(const match of clause.matchAll(/第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封(?!装|面|信号|信息)/gu)){
+    for(const match of body.matchAll(/第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封(?!装|面|信号|信息)/gu)){
       const n=ordinal(match[1]);if(n>0)nums.add(n);
     }
-    if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(clause)){nums.add(1);nums.add(2);}
-    // 正向提醒/放权分句（如「别忘了看信」「不用再问我就能看信」「不用我说你也能看信吧」）不是拒绝读信。
-    if(positivePermissionClause.test(clause)){
-      if(request&&/(?:读|翻开|翻阅|打开|拆开|念|查阅|看(?!见|到?标题))/u.test(clause))asks=true;
-      continue;
-    }
-    if(/只(?:告诉|说|报|确认).{0,8}标题|(?:只|就)(?:要|看|问|听)?标题/u.test(clause)){stop=true;continue;}
-    if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(clause)){stop=true;continue;}
-    const denial=/(?:不要|不用|不必|不需要|不想|别|不许|禁止|不准|没(?:有)?让|没叫|先不|暂缓)(?:让?你(?:自己)?)?(?:再|去|帮我|给我|试着|继续|接着|把|将)?[^，,。；;]{0,16}(?:读|看|翻|打开|拆|念|查|提|发给|传给|交给|试)|(?:以后再说|等(?:一)?会儿?再|等一下再|稍后再|下次再|晚点再|明天再)(?:读|看|翻|打开|拆|念|查|说|提)?/u.test(clause);
-    if(denial){
+    if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(body)){nums.add(1);nums.add(2);}
+    if(/只(?:告诉|说|报|确认).{0,8}标题|(?:只|就)(?:要|看|问|听)?标题/u.test(body)){stop=true;continue;}
+    if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(body)){stop=true;continue;}
+    if(clauseRefusesLetter(body)||/先放(?:一放|着|下)/u.test(body)){
       if(nums.size)for(const n of nums)blocked.add(n);
-      else if(/(?:信匣|信件|书信|写信|读信|看信|翻信|那封|这封)|(?<![短微电])信(?!息|号|用)/u.test(clause))stop=true;
+      else if(/(?:信匣|信件|书信|写信|读信|看信|翻信|那封|这封)|(?<![短微电])信(?!息|号|用)/u.test(body))stop=true;
       continue;
     }
-    if(/(?:只|仅|光)(?:读|翻开|翻阅|打开|拆开|念|查阅|看)/u.test(clause)&&nums.size){
+    if(/(?:只|仅|光)(?:读|翻开|翻阅|打开|拆开|念|查阅|看)/u.test(body)&&nums.size){
       exclusive=true;asks=true;
       allowed??=new Set();for(const n of nums)allowed.add(n);
       continue;
     }
-    if(request&&/(?:读|翻开|翻阅|打开|拆开|念|查阅|看(?!见|到?标题))/u.test(clause)){
+    if(request&&/(?:读|翻开|翻阅|打开|拆开|念|查阅|看(?!见|到?标题))/u.test(body)){
       asks=true;
       if(nums.size&&exclusive){allowed??=new Set();for(const n of nums)allowed.add(n);}
     }

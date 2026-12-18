@@ -227,7 +227,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
     await reviewing;
   });
   registerPrivateApi({ctx,dataRoot,memory,settings,cycle,previews,selection,toolTurns,trusted,changed,background,refreshMeaningTool,localArchivePreview});
-  const {qqRecall,ownerRead,context}=createPrivateContext({ctx,dataRoot,world,memory,settings,rankSessionNotes,cycle,hip,selfKnowledge,selection,toolTurns,
+  const {qqRecall,recallRefsValid,ownerRead,context}=createPrivateContext({ctx,dataRoot,world,memory,settings,rankSessionNotes,cycle,hip,selfKnowledge,selection,toolTurns,
     recallLimit,pendingTargets,trusted,webSession,warn,assetSummary,letterShelf,readLetter,notebookRead,galleryList,galleryRead,galleryOriginal,modelIdentity,pinsFor,pinLetters,forgetLetters});
   return {
     semantic,
@@ -236,7 +236,7 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
     projectExperiences:{current:memory.current,search:memory.searchOwnerNotes},
     memoryOverview(){const {total,active,counts}=memory.status();return {total,active,pending:counts.candidate,paused:cycle.recallPaused()};},
     starReview(){return {memories:memory.records(),journal:cycle.journal()};},
-    qqRecall,ownerRead,
+    qqRecall,recallRefsValid,ownerRead,
     registerWorldReceipt(id:string){return memory.contribute('world',{id,kind:'owner-confirmed-completion'});},
     context,
   };

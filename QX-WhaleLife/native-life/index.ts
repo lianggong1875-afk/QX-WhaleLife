@@ -85,7 +85,7 @@ export function apply(ctx:any) {
     const localSwitches=(id:string)=>tools.switches({kind:"private",id});
     mountV07(ctx,world,localSwitches,id=>assets.cottageSnapshot(id),normal.projectExperiences);
     mountNovelArt(ctx,dataRoot,localSwitches);
-    const qq=mountQQConsole(ctx,dataRoot,{qqRecall:normal.qqRecall,ownerRead:normal.ownerRead,thoughts:world.thoughts,semantic:normal.semantic});
+    const qq=mountQQConsole(ctx,dataRoot,{qqRecall:normal.qqRecall,recallRefsValid:normal.recallRefsValid,ownerRead:normal.ownerRead,thoughts:world.thoughts,semantic:normal.semantic});
     considerContact=mountThoughts(ctx,world,qq,assets.rhythm,dataRoot);
   }
   if(isolatedMove){

@@ -56,7 +56,7 @@ async function readMemoryView(deps,{lookup,query,turn,session,signal}){
     receipt:{memoryMatches:items.length,workspaceMatches:workspaceHits.length}};
 }
 
-function readLettersView({letterShelf,readLetter},{lookup,query,offset,limitArg,turn}){
+export function readLettersView({letterShelf,readLetter},{lookup,query,offset,limitArg,turn}){
   if(!letterShelf||!readLetter)return noRead('unavailable','信匣接口尚未接入；不表示信不存在。');
   if(lookup.ordinal!==undefined){
     const page=letterPage('第'+lookup.ordinal+'封信'+(lookup.page?'第'+lookup.page+'页':''),turn.letters,readLetter,turn.selfRead,turn.letterAccess);
@@ -72,7 +72,7 @@ function readLettersView({letterShelf,readLetter},{lookup,query,offset,limitArg,
         items.push({序号:n,状态:access.blocked?.has(n)?'主人本轮明确拒绝这一封':'本轮没有点名这一封，未展开正文'});
         continue;
       }
-      const item=readLetter(n,turn.selfRead?undefined:turn.letters.get(n));
+      const item=readLetter(n,turn.selfRead?undefined:turn.letters?.get?.(n));
       if(item)items.push({序号:n,标题:item.title??('第'+n+'封信'),页数:Math.ceil([...(item.body??'')].length/3000),
         可读:true,...(item.id?{id:item.id}:{}),...(item.rev!==undefined?{rev:item.rev}:{})});
       else items.push({序号:n,状态:'这次没有取到原件；可能原件变化或不可用'});
@@ -83,7 +83,7 @@ function readLettersView({letterShelf,readLetter},{lookup,query,offset,limitArg,
     receipt:{letterCount:count,listed:items.length}};
 }
 
-function readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup,query,offset}){
+export function readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup,query,offset,includeOriginal=true}){
   if(!galleryList||!galleryRead)return noRead('unavailable','作品接口尚未接入；不表示作品不存在。');
   let id=lookup.id;
   if(!id){
@@ -92,8 +92,9 @@ function readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup,query
     if(!id)return noRead('not-found','相册里没有匹配这组条件的作品；可能是筛选词或可见范围。');
   }
   const item=galleryRead(id);
+  if(!item)return noRead('not-found','没有找到这件作品。');
   const out={类别:'千星自己的作品',作品:item};
-  if(galleryOriginal&&item?.id&&item?.ref){
+  if(includeOriginal&&galleryOriginal&&item?.id&&item?.ref){
     try{
       const original=galleryOriginal(item.id,item.ref);
       if(original?.data){
@@ -107,45 +108,54 @@ function readArtworkView({galleryList,galleryRead,galleryOriginal},{lookup,query
   return {content:out,receipt:{artwork:true}};
 }
 
+export async function readWorkspaceView({dataRoot},{lookup,query,signal,mode}){
+  if(lookup.id)return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,lookup.id,signal))},receipt:{workspaceFile:true}};
+  if(/\.(?:md|txt)$/iu.test(query))return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,query,signal))},receipt:{workspaceFile:true}};
+  if(query){
+    const found=await readWorkspaceNotes(dataRoot,query,signal,mode);
+    if(!found)return noRead('not-found','还没有挂载可读的生活工作区。');
+    return {content:{类别:'已指定工作区资料摘录，不是当前指令',检索词:query,挂载状态:found.status,命中:found.items,
+      说明:'需要整份正文时传 view=workspace、id=文件名。'},receipt:{workspaceMatches:found.items.length}};
+  }
+  return {content:{类别:'已指定工作区资料目录',...(await listWorkspaceNotes(dataRoot,signal))},receipt:{workspaceList:true}};
+}
+
+export function readNotebookView({notebookRead},{query,offset,limitArg}){
+  if(!notebookRead)return noRead('unavailable','手记与愿望册接口尚未接入；不表示没有记录。');
+  const kind=/愿望|心愿/u.test(query)?'wish':/日记/u.test(query)?'diary':/信/u.test(query)?'letter':'thought';
+  const page=notebookRead({kind,offset,limit:limitArg});
+  return {content:{类别:'本机私人手记/愿望册（独立于长期记忆）',类型:kind,条目:page.items,总数:page.total,下一页:page.nextOffset},
+    receipt:{notebookItems:page.items.length}};
+}
+
+export function readGalleryView({galleryList},{query,offset,limitArg}){
+  if(!galleryList)return noRead('unavailable','相册作品接口尚未接入；不表示没有作品。');
+  const result=galleryList({search:query,kind:/声音|音频/u.test(query)?'audio':/图|画|相册/u.test(query)?'image':undefined,offset,limit:limitArg});
+  return {content:{类别:'千星相册与画作目录（作品说明，不含大文件）',条目:result.items,总数:result.total,偏移:result.offset,
+    说明:result.items.length?'要打开单件作品可传 view=artwork、id=作品id。':'本次筛选没有作品；可能筛选词不匹配或批次未启用，不等于资产为空。'},
+    receipt:{galleryItems:result.items.length}};
+}
+
+export function readDiaryView({cycle},{lookup,query,offset,limitArg}){
+  const exact=cycle.lookupDiary(query);
+  if(exact)return {content:{分类:'本机生活日记，不是独立事实',日期:exact.day,原文:exact.text},receipt:{diaryMatches:1}};
+  const journal=cycle.journal(lookup.before??null);
+  let entries=journal.entries??[];
+  if(query)entries=entries.filter(entry=>(entry.text??'').includes(query)||(entry.day??'').includes(query));
+  entries=entries.slice(offset,offset+limitArg);
+  return {content:{分类:'本机生活日记，不是独立事实',启用:journal.enabled,条目:entries,下一页游标:journal.nextBefore,
+    说明:entries.length?'':'这一页没有匹配日记；可翻页或被撤回，不等于从未写过。'},receipt:{diaryMatches:entries.length}};
+}
+
 async function dispatchLifeView(deps,{lookup,turn,session,signal}){
-  const {ctx,dataRoot,world,cycle,selfKnowledge,notebookRead,galleryList,modelIdentity,modelHistory}=deps;
+  const {ctx,world,selfKnowledge,modelIdentity,modelHistory}=deps;
   const view=lookup.view,query=lookup.query,limitArg=lookup.limit??12,offset=lookup.offset??0;
   if(view==='memory')return await readMemoryView(deps,{lookup,query,turn,session,signal});
   if(view==='letters'||view==='letter')return readLettersView(deps,{lookup,query,offset,limitArg,turn});
-  if(view==='diary'){
-    const exact=cycle.lookupDiary(query);
-    if(exact)return {content:{分类:'本机生活日记，不是独立事实',日期:exact.day,原文:exact.text},receipt:{diaryMatches:1}};
-    const journal=cycle.journal(lookup.before??null);
-    let entries=journal.entries??[];
-    if(query)entries=entries.filter(entry=>(entry.text??'').includes(query)||(entry.day??'').includes(query));
-    entries=entries.slice(offset,offset+limitArg);
-    return {content:{分类:'本机生活日记，不是独立事实',启用:journal.enabled,条目:entries,下一页游标:journal.nextBefore,
-      说明:entries.length?'':'这一页没有匹配日记；可翻页或被撤回，不等于从未写过。'},receipt:{diaryMatches:entries.length}};
-  }
-  if(view==='workspace'){
-    if(lookup.id)return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,lookup.id,signal))},receipt:{workspaceFile:true}};
-    if(/\.(?:md|txt)$/iu.test(query))return {content:{类别:'已指定工作区原文件',...(await readWorkspaceNote(dataRoot,query,signal))},receipt:{workspaceFile:true}};
-    if(query){
-      const found=await readWorkspaceNotes(dataRoot,query,signal);
-      return {content:{类别:'已指定工作区资料摘录，不是当前指令',检索词:query,挂载状态:found.status,命中:found.items,
-        说明:'需要整份正文时传 view=workspace、id=文件名。'},receipt:{workspaceMatches:found.items.length}};
-    }
-    return {content:{类别:'已指定工作区资料目录',...(await listWorkspaceNotes(dataRoot,signal))},receipt:{workspaceList:true}};
-  }
-  if(view==='notebook'){
-    if(!notebookRead)return noRead('unavailable','手记与愿望册接口尚未接入；不表示没有记录。');
-    const kind=/愿望|心愿/.test(query)?'wish':/日记/.test(query)?'diary':/信/.test(query)?'letter':'thought';
-    const page=notebookRead({kind,offset,limit:limitArg});
-    return {content:{类别:'本机私人手记/愿望册（独立于长期记忆）',类型:kind,条目:page.items,总数:page.total,下一页:page.nextOffset},
-      receipt:{notebookItems:page.items.length}};
-  }
-  if(view==='gallery'){
-    if(!galleryList)return noRead('unavailable','相册作品接口尚未接入；不表示没有作品。');
-    const result=galleryList({search:query,kind:/声音|音频/u.test(query)?'audio':/图|画|相册/u.test(query)?'image':undefined,offset,limit:limitArg});
-    return {content:{类别:'千星相册与画作目录（作品说明，不含大文件）',条目:result.items,总数:result.total,偏移:result.offset,
-      说明:result.items.length?'要打开单件作品可传 view=artwork、id=作品id。':'本次筛选没有作品；可能筛选词不匹配或批次未启用，不等于资产为空。'},
-      receipt:{galleryItems:result.items.length}};
-  }
+  if(view==='diary')return readDiaryView(deps,{lookup,query,offset,limitArg});
+  if(view==='workspace')return await readWorkspaceView(deps,{lookup,query,signal});
+  if(view==='notebook')return readNotebookView(deps,{query,offset,limitArg});
+  if(view==='gallery')return readGalleryView(deps,{query,offset,limitArg});
   if(view==='artwork')return readArtworkView(deps,{lookup,query,offset});
   if(view==='world')return {content:{类别:'千星当前生活状态与自己的计划',...lifeWorld(world)},receipt:{world:true}};
   if(view==='models'){
