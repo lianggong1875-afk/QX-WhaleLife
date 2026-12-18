@@ -64,7 +64,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
   function scheduleReconnect(ws){
     clearTimeout(reconnectTimer);
     state="disconnected";
-    const wait=Math.min(reconnectDelay*2**Math.min(reconnectAttempts++,5),30000);
+    const wait=Math.min(reconnectDelay*2**Math.min(reconnectAttempts++,3),5000);
     reconnectTimer=setTimeout(async()=>{
       if(beforeReconnect){
         let allowed=false;
@@ -103,7 +103,12 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       return null;
     }):null;
     const [identity,status]=await Promise.all([rpc(ws,"get_login_info"),statusCheck]);
-    if(!exactAccount(identity))return "account-mismatch";
+    if(!exactAccount(identity)){
+      const observed=numeric(identity?.data?.user_id);
+      if(retryOffline&&config.ownerOnly&&(!identity||identity.status!=="ok"||identity.retcode!==0||!observed))
+        return "status-unverified";
+      return "account-mismatch";
+    }
     if(config.ownerOnly){
       if(status?.status!=="ok"||status.retcode!==0||status.data?.online!==true||status.data.good!==true)
         return status?.data?.online===false?"offline":"status-unverified";
