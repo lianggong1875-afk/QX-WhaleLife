@@ -38,7 +38,8 @@ export function loadWitness(upstream){
   try{
     const env=Object.fromEntries(['SystemRoot','WINDIR','SYSTEMROOT','TZ','LANG']
       .filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
-    const paths=[here,join(program,'verify-v11'),join(program,'continuity'),join(program,'migration'),join(program,'package.json'),
+    const paths=[here,join(program,'verify-v11'),join(program,'continuity'),join(program,'migration'),
+      join(program,'assets','private-store.mjs'),join(program,'package.json'),
       join(program,'desktop-release.json'),join(program,'native-runtime','host-release.mjs'),
       join(src,'core'),join(src,'node_modules'),join(src,'package.json'),stage];
     const readable=new Set();

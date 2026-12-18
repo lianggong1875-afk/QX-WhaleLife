@@ -4,7 +4,7 @@
  "measured": {
   "commit": "597997cc09fd7e5876acfb81e4dd687fb0926fb2",
   "dirtyTrackedCode": false,
-  "root": "D:\\0QX-WhaleLife-Trial\\qx-gemini-work\\QX-WhaleLife"
+  "root": "<private-checkout>"
  },
  "caveats": [
   "LOC 以扫描行计：code/comment/blank 是逐行分类，行内代码结束后的尾注释记为 code。",
