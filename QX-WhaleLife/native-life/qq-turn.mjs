@@ -5,7 +5,7 @@ import {thoughtTool} from './thoughts.mjs';
 import {recallQuery,recallSchema} from './migration/recall.mjs';
 import {withoutActions} from './qq-tide.mjs';
 import {modelBackground,dialogueModel} from './continuity/dialogue-model.mjs';
-import {estimatedTokens} from './memory/core/select.mjs';
+import {estimatedReferenceTokens} from './memory/core/select.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const memoryMessage=texts=>({role:'system',content:'相关往事（仅供参考）：\n'+texts.join('\n')});
@@ -15,12 +15,12 @@ const QQ_HISTORY_MAX_TURNS=40;
 
 function clipToTokens(text,maxTokens){
   if(typeof text!=='string'||!text||maxTokens<=1)return '';
-  if(estimatedTokens(text)<=maxTokens)return text;
+  if(estimatedReferenceTokens(text)<=maxTokens)return text;
   const chars=[...text];
   let lo=0,hi=chars.length;
   while(lo<hi){
     const mid=(lo+hi+1)>>1;
-    if(estimatedTokens(chars.slice(0,mid).join('')+'…')<=maxTokens)lo=mid;
+    if(estimatedReferenceTokens(chars.slice(0,mid).join('')+'…')<=maxTokens)lo=mid;
     else hi=mid-1;
   }
   return lo>0?chars.slice(0,lo).join('')+'…':'';
@@ -111,8 +111,8 @@ export function createQQTurnRunner(env){
     for(let i=candidates.length-1;i>=0&&selected.length<QQ_HISTORY_MAX_TURNS;i--){
       const turn=candidates[i];
       const isLife=turn.id.startsWith('life:');
-      const userCost=isLife?0:estimatedTokens(turn.text);
-      const ansCost=estimatedTokens(turn.answer);
+      const userCost=isLife?0:estimatedReferenceTokens(turn.text);
+      const ansCost=estimatedReferenceTokens(turn.answer);
       const cost=userCost+ansCost+8;
       if(usedTokens+cost<=limit){
         usedTokens+=cost;
