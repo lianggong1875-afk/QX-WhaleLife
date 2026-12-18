@@ -449,7 +449,7 @@ index f320be5..82b93ec 100644
          updated_at: checkpoint?.updated_at ?? file?.updated_at ?? stateFile?.updated_at ?? null,
          session_id: owner ?? null, session_name: meta?.name ?? owner ?? null, mode, status,
 diff --git a/core/memory-diary-state.ts b/core/memory-diary-state.ts
-index ba9508d..c63f344 100644
+index ba9508d..e293ec8 100644
 --- a/core/memory-diary-state.ts
 +++ b/core/memory-diary-state.ts
 @@ -7,7 +7,7 @@ import { timestamp } from "./time.ts";
@@ -461,7 +461,7 @@ index ba9508d..c63f344 100644
  export type DiaryEntry = {
    version: 1;
    id: string;
-@@ -70,6 +70,21 @@ export function validDiarySources(entry: DiaryEntry, session: string, scope: str
+@@ -70,6 +70,25 @@ export function validDiarySources(entry: DiaryEntry, session: string, scope: str
      row.id === entry.source_ids[index] && diaryRowInScope(row, session, scope)) &&
      diarySourceRevision(selected) === entry.source_revision;
  }
@@ -471,19 +471,23 @@ index ba9508d..c63f344 100644
 +  let invalid = 0;
 +  for (const entry of diaries ?? []) {
 +    if (entry.scope !== scope) continue;
-+    if (!validDiarySources(entry, session, scope, rows) || entry.source_ids.some(source => covered.has(source))) {
++    let overlaps = false;
++    for (const source of entry.source_ids) {
++      if (covered.has(source)) { overlaps = true; break; }
++    }
++    if (!validDiarySources(entry, session, scope, rows) || overlaps) {
 +      invalid++;
 +      continue;
 +    }
 +    entries.push(entry);
-+    entry.source_ids.forEach(source => covered.add(source));
++    for (const source of entry.source_ids) covered.add(source);
 +  }
 +  return { entries, covered, invalid };
 +}
  export function validateDiaryState(state: any) {
    if (state.diaries !== undefined) {
      if (!Array.isArray(state.diaries)) throw Error("日记列表损坏");
-@@ -83,7 +98,8 @@ export function validateDiaryState(state: any) {
+@@ -83,7 +102,8 @@ export function validateDiaryState(state: any) {
      for (const [scope, failure] of Object.entries<any>(state.diary_failures)) {
        validateDiaryScope(scope);
        if (!failure || typeof failure !== "object" || typeof failure.reason !== "string" ||
@@ -494,22 +498,26 @@ index ba9508d..c63f344 100644
      }
    }
 diff --git a/core/memory-diary.ts b/core/memory-diary.ts
-index 4fd8e3e..e74fbe5 100644
+index 4fd8e3e..b2caea6 100644
 --- a/core/memory-diary.ts
 +++ b/core/memory-diary.ts
-@@ -6,9 +6,9 @@ import { randomUUID } from "node:crypto";
+@@ -5,10 +5,12 @@
+ import { randomUUID } from "node:crypto";
  import { estimateTokens, type MemoryEngine, type MemoryReservation } from "./memory-engine.ts";
  import { collectTimes, messageTime, TIME_GUIDANCE, timezone } from "./time.ts";
- import { originOf, speakerOf, SPEAKER_MEMORY_GUIDANCE } from "./provenance.ts";
+-import { originOf, speakerOf, SPEAKER_MEMORY_GUIDANCE } from "./provenance.ts";
 -import { DIARY_MAX_CHARS, diaryRowInScope, diarySourceRevision, validDiarySources, validateDiaryScope,
++import { originOf, renderHistory, speakerOf, SPEAKER_MEMORY_GUIDANCE } from "./provenance.ts";
++import { diaryPrefix, fitBoundedDiaryContext, fittingDiaryPrefix, historyEntry } from "./context-material.ts";
++import { dailyAllowance, dailyPrefix } from "./qx-bridge.ts";
 +import { DIARY_MAX_CHARS, activeDiaries, diaryRowInScope, diarySourceRevision, validDiarySources, validateDiaryScope,
    type DiaryEntry, type DiaryFailure } from "./memory-diary-state.ts";
 -export { DIARY_MAX_CHARS, diarySourceRevision, validDiarySources } from "./memory-diary-state.ts";
-+export { DIARY_MAX_CHARS, activeDiaries, diarySourceRevision, validDiarySources } from "./memory-diary-state.ts";
++export { diarySourceRevision } from "./memory-diary-state.ts";
  export type { DiaryEntry, DiaryFailure } from "./memory-diary-state.ts";
  
  export type DiaryContext = { entries: DiaryEntry[]; remaining: any[]; invalid: number; paused?: DiaryFailure };
-@@ -17,17 +17,8 @@ export async function diaryContext(engine: MemoryEngine | undefined, id: string,
+@@ -17,17 +19,8 @@ export async function diaryContext(engine: MemoryEngine | undefined, id: string,
    validateDiaryScope(scope);
    if (!engine) return { entries: [], remaining: [...rows], invalid: 0 };
    const effective = await engine.contextRows(id, rows);
@@ -529,7 +537,7 @@ index 4fd8e3e..e74fbe5 100644
    const positions = new Map(effective.map((row, index) => [row.id, index]));
    entries.sort((a, b) => positions.get(a.source_ids[0])! - positions.get(b.source_ids[0])!);
    return { entries, remaining: effective.filter(row => !covered.has(row.id)), invalid,
-@@ -139,7 +130,7 @@ export async function writeDiary(options: WriteDiaryOptions): Promise<WriteDiary
+@@ -139,7 +132,7 @@ export async function writeDiary(options: WriteDiaryOptions): Promise<WriteDiary
      signal?.throwIfAborted();
      sent = true;
      const requestProvider = diaryProvider(provider, outputTokens);
@@ -538,6 +546,135 @@ index 4fd8e3e..e74fbe5 100644
        ...(Object.hasOwn(requestProvider.parameters, "max_completion_tokens") ? {} : { max_tokens: outputTokens }), signal });
      const result = await (services.diagnostics?.enabled
        ? services.diagnostics.run({ session_id: id, purpose: "memory_diary" }, run) : run());
+@@ -170,3 +163,128 @@ export async function writeDiary(options: WriteDiaryOptions): Promise<WriteDiary
+     if (ticket) await engine.settleMemoryRequest(id, ticket, usage, { notSent: !sent });
+   }
+ }
++
++export type DiaryWindowInput = {
++  services: any; id: string; scope: string; provider: any; policy: any; limitTokens: number | null;
++  reserve: number; requestBudget: number; zone: string; historyReference: boolean;
++  qxPrivateWeb: boolean; qxDaily: any; shortRows: any[]; diary: DiaryContext;
++  diaryApplied: boolean; diaryEnabled: boolean; legacy: boolean; task: boolean;
++  recent: any[]; signal?: AbortSignal; execution?: any;
++  qxHistory: (rows: any[]) => any[];
++  assembled: (rows?: any[], diaries?: any[]) => any[];
++  withReference: (frames: any[]) => number;
++  requestTokens: (frames: any[]) => number;
++  hasReference: () => boolean;
++  collectReference: () => Promise<void>;
++};
++
++function selectDiaryPrefix(input: DiaryWindowInput, diaryCheckInput: number, allowance: number, fixedTokens: number, outputTokens: number, target: number) {
++  const { diary, qxDaily, qxPrivateWeb, requestBudget, zone, historyReference, scope, qxHistory, assembled, withReference } = input;
++  const cost = (rows: any[]) => estimateTokens(JSON.stringify(renderHistory(rows.map(historyEntry), zone, historyReference)));
++  const desired = qxDaily
++    ? dailyPrefix({ budget: qxDaily, rows: diary.remaining, measured: diaryCheckInput, fixed: fixedTokens, outputTokens,
++        prefix: diaryPrefix, cost, remainingCost: (rows: any[]) => withReference(assembled(qxHistory(rows))) })
++    : !qxPrivateWeb || (fixedTokens < requestBudget && diaryCheckInput > target)
++      ? diaryPrefix(diary.remaining, diaryCheckInput - target + outputTokens, cost) : [];
++  const fitsDiary = (rows: any[]) => diaryRequestPlan({ rows, scope, timezone: zone, outputTokens }).reserved <= allowance;
++  let selected = fittingDiaryPrefix(desired, fitsDiary);
++  const hasRoom = (prefix: any[]) => withReference(assembled(qxHistory(diary.remaining.slice(prefix.length)))) < requestBudget;
++  let noRoom = qxPrivateWeb && !diary.paused && selected.length > 0 && !hasRoom(selected);
++  if (noRoom && selected.length === desired.length && desired.length < diary.remaining.length) {
++    const longer = fittingDiaryPrefix(diary.remaining, fitsDiary);
++    if (longer.length > selected.length) {
++      selected = longer;
++      if (hasRoom(longer)) noRoom = false;
++    }
++  }
++  const canDrainBacklog = noRoom && fixedTokens < requestBudget && cost(selected) > outputTokens * 2;
++  return { desired, selected, noRoom, canDrainBacklog };
++}
++
++function skipNotice(input: DiaryWindowInput, info: { inputTokens: number; fixedTokens: number; target: number; allowance: number; desired: any[]; selected: any[]; noRoom: boolean; canDrainBacklog: boolean }): string | undefined {
++  const { diary, qxDaily, qxPrivateWeb, limitTokens, requestBudget } = input;
++  if (diary.paused) return "日记整理已暂停：" + diary.paused.reason;
++  if (qxDaily && info.fixedTokens >= qxDaily.trigger) return "本轮和固定资料已达日常整理线，保留原文，不重复压缩。";
++  if (!info.selected.length && info.allowance < (limitTokens ?? Infinity) && info.desired.length > 0) return "今日记忆整理额度不足，原文保留";
++  if (!qxPrivateWeb && info.fixedTokens >= info.target) return "已有日记和固定内容已接近压后目标；不会再次压缩旧日记，请提高目标比例或封存后新建会话。";
++  if (qxPrivateWeb && info.fixedTokens >= requestBudget && info.inputTokens > requestBudget) return "固定内容与本轮输入已用尽可用容量，整理旧对话也无法腾出空间。";
++  if (info.noRoom && !info.canDrainBacklog && info.inputTokens > requestBudget) return "即使不计新日记，整理一次旧对话仍无法容纳本轮。";
++  if (!info.selected.length && (!qxPrivateWeb || info.inputTokens > info.target)) return "没有可在模型容量内归档的完整旧对话；请更换更大容量模型或封存后新建会话。";
++  return undefined;
++}
++
++/** Run optional single-pass diary consolidation and project a bounded active context window without altering archives. */
++export async function prepareDiaryAndWindow(input: DiaryWindowInput) {
++  const { services, id, scope, provider, policy, limitTokens, reserve, requestBudget, zone, qxPrivateWeb, qxDaily,
++    shortRows, diaryApplied, diaryEnabled, legacy, task, signal, execution, qxHistory, assembled, withReference, requestTokens } = input;
++  const engine: MemoryEngine | undefined = services.memoryEngine;
++  let { diary, recent } = input;
++  let activeDiariesForTurn = diaryApplied ? diary.entries : [];
++  let memoryNotice: string | undefined;
++  let trimmedHistory = 0;
++
++  const diaryCheck = !legacy && diaryEnabled && engine && limitTokens ? {
++    input: withReference(assembled()),
++    trigger: qxDaily ? qxDaily.trigger : Math.max(0, Math.ceil(limitTokens * policy.compression_trigger_percent! / 100 - reserve)),
++    covered: 0,
++  } : null;
++  if (qxDaily && diaryCheck) qxDaily.before = diaryCheck.input;
++
++  if (qxDaily?.paused) {
++    memoryNotice = "连续性整理已暂停，保留本轮和原档。";
++  } else if (!legacy && diaryEnabled && engine) {
++    if (!limitTokens) {
++      memoryNotice = "模型未提供上下文容量，请在模型服务中填写上限；本轮未自动压缩。";
++    } else if (diaryCheck && diaryCheck.input >= diaryCheck.trigger) {
++      const inputTokens = diaryCheck.input;
++      const outputTokens = Math.max(256, Math.min(qxDaily ? 2048 : 8192, Math.floor((qxDaily?.input ?? requestBudget) * 0.1)));
++      const fixedTokens = withReference(assembled([]));
++      const configuredTarget = limitTokens * policy.compression_target_percent! / 100 - reserve;
++      const target = qxDaily ? qxDaily.target : qxPrivateWeb
++        ? Math.min(requestBudget, Math.max(Math.floor(configuredTarget), fixedTokens + outputTokens)) : configuredTarget;
++      const allowance = dailyAllowance(await engine.state(id), limitTokens);
++      if (qxDaily) Object.assign(qxDaily, { fixed: fixedTokens, allowance });
++      const plan = selectDiaryPrefix(input, inputTokens, allowance, fixedTokens, outputTokens, target);
++      memoryNotice = skipNotice(input, { inputTokens, fixedTokens, target, allowance, ...plan });
++      if (!memoryNotice && plan.selected.length && (!plan.noRoom || plan.canDrainBacklog)) {
++        const result = await writeDiary({ services, id, scope, rows: plan.selected, provider, limit: limitTokens, outputTokens, signal, timezone: zone });
++        memoryNotice = result.reason;
++        diary = await diaryContext(engine, id, scope, shortRows);
++        activeDiariesForTurn = diaryApplied ? diary.entries : [];
++        recent = qxHistory(diary.remaining);
++        if (qxDaily) qxDaily.result = result.status;
++        if (result.status === "written" && withReference(assembled(recent, activeDiariesForTurn)) > target)
++          memoryNotice = "日记已保存；为保留信息，本次尚未降到目标占用，不会立即追加压缩请求。";
++        if (result.status === "written") diaryCheck.covered = plan.selected.length;
++        await execution?.write("memory_diary", { status: result.status, sources: plan.selected.length, reason: result.reason,
++          estimated_input: inputTokens, trigger_input: diaryCheck.trigger });
++      }
++    }
++  }
++
++  if (!legacy && !task && diaryEnabled) {
++    if (requestTokens(assembled([], [])) <= requestBudget) await input.collectReference();
++    const fitsWithRef = (entries: any[], rows: any[]) => withReference(assembled(rows, entries)) <= requestBudget;
++    if (!fitsWithRef(activeDiariesForTurn, recent)) {
++      let bounded = fitBoundedDiaryContext(activeDiariesForTurn, recent, fitsWithRef);
++      if (!bounded && input.hasReference()) {
++        const fitsCore = (entries: any[], rows: any[]) => requestTokens(assembled(rows, entries)) <= requestBudget;
++        bounded = fitBoundedDiaryContext(activeDiariesForTurn, recent, fitsCore);
++      }
++      if (bounded) {
++        activeDiariesForTurn = bounded.entries;
++        recent = bounded.rows;
++        trimmedHistory = bounded.omittedRows;
++        if (bounded.omittedRows > 0 || bounded.omittedDiaries > 0) {
++          const note = "本轮仅带入窗口可容纳的最近对话，较早原文与日记仍完整保存在本地档案中。";
++          memoryNotice = memoryNotice ? `${memoryNotice} ${note}` : note;
++          await execution?.write("context_window_projection", {
++            omitted_messages: bounded.omittedRows, omitted_diaries: bounded.omittedDiaries,
++            kept_messages: recent.length, kept_diaries: activeDiariesForTurn.length, reason: memoryNotice,
++          });
++        }
++      }
++    }
++  }
++  return { diary, activeDiariesForTurn, recent, diaryCheck, memoryNotice, trimmedHistory };
++}
 diff --git a/core/memory-engine.ts b/core/memory-engine.ts
 index 89cb620..ff38cdf 100644
 --- a/core/memory-engine.ts
@@ -1291,14 +1428,14 @@ index c0fdfdb..8119352 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..3cf583b 100644
+index f520e96..65c483b 100644
 --- a/core/session.ts
 +++ b/core/session.ts
-@@ -3,26 +3,29 @@
+@@ -3,35 +3,38 @@
   * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
   */
  import { persona, personaIdentity } from "./persona.ts";
-+import { useStablePrivateClock, dailyAllowance, dailyPrefix } from "./qx-bridge.ts";
++import { useStablePrivateClock } from "./qx-bridge.ts";
 +import { desktopModel, modelBackground, modelSelection } from "./dialogue-model.ts";
  import { conversationRows } from "./channel-history.ts";
 +import { chatDocumentsOf, chatDocumentEvidence, boundedDocumentHistory, privateDocumentScope } from "./qx-bridge.ts";
@@ -1326,14 +1463,17 @@ index f520e96..3cf583b 100644
 -import type { ChannelRoute } from "./channels.ts";
 +import { WEB_ORIGIN, type ChannelRoute } from "./channels.ts";
  import { shortSummaryKey, shortContext, compressShort, consolidateLong, shouldDeferShortToLong } from "./memory-lifecycle.ts";
- import { attribution, historyTail, originNote, originOf, renderHistory, speakerOf, speakerText } from "./provenance.ts";
+-import { attribution, historyTail, originNote, originOf, renderHistory, speakerOf, speakerText } from "./provenance.ts";
++import { attribution, historyTail, originNote, originOf, speakerOf, speakerText } from "./provenance.ts";
  import { normalizeSenderProfile } from "./sender-profile.ts";
-@@ -31,7 +34,7 @@ import { TRANSIENT_REPLY, type ToolTurn } from "./tool-retention.ts";
+ import { SessionQueue, type QueuePolicy } from "./session-queue.ts";
+ import { TRANSIENT_REPLY, type ToolTurn } from "./tool-retention.ts";
  import type { TurnInput, TurnMessage } from "./turn-input.ts";
  import { resolveModelContext } from "./model-context.ts";
- import { diaryContext, diaryRequestPlan, writeDiary } from "./memory-diary.ts";
+-import { diaryContext, diaryRequestPlan, writeDiary } from "./memory-diary.ts";
 -import { contextFrame, diaryPrefix, fittingDiaryPrefix, historyEntry, recalledMaterial, sessionContextLayout } from "./context-material.ts";
-+import { contextFrame, diaryPrefix, fitBoundedDiaryContext, fittingDiaryPrefix, historyEntry, recalledMaterial, sessionContextLayout } from "./context-material.ts";
++import { diaryContext, prepareDiaryAndWindow } from "./memory-diary.ts";
++import { contextFrame, historyEntry, recalledMaterial, sessionContextLayout } from "./context-material.ts";
  import {
    contextPolicy,
    validateContext,
@@ -1725,7 +1865,7 @@ index f520e96..3cf583b 100644
        const capacity = (compressed = shortSummary) => Math.min(
          budget - estimateTokens(summary + compressed + (summary ? originNote(summaryOrigin) + summaryTime(summaryOrigin, zone) : "") +
            (compressed ? originNote(short.checkpoint) + summaryTime(short.checkpoint, zone) : "") + facts.join("\n") + JSON.stringify(snippets)),
-@@ -622,43 +710,149 @@ export class Sessions {
+@@ -622,80 +710,133 @@ export class Sessions {
        let shortAttempted = false;
        // Short-term classification never changes because its prompt representation is compressed.
        if (!task && legacy && engine && policy.include_summary && policy.history_enabled && overBudget() && recent.length > 1 &&
@@ -1746,6 +1886,32 @@ index f520e96..3cf583b 100644
        }
        let memoryNotice: string | undefined;
 -      if (!legacy && diaryEnabled && engine) {
+-        if (!limit.tokens) memoryNotice = "模型未提供上下文容量，请在模型服务中填写上限；本轮未自动压缩。";
+-        else if (requestTokens(assembled()) + reserve >= limit.tokens * policy.compression_trigger_percent! / 100) {
+-          const inputTokens = requestTokens(assembled());
+-          const target = limit.tokens * policy.compression_target_percent! / 100 - reserve;
+-          // Output is a request ceiling, not a forced diary length or a source truncation limit.
+-          const outputTokens = Math.max(256, Math.min(8192, Math.floor(requestBudget * 0.1)));
+-          const cost = (rows: any[]) => estimateTokens(JSON.stringify(renderHistory(rows.map(historyEntry), zone, historyReference)));
+-          const desired = diaryPrefix(diary.remaining, inputTokens - target + outputTokens, cost);
+-          const selected = fittingDiaryPrefix(desired, rows => diaryRequestPlan({ rows, scope, timezone: zone,
+-            outputTokens }).reserved <= limit.tokens!);
+-          if (diary.paused) memoryNotice = "日记整理已暂停：" + diary.paused.reason;
+-          else if (requestTokens(assembled([])) >= target)
+-            memoryNotice = "已有日记和固定内容已接近压后目标；不会再次压缩旧日记，请提高目标比例或封存后新建会话。";
+-          else if (!selected.length) memoryNotice = "没有可在模型容量内归档的完整旧对话；请更换更大容量模型或封存后新建会话。";
+-          else {
+-            const result = await writeDiary({ services: this.services, id, scope, rows: selected,
+-              provider: p.provider, limit: limit.tokens, outputTokens, signal, timezone: zone });
+-            memoryNotice = result.reason;
+-            diary = await diaryContext(engine, id, scope, shortRows);
+-            recent = diary.remaining.map(historyEntry);
+-            if (result.status === "written" && requestTokens(assembled()) > target)
+-              memoryNotice = "日记已保存；为保留信息，本次尚未降到目标占用，不会立即追加压缩请求。";
+-            await execution?.write("memory_diary", { status: result.status, sources: selected.length, reason: result.reason });
+-          }
+-        }
+-      }
 +      let trimmedHistory = 0;
 +      const qxDaily = qxPrivateWeb && diaryEnabled && this.services.qxDailyBudget?.(id, policy, requestBudget);
 +      let reference: ReturnType<typeof contextReference>;
@@ -1779,121 +1945,20 @@ index f520e96..3cf583b 100644
 +        if (reference) frames.splice(frames.length - 1, 0, reference);
 +        return requestTokens(frames);
 +      };
-+      const diaryCheck = !legacy && diaryEnabled && engine && limit.tokens ? {
-+        input: withReference(assembled()),
-+        trigger: qxDaily ? qxDaily.trigger : Math.max(0, Math.ceil(limit.tokens * policy.compression_trigger_percent! / 100 - reserve)),
-+        covered: 0,
-+      } : null;
-+      if (qxDaily && diaryCheck) qxDaily.before = diaryCheck.input;
-+      if (qxDaily?.paused) memoryNotice = "连续性整理已暂停，保留本轮和原档。";
-+      else if (!legacy && diaryEnabled && engine) {
-         if (!limit.tokens) memoryNotice = "模型未提供上下文容量，请在模型服务中填写上限；本轮未自动压缩。";
--        else if (requestTokens(assembled()) + reserve >= limit.tokens * policy.compression_trigger_percent! / 100) {
--          const inputTokens = requestTokens(assembled());
--          const target = limit.tokens * policy.compression_target_percent! / 100 - reserve;
--          // Output is a request ceiling, not a forced diary length or a source truncation limit.
--          const outputTokens = Math.max(256, Math.min(8192, Math.floor(requestBudget * 0.1)));
-+        else if (diaryCheck && diaryCheck.input >= diaryCheck.trigger) {
-+          const inputTokens = diaryCheck.input;
-+          // The diary ceiling is independent of the reply's output reserve.
-+          const outputTokens = Math.max(256, Math.min(qxDaily ? 2048 : 8192, Math.floor((qxDaily?.input ?? requestBudget) * 0.1)));
-+          const fixedTokens = withReference(assembled([]));
-+          // The percentage is a soft target, not a reason to block a request
-+          // that fits after compaction. Keep the original hard request budget.
-+          const configuredTarget = limit.tokens * policy.compression_target_percent! / 100 - reserve;
-+          const target = qxDaily ? qxDaily.target : qxPrivateWeb ? Math.min(requestBudget, Math.max(
-+            Math.floor(configuredTarget), fixedTokens + outputTokens)) : configuredTarget;
-           const cost = (rows: any[]) => estimateTokens(JSON.stringify(renderHistory(rows.map(historyEntry), zone, historyReference)));
--          const desired = diaryPrefix(diary.remaining, inputTokens - target + outputTokens, cost);
--          const selected = fittingDiaryPrefix(desired, rows => diaryRequestPlan({ rows, scope, timezone: zone,
--            outputTokens }).reserved <= limit.tokens!);
-+          const desired = qxDaily ? dailyPrefix({budget:qxDaily,rows:diary.remaining,measured:inputTokens,
-+            fixed:fixedTokens,outputTokens,prefix:diaryPrefix,cost,remainingCost:(rows:any[])=>withReference(assembled(qxHistory(rows)))})
-+            : !qxPrivateWeb || (fixedTokens < requestBudget && inputTokens > target)
-+            ? diaryPrefix(diary.remaining, inputTokens - target + outputTokens, cost) : [];
-+          const allowance = dailyAllowance(await engine.state(id), limit.tokens);
-+          if (qxDaily) Object.assign(qxDaily,{fixed:fixedTokens,allowance});
-+          const fitsDiary = (rows: any[]) => diaryRequestPlan({ rows, scope, timezone: zone,
-+            outputTokens }).reserved <= allowance;
-+          let selected = fittingDiaryPrefix(desired, fitsDiary);
-+          // Test whether one diary pass alone brings remaining history under requestBudget.
-+          const hasRoom = (prefix: any[]) =>
-+            withReference(assembled(qxHistory(diary.remaining.slice(prefix.length)))) < requestBudget;
-+          let noRoom = qxPrivateWeb && !diary.paused && selected.length > 0 && !hasRoom(selected);
-+          if (noRoom && selected.length === desired.length && desired.length < diary.remaining.length) {
-+            // Search farther up to the single-call allowance so backlog drains in fewer turns.
-+            const longer = fittingDiaryPrefix(diary.remaining, fitsDiary);
-+            if (longer.length > selected.length) {
-+              selected = longer;
-+              if (hasRoom(longer)) noRoom = false;
-+            }
-+          }
-+          // When bounded active-window projection keeps chat available, still allow one substantial
-+          // diary consolidation pass per turn to drain accumulated backlog, without wasting calls on tiny stubs.
-+          const canDrainBacklog = noRoom && fixedTokens < requestBudget && cost(selected) > outputTokens * 2;
-           if (diary.paused) memoryNotice = "日记整理已暂停：" + diary.paused.reason;
--          else if (requestTokens(assembled([])) >= target)
-+          else if (qxDaily && fixedTokens >= qxDaily.trigger)
-+            memoryNotice = "本轮和固定资料已达日常整理线，保留原文，不重复压缩。";
-+          else if (!selected.length && allowance < limit.tokens && desired.length > 0)
-+            memoryNotice = "今日记忆整理额度不足，原文保留";
-+          else if (!qxPrivateWeb && fixedTokens >= target)
-             memoryNotice = "已有日记和固定内容已接近压后目标；不会再次压缩旧日记，请提高目标比例或封存后新建会话。";
--          else if (!selected.length) memoryNotice = "没有可在模型容量内归档的完整旧对话；请更换更大容量模型或封存后新建会话。";
--          else {
-+          else if (qxPrivateWeb && fixedTokens >= requestBudget && inputTokens > requestBudget)
-+            memoryNotice = "固定内容与本轮输入已用尽可用容量，整理旧对话也无法腾出空间。";
-+          else if (noRoom && !canDrainBacklog && inputTokens > requestBudget)
-+            memoryNotice = "即使不计新日记，整理一次旧对话仍无法容纳本轮。";
-+          else if (!selected.length && (!qxPrivateWeb || inputTokens > target))
-+            memoryNotice = "没有可在模型容量内归档的完整旧对话；请更换更大容量模型或封存后新建会话。";
-+          else if (selected.length && (!noRoom || canDrainBacklog)) {
-             const result = await writeDiary({ services: this.services, id, scope, rows: selected,
-               provider: p.provider, limit: limit.tokens, outputTokens, signal, timezone: zone });
-             memoryNotice = result.reason;
-             diary = await diaryContext(engine, id, scope, shortRows);
--            recent = diary.remaining.map(historyEntry);
--            if (result.status === "written" && requestTokens(assembled()) > target)
-+            activeDiariesForTurn = diaryApplied ? diary.entries : [];
-+            recent = qxHistory(diary.remaining);
-+            if (qxDaily) qxDaily.result = result.status;
-+            if (result.status === "written" && withReference(assembled()) > target)
-               memoryNotice = "日记已保存；为保留信息，本次尚未降到目标占用，不会立即追加压缩请求。";
--            await execution?.write("memory_diary", { status: result.status, sources: selected.length, reason: result.reason });
-+            if (result.status === "written") diaryCheck.covered = selected.length;
-+            await execution?.write("memory_diary", { status: result.status, sources: selected.length, reason: result.reason,
-+              estimated_input: inputTokens, trigger_input: diaryCheck.trigger });
-+          }
-+        }
-+      }
-+      if (!legacy && !task && diaryEnabled) {
-+        if (requestTokens(assembled([], shortSummary, [])) <= requestBudget) await qxCollect();
-+        const fitsWithRef = (entries: any[], rows: any[]) => withReference(assembled(rows, shortSummary, entries)) <= requestBudget;
-+        if (!fitsWithRef(activeDiariesForTurn, recent)) {
-+          let bounded = fitBoundedDiaryContext(activeDiariesForTurn, recent, fitsWithRef);
-+          if (!bounded && reference) {
-+            const fitsCore = (entries: any[], rows: any[]) => requestTokens(assembled(rows, shortSummary, entries)) <= requestBudget;
-+            bounded = fitBoundedDiaryContext(activeDiariesForTurn, recent, fitsCore);
-+          }
-+          if (bounded) {
-+            activeDiariesForTurn = bounded.entries;
-+            recent = bounded.rows;
-+            trimmedHistory = bounded.omittedRows;
-+            if (bounded.omittedRows > 0 || bounded.omittedDiaries > 0) {
-+              const projectionNote = "本轮仅带入窗口可容纳的最近对话，较早原文与日记仍完整保存在本地档案中。";
-+              memoryNotice = memoryNotice ? `${memoryNotice} ${projectionNote}` : projectionNote;
-+              await execution?.write("context_window_projection", {
-+                omitted_messages: bounded.omittedRows,
-+                omitted_diaries: bounded.omittedDiaries,
-+                kept_messages: recent.length,
-+                kept_diaries: activeDiariesForTurn.length,
-+                reason: memoryNotice,
-+              });
-+            }
-           }
-         }
-       }
-@@ -666,36 +860,70 @@ export class Sessions {
++      const prepared = await prepareDiaryAndWindow({
++        services: this.services, id, scope, provider: p.provider, policy, limitTokens: limit.tokens,
++        reserve, requestBudget, zone, historyReference, qxPrivateWeb, qxDaily, shortRows, diary,
++        diaryApplied, diaryEnabled, legacy, task: !!task, recent, signal, execution, qxHistory,
++        assembled: (rows = recent, diaries = activeDiariesForTurn) => assembled(rows, shortSummary, diaries),
++        withReference, requestTokens, hasReference: () => !!reference, collectReference: qxCollect,
++      });
++      diary = prepared.diary;
++      activeDiariesForTurn = prepared.activeDiariesForTurn;
++      recent = prepared.recent;
++      const diaryCheck = prepared.diaryCheck;
++      memoryNotice = prepared.memoryNotice;
++      trimmedHistory = prepared.trimmedHistory;
+       if (legacy && !task) {
          // Compatibility only: new full/diary modes never silently trim stored dialogue.
          while (overBudget() && snippets.length) snippets.pop();
          const fitted = tail(recent, capacity());
@@ -1983,7 +2048,7 @@ index f520e96..3cf583b 100644
        };
        if (route?.messageId) attachPictures(messages[messages.length - 1], route.messageId, route.images);
        // 网页本轮带进来的图：跟渠道图走同一条保护链，模型侧拿图、历史与工具档案只留占位。
-@@ -714,13 +942,15 @@ export class Sessions {
+@@ -714,13 +855,15 @@ export class Sessions {
        let originalProtocolReply: string | undefined;
        let literalExample = requestsProtocolExample(text);
        const offeredNames = new Set<string>(toolList.map((item: any) => item.function.name));
@@ -2000,7 +2065,7 @@ index f520e96..3cf583b 100644
          : undefined;
        // A real person's additions remain history even after transient tools.
        const inputRow = (message: TurnMessage) => ({ type: "message", ...source, ...context,
-@@ -752,42 +982,39 @@ export class Sessions {
+@@ -752,42 +895,39 @@ export class Sessions {
        for (let round = 0; ; round++) {
          turn.round = round + 1;
          const activeTools = toolsAfterWriteRejection ?? toolList;
@@ -2066,7 +2131,7 @@ index f520e96..3cf583b 100644
              onChunk: channelPictures.length ? undefined : stream?.push ?? onChunk, signal: requestSignal,
              ...(showReasoning && route?.onReasoning && {
                onReasoning: (text: string, replace?: boolean) => route.onReasoning!(text, round + 1, replace),
-@@ -795,6 +1022,7 @@ export class Sessions {
+@@ -795,6 +935,7 @@ export class Sessions {
              ...(channelPictures.length && { privateChannelImages: true }),
              ...((task || reference) && { privateTaskData: true }),
            }, this.services.toolOrder);
@@ -2074,7 +2139,7 @@ index f520e96..3cf583b 100644
            frame.markSent(requestTime);
          } catch (error) {
            requestSignal.throwIfAborted();
-@@ -823,9 +1051,13 @@ export class Sessions {
+@@ -823,9 +964,13 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
@@ -2088,7 +2153,7 @@ index f520e96..3cf583b 100644
          measured = requestUsage(reply.usage, p.provider, limit.tokens);
          if (contextScope && measured) measured.context_scope = contextScope;
          if (engine) await engine.usage(id, "chat", reply.usage);
-@@ -853,8 +1085,7 @@ export class Sessions {
+@@ -853,8 +998,7 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
@@ -2098,7 +2163,7 @@ index f520e96..3cf583b 100644
            throw Error("思考模式工具响应缺少 reasoning_content，未执行本次工具调用");
          messages.push({
            role: "assistant",
-@@ -873,6 +1104,7 @@ export class Sessions {
+@@ -873,6 +1017,7 @@ export class Sessions {
              tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
          const attachments = [];
          let superseded = false;
@@ -2106,7 +2171,7 @@ index f520e96..3cf583b 100644
          for (const call of reply.toolCalls) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-@@ -892,16 +1124,28 @@ export class Sessions {
+@@ -892,16 +1037,28 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -2142,7 +2207,7 @@ index f520e96..3cf583b 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -918,6 +1162,10 @@ export class Sessions {
+@@ -918,6 +1075,10 @@ export class Sessions {
              toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
            }
@@ -2153,7 +2218,7 @@ index f520e96..3cf583b 100644
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
            if (channelPictures.length && (echoesPictures(JSON.stringify(storedResult)) ||
-@@ -952,6 +1200,12 @@ export class Sessions {
+@@ -952,6 +1113,12 @@ export class Sessions {
            diagnostics?.event("context.change", { operation: "append", source: "tool_result", after: messages.at(-1) });
          }
          messages.push(...attachments);
@@ -2166,7 +2231,7 @@ index f520e96..3cf583b 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -975,11 +1229,14 @@ export class Sessions {
+@@ -975,11 +1142,14 @@ export class Sessions {
          ...(originalProtocolReply === undefined ? {} : { tool_protocol_original: originalProtocolReply }),
          ...(transient && turn.transient ? { transient: true } : {}),
          ...context,
