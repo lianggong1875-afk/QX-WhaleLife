@@ -59,7 +59,7 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   assert.match(consoleScript,/state\.status\?\.persona === "qx"/u);
   assert.ok(consoleScript.includes("/plugins/qx-life/private-memory"));
   const api=(path,body,headers={})=>req(ep.url,path,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body)});
-  assert.equal((await api("/plugins/qx-life/data",{action:"read"})).status,401);
+  assert.equal((await api("/plugins/qx-life/world",{action:"read"})).status,401);
   assert.equal((await req(ep.url,"/__qx_native_ready",{headers:{Origin:"https://untrusted.invalid"}})).status,403);
   const login=await api("/api/login",{password:""});
   assert.equal(login.status,200);
@@ -70,8 +70,8 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   };
   const {value:opened}=await call("/api/session/current",{});
   const prior=opened.id;
-  assert.equal((await call("/plugins/qx-life/data",{action:"read"})).status,200);
-  assert.equal((await call("/plugins/qx-life/data",{action:"add",revision:0,time:"19:00",label:"Synthetic task"})).status,200);
+  assert.equal((await call("/plugins/qx-life/world",{action:"read"})).status,200);
+  assert.equal((await call("/plugins/qx-life/world",{action:"plan",title:"Synthetic task",dueAt:Date.now()+3600_000})).status,200);
   const reviewed=body=>call("/plugins/qx-life/memory",body);
   assert.equal((await reviewed({action:"locate"})).value.session,prior);
   assert.equal((await reviewed({action:"candidate",session:prior,text:"FIXTURE_ONLY_NOTE",origin:"fixture",importance:3})).status,200);

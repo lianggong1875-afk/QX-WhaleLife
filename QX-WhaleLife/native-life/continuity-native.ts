@@ -8,14 +8,11 @@ import {openQuotes} from './continuity/quote.mjs';
 import {importWorldHome,isWorldHomeSource} from './continuity/world-home.mjs';
 import {openHippocampus} from './continuity/hippocampus.mjs';
 import {openCacheDashboard} from './continuity/cache-dashboard.mjs';
+import {sendJson as send,readBoundedJson,sameOrigin} from './life-routes.ts';
 
 const actions:Record<string,string[]>={read:[],setup:['policy'],setFullFirst:['enabled'],refresh:[],importExamples:['name','text','source'],retractExamples:['sourceId'],importQuoteArchive:['name','text','source'],importWorldHome:['directory','confirmed'],quote:['query','id','role','engineering','source','sourceId','archiveSession'],quoteSessions:['source','sourceId'],revokeQuote:['id','source','sourceId','archiveSession'],hipRead:[],hipRun:[],hipExplain:['id'],hipRevise:['id','change'],hipReflect:['thought'],hipConfig:['config'],hipModels:[],hipPlan:['modelId','revision','confirmed'],cacheView:['period','activity','model'],cachePolicy:['policy'],select:['ids','scene','preference'],
   removeSample:['id'],preview:[],revokeHandoff:['id'],restoreHandoff:['id'],
   recordHistory:['id'],correct:['id','text','reason','expectedVersion'],retire:['id','reason','expectedVersion'],restore:['id','reason','expectedVersion']};
-const send=(res:any,code:number,body:unknown)=>{
-  res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  res.end(JSON.stringify(body));
-};
 
 export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,changed,readMeaning}:any){
   const settings=openContinuitySettings(dataRoot);
@@ -88,19 +85,13 @@ export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,cha
     if(session&&!signal.aborted)return runPending(selected,session,signal);
     return null;
   }
-  async function parseActionBody(req:any,res:any){
+  async function parseActionBody(req:any,res:any,signal:AbortSignal){
     if(req.method!=='POST'){send(res,405,{error:'请从千星生活面板操作。'});return null;}
-    if(!/^application\/json(?:\s*;.*)?$/iu.test(req.headers['content-type']??'')){send(res,415,{error:'只接受 JSON。'});return null;}
     const origin=req.headers.origin;
-    if(origin&&origin!=='http://'+req.headers.host){send(res,403,{error:'只接受本机控制台请求。'});return null;}
-    const parts:Buffer[]=[];let n=0;
-    for await(const value of req){
-      const part=Buffer.isBuffer(value)?value:Buffer.from(value);
-      if((n+=part.length)>1048576){send(res,413,{error:'请求太大。'});return null;}
-      parts.push(part);
-    }
-    const v=JSON.parse(Buffer.concat(parts).toString('utf8'));
-    if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.action!=='string'||!Object.hasOwn(actions,v.action)||
+    if(!sameOrigin(req)){send(res,403,{error:'只接受本机控制台请求。'});return null;}
+    const v=await readBoundedJson(req,res,signal,1048576);
+    if(!v)return null;
+    if(typeof v.action!=='string'||!Object.hasOwn(actions,v.action)||
       Object.keys(v).some(k=>!['action','session',...actions[v.action]].includes(k))){
       send(res,400,{error:'不支持此操作。'});return null;
     }
@@ -228,7 +219,7 @@ export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,cha
   };
   ctx.web.api('/plugins/qx-life/continuity',async(req:any,res:any,{signal}:any)=>{
     try{
-      const parsed=await parseActionBody(req,res);
+      const parsed=await parseActionBody(req,res,signal);
       if(!parsed)return;
       const {v,origin}=parsed;
       const session=await trusted();

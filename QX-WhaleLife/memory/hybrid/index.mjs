@@ -1,4 +1,5 @@
 import {DatabaseSync} from "node:sqlite";
+import {transaction} from "../../assets/private-store.mjs";
 import {createHash} from "node:crypto";
 import {closeSync,lstatSync,openSync} from "node:fs";
 import {checkedScope,scopeAllows,validId} from "../core/select.mjs";
@@ -98,7 +99,7 @@ export function openScopedVectorIndex(path){
   const count=db.prepare("SELECT COUNT(*) n FROM qx_vector");
   const write=db.prepare("INSERT INTO qx_vector VALUES(?,?,?,?,?,?,?) ON CONFLICT(partition,record_id,provider_key) DO UPDATE SET source_revision=excluded.source_revision,source_digest=excluded.source_digest,dims=excluded.dims,vector=excluded.vector");
   const trimOld=db.prepare("DELETE FROM qx_vector WHERE partition=? AND record_id=? AND source_revision<?");
-  function tx(fn){db.exec("BEGIN IMMEDIATE");try{const result=fn();db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}}
+  const tx=fn=>transaction(db,fn);
   function stale(key,id,revision){return (tomb.get(key,id)?.source_revision??0)>=revision;}
   function withheld({scope,id,revision}){
     if(!validId(id)||!revisionOk(revision))return true;

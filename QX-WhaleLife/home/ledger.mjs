@@ -1,6 +1,7 @@
 import {DatabaseSync} from "node:sqlite";
 import {randomUUID} from "node:crypto";
 import {lstatSync,openSync,closeSync} from "node:fs";
+import {transaction} from "../assets/private-store.mjs";
 
 export class HomeError extends Error {
   constructor(code){super(code);this.code=code;}
@@ -53,11 +54,7 @@ export function createHomeLedger({file,now=Date.now}={}){
       );
     `);
   }catch(error){db.close();throw error;}
-  const atomic=(fn,write=true)=>{
-    db.exec(write?"BEGIN IMMEDIATE":"BEGIN");
-    try{const result=fn();db.exec("COMMIT");return result;}
-    catch(e){db.exec("ROLLBACK");throw e;}
-  };
+  const atomic=(fn,write=true)=>transaction(db,fn,write);
   const state=(key)=>db.prepare("SELECT paused,version FROM home_state WHERE owner=? AND lane=?").get(...key)??{paused:0,version:0};
   const byId=(key,id)=>db.prepare("SELECT id,title,kind,status,rev,updatedAt,plannedAt FROM home_item WHERE owner=? AND lane=? AND id=?").get(...key,id);
   const assertRow=(key,id,rev)=>{

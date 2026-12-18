@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { transaction } from "../assets/private-store.mjs";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
 
@@ -101,10 +102,7 @@ export function openTools(path,{now=Date.now}={}){
   const update=db.prepare("UPDATE qx06_tools SET payload=?,asset=?,ts=? WHERE scope=? AND type=? AND id=?");
   const decode=row=>row&&({...JSON.parse(row.payload),id:row.id,updatedAt:row.ts});
   const stamp=()=>{const t=now();assert(Number.isSafeInteger(t)&&t>=0,"时钟无效");return t;};
-  function transact(fn){
-    db.exec("BEGIN IMMEDIATE");
-    try{const value=fn();db.exec("COMMIT");return value;}catch(e){db.exec("ROLLBACK");throw e;}
-  }
+  const transact=fn=>transaction(db,fn);
   function save(scope,type,id,data,asset=null){
     assert(count.get(scope,type).n<maxRows,"记录已满；本版本不会自动删除");
     create.run(scope,type,id,JSON.stringify(data),asset,stamp());

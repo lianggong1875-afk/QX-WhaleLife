@@ -136,7 +136,6 @@ export const managedProgramFiles=Object.freeze([
   'runtime-tools/index.mjs',
   'world-v06.mjs',
   'thoughts.mjs','thought-native.ts','thought-ui.js','initiative.mjs','LICENSE-drop-by.txt',
-  'world.mjs',
 ]);
 const EOL_REVIEWED_PATHS=new Set(['qq-tide-engine.mjs',...managedProgramFiles.filter(path=>!path.endsWith('.png'))]);
 const decode=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});

@@ -5,6 +5,7 @@ import {existsSync,lstatSync,mkdirSync,openSync,closeSync} from "node:fs";
 import {join} from "node:path";
 import {digest,folded,normalize,readSelection} from "./format.mjs";
 import {choose} from "./recall.mjs";
+import {transaction as runTx} from "../assets/private-store.mjs";
 
 const APP_ID=0x51584d50;
 const week=7*86400000;
@@ -34,11 +35,7 @@ const sql=`
   CREATE INDEX qx_memory_revision ON qx_memory_changes(owner,id,seq);
 `;
 function problem(msg){throw Error(msg);}
-function transaction(db,write,fn){
-  db.exec(write?"BEGIN IMMEDIATE":"BEGIN");
-  try{const result=fn();db.exec("COMMIT");return result;}
-  catch(error){db.exec("ROLLBACK");throw error;}
-}
+const transaction=(db,write,fn)=>runTx(db,fn,write);
 function database(root){
   mkdirSync(root,{recursive:true,mode:0o700});
   const file=join(root,"qx-memory.sqlite");

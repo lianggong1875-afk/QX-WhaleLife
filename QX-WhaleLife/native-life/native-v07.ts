@@ -3,17 +3,13 @@ import {lstat,readFile} from 'node:fs/promises';
 import {lstatSync,openSync,closeSync,watch} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {isPrivateWebId} from './continuity/settings.mjs';
 import {openPublicLookup} from './life/public-lookup.mjs';
 import {createPlannerScheduler} from './planner/scheduler.mjs';
 import {createLocalPlanner} from './planner/index.mjs';
 import {mountConnectionsV07} from './connections-v07.ts';
+import {sendJson as json,ownerSession as owner} from './life-routes.ts';
 
 const base='/plugins/qx-life/';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
-const json=(res:any,status:number,value:unknown)=>{
-  res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));
-};
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
 function path(name:string){return fileURLToPath(new URL('../../'+name,import.meta.url));}
 function dbFile(name:string){
@@ -31,10 +27,6 @@ export async function readJson(req:any,signal:AbortSignal,max=10000){
   const value=JSON.parse(Buffer.concat(parts).toString('utf8'));
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('无效请求');
   return value;
-}
-async function owner(ctx:any){
-  const [session,persona]=await Promise.all([ctx.sessions.current(),ctx.sessions.currentPersona()]);
-  return persona==='qx'&&isPrivateWebId(session)?session:null;
 }
 function fixedModel(ctx:any,id:string){
   if(!valid(id))return null;

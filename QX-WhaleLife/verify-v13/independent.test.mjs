@@ -291,7 +291,7 @@ test('independent: a failed native plugin startup releases all databases already
   for(const [name,method] of original)
     proto[name]=function(...args){touched.add(this);return method.apply(this,args);};
   try{
-    for(const leaf of ['qx-life.sqlite','qx-reviewed-memory.sqlite','qx-world-v06.sqlite','qx-registry-v10.sqlite',
+    for(const leaf of ['qx-world-v06.sqlite','qx-registry-v10.sqlite',
       'qx-home-v10.sqlite','qx-evidence-v06.sqlite','qx-specialties-v06.sqlite','qx-planner-models-v07.sqlite',
       'qx-planner-v07.sqlite','qx-semantic-preferences-v07.sqlite','qx-vectors-v07.sqlite',
       '../qx-cloud-memory/qx-semantic.sqlite','../qx-memory.sqlite','../qx-assets.sqlite']){

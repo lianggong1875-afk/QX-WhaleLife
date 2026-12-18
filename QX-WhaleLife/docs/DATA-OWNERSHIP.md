@@ -21,10 +21,10 @@
 
 ## 旧库的实际用途与退出条件
 
-- `host/qx-reviewed-memory.sqlite`：日用模式只读旧补记。选中旧条目后才由 `arbiter.editSessionNote` 写入 `qx-memory.sqlite` 的原会话分区；旧文件原样保留。已归档或撤回的文本不能通过旧向量、旧回复或切换会话重新生效。隔离迁移演练仍用旧审核接口。
+- `host/qx-reviewed-memory.sqlite`：仅在磁盘上已存在旧库或处于隔离迁移演练时懒加载只读打开，新装环境不再主动创建空库。选中旧条目后才由 `arbiter.editSessionNote` 写入 `qx-memory.sqlite` 的原会话分区；旧文件原样保留。已归档或撤回的文本不能通过旧向量、旧回复或切换会话重新生效。
 - `host/qx-semantic-preferences-v07.sqlite`、`host/qx-vectors-v07.sqlite`：设置与可重建的索引，不是事实库。手动搜索仍可用；勾选自动检索后，本机模型只给出会话候选编号，正文由当前统一账本读取，不再运行另一套上下文回退。旧式选择器仍可用于离线历史对照。
 - `host/qx-evidence-v06.sqlite`：`/world` 写入主人确认完成的凭据，`/memory` 展示、撤回。凭据表 `memory_record`、`memory_evidence`、`memory_changes` 是本机生活记录；统一账本只登记来源，不把凭据当作任意新事实。
-- `host/qx-life.sqlite`：`/plugins/qx-life/data` 仍读写 `life_world`（状态、版本）和 `life_world_plan`（时间、标题）；不是记忆索引，也不同于当前 `/world` 的活动表。这个旧入口有原位升级用例，备份继续包含旧库。只有完成数据迁移并验证旧版恢复后才能撤掉，不能清库代替迁移。
+- `host/qx-life.sqlite`（已退役）：旧 `/plugins/qx-life/data` 路由与受管插件中的 `world.mjs` 已从日用原生运行时退役，启动时不再创建或打开该空库；`ProfileBackup.ps1` 仍保留对历史遗留文件的备份保护。
 
 ## 跨会话共享规则
 

@@ -1,4 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
+import {transaction} from '../assets/private-store.mjs';
 import {constants,closeSync,fstatSync,lstatSync,openSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {isAbsolute} from 'node:path';
@@ -148,11 +149,7 @@ export function createLocalPlanner(path,{invoke,now=Date.now,timeoutMs=TIMEOUT_D
   const finish=db.prepare("UPDATE planner_receipt SET status=?,proposal=?,revision=revision+1 WHERE scope=? AND id=? AND status='pending'");
   const decide=db.prepare("UPDATE planner_receipt SET status=?,revision=revision+1 WHERE scope=? AND id=? AND revision=? AND status='proposed'");
   const assertion=()=>{if(closed)error('closed','自主规划已关闭');};
-  function txn(fn){
-    assertion();db.exec('BEGIN IMMEDIATE');
-    try{const result=fn();db.exec('COMMIT');return result;}
-    catch(e){db.exec('ROLLBACK');throw e;}
-  }
+  const txn=fn=>{assertion();return transaction(db,fn);};
   const loadConfig=scope=>{const r=getSettings.get(scope);return {enabled:Boolean(r?.enabled),rev:r?.rev??0};};
   function settings(scope,mut){
     assertion();key(scope);

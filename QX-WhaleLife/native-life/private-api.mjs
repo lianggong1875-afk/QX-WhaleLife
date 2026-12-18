@@ -1,6 +1,7 @@
 /** Private desktop HTTP API routes (/plugins/qx-life/private, /private-note). */
 import {randomUUID} from 'node:crypto';
 import {readJson} from './native-v07.ts';
+import {sendJson as response} from './life-routes.ts';
 import {readWorkspaceNotes,lifePermission,configureLifePermission,workspaceNotesStatus,configureWorkspace} from './migration/workspace-notes.mjs';
 
 const url='/plugins/qx-life/private';
@@ -8,11 +9,6 @@ const maxRequest=2*1024*1024;
 const maxPreviews=3, previewValidityMs=20*60*1000, pageSize=12;
 const accepted={workspace:['directory','mode'],lifePermission:['permission'],read:['view','offset','before'],preview:['files','source'],import:['previewId'],retract:['batchId'],search:['query'],
   configure:['settings','revision'],sync:['retryUncertain','revision'],revoke:['revision'],lifeSettings:['settings'],diaryNow:[],diaryWithdraw:['day'],review:['id','approved']};
-
-const response=(res,status,body)=>{
-  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  res.end(JSON.stringify(body));
-};
 
 async function handleReadAction(deps,{v,session,signal,res}){
   const {dataRoot,memory,settings,cycle,selection,trusted}=deps;

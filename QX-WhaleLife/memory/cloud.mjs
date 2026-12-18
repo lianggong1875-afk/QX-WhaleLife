@@ -2,6 +2,7 @@
 // the private ledger. No transcript, source path, or provider response is stored.
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {transaction} from '../assets/private-store.mjs';
 import {closeSync, lstatSync, mkdirSync, openSync} from 'node:fs';
 import {isAbsolute, join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -164,11 +165,7 @@ export function openCloudMemory({dir,scope,readRecords,allow=()=>true,now=Date.n
   const spend = db.prepare('INSERT INTO attempts VALUES(?,?,1) ON CONFLICT(scope,day) DO UPDATE SET count=count+1');
   const update = db.prepare('UPDATE settings SET lastError=?,synced=COALESCE(?,synced) WHERE scope=? AND generation=?');
   const vectors = db.prepare('SELECT fingerprint,data FROM vectors WHERE scope=? AND data IS NOT NULL');
-  function tx(fn) {
-    db.exec('BEGIN IMMEDIATE');
-    try {const result = fn();db.exec('COMMIT');return result;}
-    catch (e) {db.exec('ROLLBACK');throw e;}
-  }
+  const tx=fn=>transaction(db,fn);
   function config() {
     const row = configRow.get(sid);
     return row ? {...row,cfg:JSON.parse(row.cfg)} : {cfg:CLOUD_DEFAULTS};

@@ -9,16 +9,11 @@ import {openRhythm} from './assets/rhythm.mjs';
 import {readWorld,worldLinks,writeWorld} from './assets/world-import.mjs';
 import {mountGallery} from './assets/gallery.mjs';
 import {mountWallpaper} from './assets/wallpaper.mjs';
+import {sendJson as respond,ownerSession} from './life-routes.ts';
 
 const PREFIX='/plugins/qx-life/';
 const owner='native-desktop-owner';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const kind=Object.freeze({json:'application/json',binary:'application/octet-stream'});
-const respond=(res:any,code:number,body:unknown)=>{
-  if(res.destroyed||res.writableEnded)return;
-  res.writeHead(code,{...headers,'Content-Type':'application/json; charset=utf-8'});
-  res.end(JSON.stringify(body));
-};
 class ClientFault extends Error {code:number;constructor(code:number,message:string){super(message);this.code=code;}}
 function requireOrigin(req:any,content:string){
   if(req.method!=='POST')throw new ClientFault(405,'仅接受 POST。');
@@ -44,13 +39,9 @@ const routes:Record<string,string[]>={read:['view','worldId','offset'],begin:['s
   cancel:['batchId'],retract:['batchId','confirmed'],world:['worldId','offset'],worldWrite:['change'],
   notebook:['query'],notebookSources:['query'],notebookWrite:['change'],inherit:['change'],rhythmWrite:['change']};
 const plain=(v:unknown)=>v!=null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
-const webId=(v:unknown)=>typeof v==='string'&&/^web_[a-f0-9]{32}$/u.test(v);
 
 export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdeas,starReview,onChanged}:any){
-  const trusted=async()=>{
-    const [persona,id]=await Promise.all([ctx.sessions.currentPersona(),ctx.sessions.current()]);
-    return persona==='qx'&&webId(id)?id:null;
-  };
+  const trusted=()=>ownerSession(ctx);
   const vault=openAssetVault(dataRoot,owner);
   const db=vault.db;
   let notebook:any,rhythm:any,findLabel:any,addLabel:any,gallery:any;

@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {transaction} from '../assets/private-store.mjs';
 import {openSync,closeSync,lstatSync} from 'node:fs';
 import {id,capId,toPath,descriptor,validateInput,validateManifest,compareVersion,execute,fail} from './sdk.mjs';
 const NOT=['paused','disabled','uninstalled'];
@@ -50,12 +51,7 @@ export function openRegistry(file,{now=Date.now}={}){
     if(!Number.isSafeInteger(at)||at<0)fail('invalid-clock',500);
     return at;
   }
-  function tx(fn,write=true){
-    if(closed)fail('closed',503);
-    db.exec(write?'BEGIN IMMEDIATE':'BEGIN');
-    try{const result=fn();db.exec('COMMIT');return result;}
-    catch(e){db.exec('ROLLBACK');throw e;}
-  }
+  const tx=(fn,write=true)=>{if(closed)fail('closed',503);return transaction(db,fn,write);};
   function event(scope,type,source){sql.report.run(randomUUID(),type,source,scope,stamp());sql.prune.run();}
   function ready(m,seen=new Set()){
     if(seen.has(m.id))fail('dependency-cycle',409);

@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { transaction } from "../../assets/private-store.mjs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 const ID=/^[A-Za-z0-9_-]{1,128}$/u;
 const check=(ok,message)=>{if(!ok)throw Error(message);};
@@ -96,7 +97,7 @@ export function openTaskExchange(path,{scope,runnerToken,clock=Date.now,experien
   const hideProgress=db.prepare("UPDATE qx07_direct_progress SET note='',withdrawn=1,revision=revision+1 WHERE tenant=? AND source=?");
   const stamp=()=>{const n=clock();check(Number.isSafeInteger(n)&&n>=0,"invalid-clock");return n;};
   const scopeCheck=s=>check(s?.kind==="private"&&s.id===tenant,"scope-mismatch");
-  const within=fn=>{db.exec("BEGIN IMMEDIATE");try{const result=fn();db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}};
+  const within=fn=>transaction(db,fn);
   function ownerDecision(s,key,to){
     scopeCheck(s);id(key);
     const cancel=to==="cancelled",from=cancel?"queued":"claimed";

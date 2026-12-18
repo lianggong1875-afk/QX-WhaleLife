@@ -1,17 +1,21 @@
-/** Core HTTP page and legacy life/world/specialties/memory API routes for qx-life. */
+/** Core HTTP page, shared JSON/owner helpers, and life/world/specialties/memory API routes for qx-life. */
 import {readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {validId} from "./memory/core/select.mjs";
+import {isPrivateWebId} from "./continuity/settings.mjs";
 
 const base = "/plugins/qx-life/";
-const scope = Object.freeze({kind:"private",partition:"native-desktop-owner"});
 const headers = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
-const send = (res:any,status:number,data:unknown) => {
+export const sendJson = (res:any,status:number,data:unknown) => {
+  if(res.destroyed||res.writableEnded)return;
   res.writeHead(status, {...headers,"Content-Type":"application/json; charset=utf-8"});
   res.end(JSON.stringify(data));
 };
+const send = sendJson;
 
-async function readBoundedJson(req:any,res:any,signal:AbortSignal,maxBytes:number){
+export const sameOrigin = (req:any) => !req.headers.origin || req.headers.origin === "http://" + req.headers.host;
+
+export async function readBoundedJson(req:any,res:any,signal:AbortSignal,maxBytes:number){
   if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers["content-type"]??"")){
     send(res,415,{error:"只接受 JSON"});
     return null;
@@ -19,9 +23,10 @@ async function readBoundedJson(req:any,res:any,signal:AbortSignal,maxBytes:numbe
   const parts:Buffer[]=[];
   let size=0;
   for await(const part of req){
-    size+=part.length;
+    const buf=Buffer.isBuffer(part)?part:Buffer.from(part);
+    size+=buf.length;
     if(size>maxBytes){send(res,413,{error:"请求太大"});return null;}
-    parts.push(part);
+    parts.push(buf);
   }
   signal.throwIfAborted();
   const value=JSON.parse(Buffer.concat(parts).toString("utf8"));
@@ -30,6 +35,11 @@ async function readBoundedJson(req:any,res:any,signal:AbortSignal,maxBytes:numbe
     return null;
   }
   return value;
+}
+
+export async function ownerSession(ctx:any){
+  const [session,persona]=await Promise.all([ctx.sessions.current(),ctx.sessions.currentPersona()]);
+  return persona==="qx"&&isPrivateWebId(session)?session:null;
 }
 
 export function registerLifePages(ctx:any,isolatedMove:boolean){
@@ -51,7 +61,7 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
   },{title:"千星·私人记忆"});
 }
 
-export function registerLifeApis(ctx:any,{db,review,world,ledger,tools,semantic,normal,isolatedMove,getWorldMeta,considerContact}:any){
+export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,normal,isolatedMove,getWorldMeta,considerContact}:any){
   ctx.web.api(base+"memory",async (req:any,res:any,{signal}:any)=>{
     try {
       const v=await readBoundedJson(req,res,signal,8192);
@@ -184,24 +194,6 @@ export function registerLifeApis(ctx:any,{db,review,world,ledger,tools,semantic,
     }catch{
       if(signal.aborted||res.writableEnded)return;
       return send(res,400,{error:"未保存。请检查输入、会话与记录状态。"});
-    }
-  });
-  ctx.web.api(base+"data", async (req:any,res:any,{signal}:any)=>{
-    try {
-      if(req.headers.origin&&req.headers.origin!=="http://"+req.headers.host)return send(res,403,{error:"只接受本机控制台请求。"});
-      const input=await readBoundedJson(req,res,signal,8192);
-      if(!input)return;
-      const persona=await ctx.sessions.currentPersona();
-      const session=await ctx.sessions.current();
-      signal.throwIfAborted();
-      if(persona!=="qx"||!validId(session))return send(res,403,{error:"请先在原生聊天里选择千星会话。"});
-      if(Object.keys(input).some(k=>!["action","revision","id","time","label","status"].includes(k)))
-        return send(res,400,{error:"无效请求"});
-      return send(res,200,input.action==="read"?db.get(scope):db.update(scope,input));
-    } catch(error:any){
-      if(signal.aborted||res.writableEnded) return;
-      const code=[400,403,404,409].includes(error?.statusCode)?error.statusCode:error instanceof SyntaxError?400:500;
-      send(res,code,{error:code===409?"内容已变更，请刷新后再保存。":code===500?"暂时无法读取或保存。":"未能保存，请检查输入。"});
     }
   });
 }

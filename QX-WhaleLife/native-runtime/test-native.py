@@ -551,7 +551,7 @@ def main():
             unauth=ctx.request
             assert page.request.post(url+'/api/console/access',data={'lanEnabled':True}).status==403
             clear_browser_data(ctx)
-            assert unauth.post(url+'/plugins/qx-life/data',data={'action':'read'}).status==401
+            assert unauth.post(url+'/plugins/qx-life/world',data={'action':'read'}).status==401
             owner_config=(data/'host'/'config'/'config.json').read_bytes()
             owner_persona=(data/'host'/'memory'/'personas'/'qx.md').read_bytes()
             page.close()

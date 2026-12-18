@@ -4,12 +4,9 @@ import {lstat} from 'node:fs/promises';
 import {lstatSync,openSync,closeSync} from 'node:fs';
 import {openTaskExchange,readTaskReceipt,taskDraft} from './services/tasks/task-exchange.mjs';
 import {startRunnerHttp} from './services/tasks/runner-http.mjs';
+import {sendJson as json} from './life-routes.ts';
 
 const base='/plugins/qx-life/';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
-const json=(res:any,status:number,value:unknown)=>{
-  res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));
-};
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
 
 export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences}:any){

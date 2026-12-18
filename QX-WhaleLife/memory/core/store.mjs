@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { transaction } from "../../assets/private-store.mjs";
 import { closeSync, constants, lstatSync, openSync } from "node:fs";
 import { checkedScope, fingerprint, validId } from "./select.mjs";
 
@@ -84,10 +85,7 @@ export function createScopedMemory(path,{clock=Date.now,archiveOnly=false}={}) {
     if(spec.kind==="identity"&&scopeId!==persona) throw Error("身份记忆标识必须匹配人格");
     return [persona,spec.kind,scopeId,spec.kind==="task"?key(spec.project):""];
   }
-  function transact(fn,write=true){
-    db.exec(write?"BEGIN IMMEDIATE":"BEGIN");
-    try{ const value=fn();db.exec("COMMIT");return value; }catch(e){db.exec("ROLLBACK");throw e;}
-  }
+  const transact=(fn,write=true)=>transaction(db,fn,write);
   function candidate(spec,v) {
     const target=group(spec), id=key(v?.id), text=inputText(v?.text,1600), origin=inputText(v?.origin,160);
     const importance=v?.importance??3, now=clock(), expiresAt=v?.expiresAt??null;

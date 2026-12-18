@@ -6,6 +6,7 @@ import {mountThoughts} from "./thought-native.ts";
 import {mountRegistry} from "./registry-v10.ts";
 import {mountMovePage} from "./move-native-v10.ts";
 import {mountHome} from "./home/mount.mjs";
+import {existsSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {createScopedMemory} from "./memory/core/store.mjs";
 import {validId} from "./memory/core/select.mjs";
@@ -16,7 +17,6 @@ import {mountNovelArt} from "./novel-native-v08.ts";
 import {openTools} from "./runtime-tools/index.mjs";
 import {createLifeEngine,createLifeScheduler} from "./world-v06.mjs";
 import {applyAppointment,readAppointment} from "./chat-appointments.mjs";
-import {createWorld} from "./world.mjs";
 import {mountCapabilities} from "./capabilities/catalog.mjs";
 import {bookmarksCapability} from "./capabilities/bookmarks/index.mjs";
 import {registerLifeApis,registerLifePages} from "./life-routes.ts";
@@ -25,11 +25,12 @@ export function apply(ctx:any) {
   const dataRoot=fileURLToPath(new URL("../../..",import.meta.url)).replace(/[\\/]$/u,"");
   const isolatedMove=isMoveDataRoot(dataRoot);
 
-  // Only installed by the private native runtime. No per-session selector in these routes.
-  // Durable data is a sibling of plugins, not inside replaceable program files.
-  const db = createWorld(fileURLToPath(new URL("../../qx-life.sqlite",import.meta.url)));
-  ctx.effect(() => () => db.close());
-  const review=createScopedMemory(fileURLToPath(new URL("../../qx-reviewed-memory.sqlite",import.meta.url)),{archiveOnly:!isolatedMove});
+  // Only installed by the private native runtime. Durable data is a sibling
+  // of plugins, not inside replaceable program files.
+  const reviewPath=fileURLToPath(new URL("../../qx-reviewed-memory.sqlite",import.meta.url));
+  const review=(isolatedMove||existsSync(reviewPath))
+    ?createScopedMemory(reviewPath,{archiveOnly:!isolatedMove})
+    :{list:()=>[],close(){}};
   ctx.effect(()=>()=>review.close());
   const world=createLifeEngine(fileURLToPath(new URL("../../qx-world-v06.sqlite",import.meta.url)));
   ctx.effect(()=>()=>world.close());
@@ -105,6 +106,6 @@ export function apply(ctx:any) {
     }
   }
   registerLifePages(ctx,isolatedMove);
-  registerLifeApis(ctx,{db,review,world,ledger,tools,semantic,normal,isolatedMove,
+  registerLifeApis(ctx,{review,world,ledger,tools,semantic,normal,isolatedMove,
     getWorldMeta:()=>({lastChatActionOutcome,schedulerFault}),considerContact});
 }

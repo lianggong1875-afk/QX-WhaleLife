@@ -41,8 +41,8 @@
 | `gallery` | `locate, list, get, save, links, media` | `assets/gallery.mjs:157–194`；`gallery-ui.js`；相册元数据写入 gallery 的 SQLite 表，原始图片/音频是同一 Vault 只读字节。没有公开发布、实况语音或生成入口。 |
 | `home-v10/state` | `locate, read, pause, add, plan, unplan, archive, complete` | `home-v10/mount.mjs:10` → `native-api.mjs:11–50` → `ledger.mjs:write`（`H/qx-home-v10.sqlite`）。作者报告完成与新资产作息不同；新资产只读部分旧待办标题，不同步状态。 |
 | `registry` | `locate, read, install, upgrade, enable, pause, disable, uninstall, grant, revoke, invoke` | `native-life/registry-v10.ts:14–38` → `registry-v10/store.mjs:180–193/sdk.mjs`（`H/qx-registry-v10.sqlite`）。是声明式能力与授权/回执，不装第三方可执行 WhaleLife 插件、无任意文件/命令/联网；与上游插件管理不同。 |
-| `move-status` | 普通模式只 `locate`；搬家试验 `locate, read, archive` | `move-native-v10.ts:6–39` → `move-v10/ledger.mjs`，核对隔离绑定和授权批次；不执行迁移与重挂提醒，这些不通过桌面日常 API。 |
-| `data` | `read, status, add, edit, delete` | `index.ts:265–287` → `native-life/world.mjs:createWorld`（`H/qx-life.sqlite`，独立旧扁平列表）。仍注册供历史验收；当前主面板走 `world`，未查见日常 JS 调用。不能误当成可删除空账本。 |
+| `move-status` | 普通模式只 `locate`；搬家试验 `locate, read, archive` | `move-native-v10.ts:6–39` → `move/ledger.mjs`，核对隔离绑定和授权批次；不执行迁移与重挂提醒，这些不通过桌面日常 API。 |
+| `data` | *已退役* | 旧 v0.5 `qx-life.sqlite` / `/plugins/qx-life/data` 路由已从日用原生插件移除；日常主面板统一走 `world`（`qx-world-v06.sqlite`），历史文件仅由备份脚本保护。 |
 
 内嵌选择器：`assets-state.worldWrite.change.action` → `world-import.mjs:197–272` 的 `create,go,weather,sow,water,harvest,cook,eat,hang,collect,store,use,decorate`；`notebookWrite.change.action` → `notebook.mjs:31–42,178–240` 的 `create,edit,delete`，念头 `defer,recall,complete,abandon`，愿望 `discuss,adopt,defer,recall`，信件 `archive,recall,share,diary`；`rhythmWrite.change.action` → `rhythm.mjs:106–187` 的 `configure,cue,interest,retire,plan,resume,start,continue,pause,finish,cancel,rest`。
 

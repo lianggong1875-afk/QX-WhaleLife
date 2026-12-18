@@ -1,4 +1,5 @@
 import {DatabaseSync} from "node:sqlite";
+import {transaction} from "../assets/private-store.mjs";
 import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readdirSync,realpathSync,writeFileSync} from "node:fs";
 import {randomBytes,timingSafeEqual} from "node:crypto";
 import {basename,dirname,isAbsolute,parse,relative,resolve,sep} from "node:path";
@@ -136,11 +137,7 @@ function openTarget(opts,{write=false}={}){
     return db;
   }catch(e){db.close();throw e;}
 }
-function txn(db,fn){
-  db.exec("BEGIN IMMEDIATE");
-  try{const result=fn();db.exec("COMMIT");return result;}
-  catch(e){db.exec("ROLLBACK");throw e;}
-}
+const txn=(db,fn)=>transaction(db,fn);
 function summary(row,replayed=false){
   return {batchId:row.batch_id,bundleDigest:row.digest,authorityDigest:row.authority_digest,reviewId:row.review_id,
     status:row.retracted_at===null?"committed":"retracted",replayed,

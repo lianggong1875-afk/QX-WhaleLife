@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {openContinuitySettings,QX_OWNER,isPrivateWebId,isUnboundSession} from './settings.mjs';
 import {openArbiter,ownerTurnId,editRef,sessionPartition} from './arbiter.mjs';
@@ -23,7 +24,10 @@ export function installContinuity(runtime,dataRoot,{publish=()=>{},contextPolicy
   let memory,oldNotes;
   try{
     memory=openArbiter(dataRoot,QX_OWNER);
-    oldNotes=createScopedMemory(join(runtime.memory.root,'..','qx-reviewed-memory.sqlite'),{archiveOnly:true});
+    const oldNotesPath=join(runtime.memory.root,'..','qx-reviewed-memory.sqlite');
+    oldNotes=existsSync(oldNotesPath)
+      ?createScopedMemory(oldNotesPath,{archiveOnly:true})
+      :{list:()=>[],close(){}};
     const provenance=(session,reference,messages)=>{
       if(currentPrivateTurn()?.sessionId!==session)return [];
       return noteSources(memory.sessionNotes(session).filter(note=>note.state==='approved'),reference,messages);
