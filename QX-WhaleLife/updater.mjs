@@ -6,6 +6,7 @@ import {pathToFileURL} from "node:url";
 
 const DEFAULT_REMOTE="https://github.com/lianggong1875-afk/QX-WhaleLife.git";
 const DEFAULT_BRANCH="main";
+const LEGACY_CHANNELS=Object.freeze(["fix/qx-013-stability"]);
 const APP="QX-WhaleLife";
 const SHA=/^[a-f0-9]{40}$/;
 function inside(parent,value){const r=relative(parent,value);return r!==".."&&!r.startsWith(".."+sep)&&!isAbsolute(r);}
@@ -29,11 +30,12 @@ export function createUpdater({
     if(!SHA.test(head))throw new Error("Could not verify Git HEAD");
     return head;
   }
-  function release(sha){
+  function release(sha,allowLegacyChannel=false){
     const m=JSON.parse(git("show",sha+":"+appDir+"/desktop-release.json"));
+    const channelOk=m.updateChannel===branch||(allowLegacyChannel&&branch===DEFAULT_BRANCH&&LEGACY_CHANNELS.includes(m.updateChannel));
     if(!/^\d+\.\d+\.\d+$/.test(m.version)||
        !/^QX_WHALELIFE_TRIAL_V[1-9]\d*$/.test(m.trialDataFormat)||
-       !SHA.test(m.whaleLifeCommit)||m.updateChannel!==branch)
+       !SHA.test(m.whaleLifeCommit)||!channelOk)
       throw new Error("Invalid release manifest");
     return m;
   }
@@ -85,7 +87,7 @@ export function createUpdater({
     git("fetch","--no-tags",remote,"refs/heads/"+branch);
     if(git("rev-parse","FETCH_HEAD")!==expected)throw new Error("Fetched commit differs from reviewed commit");
     try{git("merge-base","--is-ancestor",b,expected);}catch{throw new Error("Non-fast-forward update refused");}
-    const m=release(expected), old=release(b);
+    const m=release(expected), old=release(b,true);
     if(old.trialDataFormat!==m.trialDataFormat||old.whaleLifeCommit!==m.whaleLifeCommit)
       throw new Error("Needs a separate host/data-format rehearsal; no files changed");
     const data=await environment(options,m);
@@ -112,7 +114,7 @@ export function createUpdater({
     if(!SHA.test(expected??""))throw new Error("An exact previous local commit is required");
     const current=state();
     requireClean();
-    const now=release(current), target=release(expected);
+    const now=release(current), target=release(expected,true);
     if(target.trialDataFormat!==now.trialDataFormat||target.whaleLifeCommit!==now.whaleLifeCommit)
       throw new Error("Needs a separate host/data-format rehearsal; no files changed");
     const data=await environment(options,target);

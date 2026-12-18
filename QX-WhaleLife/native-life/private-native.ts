@@ -1,5 +1,4 @@
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {openArbiter,bindOwnerLedger,admitOwnerTurn} from './continuity/arbiter.mjs';
 import {QX_OWNER as owner,isPrivateWebId as webSession} from './continuity/settings.mjs';
 import {mountContinuity} from './continuity-native.ts';
@@ -12,27 +11,7 @@ import {openSelfCognition} from './self-cognition.mjs';
 import {registerPrivateTools} from './private-tools.mjs';
 import {registerPrivateApi} from './private-api.mjs';
 import {createPrivateContext} from './private-context.mjs';
-import {parseOwnerAppointment} from './chat-appointments.mjs';
-
-function syncCancelledCommitments(world:any,source:any,targets:any[],args:any,warn?:(msg:string)=>void){
-  if(!world||typeof world.changeByTitle!=='function'||!Array.isArray(args?.operations))return;
-  const activities=typeof world.snapshot==='function'
-    ?(world.snapshot().activities??[]).filter((a:any)=>a.kind==='appointment'&&a.source==='owner'&&['scheduled','due','missed'].includes(a.state))
-    :[];
-  for(const op of args.operations){
-    if(op?.action!=='cancel')continue;
-    const item=Number.isInteger(op.target)?targets[op.target]:targets.find((t:any)=>t?.slot===op.target);
-    if(!item||item.kind!=='commitment'||typeof item.text!=='string')continue;
-    let title=parseOwnerAppointment(item.text,'sem-probe',source?.at)?.title??null;
-    if(!title){
-      const matches=activities.filter((a:any)=>a.title&&item.text.includes(a.title));
-      if(matches.length===1)title=matches[0].title;
-    }
-    if(!title)continue;
-    const receiptId='sem-'+createHash('sha256').update(JSON.stringify([source?.id??'',title])).digest('hex').slice(0,48);
-    try{world.changeByTitle({action:'cancel',title,receiptId},false);}catch{warn?.('语义取消未同步到生活日程。');}
-  }
-}
+import {syncCancelledCommitments} from './chat-appointments.mjs';
 
 function createSemanticBridge({ctx,world,cycle,hip,toolTurns,liveMeaning,changed,warn,ledger}){
   const {stage,openSource,semanticQueue,semanticTargets,applySemantics,semanticStatus,retract,evictQQ,clearSemanticQQ,isLegacySource}=ledger;

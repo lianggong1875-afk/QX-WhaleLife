@@ -261,8 +261,17 @@ export function openNotebook(options={}){
     },action!=='share');
   }
   const letterShelf=ordinal=>atomic(()=>{
-    const {visible}=index('letter'),row=ordinal?visible[ordinal-1]:undefined;
-    return {count:visible.length,ref:row&&{id:row.id,rev:row.rev}};
+    const {visible,links}=index('letter',true);
+    if(ordinal!==undefined){
+      const row=visible[ordinal-1];
+      return {count:visible.length,ref:row&&{id:row.id,rev:row.rev}};
+    }
+    const items=visible.map((r,i)=>{
+      const ref=r.vault_id?links?.get(r.vault_id):null;
+      const title=ref?ref.name.split(/[\\/]/u).at(-1):(r.title||('第'+(i+1)+'封信'));
+      return {ordinal:i+1,id:r.id,rev:r.rev,title};
+    });
+    return {count:visible.length,ref:undefined,items};
   },false);
   return Object.freeze({view,write,inherit,sources,diaryLinks,diaryIndex,letterShelf,close});
 }

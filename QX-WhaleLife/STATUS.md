@@ -2,7 +2,7 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `b03baaa84a385ce7ef69fdfa4d5050915fe4cd01`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。架构收敛、长聊修复与 2026-12-19 公开仓复核 10 项根因修复已完成并合入唯一主干 `main`，所有历史开发/研究分支已清理。
+**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `11691643c4245ccbd449306a20c36e118c5aed28`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。架构收敛、长聊修复与 2026-12-19 公开仓复核全部根因修复已完成并合入唯一主干 `main`，所有历史开发/研究分支已清理。
 
 ## 主干收敛与分类待修清单
 

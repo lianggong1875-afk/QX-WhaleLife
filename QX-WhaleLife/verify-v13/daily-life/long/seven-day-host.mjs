@@ -58,6 +58,7 @@ const resp=(res,content,model)=>res.writeHead(200,{'Content-Type':'text/event-st
 const call=(res,name,args,model)=>res.writeHead(200,{'Content-Type':'text/event-stream'}).end(frame({tool_calls:[{index:0,id:'call_'+randomUUID(),type:'function',function:{name,arguments:JSON.stringify(args)}}]},'tool_calls',model)+'data: [DONE]\n\n');
 function toolFor(row,messages){
   const reader=(args)=>['qx_read_local_memory',args];
+  if(row.mode==='appointment')return ['qx_life_plan',{action:'appointment',title:'给木盒上蜡',when:'明天下午三点',quote:row.text}];
   if(row.mode==='letter')return reader({view:'letter',ordinal:1,page:row.n===24?1:2});
   if(row.mode==='notebook')return reader({view:'notebook',query:'日记',limit:2});
   if(row.mode==='gallery')return reader({view:'gallery',query:canaries.gallery,limit:2});

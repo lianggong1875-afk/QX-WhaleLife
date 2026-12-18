@@ -31,10 +31,12 @@ function stamp(value){
      cstMinute(value.slice(0,16))===null)return null;
   return stamp(Date.parse(value));
 }
-function readWhen(input,reference){
+export function readWhen(input,reference){
+  if(typeof input!=='string')return null;
   const now=stamp(reference);
-  const date=/^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])\s*/u.exec(input);
+  const date=/^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])\s*/u.exec(input.trim());
   if(!date)return null;
+  const trimmed=input.trim();
   let day=date[1];
   const full=/^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/u.exec(day);
   if(full){
@@ -50,7 +52,7 @@ function readWhen(input,reference){
     }
     day=new Date(shifted.getTime()+delta*DAY).toISOString().slice(0,10);
   }
-  const clock=/^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u.exec(input.slice(date[0].length));
+  const clock=/^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u.exec(trimmed.slice(date[0].length));
   if(!clock)return null;
   const [,period,digital,minutes,spoken,part]=clock;
   let h=number(digital??spoken);
@@ -71,43 +73,35 @@ function readWhen(input,reference){
     dueAt=cstMinute(nextYear+' '+pad(h)+':'+pad(m));
   }
   if(dueAt===null||now!==null&&dueAt<=now)return null;
-  return {dueAt,rest:input.slice(date[0].length+clock[0].length).trim()};
+  return {dueAt,rest:trimmed.slice(date[0].length+clock[0].length).trim()};
 }
-const naturalTitle=(raw,maxLen=120)=>{
-  const title=raw.trim();
-  if(!title||[...title].length>maxLen||/[?？；;，,。！!]/u.test(title)||
-     /^(?:或者|或|[~～—-]|左右|以后|之前|之后|前\d|后\d|能否|是否)/u.test(title)||
-     /(?:大概|可能|也许|如果|假如|取消提醒|取消约定|改到|提醒我|不确定|待定|行不行|好不好|[吗呢]$)/u.test(title)||
-     /(?:明天|今天|后天|\d月\d|周[一二三四五六日天]|[\d零〇一二两三四五六七八九十][点时]|\d[:：]\d|北京时间|美东|纽约时间|当地时间|时区|\b(?:UTC|GMT|CST)\b)/iu.test(title))return null;
-  return title;
-};
-const declarativeOrQuoted=/(?:只是|不是|并非|不用|不必|不要|别[真设记]|不算|[这那]是|["“”「」『』])/u;
-function conversational(text,receiptId,reference){
-  const body=text.replace(/^(?:千星[，,：:\s]+)?(?:请)?(?:帮我)?\s*/u,'').replace(/[。!！]$/u,'').trim();
-  const edit=/^(?:把|将)(.{1,130}?)(?:的(?:提醒|约定|安排))?\s*(?:改到|移到|调整到|挪到|推迟到|提前到)\s*(.+)$/u.exec(body);
-  if(edit){
-    const parsed=readWhen(edit[2],reference), title=naturalTitle(edit[1]);
-    return !title||!parsed||parsed.rest?null:{action:'reschedule',title,dueAt:parsed.dueAt,receiptId};
+const cstDayOf=ms=>new Date(ms+CST).toISOString().slice(0,10);
+function resolveDateCue(text,reference){
+  if(typeof text!=='string')return {dueAt:null,day:null};
+  const iso=/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/u.exec(text);
+  if(iso){const dueAt=cstMinute(iso[0]);if(dueAt!==null)return {dueAt,day:cstDayOf(dueAt)};}
+  const anchor=/(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])/u.exec(text);
+  if(!anchor)return {dueAt:null,day:null};
+  const when=readWhen(text.slice(anchor.index),reference);
+  if(when)return {dueAt:when.dueAt,day:cstDayOf(when.dueAt)};
+  const token=anchor[1],now=stamp(reference);
+  if(/^\d{4}-\d{2}-\d{2}$/u.test(token))return {dueAt:null,day:token};
+  const full=/^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/u.exec(token);
+  if(full&&(full[1]||now!==null)){
+    return {dueAt:null,day:(full[1]??new Date(now+CST).getUTCFullYear())+'-'+pad(full[2])+'-'+pad(full[3])};
   }
-  const cancel=/^(?:取消|撤销)(?:[：: ]*(.+?)的(?:提醒|约定|安排)|(?:提醒|约定|安排)[：: ]+(.+))$/u.exec(body);
-  if(cancel){
-    const title=naturalTitle(cancel[1]??cancel[2]);
-    return title?{action:'cancel',title,receiptId}:null;
+  if(now===null)return {dueAt:null,day:null};
+  const shifted=new Date(now+CST);
+  let delta=['今天','明天','后天'].indexOf(token);
+  if(delta===-1){
+    const weekDay=(shifted.getUTCDay()+6)%7;
+    delta='一二三四五六日'.indexOf(token[2].replace('天','日'))-weekDay+(token.startsWith('下')?7:0);
   }
-  const head=/^(?:提醒我|设个提醒|设置提醒|安排一下|安排|添加约定|约定)[，,：: ]*/u.exec(body);
-  const parsed=readWhen(body.slice(head?.[0].length??0),reference);
-  if(!parsed)return null;
-  let rest=parsed.rest.replace(/^[，,：: ]+/u,'');
-  const marker=/^(?:记得)?(?:请)?(?:帮我)?提醒我[，,：: ]*/u.exec(rest);
-  if(!head&&!marker)return null;
-  rest=rest.slice(marker?.[0].length??0);
-  // Implicit conversational reminders only directly schedule short single-action phrases;
-  // declarative/negated/quoted prose falls through to the LLM's structured qx_life_plan tool.
-  if(declarativeOrQuoted.test(rest))return null;
-  const title=naturalTitle(rest,16);
-  const review=title==='自动整理本机活动回顾'&&body.startsWith('安排')&&!marker;
-  return title?{action:'schedule',title,dueAt:parsed.dueAt,id:receiptId,...(review&&{nextAction:'world-review'})}:null;
+  return {dueAt:null,day:new Date(shifted.getTime()+delta*DAY).toISOString().slice(0,10)};
 }
+// Free-form Chinese prose reminders are intentionally NOT parsed directly here;
+// the LLM handles natural-language intent via the traceable qx_life_plan tool.
+// Only explicit deterministic owner commands mutate World directly.
 export function parseOwnerAppointment(rawText,receiptId,referenceTime){
   if(typeof rawText!=='string'||rawText.length>225||/[\u0000-\u001f\u007f\u2028\u2029]/u.test(rawText))return null;
   const text=rawText.trim(), datetime="(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})";
@@ -122,7 +116,56 @@ export function parseOwnerAppointment(rawText,receiptId,referenceTime){
     if(dueAt!==null)return {action:'reschedule',title:moved[1],dueAt,receiptId};
   }
   const canceled=/^取消约定 (.{1,120})$/u.exec(text);
-  return canceled?{action:'cancel',title:canceled[1],receiptId}:conversational(text,receiptId,referenceTime);
+  if(canceled)return {action:'cancel',title:canceled[1],receiptId};
+  const review=/^(?:千星[，,：:\s]+)?(?:请)?(?:帮我)?安排\s*(.+?)\s*自动整理本机活动回顾[。!！]?$/u.exec(text);
+  if(review){
+    const parsed=readWhen(review[1],referenceTime);
+    if(parsed&&!parsed.rest)return {action:'schedule',title:'自动整理本机活动回顾',dueAt:parsed.dueAt,id:receiptId,nextAction:'world-review'};
+  }
+  return null;
+}
+export function syncCancelledCommitments(world,source,targets,args,warn){
+  if(!world||typeof world.snapshot!=='function'||typeof world.cancel!=='function'||!Array.isArray(args?.operations))return;
+  const active=(world.snapshot().activities??[]).filter(
+    a=>a.kind==='appointment'&&a.source==='owner'&&!a.nextAction&&['scheduled','due','missed'].includes(a.state)
+  );
+  if(!active.length)return;
+  const cancelledIds=new Set();
+  for(const op of args.operations){
+    if(op?.action!=='cancel')continue;
+    const item=Number.isInteger(op.target)?targets[op.target]:targets.find(t=>t?.slot===op.target);
+    if(!item||item.kind!=='commitment'||typeof item.text!=='string')continue;
+    const pool=active.filter(a=>!cancelledIds.has(a.id));
+    if(!pool.length)break;
+    const directId=item.claim?.activityId??item.activityId;
+    let matches=directId?pool.filter(a=>a.id===directId):[];
+    const refTime=item.observedAt??item.createdAt??source?.at;
+    const parsed=parseOwnerAppointment(item.text,'sem-probe',refTime);
+    const cue=parsed?.dueAt!=null
+      ?{dueAt:parsed.dueAt,day:cstDayOf(parsed.dueAt)}
+      :resolveDateCue(item.text,refTime);
+    if(!matches.length){
+      if(parsed?.title)matches=pool.filter(a=>a.title===parsed.title);
+      if(!matches.length)matches=pool.filter(a=>a.title&&item.text.includes(a.title));
+      if(!matches.length&&cue.dueAt!==null)matches=pool.filter(a=>a.dueAt===cue.dueAt);
+      if(matches.length>1&&cue.dueAt!==null){
+        const exact=matches.filter(a=>a.dueAt===cue.dueAt);
+        if(exact.length)matches=exact;
+      }
+      if(matches.length>1&&cue.day){
+        const sameDay=matches.filter(a=>cstDayOf(a.dueAt)===cue.day);
+        if(sameDay.length)matches=sameDay;
+      }
+    }
+    if(matches.length!==1){
+      warn?.(matches.length>1?'语义取消命中多项同名约定，未自动取消以免误删。':'语义取消未找到唯一对应的生活日程。');
+      continue;
+    }
+    try{
+      world.cancel(matches[0].id,matches[0].rev);
+      cancelledIds.add(matches[0].id);
+    }catch{warn?.('语义取消同步到生活日程失败。');}
+  }
 }
 export function readAppointment(row,referenceTime=row?.ts){
   if(!isOwnerChat(row))return null;

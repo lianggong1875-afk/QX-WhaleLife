@@ -71,7 +71,7 @@ Pop-Location
 只跑受影响套件的示例：
 
 ```powershell
-node --test --test-concurrency=1 .\memory-v05\memory.test.mjs .\memory-v08\auto-recall.test.mjs
+node --test --test-concurrency=1 .\memory\core\memory.test.mjs .\memory\auto-recall.test.mjs
 node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuity\tests\hippocampus.test.mjs .\verify-v13\e2e-continuity-smoke.test.mjs
 ```
 

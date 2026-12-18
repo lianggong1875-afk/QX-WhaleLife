@@ -1,7 +1,9 @@
 /** Transient read/plan tools (qx_read_local_memory, qx_life_plan) for mountPrivate. */
+import {createHash} from 'node:crypto';
 import {recallValue} from './memory/cloud.mjs';
 import {recallQuery,recallSchema} from './migration/recall.mjs';
 import {readWorkspaceNotes,readWorkspaceNote,listWorkspaceNotes,lifePermission,workspaceQuery,letterPage,parseLetterRef} from './migration/workspace-notes.mjs';
+import {cstMinute,readWhen} from './chat-appointments.mjs';
 
 const noRead=(status,detail)=>({content:{状态:'未读取',说明:detail},receipt:{status}});
 const noChange=(status,detail)=>({content:{状态:'未更改',说明:detail},receipt:{status}});
@@ -69,20 +71,19 @@ export function readLettersView({letterShelf,readLetter},{lookup,query,offset,li
     if(page)return page;
   }
   if(query){const page=letterPage(query,turn.letters,readLetter,turn.selfRead,turn.letterAccess);if(page)return page;}
-  const {count}=letterShelf();
+  const shelf=letterShelf();
+  const count=shelf.count??0;
+  const meta=Array.isArray(shelf.items)?shelf.items:null;
   const items=[];
   for(let n=offset+1;n<=Math.min(count,offset+limitArg);n++){
-    try{
-      const access=turn.letterAccess;
-      if(access?.blocked?.has(n)||access?.allowed&&!access.allowed.has(n)){
-        items.push({序号:n,状态:access.blocked?.has(n)?'主人本轮明确拒绝这一封':'本轮没有点名这一封，未展开正文'});
-        continue;
-      }
-      const item=readLetter(n,turn.selfRead?undefined:turn.letters?.get?.(n));
-      if(item)items.push({序号:n,标题:item.title??('第'+n+'封信'),页数:Math.ceil([...(item.body??'')].length/3000),
-        可读:true,...(item.id?{id:item.id}:{}),...(item.rev!==undefined?{rev:item.rev}:{})});
-      else items.push({序号:n,状态:'这次没有取到原件；可能原件变化或不可用'});
-    }catch{items.push({序号:n,状态:'这次没有取到原件；可能原件变化或不可用'});}
+    const access=turn.letterAccess;
+    if(access?.blocked?.has(n)||access?.allowed&&!access.allowed.has(n)){
+      items.push({序号:n,状态:access.blocked?.has(n)?'主人本轮明确拒绝这一封':'本轮没有点名这一封，未展开正文'});
+      continue;
+    }
+    const entry=meta?.[n-1];
+    items.push({序号:n,标题:entry?.title??('第'+n+'封信'),可读:true,
+      ...(entry?.id?{id:entry.id}:{}),...(entry?.rev!==undefined?{rev:entry.rev}:{})});
   }
   return {content:{类别:'私人信匣目录（只列条目，不含正文）',已保存封数:count,条目:items,
     说明:query?'没有匹配到精确页句；要读正文可传 view=letters、ordinal=封信顺序、page=页数。':'要读正文可传 view=letter、ordinal=序号、page=页数。'},
@@ -259,10 +260,11 @@ export function registerPrivateTools(deps){
 
   ctx.tools.registerTransient({
     name:'qx_life_plan',
-    description:'千星自主提出或调整自己的生活计划。完全权限下可直接 action=read 看现状，action=plan 新建自己的计划，或按 id+rev 用 reschedule/cancel/complete 调整千星自己创建的计划；无需主人逐次点名。工作区模式下不开放。主人发起的约定和暂停规则仍受保护。',
+    description:'千星管理生活计划与主人约定。完全权限下可 action=read 看现状；action=plan 新建千星自己的计划；action=appointment 在主人本轮确实提出日程/提醒请求时记入主人约定（必须传 title、when 如“2026-12-20 15:00”或“明天下午三点”或 dueAt，以及来自主人本轮原话的 quote，小说台词/假设/转述不可调用）；或按 id+rev 用 reschedule/cancel/complete 调整千星自己创建的计划。主人约定仍受保护不可自行改删。工作区模式下不开放。',
     schema:{type:'object',required:['action'],additionalProperties:false,properties:{
-      action:{type:'string',enum:['read','plan','reschedule','cancel','complete']},
+      action:{type:'string',enum:['read','plan','appointment','reschedule','cancel','complete']},
       id:{type:'string',maxLength:160},title:{type:'string',maxLength:160},
+      when:{type:'string',maxLength:80},quote:{type:'string',maxLength:200},
       dueAt:{type:'integer',minimum:0},rev:{type:'integer',minimum:0},
     }},
     danger:'safe',
@@ -280,6 +282,23 @@ export function registerPrivateTools(deps){
           const saved=world.schedule({title:args.title.trim(),dueAt:args.dueAt,kind:'plan',source:'local-policy'});
           world.tick();
           return {content:{状态:'已记入千星自己的计划',计划:saved,当前:lifeWorld(world)},receipt:{changed:true,id:saved.id}};
+        }
+        if(action==='appointment'){
+          const turn=toolTurns.get(session.id);
+          const quote=typeof args.quote==='string'?args.quote.trim():'';
+          if(!turn||typeof turn.userText!=='string'||!quote||!turn.userText.includes(quote))
+            return noChange('missing-quote','记入主人约定必须引用本轮主人原话中的有效依据 quote。');
+          const title=typeof args.title==='string'?args.title.trim():'';
+          const whenStr=typeof args.when==='string'?args.when.trim():'';
+          const resolved=Number.isSafeInteger(args.dueAt)
+            ?args.dueAt
+            :(whenStr?(cstMinute(whenStr)??readWhen(whenStr,world.snapshot().now)?.dueAt??null):null);
+          if(!title||!Number.isSafeInteger(resolved))
+            return noChange('invalid','记入主人约定需要标题和明确时间（when 或 dueAt）。');
+          const id='web-appt-'+createHash('sha256').update(JSON.stringify([session.id,turn.messageId??'',title,resolved])).digest('hex').slice(0,40);
+          const saved=world.schedule({id,title,dueAt:resolved,kind:'appointment',source:'owner'});
+          world.tick();
+          return {content:{状态:'已记入主人约定',约定:saved,当前:lifeWorld(world)},receipt:{changed:true,id:saved.id}};
         }
         const mutate=Object.hasOwn(PLAN_MUTATORS,action)?PLAN_MUTATORS[action]:null;
         if(!mutate)return noChange('invalid','计划动作无效。');

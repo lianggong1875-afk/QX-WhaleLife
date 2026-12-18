@@ -128,7 +128,12 @@ export async function lifePermission(dataRoot,signal){
   try{
     const config=await loadConfig(dataRoot,signal);
     return config.permission==='workspace'?'workspace':'full';
-  }catch(error){signal?.throwIfAborted();return 'full';}
+  }catch(error){
+    signal?.throwIfAborted();
+    // Missing config returns {} in loadConfig (-> 'full'). A corrupted/unreadable existing
+    // config must fail conservatively to 'workspace' rather than silently escalating to 'full'.
+    return 'workspace';
+  }
 }
 
 async function saveConfig(dataRoot,config,signal,stillOwner){

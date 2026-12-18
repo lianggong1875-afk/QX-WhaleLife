@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readAppointment,readQQAppointment,applyAppointment} from '../native-life/chat-appointments.mjs';
+import {readAppointment,readQQAppointment,applyAppointment,readWhen} from '../native-life/chat-appointments.mjs';
 import {withoutActions,eventOf} from '../native-life/qq-tide.mjs';
 import {choose} from '../migration/recall.mjs';
 import {classify as classifyHip} from '../continuity/hippocampus-model.mjs';
@@ -15,16 +15,16 @@ const ownerRow=(text,id='web_msg_001')=>({
   text,
 });
 
-test('P1-D02: prose starting with 记住 does not schedule appointments while explicit reminders still work',()=>{
+test('P1-D02: free-form prose never directly schedules World appointments while explicit commands and readWhen stay deterministic',()=>{
   assert.equal(readAppointment(ownerRow('记住明天下午三点喝咖啡只是小说里的台词')),null);
   assert.equal(readAppointment(ownerRow('记一下明天下午三点开会是剧里的设定')),null);
-  const reminder=readAppointment(ownerRow('明天下午三点提醒我喝水','web_msg_002'));
-  assert.equal(reminder?.action,'schedule');
-  assert.equal(reminder?.title,'喝水');
-  assert.equal(reminder?.dueAt,Date.parse('2026-12-19T07:00:00.000Z'));
-  const direct=readAppointment(ownerRow('提醒我明天下午三点看茶书','web_msg_003'));
-  assert.equal(direct?.action,'schedule');
-  assert.equal(direct?.title,'看茶书');
+  assert.equal(readAppointment(ownerRow('明天下午三点提醒我喝水是小说台词')),null);
+  assert.equal(readAppointment(ownerRow('明天下午三点提醒我喝水','web_msg_002')),null);
+  assert.equal(readWhen('明天下午三点','2026-12-18T04:00:00.000Z')?.dueAt,Date.parse('2026-12-19T07:00:00.000Z'));
+  const explicit=readAppointment(ownerRow('约定 2026-12-19 15:00 看茶书','web_msg_003'));
+  assert.equal(explicit?.action,'schedule');
+  assert.equal(explicit?.title,'看茶书');
+  assert.equal(explicit?.dueAt,Date.parse('2026-12-19T07:00:00.000Z'));
 });
 
 test('P1-Q03: owner private QQ cancel command cancels a desktop-scheduled World appointment while group chat is rejected',()=>{

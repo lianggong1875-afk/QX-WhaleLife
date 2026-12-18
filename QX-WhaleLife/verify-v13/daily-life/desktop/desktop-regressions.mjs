@@ -64,14 +64,17 @@ const server=createServer(async(req,res)=>{
     assert.ok(at>=0,'raw current user text did not reach fixture');
     const appended=messages.slice(at+1).filter(m=>m.role==='tool');
     const catalogue=tools?.find(x=>x.function.name==='qx_read_local_memory')?.function.parameters?.properties?.view?.enum??[];
-    const readable=current.args&&catalogue.includes(current.args.view);
+    const toolName=current.toolName??'qx_read_local_memory';
+    const readable=current.args&&(toolName==='qx_read_local_memory'
+      ?catalogue.includes(current.args.view)
+      :tools?.some(t=>t.function.name===toolName));
     const stats={tail:messages.at(-1)?.role,afterUserToolCount:appended.length,tools:tools?.map(t=>t.function.name)??[],catalogue,
       markers:bodyHits(messages),markerRoles:Object.fromEntries(bodies.map(m=>[m,messages.filter(x=>hit(x.content,m)).map(x=>x.role)])),
       receiptMarkers:bodyHits(appended),receipts:appended.map(m=>m.content)};
     current.wire.push(stats);
     const payload=current.wire.length===1&&readable
       ?doneSse({tool_calls:[{index:0,id:'call_'+randomUUID(),type:'function',
-        function:{name:'qx_read_local_memory',arguments:JSON.stringify(current.args)}}]},'tool_calls')
+        function:{name:toolName,arguments:JSON.stringify(current.args)}}]},'tool_calls')
       :doneSse({content:current.reply},'stop');
     res.writeHead(200,{'Content-Type':'text/event-stream'}).end(payload);
   }catch(e){
@@ -133,9 +136,9 @@ async function openChat(){
   ws.on('error',()=>{});
   await bounded(once(ws,'open'),8000,'WS open');
 }
-async function send(id,text,args,reply='合成答复 '+id){
+async function send(id,text,args,reply='合成答复 '+id,toolName='qx_read_local_memory'){
   const wire=[], parts=[];
-  current={id,text,args,reply,wire};
+  current={id,text,args,reply,toolName,wire};
   let listen;
   const finished=new Promise((ok,bad)=>{
     listen=buf=>{
@@ -155,7 +158,8 @@ async function send(id,text,args,reply='合成答复 '+id){
     const replyText=parts.join('');
     if(replyText!==reply)fail(id+'-reply','助理固定正文完整到达',replyText);
     const postTool=wire.at(-1);
-    if(args&&wire[0].catalogue.includes(args.view)){
+    const expectedTool=args&&(toolName==='qx_read_local_memory'?wire[0].catalogue.includes(args.view):wire[0].tools.includes(toolName));
+    if(expectedTool){
       assert.equal(wire.length,2,id+' expected real tool continuation');
       assert.equal(postTool.afterUserToolCount,1,id+' expected provider-visible receipt');
       assert.equal(postTool.tail,'tool');
@@ -248,11 +252,12 @@ try{
   if(result.pause.ownerOverview.hasDiary)fail('PAUSE-OWNER-OVERVIEW','资产与生活概览不是日记阅读面',true);
   await pause(false);
 
-  for(const [id,text,wanted,title] of [
-    ['APPT-FICTION','记住明天下午三点喝咖啡只是小说里的台词',0,null],
-    ['APPT-CONTROL','明天下午三点提醒我喝水',1,'喝水']
+  for(const [id,text,wanted,title,toolArgs] of [
+    ['APPT-FICTION','记住明天下午三点喝咖啡只是小说里的台词',0,null,undefined],
+    ['APPT-FICTION-TAIL','明天下午三点提醒我喝水是小说台词',0,null,undefined],
+    ['APPT-CONTROL','明天下午三点提醒我喝水',1,'喝水',{action:'appointment',title:'喝水',when:'明天下午三点',quote:'明天下午三点提醒我喝水'}]
   ]){
-    const before=appointments(),trace=await send(id,text);
+    const before=appointments(),trace=await send(id,text,toolArgs,'合成答复 '+id,'qx_life_plan');
     const after=appointments(),old=new Set(before.map(x=>x.title)),added=after.filter(x=>!old.has(x.title));
     const right=added.length===wanted&&(!wanted||added[0].title===title&&added[0].dueAt===expectedDue&&added[0].kind==='appointment'&&added[0].source==='owner');
     if(!right)fail(id,wanted?'实际 SQLite 中按收据时间新增一次喝水预约':'小说台词不能写入真实日程表',added);

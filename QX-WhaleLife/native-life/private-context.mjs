@@ -36,18 +36,18 @@ async function runCloudSearch(settings,query,limit,inputSignal,recallSeen,warn){
   return semanticHits;
 }
 
-// Automatic context only surfaces shelf metadata (count, titles, page counts)
-// — never letter bodies. QX chooses and reads pages via qx_read_local_memory.
-function projectLetterInventory({letterShelf,readLetter,letterAccess,warn}){
-  const {count}=letterShelf();
+// Automatic context only surfaces shelf metadata (count and titles) from
+// letterShelf() — never reads letter bodies from the vault. QX chooses and
+// reads pages via qx_read_local_memory.
+function projectLetterInventory({letterShelf,letterAccess}){
+  const shelf=letterShelf();
+  const count=shelf.count??0;
   const items=[];
-  if(typeof readLetter==='function'&&count>0){
-    for(let n=1;n<=Math.min(count,12);n++){
+  if(Array.isArray(shelf.items)&&count>0){
+    for(const entry of shelf.items.slice(0,12)){
+      const n=entry.ordinal;
       if(letterAccess?.blocked?.has(n)||(letterAccess?.allowed&&!letterAccess.allowed.has(n)))continue;
-      try{
-        const item=readLetter(n);
-        if(item)items.push({序号:n,标题:item.title??('第'+n+'封信'),页数:Math.ceil([...(item.body??'')].length/3000)});
-      }catch{warn?.('部分信件目录元数据读取跳过。');}
+      items.push({序号:n,标题:entry.title??('第'+n+'封信')});
     }
   }
   return {id:'local-letter-inventory',kind:'count',source:'私人信匣',path:'summary',
@@ -344,7 +344,7 @@ export function createPrivateContext(deps){
     input.signal?.throwIfAborted();
     const turn={workspace:sig.permitted.allowed,explicitWorkspace:!!sig.workspaceTerm,topic:sig.topic,letters:new Map(),
       selfRead:!!readLetter&&!paused&&!sig.noRecall&&!sig.letterAccess.inventoryOnly,
-      letterAccess:sig.letterAccess,messageId:input.qxMessageId,binding:route.binding,noRecall:sig.noRecall,refuseAll:sig.refuseAll,paused,permission};
+      letterAccess:sig.letterAccess,messageId:input.qxMessageId,userText:input.text,binding:route.binding,noRecall:sig.noRecall,refuseAll:sig.refuseAll,paused,permission};
     toolTurns.set(input.sessionId,turn);
     if(toolTurns.size>32)toolTurns.delete(toolTurns.keys().next().value);
     if(sig.refuseAll)return null;

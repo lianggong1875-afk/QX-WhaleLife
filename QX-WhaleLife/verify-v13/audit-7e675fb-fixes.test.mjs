@@ -9,7 +9,7 @@ import {createAutoRecallPolicy,evaluateAutoRecall} from '../memory/auto-recall.m
 import {openNovelArt,previewNovelArt} from '../services/novel/novel-art.mjs';
 import {createLifeEngine} from '../native-life/world-v06.mjs';
 import {openDialogue,parseDialogueFile} from '../continuity/extract.mjs';
-import {readAppointment,cstMinute} from '../native-life/chat-appointments.mjs';
+import {readWhen,cstMinute} from '../native-life/chat-appointments.mjs';
 import {createMemoryProvider,localSemanticModel} from '../memory/hybrid/providers.mjs';
 import {createHomeLedger} from '../home/ledger.mjs';
 import {noteSources} from '../continuity/native-bridge-session.mjs';
@@ -102,11 +102,7 @@ test('P1-6 & P1-10: null-rowId revoke succeeds and cross-year appointment date r
   }
 
   const dec29 = Date.parse('2026-12-29T10:00:00+08:00');
-  const appt = readAppointment({
-    type: 'message', role: 'user', session: 'web_s1', channel: 'web', account: 'local', persona_id: 'qx',
-    origin: {plugin: 'core', channel: 'web', platform: '控制台'}, external_message_id: 'web_dec29',
-    text: '提醒我 1月2日上午10点去看展', ts: dec29,
-  }, dec29);
+  const appt = readWhen('1月2日上午10点', dec29);
   assert.equal(appt?.dueAt, cstMinute('2027-01-02 10:00'));
 });
 
