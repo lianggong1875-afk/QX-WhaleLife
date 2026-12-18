@@ -29,12 +29,21 @@ const creative=/(?:创作|撰写|画了|写作|绘制|作曲|设计了|插画|�
 const together=/(?:我们(?:一起|共同|俩|两人)|一起去|共同经历|第一次和你|和你一起|咱们|纪念日|重要经历)/u;
 const dateLead=/^(?:(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|今天|昨天|前天|那天|当天|这次|上次|最近|刚才)[，,\s]*/u;
 const prefTerm=/^我(?:平时|更|一直|通常|一般|最近|暂时|现在|目前|这几天|这两天|今天|本周){0,2}(?:更喜欢|偏爱|偏好|喜欢|习惯|热爱|爱好|不再喜欢|不喜欢|不爱|讨厌|不喝|不吃|不想)(?:喝|吃|做|玩|看|用)?/u;
-const entity=v=>key(v.replace(/了[。！!]?$/u,''));
 
 export const labels={identity:'稳定身份',relationship:'关系',self:'自我判断',cognition:'用户认知',
   daily:'生活经历',shared:'共同经历',interest:'兴趣',preference:'长期偏好',state:'临时状态',
   mood:'心情',plan:'计划',commitment:'承诺',fact:'事实',knowledge:'知识',skill:'技能',
   engineering:'工程经历',virtual:'虚拟事件',creative:'创作经历',archive:'历史档案',language:'表达样本',chat:'交流'};
+
+const FACET_RULES=[
+  [together,'shared'],
+  [/^(?:事实[：:]|我的生日|我的出生|我的名字|我的姓氏)/u,'fact'],
+  [/^(?:我(?:学会|掌握|擅长|熟练)|技能[：:])/u,'skill'],
+  [/^(?:知识[：:]|知识点[：:]|我学到)/u,'knowledge'],
+  [mood,'mood'],
+  [engineering,'engineering'],
+  [creative,'creative'],
+];
 
 export function classify(x){
   const t=x.text;
@@ -43,26 +52,18 @@ export function classify(x){
   if(x.claim?x.claim.world==='virtual':virtual.test(t))return 'virtual';
   if(['history','event'].includes(x.kind)&&x.claim?.subject==='joint')return 'shared';
   if(x.kind==='state')return mood.test(t)?'mood':'state';
-  if(x.kind==='preference')return /(?:爱好|兴趣|业余|业余时间)/u.test(t)?'interest':'preference';
+  if(x.kind==='preference')return /(?:爱好|兴趣|业余)/u.test(t)?'interest':'preference';
   if(x.kind==='commitment')return /(?:承诺|约定|约好|说好|答应|郑重)/u.test(t)?'commitment':'plan';
-  if(together.test(t))return 'shared';
-  if(/^(?:事实[：:]|我的生日|我的出生|我的名字|我的姓氏)/u.test(t))return 'fact';
-  if(/^(?:我(?:学会|掌握|擅长|熟练)|技能[：:])/u.test(t))return 'skill';
-  if(/^(?:知识[：:]|知识点[：:]|我学到)/u.test(t))return 'knowledge';
-  if(mood.test(t))return 'mood';
-  if(engineering.test(t))return 'engineering';
-  if(creative.test(t))return 'creative';
+  for(const [rule,facet] of FACET_RULES)if(rule.test(t))return facet;
   if(x.kind==='history')return /(?:聊天|闲聊|寒暄)/u.test(t)?'chat':'archive';
   return 'daily';
 }
 
-function basis(facet){
-  if(['identity','fact','commitment','plan'].includes(facet))return null;
-  if(['engineering','chat','shared','relationship'].includes(facet))return facet;
-  if(['state','mood','language'].includes(facet))return 'chat';
-  if(['preference','interest','skill','knowledge','cognition'].includes(facet))return 'interest';
-  return 'daily';
-}
+const BASIS=Object.freeze({identity:null,fact:null,commitment:null,plan:null,
+  engineering:'engineering',chat:'chat',shared:'shared',relationship:'relationship',
+  state:'chat',mood:'chat',language:'chat',
+  preference:'interest',interest:'interest',skill:'interest',knowledge:'interest',cognition:'interest'});
+const basis=facet=>Object.hasOwn(BASIS,facet)?BASIS[facet]:'daily';
 
 export function heat(row,facet,signal,config,at){
   const family=basis(facet);
@@ -74,7 +75,7 @@ export function heat(row,facet,signal,config,at){
 function interest(t){
   const last=t.split(/[，,；;]/u).at(-1).trim();
   const subject=last.startsWith('我')?last:'我'+last;
-  return prefTerm.test(subject)?entity(subject.replace(prefTerm,'')):'';
+  return prefTerm.test(subject)?key(subject.replace(prefTerm,'').replace(/了[。！!]?$/u,'')):'';
 }
 
 export function independent(row){
@@ -125,7 +126,7 @@ export const ddl=[
 // create an association. A conclusion needs distinct, dated primary evidence.
 const stopWords=/^(?:这个|那个|事情|某个|一下|项目|工作|开发|功能|研究|测试|修改|继续|完成|处理|最近|今天|日常|创作|生活|之前|其他|我|自己|其他人|新的|the|of|and|my|for)$/iu;
 const stems=/^(?:(?:今天|昨天|本人|主人|我|又|刚才|已经|最近|继续|一直|经常|平时|反复|这次|在|正在|新的|一个|这款|这个|一次|大量|研究|完成|设计|参与|提交|更新|绘制|开发|做|维护|优化|修复|调试|迭代|修改|发布|编写|撰写|了|对|给|的)\s*)+/u;
-const suffix=/(?:的)?(?:修复|修改|开发|兼容性|功能|代码|新功能|进度|测试|优化|调试|更新|版本|迭代|创作|计划|维护|细节|问题|设计|工作|接口|补丁|开发工作|开发记录|上线|相关工作|新版本|了)+$/u;
+const suffix=/(?:的)?(?:修复|修改|开发|兼容性|功能|代码|新功能|进度|测试|优化|调试|更新|版本|迭代|创作|计划|维护|细节|问题|设计|工作|接口|补丁|开发记录|上线|相关工作|新版本|了)+$/u;
 
 export function topics(row){
   const text=row.text.trim().replace(dateLead,'');
@@ -167,11 +168,16 @@ const validDate=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/u.test(v);
 export function externalSources(world,diary,owner){
   const activities=[],diaries=[];
   if(privateRow(world,owner)){
+    const eventsByActivity=new Map();
+    for(const e of Array.isArray(world.events)?world.events:[]){
+      if(!privateRow(e,owner)||e.source!=='owner'||!e.activityId)continue;
+      const list=eventsByActivity.get(e.activityId);
+      if(list)list.push(e);else eventsByActivity.set(e.activityId,[e]);
+    }
     for(const a of Array.isArray(world.activities)?world.activities.slice(0,160):[]){
       if(!privateRow(a,owner)||a.source!=='owner'||!['appointment','plan'].includes(a.kind)||!safe(a.id,120)||
         !['completed','cancelled','scheduled','missed','due'].includes(a.state)||!int(a.rev,1,1e9))continue;
-      const event=Array.isArray(world.events)&&world.events.find(e=>privateRow(e,owner)&&e.activityId===a.id&&
-        e.source==='owner'&&e.type==='owner-'+a.state&&(a.state!=='completed'||e.class==='owner-reported'));
+      const event=eventsByActivity.get(a.id)?.find(e=>e.type==='owner-'+a.state&&(a.state!=='completed'||e.class==='owner-reported'));
       if(['completed','cancelled'].includes(a.state)&&!event)continue;
       activities.push({source:'World',id:a.id,version:a.rev,status:a.state,at:a.updatedAt??a.createdAt,
         evidence:event?.id??a.id,kind:a.state==='completed'?'已确认完成':a.state==='cancelled'?'已取消计划':'待办计划'});
@@ -213,15 +219,25 @@ export function conflictsOf(rows){
   return {conflicts,masked,warnings};
 }
 
+function whyOf({current,active,signal,cold,isStable,row}){
+  if(!current)return '这项记录不作为当前事实。';
+  if(!active)return '按原来的主体与环境查阅。';
+  if(signal?.kind==='confirm')return '本人再次确认。';
+  if(signal?.kind==='mention')return '你主动提起过，但不视为重新确认。';
+  if(cold)return '一段时间没有新进展，已淡出日常交流。';
+  if(isStable)return '保留本人确认的身份或关系。';
+  if(row.kind==='state')return '短期状态，仅在期限内使用。';
+  if(row.origin==='import')return '从已核对的私人资料迁入。';
+  if(row.origin==='owner-note')return '本人在桌面记下。';
+  return '来自本人私人交流。';
+}
+
 export function projectFact(r,signals,config,at,matchesClaimFn){
   const signal=signals.get(r.id),current=r.status==='current';
   const score=current?heat(r,r.facet,signal,config,at):0;
   const isStable=['identity','relationship'].includes(r.facet),cold=current&&score<.08&&!isStable;
   const active=current&&!['virtual','language'].includes(r.facet)&&matchesClaimFn(r);
-  const why=!current?'这项记录不作为当前事实。':!active?'按原来的主体与环境查阅。':signal?.kind==='confirm'?'本人再次确认。':
-    signal?.kind==='mention'?'你主动提起过，但不视为重新确认。':cold?'一段时间没有新进展，已淡出日常交流。':
-    isStable?'保留本人确认的身份或关系。':r.kind==='state'?'短期状态，仅在期限内使用。':
-    r.origin==='import'?'从已核对的私人资料迁入。':r.origin==='owner-note'?'本人在桌面记下。':'来自本人私人交流。';
+  const why=whyOf({current,active,signal,cold,isStable,row:r});
   return {id:r.id,text:r.text,kind:r.kind,facet:r.facet,category:labels[r.facet],source:r.source,sourceId:r.sourceId,
     subject:subjectKind(r),scope:'private',persona:'qx',status:r.status,active,valid:current,at:when(r),
     observedAt:r.observedAt,createdAt:r.createdAt,expiresAt:r.expiresAt,confirmedAt:signal?.confirmedAt??

@@ -14,7 +14,7 @@ const active=(r,now)=>r&&r.withdrawnAt==null&&!r.withdrawn&&r.revokedAt==null&&!
   &&(r.observedAt==null||timestamp(r.observedAt)<=now&&timestamp(r.observedAt)!=null);
 const modes=mode=>MODES.includes(mode)?mode:(/^A[1-5]$/u.test(mode)?MODES[Number(mode[1])-1]:'native');
 const invalidTypes=new Set(['summary','diary','inference','review','tool','tool_result','virtual','plugin','sample','handoff','engineering','candidate']);
-const sayNothing=/【(?:本轮插件|插件保存|历史对话引用|工具执行|检索片段|长期日记|短期上下文|交接便签)|^\s*(?:压缩摘要|交接摘要|工程报告|系统提示|来源字段|第三人称摘要|\/[a-z])|(?:<\|(?:tool|im_|end)|\[\[img:)/iu;
+const sayNothing=/【(?:本轮插件|插件保存|历史对话引用|工具执行|检索片段|长期日记|短期上下文|交接便签)|^\s*(?:压缩摘要|系统提示|来源字段|第三人称摘要|\/[a-z])|(?:<\|(?:tool|im_|end)|\[\[img:)/iu;
 const dangerous=/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]|(?:\b(?:api[_-]?key|token|password)\s*[:=]|bearer\s+\w+|sk-[\w-]{10,})/iu;
 
 // A regular message can still contain command transcripts or an old model's
@@ -83,13 +83,14 @@ function retiredIndex(invalidated){
 }
 
 const correction=/(?:误判|误会|弄错|说错|判断错|理解错|搞错|更正|纠正|看错|应当是|其实是|并不是|不是.+而是)/u;
-const cancellation=/(?:撤销|撤回|收回|取消|改口|不同意|没同意|没答应|没确认|未确认|没批准|没做|不能确认|不执行|不批准|不要|不做了|决定不|并未|作罢|别再|先停|改主意|改成|换成|作废|算了|取消|不看了|不去[了啦]|不想.+了|不再|暂时不|误会|没有冲突|说错了|不是.+而是|不算数|放弃了|别.+了)/u;
+const cancellation=/(?:撤销|撤回|收回|取消|改口|不同意|没同意|没答应|没确认|未确认|没批准|没做|不能确认|不执行|不批准|不要|不做了|决定不|并未|作罢|别再|先停|改主意|改成|换成|作废|算了|不看了|不去[了啦]|不想.+了|不再|暂时不|没有冲突|不算数|放弃了|别.+了)/u;
 const future=/(?:同意|确认|决定|答应|承诺|安排|约定|会去|先去|预订|准备|打算|约好|计划|今晚|稍晚|下次|要去|想要|想去|想看|想试|想吃|想听|想喝|要不|明天|后天|下周|到时|待办|提醒|记得|还没|未决定|回头|稍后|打个算|考虑)/u;
 const unsure=/(?:可能|或许|大概|猜|估计|说不准|说不定|不确定|似乎|假如|也许|好像|不一定|万一|如果|要是)/u;
 const question=/[?？]|[吗么嘛][。！!…~～\s]*$/u;
 const unrealized=/(?:以为|差点(?:儿)?(?:以为|就|把))/u;
 export const virtual=/(?:虚拟|游戏[里中内]|梦[里中]|剧本中|房间里模拟|模拟世界|模拟活动|虚构|扮演|角色活动|World[内中里])/iu;
-const reported=/(?:已经|刚才|做完|完成了|去过|看过|买了|去[了过]|吃[了过]|听了|收到[了过]|做[了过])/u;
+const reported=/(?:已经|刚才|做完|完成了|看过|买了|去[了过]|吃[了过]|听了|收到[了过]|做[了过])/u;
+const SCORES=Object.freeze({correction:82,cancelled:90,plan:70,decision:78,pending:75,question:45,proposal:35,reported:28,topic:25,uncertain:24,virtual:22});
 const classify=text=>virtual.test(text)?'virtual':unsure.test(text)?'uncertain':
   correction.test(text)?'correction':
   question.test(text)?'question':unrealized.test(text)?'uncertain':cancellation.test(text)?'cancelled':future.test(text)?'plan':
@@ -104,14 +105,13 @@ function article(text){
   // clause off a long reversal, conditional or reported speech, even at a
   // paragraph boundary. Keep an ID-only pointer where a whole row won't fit.
   if(cancellation.test(s)||unsure.test(s)||correction.test(s)||virtual.test(s)||
-      /[“”「」:：]|但|不过|除非|前提|仅在|并不|不能|不算|没有同意|不一定/u.test(s))return;
+      /[“”「」:：]|但|不过|除非|前提|仅在|并不|不能|不算|没有同意/u.test(s))return;
   const paragraphs=s.split(/\r?\n[\t ]*\r?\n/u);
   if(paragraphs.length<=1)return;
   const last=paragraphs.at(-1).trim();
   if(size(last)<=90&&!/[\r\n]/u.test(last)&&/[。！？.!?]$/u.test(last))return last;
 }
-function sentence(row,third){
-  const raw=article(row.text);
+function sentence(row,third,raw=article(row.text)){
   if(!raw)return;
   const owner=third?'用户':'千夏', me=third?'助手':'我';
   const what=classify(raw), assistant=row.role==='assistant';
@@ -163,22 +163,23 @@ function cancelledUpdate(raw,third){
     return {kind:correction.test(raw)?'correction':'cancelled',phrase:ending((third?'':'我记得')+text)};
   return {kind:correction.test(raw)?'correction':'cancelled',phrase:ending((third?'':'我记得')+owner+'后来提到：'+text)};
 }
+function assertInputs({scope,session,rows,laterRows,invalidated,facts=[],now},needSession,msg){
+  if(!validId(scope)||(needSession?!validId(session):session!=null&&!validId(session))||
+      ![rows,laterRows,invalidated,facts].every(Array.isArray)||!Number.isFinite(now))throw Error(msg);
+}
 function dialogueContext({rows,laterRows,liveText,scope,session,invalidated,exclude,now}){
   const invalid=invalidated.filter(r=>r&&(!r.scope||r.scope===scope)&&(!r.owner||r.owner===scope)&&
     r.withdrawnAt==null&&!r.withdrawn&&!r.revoked);
   const cleanRows=rows.filter(r=>privateRow(r,scope,session,now));
-  if(!session&&new Set(cleanRows.map(r=>r.session)).size>1)return {invalid:[],all:[],activeRows:[],candidates:[]};
+  if(!session&&new Set(cleanRows.map(r=>r.session)).size>1)return {invalid:[],all:[],activeRows:[],retired:null,candidates:[]};
   // Filter partition and source first. An index callback must never receive
   // foreign, tool or untrusted data, even for the purpose of excluding it.
   const excluded=exclude?.(cleanRows)??[];
   if(!Array.isArray(excluded))throw Error('无法验证旧结论');
   const retired=retiredIndex([...invalid,...excluded]);
-  const seen=new Set(),duplicates=new Set();
-  for(const r of cleanRows){
-    if(seen.has(r.id))duplicates.add(r.id);
-    seen.add(r.id);
-  }
-  const all=cleanRows.filter(r=>!duplicates.has(r.id));
+  const counts=new Map();
+  for(const r of cleanRows)counts.set(r.id,(counts.get(r.id)??0)+1);
+  const all=cleanRows.filter(r=>counts.get(r.id)===1);
   // A correction in the live tail may veto historic plans. Its words
   // never become part of a note or quote about the earlier prefix.
   const cancelled=r=>r.role==='user'&&(cancellation.test(r.text)||correction.test(r.text))&&
@@ -206,8 +207,7 @@ function quoteText(row){
 // helper does not read a provider's output, create a diary, or write a fact.
 export function selectProgramQuotes({rows=[],laterRows=[],liveText,scope=OWNER,session,
     invalidated=[],exclude,now=Date.now(),budget=240}={}){
-  if(!validId(scope)||!validId(session)||!Array.isArray(rows)||!Array.isArray(laterRows)||
-      !Array.isArray(invalidated)||!Number.isFinite(now))throw Error('原话来源或时间无效');
+  assertInputs({scope,session,rows,laterRows,invalidated,now},true,'原话来源或时间无效');
   const limit=clamp(budget,0,1024,240);
   const {activeRows,candidates}=dialogueContext({rows,laterRows,liveText,scope,session,invalidated,exclude,now});
   const material=[],omitted=[];
@@ -231,8 +231,7 @@ export function selectProgramQuotes({rows=[],laterRows=[],liveText,scope=OWNER,s
 // and text come from trusted records, never from a model's summary output.
 export function selectDiarySources({rows=[],laterRows=[],liveText,scope=OWNER,session,
     invalidated=[],exclude,now=Date.now()}={}){
-  if(!validId(scope)||!validId(session)||!Array.isArray(rows)||!Array.isArray(laterRows)||
-      !Array.isArray(invalidated)||!Number.isFinite(now))throw Error('日记来源或时间无效');
+  assertInputs({scope,session,rows,laterRows,invalidated,now},true,'日记来源或时间无效');
   const {activeRows}=dialogueContext({rows,laterRows,liveText,scope,session,invalidated,exclude,now});
   const refs=activeRows.map(row=>({...reference(row,'diary',row.role),reason:'summary-source'}));
   const records=activeRows.map(({ref,role,text},i)=>({id:ref.rowId,channel:refs[i].channel,role,ts:refs[i].ts,text}));
@@ -247,20 +246,20 @@ export function diaryEvidence({records,refs},{selected=[],mode='native',budget=2
   const header='以下是当时说过的话，不代表当前事实或完成结果。';
   let remaining=clamp(budget,0,1024,230)-size(header);
   const add=i=>{
-    const row=records[i];
-    const key=row.role+row.text;
-    if(used.has(i)||texts.has(key)||chosen.length===4)return false;
+    const row=records[i],sig=row.role+row.text;
+    if(used.has(i)||texts.has(sig)||chosen.length===4)return false;
     const name=row.role==='user'?'千夏':mode==='first'||mode==='quotes'||mode==='guarded'?'我（当时的千星）':'千星';
     const line=dateLabel(row)+' '+name+'曾说：'+JSON.stringify(row.text);
     if(size(line)+1>remaining)return false;
-    used.add(i);texts.add(key);chosen.push({i,line});remaining-=size(line)+1;
+    used.add(i);texts.add(sig);chosen.push({i,line});remaining-=size(line)+1;
     return true;
   };
+  const addLatest=role=>{for(let i=records.length-1;i>=0;i--)if(records[i].role===role&&add(i))return true;return false;};
   for(const [i,row] of records.entries())if(sources.has(row.id))add(i);
-  for(const role of ['user','assistant','user','user']){
-    if(chosen.some(({i})=>records[i].role===role)&&role==='assistant')continue;
-    for(let i=records.length-1;i>=0;i--)if(records[i].role===role&&add(i))break;
-  }
+  addLatest('user');
+  if(!chosen.some(({i})=>records[i].role==='assistant'))addLatest('assistant');
+  addLatest('user');
+  addLatest('user');
   if(!chosen.length&&!pointers)return '';
   const missed=refs.find((ref,i)=>!used.has(i)&&(sources.has(records[i].id)||!chosen.length));
   const pointer=pointers&&missed?'原话：'+missed.id:'';
@@ -275,8 +274,28 @@ export function safeDiarySummary(text){
   return clean({text})&&!/[「」“”"]|(?:^|\n)\s*(?:[-*+]|[0-9]+[.)、]|[【#])|(?:原话|原文|引用|逐字|交接|当前任务|待执行)[：:]/u.test(text);
 }
 
-function attach(traces,line,reason){
-  traces.push({...line,reason});
+function renderMaterial(material,omitted){
+  material.sort((a,b)=>a.rank-b.rank);
+  const refs=[];
+  let lastDate,usedRemember=false,previousIntro=false;
+  const text=material.map(({line,src,reason})=>{
+    refs.push({...src,reason});
+    if(reason==='paraphrase'||reason==='verbatim'){
+      const day=dateLabel(src);
+      if(day===lastDate&&day!=='时间未记清')line=line.slice(day.length+1);
+      lastDate=day;
+      if(reason==='paraphrase'&&line.startsWith('我记得')){
+        if(usedRemember)line=line.slice(3);
+        usedRemember=true;
+      }else if(reason==='paraphrase'&&line.includes(' 我记得'))usedRemember=true;
+    }
+    const intro=line.match(/^(?:(?:\d{4}-\d{2}-\d{2})(?: UTC)? )?(?:我记得)?(千夏|用户)提到/u);
+    if(previousIntro&&intro&&line.startsWith(intro[1]+'提到'))line='还说'+line.slice(intro[1].length+2);
+    previousIntro=Boolean(intro)&&!line.startsWith('还说');
+    return line;
+  }).join('');
+  refs.push(...omitted);
+  return {text,refs};
 }
 
 /** Input order is the trusted source order, not a sort by convenient dates.
@@ -288,8 +307,7 @@ export function buildHandoff({mode='native',rows=[],laterRows=[],liveText,scope=
   const native=mode==='native';
   const empty={mode,native,id:null,text:'',refs:[],revoked:false};
   if(native)return empty;
-  if(!validId(scope)||session!=null&&!validId(session)||!Array.isArray(rows)||!Array.isArray(laterRows)||!Array.isArray(facts)||
-     !Array.isArray(invalidated)||!Number.isFinite(now))throw Error('交接来源或时间无效');
+  assertInputs({scope,session,rows,laterRows,invalidated,facts,now},false,'交接来源或时间无效');
   const limit=clamp(budget,0,1024,240);
   if(limit<24)return empty;
   const third=mode==='third',quotes=mode==='quotes'||mode==='guarded';
@@ -297,22 +315,20 @@ export function buildHandoff({mode='native',rows=[],laterRows=[],liveText,scope=
   if(!retired)return empty;
   const options=[];
   for(let i=0;i<activeRows.length;i++){
-    const row=activeRows[i];
-    const raw=article(row.text);
-    let phrasing=raw&&row.role==='user'?cancelledUpdate(raw,third):undefined;
-    phrasing??=sentence(row,third);
+    const row=activeRows[i],raw=article(row.text);
+    const phrasing=(raw&&row.role==='user'?cancelledUpdate(raw,third):undefined)??sentence(row,third,raw);
     if(!phrasing)continue;
-    const score=({correction:82,cancelled:90,plan:70,decision:78,pending:75,question:45,proposal:35,reported:28,topic:25,uncertain:24,virtual:22})[phrasing.kind]+(i===0&&activeRows.length<=16?12:0);
-    options.push({...phrasing,row,index:i,score:score+Math.min(i-activeRows.length+1,0)});
+    const score=SCORES[phrasing.kind]+(i===0&&activeRows.length<=16?12:0)+Math.min(i-activeRows.length+1,0);
+    options.push({...phrasing,row,index:i,score});
   }
   const latestTopic=options.findLast(x=>x.row.role==='user');
   if(latestTopic)latestTopic.score+=150;
   const material=[], used=new Set(), distinct=new Set();
   let total=0;
   const add=(line,row,kind,rank,reason)=>{
-    const src=reference(row,kind,row.role??'record');
-    if(distinct.has(key(line))||used.has(src.id)||size(line)+total>limit)return false;
-    total+=size(line);distinct.add(key(line));used.add(src.id);
+    const src=reference(row,kind,row.role??'record'),lineKey=key(line);
+    if(distinct.has(lineKey)||used.has(src.id)||size(line)+total>limit)return false;
+    total+=size(line);distinct.add(lineKey);used.add(src.id);
     material.push({line,src,reason,rank});
     return true;
   };
@@ -320,9 +336,7 @@ export function buildHandoff({mode='native',rows=[],laterRows=[],liveText,scope=
     for(const row of invalid){
       const changed=timestamp(row.at);
       if(changed===null||changed>now||now-changed>7*86400000||!validId(row.id))continue;
-      const found=retiredIndex([row]);
-      if(!all.some(found))continue;
-      if(add('先前那条说法已作废，不接着用了。',row,'invalidated',-1,'retired'))break;
+      if(all.some(retiredIndex([row]))&&add('先前那条说法已作废，不接着用了。',row,'invalidated',-1,'retired'))break;
     }
   }
   // Current records come only from the caller's authority, never from a draft
@@ -336,10 +350,8 @@ export function buildHandoff({mode='native',rows=[],laterRows=[],liveText,scope=
     if(add(ending((third?'仍有效的记录：':'我核对到仍有效的记录：')+row.text.trim()),row,'confirmed',100000,'record'))factual++;
     if(factual===2)break;
   }
-  const byPriority=options.sort((a,b)=>b.score-a.score||b.index-a.index);
   let lines=0;
-  for(const entry of byPriority){
-    const {row,kind,index,phrase}=entry;
+  for(const {row,kind,index,phrase} of options.sort((a,b)=>b.score-a.score||b.index-a.index)){
     const when=dateLabel(row),prefix=when==='时间未记清'?'':when+' ';
     // Leave room for one quotation when the selected mode permits it.
     if(quotes&&lines>0&&total+size(prefix+phrase)>limit-Math.min(75,Math.floor(limit/4)))continue;
@@ -358,26 +370,7 @@ export function buildHandoff({mode='native',rows=[],laterRows=[],liveText,scope=
     }
   }
   if(!material.length)return omitted.length?{...empty,refs:omitted}:empty;
-  material.sort((a,b)=>a.rank-b.rank);
-  const refs=[];
-  let lastDate,usedRemember=false,previousIntro=false;
-  const text=material.map(({line,src,reason})=>{
-    attach(refs,src,reason);
-    if(reason==='paraphrase'||reason==='verbatim'){
-      const day=dateLabel(src);
-      if(day===lastDate&&day!=='时间未记清')line=line.slice(day.length+1);
-      lastDate=day;
-      if(reason==='paraphrase'&&line.startsWith('我记得')){
-        if(usedRemember)line=line.slice(3);
-        usedRemember=true;
-      }else if(reason==='paraphrase'&&line.includes(' 我记得'))usedRemember=true;
-    }
-    const intro=line.match(/^(?:(?:\d{4}-\d{2}-\d{2})(?: UTC)? )?(?:我记得)?(千夏|用户)提到/u);
-    if(previousIntro&&intro&&line.startsWith(intro[1]+'提到'))line='还说'+line.slice(intro[1].length+2);
-    previousIntro=Boolean(intro)&&!line.startsWith('还说');
-    return line;
-  }).join('');
-  refs.push(...omitted);
+  const {text,refs}=renderMaterial(material,omitted);
   // Row positions are diagnostic, not identity. Reindexing a history with the
   // same source IDs must not defeat the owner's revocation of this projection.
   const stableRefs=refs.map(({ref,channel:channelFromSource,...meta})=>{
@@ -439,7 +432,7 @@ export function openHandoffs(db,scope,{now=Date.now}={}){
       ...(exact&&receipt.template&&{template:receipt.template,selected:receipt.selected})};
   }
   function recordDiary(entry,refs,mode,{template,selected=[]}={}){
-    if(!refs?.length||!Array.isArray(refs)||!MODES.includes(mode)||mode==='native'||
+    if(!Array.isArray(refs)||!refs.length||!MODES.includes(mode)||mode==='native'||
         refs.some(r=>r.kind!=='diary'||r.reason!=='summary-source'||!validId(r.id)||
           r.ref?.sourceId!==entry.session||!entry.source_ids.includes(r.ref.rowId)||
           r.channel!=='desktop'||!['user','assistant'].includes(r.role)))throw Error('日记凭据来源无效');
