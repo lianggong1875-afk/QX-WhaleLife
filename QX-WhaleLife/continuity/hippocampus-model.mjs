@@ -24,7 +24,7 @@ export const purePast=/(?:以前|从前|曾经|过去|当初|最初|最早|当�
 export const presentOrChange=/(?:现在|如今|目前|而今|后来|至今|仍然|还在|仍有|仍是|变化|改变|变成|改成|从.+到|以来|开始|为什么|怎么)/u;
 export const negative=/(?:不再|不太|不想|不要|不喜欢|不愿|不爱|不喝|不吃|厌烦|讨厌|拒绝|放弃|停止|取消|告别|离开|中止|结束了|并非|从未)/u;
 const mood=/(?:心情|失落|焦虑|难过|低落|伤心|烦躁|开心|疲惫|难受|高兴|紧张)/u;
-const engineering=/(?:开发|模组|插件|编码|代码|编程|兼容性|修复|调试|工程|部署|仓库|更新|git\b|bug\b|software|project)/iu;
+const engineering=/(?:开发|模组|插件|编码|代码|编程|兼容性|修复|调试|工程|部署|(?:代码|开源|源码|私有|公开|git)仓库|git\b|bug\b|software|project)/iu;
 const creative=/(?:创作|撰写|画了|写作|绘制|作曲|设计了|插画|画稿|小说|绘画|绘图|手绘)/u;
 const together=/(?:我们(?:一起|共同|俩|两人)|一起去|共同经历|第一次和你|和你一起|咱们|纪念日|重要经历)/u;
 const dateLead=/^(?:(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|今天|昨天|前天|那天|当天|这次|上次|最近|刚才)[，,\s]*/u;
@@ -48,7 +48,7 @@ const FACET_RULES=[
 export function classify(x){
   const t=x.text;
   if(['identity','relationship'].includes(x.kind))return x.kind;
-  if((!x.claim||x.kind==='history')&&/(?:语言习惯|表达样本|口头禅|说话样本)/u.test(t))return 'language';
+  if(!x.claim&&/(?:语言习惯|表达样本|口头禅|说话样本)/u.test(t))return 'language';
   if(x.claim?x.claim.world==='virtual':virtual.test(t))return 'virtual';
   if(['history','event'].includes(x.kind)&&x.claim?.subject==='joint')return 'shared';
   if(x.kind==='state')return mood.test(t)?'mood':'state';

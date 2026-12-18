@@ -14,7 +14,7 @@ const actions:Record<string,string[]>={read:[],setup:['policy'],setFullFirst:['e
   removeSample:['id'],preview:[],revokeHandoff:['id'],restoreHandoff:['id'],
   recordHistory:['id'],correct:['id','text','reason','expectedVersion'],retire:['id','reason','expectedVersion'],restore:['id','reason','expectedVersion']};
 
-export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,changed,readMeaning}:any){
+export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,changed,readMeaning,onSemanticsApplied}:any){
   const settings=openContinuitySettings(dataRoot);
   const {semanticStatus}=bindOwnerLedger(memory,QX_OWNER);
   let dialogue:any,samples:any,handoffs:any,quotes:any,hip:any,dashboard:any;
@@ -23,7 +23,7 @@ export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,cha
     samples=openSamples(settings.db,QX_OWNER);
     handoffs=openHandoffs(settings.db,QX_OWNER);
     quotes=openQuotes(settings.db,QX_OWNER,{exclude:(rows:any[])=>memory.invalidated({matching:rows})});
-    hip=openHippocampus(settings.db,QX_OWNER,{memory});
+    hip=openHippocampus(settings.db,QX_OWNER,{memory,onSemanticsApplied});
     dashboard=openCacheDashboard(settings.db,QX_OWNER);
   } catch(error){settings.close();throw error;}
   ctx.effect(()=>()=>settings.close());

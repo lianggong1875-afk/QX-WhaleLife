@@ -73,14 +73,15 @@ function readWhen(input,reference){
   if(dueAt===null||now!==null&&dueAt<=now)return null;
   return {dueAt,rest:input.slice(date[0].length+clock[0].length).trim()};
 }
-const naturalTitle=raw=>{
+const naturalTitle=(raw,maxLen=120)=>{
   const title=raw.trim();
-  if(!title||[...title].length>120||/[?？；;，,。！!]/u.test(title)||
+  if(!title||[...title].length>maxLen||/[?？；;，,。！!]/u.test(title)||
      /^(?:或者|或|[~～—-]|左右|以后|之前|之后|前\d|后\d|能否|是否)/u.test(title)||
      /(?:大概|可能|也许|如果|假如|取消提醒|取消约定|改到|提醒我|不确定|待定|行不行|好不好|[吗呢]$)/u.test(title)||
      /(?:明天|今天|后天|\d月\d|周[一二三四五六日天]|[\d零〇一二两三四五六七八九十][点时]|\d[:：]\d|北京时间|美东|纽约时间|当地时间|时区|\b(?:UTC|GMT|CST)\b)/iu.test(title))return null;
   return title;
 };
+const declarativeOrQuoted=/(?:只是|不是|并非|不用|不必|不要|别[真设记]|不算|[这那]是|["“”「」『』])/u;
 function conversational(text,receiptId,reference){
   const body=text.replace(/^(?:千星[，,：:\s]+)?(?:请)?(?:帮我)?\s*/u,'').replace(/[。!！]$/u,'').trim();
   const edit=/^(?:把|将)(.{1,130}?)(?:的(?:提醒|约定|安排))?\s*(?:改到|移到|调整到|挪到|推迟到|提前到)\s*(.+)$/u.exec(body);
@@ -100,7 +101,10 @@ function conversational(text,receiptId,reference){
   const marker=/^(?:记得)?(?:请)?(?:帮我)?提醒我[，,：: ]*/u.exec(rest);
   if(!head&&!marker)return null;
   rest=rest.slice(marker?.[0].length??0);
-  const title=naturalTitle(rest);
+  // Implicit conversational reminders only directly schedule short single-action phrases;
+  // declarative/negated/quoted prose falls through to the LLM's structured qx_life_plan tool.
+  if(declarativeOrQuoted.test(rest))return null;
+  const title=naturalTitle(rest,16);
   const review=title==='自动整理本机活动回顾'&&body.startsWith('安排')&&!marker;
   return title?{action:'schedule',title,dueAt:parsed.dueAt,id:receiptId,...(review&&{nextAction:'world-review'})}:null;
 }

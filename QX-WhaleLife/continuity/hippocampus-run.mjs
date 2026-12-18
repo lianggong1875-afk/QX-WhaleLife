@@ -8,7 +8,7 @@ import {
 } from './hippocampus-model.mjs';
 
 export function createHipRunner(h){
-  const {owner,db,tx,memory,now,stmt,get,put,all,currentConfig,heats,edge,latest,append,semanticTargets,applySemantics}=h;
+  const {owner,db,tx,memory,now,stmt,get,put,all,currentConfig,heats,edge,latest,append,semanticTargets,applySemantics,onSemanticsApplied}=h;
 
   function organize(rows,at,result){
     const topicsSeen=new Map();
@@ -148,7 +148,8 @@ export function createHipRunner(h){
         if(stop.aborted)decisions=null;
       }catch{decisions=null;stage='source';}
     }
-    return tx(()=>{
+    const appliedBatches=[];
+    const out=tx(()=>{
       const result={status:'uncertain',stage,calls:1,applied:0,conflicts:0,pending:eligible.length,changed:false};
       if(decisions&&currentConfig().revision===config.revision){
         result.status='applied';
@@ -160,7 +161,10 @@ export function createHipRunner(h){
           if(done.status==='applied'||done.status==='conflict'){
             result.pending--;result.applied++;
             if(done.status==='conflict')result.conflicts++;
-            if(done.changed)result.changed=true;
+            if(done.changed){
+              result.changed=true;
+              appliedBatches.push({source,targets,args:{operations}});
+            }
           }
         }
         if(!result.applied)result.status='pending';
@@ -170,6 +174,10 @@ export function createHipRunner(h){
           chargeUnknown:!reply||stage==='settlement'}),owner,signature);
       return result;
     });
+    if(onSemanticsApplied&&appliedBatches.length){
+      for(const batch of appliedBatches)onSemanticsApplied(batch);
+    }
+    return out;
   }
 
   return {run,plan};

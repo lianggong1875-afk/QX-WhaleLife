@@ -36,7 +36,7 @@ export function hipProgress(db,owner,at=Date.now()){
 
 // No connection created here. bindOwnerLedger enforces the owner partition,
 // enables atomic writes of chat evidence + corrections + dedupe receipts.
-export function openHippocampus(settingsDb,owner,{memory,now=Date.now,readOnly=false}={}){
+export function openHippocampus(settingsDb,owner,{memory,now=Date.now,readOnly=false,onSemanticsApplied}={}){
   const {db,tx,read,semanticTargets,applySemantics,originalIds}=bindOwnerLedger(memory,owner);
   const path=d=>d.prepare('PRAGMA database_list').get().file;
   if(!path(db)||path(db)!==path(settingsDb))fail('海马体需要复用同一个私人记忆库');
@@ -66,7 +66,7 @@ export function openHippocampus(settingsDb,owner,{memory,now=Date.now,readOnly=f
     return next;
   };
   const h={owner,db,tx,read,memory,now,stmt,get,put,all,currentConfig,heats,signal,edge,latest,versions,append,
-    semanticTargets,applySemantics,originalIds};
+    semanticTargets,applySemantics,originalIds,onSemanticsApplied};
   const queries=createHipQueries(h);
   const runner=createHipRunner(h);
   return Object.freeze({currentConfig,configure,...queries,...runner});

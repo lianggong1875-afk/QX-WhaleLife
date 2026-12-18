@@ -12,6 +12,7 @@ export {
 const BYTES = 256 * 1024;
 const MAX_JOBS = 32;
 const MAX_RECEIPTS = 100_000;
+const PRUNE_RECEIPT_BATCH = 1000;
 const RECOVER_SQL = "UPDATE qq_receipts SET status='uncertain' WHERE status='submitting'; UPDATE qq_receipts SET status='interrupted' WHERE status='accepted';";
 const toPeerId = peer => { const n = Number(peer); return Number.isSafeInteger(n) ? n : peer; };
 const replyReceipt = reply => reply.status === "ok" && reply.retcode === 0 ? actionId(reply.data?.message_id) : null;
@@ -34,6 +35,16 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
   const claim=db.prepare("INSERT OR IGNORE INTO qq_receipts VALUES (?,?,?,?,'accepted',NULL,?)");
   const update=db.prepare("UPDATE qq_receipts SET status=?, receipt=?, updated=? WHERE account=? AND kind=? AND peer=? AND id=?");
   let receiptCount=db.prepare("SELECT COUNT(*) AS n FROM qq_receipts").get().n;
+  const hasBodiesTable=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qq_bodies'").get();
+  const pruneOldReceipts=db.prepare(hasBodiesTable
+    ? "DELETE FROM qq_receipts WHERE rowid IN (SELECT r.rowid FROM qq_receipts r WHERE r.status NOT IN ('accepted','submitting') AND NOT EXISTS (SELECT 1 FROM qq_bodies b WHERE b.account=r.account AND b.kind=r.kind AND b.peer=r.peer AND b.id=r.id) ORDER BY r.updated ASC, r.rowid ASC LIMIT ?)"
+    : "DELETE FROM qq_receipts WHERE rowid IN (SELECT rowid FROM qq_receipts WHERE status NOT IN ('accepted','submitting') ORDER BY updated ASC, rowid ASC LIMIT ?)");
+  function pruneReceipts(limit=PRUNE_RECEIPT_BATCH){
+    if(receiptCount<MAX_RECEIPTS)return;
+    const removed=pruneOldReceipts.run(limit).changes;
+    if(removed)receiptCount=Math.max(0,receiptCount-removed);
+  }
+  pruneReceipts();
   const tally=db.prepare("SELECT status,COUNT(*) AS count FROM qq_receipts GROUP BY status");
   let socket, reconnectTimer, closing=false, paused=false, state="connecting", reconnectAttempts=0;
   const busy=new Set(), pending=new Map(), turns=new Map();
@@ -126,7 +137,12 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       return history?history.add(msg,at):[];
     };
     let evicted;
-    try{evicted=history?atomic(admit):admit();if(!evicted)return false;}
+    try{
+      if(receiptCount>=MAX_RECEIPTS)pruneReceipts();
+      if(receiptCount>=MAX_RECEIPTS)return false;
+      evicted=history?atomic(admit):admit();
+      if(!evicted)return false;
+    }
     catch{rejectBinding(ws,"storage-error");return false;}
     receiptCount++;
     try{
@@ -171,11 +187,10 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
         return;
       }
     }
-    if(paused)return;
     const msg=messageEvent(m,config);
-    if(!msg||busy.size>=MAX_JOBS||receiptCount>=MAX_RECEIPTS)return;
+    if(!msg||busy.size>=MAX_JOBS)return;
     if(!admitMessage(ws,msg))return;
-    if(!msg.shouldReply){stat(msg,"observed");return;}
+    if(!msg.shouldReply||paused){stat(msg,"observed");return;}
     enqueueTurn(ws,msg);
   }
   function connect(){
@@ -205,7 +220,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
     if(typeof v?.text!=="string"||(!v.text.trim()&&!(msg.kind==="private"&&v.note))||v.status!=="generated"||v.duplicate||v.text.length>1800){
       stat(msg,v?.status==="actions_only"?"actions_only":"not_sent");return;
     }
-    if(!isLiveSocket(ws)){stat(msg,"not_sent");return;}
+    if(!isLiveSocket(ws)||paused){stat(msg,paused?"observed":"not_sent");return;}
     if(groupDrafts&&msg.kind==="group"){
       if(beforeDeliver&&!beforeDeliver(msg,v)){stat(msg,"not_sent");return;}
       stat(msg,"draft",null,v);return;
@@ -214,7 +229,7 @@ export function mountQQ({WebSocket,config,database,runTurn,roomEvent,onReady,onR
       const fault=await bindingFault(ws);
       if(fault){stat(msg,"not_sent");rejectBinding(ws,fault);return;}
     } catch {stat(msg,"not_sent");return;}
-    if(!isLiveSocket(ws)){stat(msg,"not_sent");return;}
+    if(!isLiveSocket(ws)||paused){stat(msg,paused?"observed":"not_sent");return;}
     if(beforeDeliver&&!beforeDeliver(msg,v)){stat(msg,"not_sent");return;}
     if(!v.text.trim()){stat(msg,"noted");return;}
     // The reply segment uses only the ID of the trusted incoming message in this peer.

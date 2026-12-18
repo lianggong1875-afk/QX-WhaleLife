@@ -8,8 +8,8 @@ $script:Release = Get-Content -LiteralPath $script:ReleasePath -Raw | ConvertFro
 if ($script:Release.whaleLifeCommit -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid release manifest: WhaleLife commit.' }
 $script:Pin = $script:Release.whaleLifeCommit
 $script:NativeFormat = 'QX_WHALELIFE_NATIVE_HOST_V1'
-$script:StableBranch = 'fix/qx-013-stability'
-$script:CandidateBranch = 'fix/qx-long-stability'
+$script:StableBranch = 'main'
+$script:CandidateBranch = 'main'
 $script:LegacyBranch = 'feat/qx-whalelife-acceptance'
 $script:Legacy012 = 'fdd25b62872c9a058ccfd267ae28888378aab6f5'
 $script:Origin = 'https://github.com/lianggong1875-afk/QX-WhaleLife.git'

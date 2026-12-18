@@ -5,7 +5,7 @@ import {mkdtemp,mkdir,readFile,writeFile,utimes,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {createUpdater} from "./updater.mjs";
-const branch="fix/qx-013-stability";
+const branch="main";
 const app="QX-WhaleLife";
 const git=(dir,...args)=>execFileSync("git",["-C",dir,...args],{encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
 function commit(dir,msg){

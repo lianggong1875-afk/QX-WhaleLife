@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-- **自主宿主零热替换**：`desktop-release.json` 配对宿主 `4256ee76301dc81163970925771d4ece925d2b23`；原生入口直接调用宿主源码，不再在启动时改写文件。`node tools/host-anchors.mjs` 检查配对版本及旧改写标记。
+- **自主宿主零热替换**：`desktop-release.json` 配对宿主 `b03baaa84a385ce7ef69fdfa4d5050915fe4cd01`；原生入口直接调用宿主源码，不再在启动时改写文件。`node tools/host-anchors.mjs` 检查配对版本及旧改写标记。
 - 宿主以可读的源码补丁交付。`host/prepare.mjs` 从公开基线重建，并核对源码树和配对提交。详细来源及许可见 [host/NOTICE.md](host/NOTICE.md)。
 - 公开自动化验收只使用合成资料、临时目录与本机回环；不包含真实 QQ 账号、付费模型或正式日用数据切换。正式切换与回退步骤见 [QQ 正式切换](QX-WhaleLife/docs/QQ-DEPLOYMENT-SWITCH.md)。
 

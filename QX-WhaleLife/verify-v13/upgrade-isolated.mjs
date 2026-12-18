@@ -168,7 +168,7 @@ async function run(){
     phase='verify-program';
     status.baselineFiles=await seed(resolve(base),old);
     const release=RELEASE;
-    assert.equal(release.updateChannel,'fix/qx-013-stability');
+    assert.equal(release.updateChannel,'main');
     assert.equal(release.whaleLifeCommit,pin);
     const patch=/^0\.13\.(\d+)$/u.exec(release.version);
     assert.ok(patch&&Number(patch[1])>=(version==='0139'?10:version==='0138'?9:version==='0137'?8:7));

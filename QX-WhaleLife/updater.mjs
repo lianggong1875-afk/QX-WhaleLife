@@ -5,7 +5,7 @@ import {resolve,join,relative,isAbsolute,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 
 const DEFAULT_REMOTE="https://github.com/lianggong1875-afk/QX-WhaleLife.git";
-const DEFAULT_BRANCH="fix/qx-013-stability";
+const DEFAULT_BRANCH="main";
 const APP="QX-WhaleLife";
 const SHA=/^[a-f0-9]{40}$/;
 function inside(parent,value){const r=relative(parent,value);return r!==".."&&!r.startsWith(".."+sep)&&!isAbsolute(r);}

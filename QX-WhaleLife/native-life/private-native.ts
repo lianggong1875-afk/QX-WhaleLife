@@ -205,7 +205,9 @@ export function mountPrivate(ctx:any,dataRoot:string,world:any,{rankSessionNotes
   const changed=()=>{selfKnowledge.invalidate();selection.clear();background();};
   const ledger=bindOwnerLedger(memory,owner);
   let readMeaningFn:any=async()=>[];
-  const {hip,cachePolicy,reviewPending,modelIdentity,modelHistory}=mountContinuity(ctx,{dataRoot,memory,world,cycle,trusted,changed,readMeaning:(arg:any)=>readMeaningFn(arg)});
+  const {hip,cachePolicy,reviewPending,modelIdentity,modelHistory}=mountContinuity(ctx,{dataRoot,memory,world,cycle,trusted,changed,
+    readMeaning:(arg:any)=>readMeaningFn(arg),
+    onSemanticsApplied:({source,targets,args}:any)=>syncCancelledCommitments(world,source,targets,args,warn)});
   const recallLimit=()=>{const limits=cachePolicy();return limits.revision===0?5:limits.recallCount;};
   const {takeMeaning,readMeaning,refreshMeaningTool,semantic}=createSemanticBridge({ctx,world,cycle,hip,toolTurns,liveMeaning,changed,warn,ledger});
   readMeaningFn=readMeaning;

@@ -2261,7 +2261,7 @@ index 97a9b8a..de8aba9 100644
    readonly messageId: string;
  
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..cd85fe5 100644
+index 6a3f55c..bf42fe7 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -2280,7 +2280,7 @@ index 6a3f55c..cd85fe5 100644
  import { renderStore, bindStore } from "./plugin-store.js";
  import { resetHostUpdateSession } from "./host-updates.js";
  import { togglePassword } from "./console-access.js";
-@@ -26,18 +26,1078 @@ import {
+@@ -26,35 +26,1104 @@ import {
    bindLogs,
  } from "./views.js";
  
@@ -3360,7 +3360,43 @@ index 6a3f55c..cd85fe5 100644
  const pendingAttachmentsKey = "pending-attachments";
  const pendingAttachmentsLimit = 4 * 1024 * 1024;
  // 一个会话里最多挂几轮没确认的附件。后一轮失败不能盖掉前一轮。勘 2026-12-11
-@@ -150,10 +1210,14 @@ class ConsoleApp {
+ const pendingAttachmentsPerSession = 5;
+ function readPendingAttachments() {
+   const entries = Object.create(null);
++  const byteLen = (s) => (typeof TextEncoder === "function" ? new TextEncoder().encode(s).length : String(s || "").length);
+   try {
+     const stored = JSON.parse(sessionStorage.getItem(pendingAttachmentsKey) || "{}");
+     const usable = (entry) =>
+       typeof entry?.text === "string" &&
+       Array.isArray(entry.images) &&
+-      entry.images.every(image => typeof image?.dataUrl === "string" && typeof image?.mimeType === "string");
++      entry.images.every(image => typeof image?.dataUrl === "string" && typeof image?.mimeType === "string") &&
++      (entry.documents === undefined || (Array.isArray(entry.documents) &&
++        entry.documents.every(doc => typeof doc?.name === "string" && typeof doc?.text === "string")));
+     for (const [id, value] of Object.entries(stored)) {
+       // 一个会话可以挂多轮：新的存数组，老版本只存一条，读的时候归一成数组。
+       const list = (Array.isArray(value) ? value : [value]).filter(usable);
+-      for (const entry of list)
++      for (const entry of list) {
+         if (typeof entry.clientId !== "string" || !/^web_[A-Za-z0-9_-]{4,40}$/.test(entry.clientId)) entry.clientId = null;
++        if (Array.isArray(entry.documents) && entry.documents.length) {
++          entry.documents = entry.documents.map(({ name, text, bytes }) => ({ name, text, bytes: typeof bytes === "number" ? bytes : byteLen(text) }));
++        } else {
++          delete entry.documents;
++        }
++      }
+       if (list.length) entries[id] = list;
+     }
+   } catch {}
+@@ -112,6 +1181,7 @@ class ConsoleApp {
+     logFollow: true,
+     chatBusy: false,
+     chatDraft: "",
++    draftsBySession: Object.create(null),
+     session: null,
+     sessions: [],
+     memorySession: null,
+@@ -150,10 +1220,14 @@ class ConsoleApp {
        if (this.authenticated) {
          this.render();
          this.syncView();
@@ -3376,15 +3412,26 @@ index 6a3f55c..cd85fe5 100644
        const link = event.target.closest('a[href="#market"]');
        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
        event.preventDefault();
-@@ -502,6 +1566,7 @@ class ConsoleApp {
+@@ -502,6 +1576,18 @@ class ConsoleApp {
      if (sequence !== this.sessionSync || this.state.chatBusy) return;
      this.sessionReady = true;
      if (this.state.session !== id) {
++      const prevSession = this.state.session;
++      const drafts = (this.state.draftsBySession ||= Object.create(null));
++      const box = $("chat-input");
++      if (prevSession) {
++        const prevText = box ? box.value : (this.state.chatDraft || "");
++        if (prevText) drafts[prevSession] = prevText;
++        else delete drafts[prevSession];
++      }
++      const nextDraft = drafts[id] || "";
++      this.state.chatDraft = nextDraft;
++      if (box) box.value = nextDraft;
 +      this.qxToolActivity = null;
        this.state.sessionContext = null;
        // 换个会话，上一份「查看模型原文」的展开状态就不作数了
        this.detailsOpen = new Set();
-@@ -516,6 +1581,7 @@ class ConsoleApp {
+@@ -516,6 +1602,7 @@ class ConsoleApp {
      const reasoningById = new Map(this.state.session === id
        ? this.state.messages.filter(m => m.role === "assistant" && m.id && m.reasoning).map(m => [m.id, m.reasoning])
        : []);
@@ -3392,7 +3439,7 @@ index 6a3f55c..cd85fe5 100644
      this.state.session = id;
      this.state.sessions = choices.items;
      this.state.sessionName = choices.items.find(item => item.id === id)?.name || id;
-@@ -525,6 +1591,7 @@ class ConsoleApp {
+@@ -525,6 +1612,7 @@ class ConsoleApp {
        this.state.memoryLoadedTab = null;
      }
      localStorage.whaleSession = id;
@@ -3400,15 +3447,31 @@ index 6a3f55c..cd85fe5 100644
      this.state.messages = messageRows(page.items, page.positions);
      for (const message of this.state.messages) {
        if (message.role === "assistant" && reasoningById.has(message.id)) message.reasoning = reasoningById.get(message.id);
-@@ -535,6 +1602,7 @@ class ConsoleApp {
+@@ -533,8 +1621,21 @@ class ConsoleApp {
+     const landed = new Set(this.state.messages
+       .filter((message) => message.role === "user" && message.external_message_id)
        .map((message) => message.external_message_id));
-     for (const entry of [...(this.state.pendingAttachmentsBySession?.[id] || [])])
-       if (entry.clientId && landed.has(entry.clientId)) this.clearPendingAttachments(id, entry.clientId);
+-    for (const entry of [...(this.state.pendingAttachmentsBySession?.[id] || [])])
+-      if (entry.clientId && landed.has(entry.clientId)) this.clearPendingAttachments(id, entry.clientId);
++    for (const entry of [...(this.state.pendingAttachmentsBySession?.[id] || [])]) {
++      if (entry.clientId && landed.has(entry.clientId)) {
++        if (entry.autoDraft) {
++          const box = $("chat-input");
++          const currentDraft = box ? box.value : (this.state.chatDraft || "");
++          if (currentDraft.trim() === String(entry.text || "").trim()) {
++            if (box) box.value = "";
++            this.state.chatDraft = "";
++            if (this.state.draftsBySession) delete this.state.draftsBySession[id];
++          }
++        }
++        this.clearPendingAttachments(id, entry.clientId);
++      }
++    }
 +    this.restoreUnsentText(id);
      this.renderPendingImages();
  
  
-@@ -1054,7 +2122,7 @@ class ConsoleApp {
+@@ -1054,7 +2155,7 @@ class ConsoleApp {
        if (id !== this.state.session) return;
        this.state.sessionContext = value;
        if ($("chat-context"))
@@ -3417,7 +3480,7 @@ index 6a3f55c..cd85fe5 100644
      } catch (error) {
        if (id === this.state.session && $("chat-context"))
          $("chat-context").textContent = error.message;
-@@ -1068,7 +2136,15 @@ class ConsoleApp {
+@@ -1068,7 +2169,15 @@ class ConsoleApp {
        if (!this.authenticated || this.syncing || this.state.chatBusy) return;
        this.syncing = true;
        try {
@@ -3433,7 +3496,7 @@ index 6a3f55c..cd85fe5 100644
          if (page === "chat") {
            await this.refreshSessionContext();
            await this.reconcileSession();
-@@ -1133,7 +2209,7 @@ class ConsoleApp {
+@@ -1133,7 +2242,7 @@ class ConsoleApp {
      button.disabled = true;
      try {
        await this.load();
@@ -3442,7 +3505,7 @@ index 6a3f55c..cd85fe5 100644
        this.render(extensionActiveKey(this.state.status, this.state.page).startsWith("plugin:"));
        this.toast("状态已刷新");
      } catch (error) {
-@@ -1150,6 +2226,7 @@ class ConsoleApp {
+@@ -1150,6 +2259,7 @@ class ConsoleApp {
        $("extension-nav-group").hidden = !navigation;
        this.navigationMarkup = navigation;
      }
@@ -3450,7 +3513,7 @@ index 6a3f55c..cd85fe5 100644
      const active = extensionActiveKey(this.state.status, this.state.page);
      $("sidebar").querySelectorAll("[data-page]").forEach((a) => {
        a.classList.toggle("active", a.dataset.page === active);
-@@ -1161,7 +2238,8 @@ class ConsoleApp {
+@@ -1161,7 +2271,8 @@ class ConsoleApp {
    render(preserveExtension = false) {
      if ($("store-drawer").open) return;
      if (!this.state.config || !this.state.status) return;
@@ -3460,7 +3523,7 @@ index 6a3f55c..cd85fe5 100644
      this.renderNavigation();
      $("breadcrumb").textContent = page.name;
      document.title = page.name + " · WhaleLife";
-@@ -1169,10 +2247,16 @@ class ConsoleApp {
+@@ -1169,10 +2280,16 @@ class ConsoleApp {
      $("nav-model-count").textContent = count;
      $("nav-model-count").title = `${count} 个已启用且配置有效的模型`;
      $("nav-model-count").setAttribute("aria-label", `${count} 个可用模型`);
@@ -3479,7 +3542,7 @@ index 6a3f55c..cd85fe5 100644
    }
    configDraft() {
      const c = structuredClone(this.state.config);
-@@ -1235,6 +2319,7 @@ class ConsoleApp {
+@@ -1235,6 +2352,7 @@ class ConsoleApp {
    }
    closeDialog() {
      if (this.dialogBusy) return;
@@ -3487,7 +3550,7 @@ index 6a3f55c..cd85fe5 100644
      $("dialog").close();
      $("dialog-content").replaceChildren();
    }
-@@ -1298,6 +2383,7 @@ class ConsoleApp {
+@@ -1298,6 +2416,7 @@ class ConsoleApp {
          }
          return;
        }
@@ -3495,7 +3558,7 @@ index 6a3f55c..cd85fe5 100644
        if (data.type === "started") {
          // 记住这一轮的 id：两个窗口跑同一会话时，补充要落到自己那一轮上
          this.turn = typeof data.turn === "string" ? data.turn : null;
-@@ -1319,6 +2405,7 @@ class ConsoleApp {
+@@ -1319,6 +2438,7 @@ class ConsoleApp {
            return;
          }
          this.replyPersonaName = data.personaName;
@@ -3503,7 +3566,7 @@ index 6a3f55c..cd85fe5 100644
          this.state.status.persona = data.personaId;
          this.state.status.personaName = data.personaName;
          if (this.state.page === "chat") this.render();
-@@ -1354,7 +2441,8 @@ class ConsoleApp {
+@@ -1354,7 +2474,8 @@ class ConsoleApp {
          return;
        }
        if (data.type === "done" || data.type === "error") {
@@ -3513,17 +3576,17 @@ index 6a3f55c..cd85fe5 100644
            this.reply.id = data.messageId;
          this.turn = null;
          this.pendingNudge = null;
-@@ -1380,7 +2468,8 @@ class ConsoleApp {
+@@ -1380,7 +2501,8 @@ class ConsoleApp {
            // 服务端说 entered 的这轮已经交给会话了：历史里可能已经有这一条、工具也可能
            // 已经跑过。这时再撤气泡回填，等于让用户顺手把同一条再发一遍。勘 2026-12-08
            const sid = pending?.session || this.state.session;
 -          this.rememberPendingAttachments(pending);
-+          // 未落盘的纯文字也要保存；已交给会话的图片仍留着核对是否落盘。
-+          if (pending && (!data.entered || pending.images?.length)) this.rememberPendingAttachments(pending);
++          // 未落盘的纯文字也要保存；已交给会话的图片或文件仍留着核对是否落盘。
++          if (pending && (!data.entered || pending.images?.length || pending.documents?.length)) this.rememberPendingAttachments(pending);
            // 输入框里已经有字的话，"文字请从上面复制"这句就是废话；
            // 纯图消息根本没有文字可复制，两种情况都不提。勘 2026-12-09
            const textNote =
-@@ -1388,6 +2477,7 @@ class ConsoleApp {
+@@ -1388,6 +2510,7 @@ class ConsoleApp {
                ? "；这条已经送进去了，别急着再发，文字请从上面那条气泡里复制"
                : "";
            if (!data.entered) {
@@ -3531,7 +3594,7 @@ index 6a3f55c..cd85fe5 100644
              // 确认真没发出去：撤掉乐观上屏的气泡，把原文放回输入框，省得重打一遍
              if (pending && this.state.messages[pending.index]?.role === "user")
                this.state.messages.splice(pending.index, 1);
-@@ -1415,14 +2505,16 @@ class ConsoleApp {
+@@ -1415,14 +2538,16 @@ class ConsoleApp {
      ws.onclose = () => {
        if (!current()) return;
        this.updateConnection();
@@ -3549,7 +3612,7 @@ index 6a3f55c..cd85fe5 100644
          this.state.chatBusy = false;
          this.reply = null;
          this.turn = null;
-@@ -1453,6 +2545,7 @@ class ConsoleApp {
+@@ -1453,6 +2578,7 @@ class ConsoleApp {
      this.reply = null;
      this.turn = null;
      this.state.chatBusy = false;
@@ -3557,7 +3620,7 @@ index 6a3f55c..cd85fe5 100644
      this.state.messages = [];
      this.detailsOpen = new Set();
      delete this.consoleAccess;
-@@ -1494,14 +2587,21 @@ class ConsoleApp {
+@@ -1494,16 +2620,27 @@ class ConsoleApp {
        button.innerHTML =
          (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
      }
@@ -3575,27 +3638,41 @@ index 6a3f55c..cd85fe5 100644
    rememberPendingAttachments(pending) {
 -    if (!pending?.images.length) return;
 -    const { session, text, images, clientId } = pending;
-+    if (!pending || (!pending.images?.length && !String(pending.text || "").trim())) return;
++    const images = pending?.images || [];
++    const byteLen = (s) => (typeof TextEncoder === "function" ? new TextEncoder().encode(s).length : String(s || "").length);
++    const documents = (pending?.documents || []).map(({ name, text, bytes }) => ({
++      name, text, bytes: typeof bytes === "number" ? bytes : byteLen(text),
++    }));
++    if (!pending || (!images.length && !documents.length && !String(pending.text || "").trim())) return;
 +    const { session, text, clientId } = pending;
-+    const images = pending.images || [];
      const list = (this.state.pendingAttachmentsBySession[session] ||= []);
-     const entry = { text, images, at: Date.now(), clientId: clientId || null };
+-    const entry = { text, images, at: Date.now(), clientId: clientId || null };
++    const entry = { text, images, ...(documents.length ? { documents } : {}), at: Date.now(), clientId: clientId || null };
      // 同一轮会回调两次（先 error 再 onclose），按 clientId 认成同一条；
-@@ -1570,6 +2670,43 @@ class ConsoleApp {
+     // 不同轮各占一条，谁也不盖谁。勘 2026-12-11
+     const seat = clientId ? list.findIndex((item) => item.clientId === clientId) : -1;
+@@ -1570,7 +2707,55 @@ class ConsoleApp {
      }
      this.savePendingAttachments();
    }
-+  // 确定没有落盘、又没有图片占位的文字，重开或回到会话时直接还原成草稿。
+-  // 把某一轮待确认的图放回待发区，放不下的留在原处。勘 2026-12-11
++  // 确定没有落盘、又没有图片/文件占位的文字，重开或回到会话时直接还原成草稿。
 +  restoreUnsentText(session) {
 +    const list = this.state.pendingAttachmentsBySession?.[session] || [];
-+    const ready = list.filter((entry) => entry.text && !entry.images?.length && !entry.imagesDegraded);
++    const ready = list.filter((entry) => entry.text && !entry.images?.length && !entry.documents?.length && !entry.imagesDegraded);
 +    if (!ready.length) return;
 +    const input = $("chat-input");
-+    let draft = input?.value || this.state.chatDraft || "";
++    const drafts = (this.state.draftsBySession ||= Object.create(null));
++    let draft = session === this.state.session
++      ? (input?.value || this.state.chatDraft || "")
++      : (drafts[session] || "");
 +    for (const entry of ready)
 +      if (!draft.includes(entry.text)) draft = draft.trim() ? draft + "\n" + entry.text : entry.text;
-+    if (input) input.value = draft;
-+    if (session === this.state.session) this.state.chatDraft = draft;
++    if (session === this.state.session) {
++      if (input) input.value = draft;
++      this.state.chatDraft = draft;
++    }
++    drafts[session] = draft;
 +    // 作为当前草稿保存，后续输入同步更新它；发送时才清除。不能恢复后立刻删存储，
 +    // 否则同一页面里的下一次 syncView 一清，刷新就丢了。
 +    const primary = ready[0];
@@ -3610,6 +3687,11 @@ index 6a3f55c..cd85fe5 100644
 +  onDraftInput(value) {
 +    const session = this.state.session;
 +    this.state.chatDraft = value;
++    if (session) {
++      const drafts = (this.state.draftsBySession ||= Object.create(null));
++      if (value) drafts[session] = value;
++      else delete drafts[session];
++    }
 +    const list = this.state.pendingAttachmentsBySession[session] || [];
 +    const automatic = list.filter((entry) => entry.autoDraft);
 +    if (!automatic.length) return;
@@ -3622,10 +3704,32 @@ index 6a3f55c..cd85fe5 100644
 +    }
 +    this.savePendingAttachments();
 +  }
-   // 把某一轮待确认的图放回待发区，放不下的留在原处。勘 2026-12-11
++  // 把某一轮待确认的图和文件放回待发区，放不下的留在原处。勘 2026-12-11
    restorePendingRound(session, key) {
      const list = this.state.pendingAttachmentsBySession[session] || [];
-@@ -1605,7 +2742,8 @@ class ConsoleApp {
+     const pending = list.find((entry, index) => this.pendingRoundKey(entry, index) === key);
+@@ -1587,11 +2772,20 @@ class ConsoleApp {
+       this.toast(`一次最多发送 4 张图片，先恢复 ${back.length} 张，还剩 ${left.length} 张留在这里`, true);
+       return;
+     }
++    if (pending.documents?.length) {
++      const docState = qxChatFiles.draft(this);
++      if (docState?.files.length) {
++        this.toast("当前会话已有待发送文件，请先处理后再恢复上一轮文件", true);
++        return;
++      }
++      qxChatFiles.restore(this, { session, documents: pending.documents });
++    }
+     const input = $("chat-input");
+     if (pending.text && input && input.value !== pending.text) {
+       const hasDraft = Boolean(input.value.trim());
+       input.value = hasDraft ? input.value + "\n" + pending.text : pending.text;
+       this.state.chatDraft = input.value;
++      if (session) (this.state.draftsBySession ||= Object.create(null))[session] = input.value;
+       if (hasDraft) this.toast("原配文已追加到输入框末尾");
+     }
+     this.clearPendingAttachments(session, key);
+@@ -1605,7 +2799,8 @@ class ConsoleApp {
    }
    renderPendingAttachments() {
      const session = this.state.session;
@@ -3635,7 +3739,33 @@ index 6a3f55c..cd85fe5 100644
      let banner = $("pending-attachments");
      if (!list.length) {
        banner?.remove?.();
-@@ -1655,19 +2793,35 @@ class ConsoleApp {
+@@ -1628,15 +2823,23 @@ class ConsoleApp {
+       const degradedNote = pending.imagesDegraded === true
+         ? `<p class="pending-note">${pending.images.length ? "这一轮的图只在当前页面有效，刷新后无法恢复" : "这一轮的图未能保存，刷新后无法恢复"}</p>`
+         : "";
+-      if (!pending.images.length && !pending.text)
++      const docCount = pending.documents?.length || 0;
++      if (!pending.images.length && !docCount && !pending.text)
+         // 存储超限时图被丢了、线索还在：这里也得给「丢弃」，不然这条永远清不掉。勘 2026-12-11
+         return `<section class="pending-round" data-pending-round="${e(key)}">
+         <p class="pending-note">${when}的附件没确认，去历史里看看</p>
+         ${degradedNote}
+         <button type="button" class="btn small" data-pending-action="discard" data-pending-key="${e(key)}">丢弃</button>
+       </section>`;
++      const summary = pending.images.length && docCount
++        ? `${when}的 ${pending.images.length} 张图和 ${docCount} 份文件还没确认`
++        : pending.images.length
++          ? `${when}的 ${pending.images.length} 张图还没确认`
++          : docCount
++            ? `${when}的 ${docCount} 份文件还没确认`
++            : `${when}还剩一段配文可恢复`;
+       return `<section class="pending-round" data-pending-round="${e(key)}">
+-        <p>${pending.images.length ? `${when}的 ${pending.images.length} 张图还没确认` : `${when}还剩一段配文可恢复`}，点下面「恢复」或「丢弃」</p>
++        <p>${summary}，点下面「恢复」或「丢弃」</p>
+         ${degradedNote}
+         <div class="composer-images">${pending.images.map(image =>
+           `<figure class="pending-image"><img src="${e(image.dataUrl)}" alt="待确认图片"></figure>`,
+@@ -1655,20 +2858,36 @@ class ConsoleApp {
        else this.discardPendingRound(session, key);
      };
    }
@@ -3650,11 +3780,41 @@ index 6a3f55c..cd85fe5 100644
      if (this.state.decodingBySession?.[session] > 0) return this.toast("图片还在处理，转完再发", true);
      const images = this.composerImages();
 -    if ((!text && !images.length) || !this.chatConnected || $("send").disabled) return;
+-    if (images.length && !this.state.chatBusy &&
+-        (this.state.pendingAttachmentsBySession[session]?.length || 0) >= pendingAttachmentsPerSession)
+-      return this.toast("已有 5 轮附件待确认，请先恢复或丢弃其中一轮再发送图片", true);
 +    const qxFiles = qxChatFiles.draft(this);
 +    if (qxFiles?.reading) return this.toast("文件还在读取，完成后再发。", true);
 +    const documents = qxFiles?.files ?? [];
 +    if (qxProjectLookup.consume(this,text,images.length||documents.length)) return;
 +    if ((!text && !images.length && !documents.length) || !this.chatConnected || $("send").disabled) return;
++    if ((images.length || documents.length) && !this.state.chatBusy &&
++        (this.state.pendingAttachmentsBySession[session]?.filter((entry) => !entry.autoDraft).length || 0) >= pendingAttachmentsPerSession)
++      return this.toast("已有 5 轮附件待确认，请先恢复或丢弃其中一轮再发送附件", true);
+     // 本轮还在跑：不排队、不新起一轮，直接并进当前回合让它中途改方向。
+     if (this.state.chatBusy) {
+       // 补充只走文本：中途插话别再自带一堆二进制。
++      if (documents.length) return this.toast("等这一轮回复结束，再发送附带文件的消息。", true);
+       if (images.length) return this.toast("补充消息先别带图，等这轮跑完再发", true);
++      const restoredBusy = this.state.pendingAttachmentsBySession[session] || [];
++      if (restoredBusy.some((entry) => entry.autoDraft)) {
++        const left = restoredBusy.filter((entry) => !entry.autoDraft);
++        if (left.length) this.state.pendingAttachmentsBySession[session] = left;
++        else delete this.state.pendingAttachmentsBySession[session];
++        this.savePendingAttachments();
++      }
+       // 稳定 ID：同一句重送不会写出两条历史，服务端按它去重。
+       const messageId = "nudge_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+       this.chatWS.send(
+@@ -1678,27 +2897,41 @@ class ConsoleApp {
+       this.state.messages.push({ role: "user", text, nudge: true, nudgeId });
+       this.pendingNudge = { text, nudgeId, messageId };
+       this.state.chatDraft = "";
++      if (this.state.draftsBySession) delete this.state.draftsBySession[session];
+       $("chat-input").value = "";
+       this.renderMessages();
+       return;
+     }
 +    const restored = this.state.pendingAttachmentsBySession[session] || [];
 +    if (restored.some((entry) => entry.autoDraft)) {
 +      const left = restored.filter((entry) => !entry.autoDraft);
@@ -3662,19 +3822,6 @@ index 6a3f55c..cd85fe5 100644
 +      else delete this.state.pendingAttachmentsBySession[session];
 +      this.savePendingAttachments();
 +    }
-     if (images.length && !this.state.chatBusy &&
-         (this.state.pendingAttachmentsBySession[session]?.length || 0) >= pendingAttachmentsPerSession)
-       return this.toast("已有 5 轮附件待确认，请先恢复或丢弃其中一轮再发送图片", true);
-     // 本轮还在跑：不排队、不新起一轮，直接并进当前回合让它中途改方向。
-     if (this.state.chatBusy) {
-       // 补充只走文本：中途插话别再自带一堆二进制。
-+      if (documents.length) return this.toast("等这一轮回复结束，再发送附带文件的消息。", true);
-       if (images.length) return this.toast("补充消息先别带图，等这轮跑完再发", true);
-       // 稳定 ID：同一句重送不会写出两条历史，服务端按它去重。
-       const messageId = "nudge_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-@@ -1683,9 +2837,12 @@ class ConsoleApp {
-       return;
-     }
      const clientId = "web_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 -    this.state.messages.push({ role: "user", text, images: images.map((image) => image.dataUrl) });
 +    this.state.messages.push({ role: "user", text, images: images.map((image) => image.dataUrl),
@@ -3686,8 +3833,9 @@ index 6a3f55c..cd85fe5 100644
 +    this.qxToolActivity = null;
      this.state.chatBusy = true;
      this.state.chatDraft = "";
++    if (this.state.draftsBySession) delete this.state.draftsBySession[session];
      this.state.pendingImages = [];
-@@ -1693,12 +2850,14 @@ class ConsoleApp {
+     this.reply = null;
      $("chat-input").value = "";
      this.renderPendingImages();
      this.replyPersonaName = this.state.status.personaName;
@@ -3702,7 +3850,7 @@ index 6a3f55c..cd85fe5 100644
          persona: this.state.status.persona,
          ...(images.length
            ? { images: images.map((image) => ({ mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) })) }
-@@ -1815,6 +2974,8 @@ class ConsoleApp {
+@@ -1815,6 +3048,8 @@ class ConsoleApp {
        }
        this.addImages(files);
      };
@@ -3711,7 +3859,7 @@ index 6a3f55c..cd85fe5 100644
    }
    async newSession() {
      if (this.state.chatBusy || this.sessionChanging) return;
-@@ -1850,7 +3011,7 @@ class ConsoleApp {
+@@ -1850,7 +3085,7 @@ class ConsoleApp {
    }
    streamingReply() {
      if (!this.reply) {
@@ -3720,7 +3868,7 @@ index 6a3f55c..cd85fe5 100644
        this.state.messages.push(this.reply);
      }
      return this.reply;
-@@ -1887,9 +3048,10 @@ class ConsoleApp {
+@@ -1887,9 +3122,10 @@ class ConsoleApp {
        const disclosure = thoughts
          ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-reasoning-text">${e(thoughts)}</div></details>`
          : "";
@@ -3733,7 +3881,7 @@ index 6a3f55c..cd85fe5 100644
        );
      });
      box.innerHTML = parts.join("");
-@@ -1899,9 +3061,11 @@ class ConsoleApp {
+@@ -1899,9 +3135,11 @@ class ConsoleApp {
          "beforeend",
          `<div class="message" data-thinking="1"><span class="mini-avatar" title="${e(personaName)}">${e(avatarLabel(personaName))}</span><div class="bubble thinking"><i></i><i></i><i></i><span>思考中 <em class="think-face">${pickThinkingFace()}</em></span></div></div>`,
        );
@@ -3745,7 +3893,7 @@ index 6a3f55c..cd85fe5 100644
      this.renderOutline();
      if (this.pendingRestore) this.restoreChatView(box);
      this.renderUnsentNudges();
-@@ -2131,9 +3295,12 @@ function messageRows(rows, positions) {
+@@ -2131,9 +3369,12 @@ function messageRows(rows, positions) {
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
          role: row.role,
@@ -4631,6 +4779,86 @@ index aa57087..0dfbad7 100644
      await copyFile(new URL("../core/" + file, import.meta.url), join(core, file));
    }
    await writeFile(join(market, "official-releases.json"), JSON.stringify({ plugins, installedBuilds }));
+diff --git a/tests/pending-attachments.test.ts b/tests/pending-attachments.test.ts
+index 882d697..4b7a66a 100644
+--- a/tests/pending-attachments.test.ts
++++ b/tests/pending-attachments.test.ts
+@@ -424,3 +424,75 @@ test("a storage that refuses both writes surfaces a warning instead of silence",
+   app.renderPendingAttachments();
+   assert.match(nodes.get("pending-attachments")!.innerHTML, /待确认附件未能保存/);
+ });
++
++test("switching from session A to session B never merges A's draft into B's restored draft", async () => {
++  const storage = new Map<string, string>();
++  storage.set("pending-attachments", JSON.stringify({
++    B: [{ text: "天气", images: [], at: Date.now(), clientId: "web_roundB1" }],
++  }));
++  const { app, input } = openPage(storage);
++  app.state.session = "A";
++  input.value = "往事";
++  app.onDraftInput("往事");
++
++  await app.syncSession({ id: "B" }, { adopt: true });
++  assert.equal(input.value, "天气");
++  assert.equal(app.state.chatDraft, "天气");
++  assert.equal(app.state.pendingAttachmentsBySession.B[0].text, "天气");
++
++  await app.syncSession({ id: "A" }, { adopt: true });
++  assert.equal(input.value, "往事");
++});
++
++test("late-arriving archived message clears its untouched autoDraft from composer", async () => {
++  const storage = new Map<string, string>();
++  storage.set("pending-attachments", JSON.stringify({
++    A: [{ text: "迟到原话", images: [], at: Date.now(), clientId: "web_late01" }],
++  }));
++  const { app, input, history } = openPage(storage);
++  await app.syncSession({ id: "A" }, { adopt: true });
++  assert.equal(input.value, "迟到原话");
++  assert.equal(app.state.pendingAttachmentsBySession.A[0].autoDraft, true);
++
++  history.push({ id: "u1", type: "message", role: "user", text: "迟到原话", external_message_id: "web_late01" });
++  await app.syncSession({ id: "A" }, { adopt: true });
++  assert.equal(input.value, "");
++  assert.equal(app.state.chatDraft, "");
++  assert.equal(app.state.pendingAttachmentsBySession.A, undefined);
++});
++
++test("rejected send with 5 pending image rounds preserves existing autoDraft in storage", () => {
++  const storage = new Map<string, string>();
++  const { app, input, sent } = openPage(storage);
++  app.toast = () => {};
++  app.state.pendingAttachmentsBySession.A = [
++    ...Array.from({ length: 5 }, (_, i) => ({ text: "图" + i, images: [image], at: Date.now(), clientId: "web_img" + i })),
++    { text: "恢复文字", images: [], at: Date.now(), clientId: "web_txt01", autoDraft: true },
++  ];
++  app.connect("chat");
++  input.value = "恢复文字";
++  app.state.pendingImages.push(second);
++  app.sendMessage();
++  assert.equal(sent.length, 0);
++  assert.equal(app.state.pendingAttachmentsBySession.A.some((e: any) => e.autoDraft && e.text === "恢复文字"), true);
++});
++
++test("document-only send survives disconnect in pending storage for refresh recovery", () => {
++  const storage = new Map<string, string>();
++  const { app, nodes } = openPage(storage);
++  app.rememberPendingAttachments({
++    session: "A",
++    text: "",
++    images: [],
++    documents: [{ name: "notes.md", text: "# 合成正文", bytes: 14 }],
++    clientId: "web_doc01",
++  });
++  const reloaded = openPage(storage);
++  const list = rounds(reloaded.app);
++  assert.equal(list.length, 1);
++  assert.equal(list[0].documents.length, 1);
++  assert.equal(list[0].documents[0].name, "notes.md");
++  reloaded.app.renderPendingAttachments();
++  assert.match(reloaded.nodes.get("pending-attachments")!.innerHTML, /1 份文件还没确认/);
++  assert.ok(nodes);
++});
 diff --git a/tests/session-context.test.ts b/tests/session-context.test.ts
 index 1effbeb..73c2ae4 100644
 --- a/tests/session-context.test.ts
