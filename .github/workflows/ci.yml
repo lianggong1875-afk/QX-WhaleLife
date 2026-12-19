@@ -60,3 +60,22 @@ jobs:
           WHALELIFE_ROOT: ${{ runner.temp }}/whalelife-host
           QX_BASE: ${{ github.workspace }}/QX-WhaleLife
         run: npm --prefix QX-WhaleLife test
+
+  verify-desktop-windows:
+    name: verify-desktop-windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build Windows desktop shell
+        run: dotnet build QX-WhaleLife/desktop/QX.WhaleLife.Desktop.csproj -c Release
+
+      - name: Run desktop gateway smoke tests
+        run: dotnet run --project QX-WhaleLife/desktop/tests/GatewaySmoke.csproj -c Release
