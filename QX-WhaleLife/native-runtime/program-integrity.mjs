@@ -41,6 +41,7 @@ export const managedProgramFiles=Object.freeze([
   'starmap-native.ts',
   'starmap/starmap.html',
   'starmap/starmap.js',
+  'starmap/memory-graph.js',
   'starmap/starmap.css',
   'starmap/LICENSE.txt',
   'assets.html',

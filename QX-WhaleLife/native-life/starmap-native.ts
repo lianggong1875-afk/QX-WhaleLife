@@ -13,7 +13,13 @@ const trim=(s:unknown,n:number)=>typeof s==='string'?s.trim().slice(0,n):'';
 const date=(s:unknown)=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/u.test(s)?s.slice(0,10):
   typeof s==='number'&&Number.isFinite(s)&&Math.abs(s)<=864e13?beijing(s).slice(0,10):'';
 const worldKey=/^(?:local|[a-f0-9]{64})$/u;
-const refKey=/^[a-f0-9]{64}$/u;
+// The locator names one candidate; only the live source and current session can validate its revision.
+type Origin='ledger'|'journal'|'diary'|'thought'|'asset';
+type Ref={origin:Origin,id:string,revision:string};
+const refPattern=/^(ledger|journal|diary|thought|asset)\.([A-Za-z0-9_-]+)\.([a-f0-9]{64})$/u;
+function reference(origin:Origin,id:string,revision:string){
+  return origin+'.'+Buffer.from(id).toString('base64url')+'.'+revision;
+}
 const textName=/\.(?:md|txt)$/iu;
 const noteFile=/^(?:room\/)?note\.md$/iu;
 const typeByPath=(path:string,archived:boolean)=>{
@@ -36,9 +42,11 @@ function reply(res:any,code:number,value:unknown){
 }
 
 function parseStarmapRequest(address:URL,action:string){
-  const ref=address.searchParams.get('ref');
+  const token=address.searchParams.get('ref')??'';
+  const parts=action==='read.json'&&token.length<=4096?refPattern.exec(token):null;
+  const ref:Ref|undefined=parts?{origin:parts[1] as Origin,id:Buffer.from(parts[2],'base64url').toString('utf8'),revision:parts[3]}:undefined;
   const which=address.searchParams.get('world')??'local';
-  if(!worldKey.test(which)||(action==='read.json'&&(!ref||!refKey.test(ref))))return {error:'无效的世界或记忆。'};
+  if(!worldKey.test(which)||(action==='read.json'&&!ref))return {error:'无效的世界或记忆。'};
   const parseNonNeg=(v:string|null)=>v===null?undefined:/^\d{1,7}$/u.test(v)?Number(v):NaN;
   const offset=parseNonNeg(address.searchParams.get('offset'));
   const limit=parseNonNeg(address.searchParams.get('limit'));
@@ -49,7 +57,7 @@ function parseStarmapRequest(address:URL,action:string){
   if(rawQuery!==null&&rawQuery.length>120)return {error:'检索词过长。'};
   return {
     which,
-    ref:action==='read.json'?ref!:undefined,
+    ref,
     opts:action==='read.json'?{readOffset:offset??0}:{offset:offset??0,limit,kind:(rawKind as StarmapKind|null)??undefined,query:rawQuery??undefined},
   };
 }
@@ -65,10 +73,10 @@ function parsePersonaMarkdown(body:string){
 }
 
 export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
-  function project(session:string,which:string,ref?:string,opts:{offset?:number,limit?:number,kind?:StarmapKind,query?:string,readOffset?:number}={}){
+  function project(session:string,which:string,ref?:Ref,opts:{offset?:number,limit?:number,kind?:StarmapKind,query?:string,readOffset?:number}={}){
     const entries=vault.list();
     const archived=listWorldArchives(vault,entries);
-    const selected=archived.find((entry:any)=>entry.id===which);
+    const selected=which==='local'?undefined:archived.find((entry:any)=>entry.id===which);
     if(which!=='local'&&!selected)return null;
     const worlds=[{id:'local',name:'本机私聊与笔记'},...archived.map(({id,name}:any)=>({id,name}))];
     const roots=new Map(archived.map((w:any)=>[w.sourceId+'\0'+w.root.normalize('NFC').toLowerCase(),w.id]));
@@ -83,74 +91,96 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
     });
     const rows:Record<StarmapKind,any[]>={memory:[],diary:[],wiki:[],notes:[]};
     const seen:Record<StarmapKind,number>={memory:0,diary:0,wiki:0,notes:0};
-    const contents=new Map<string,string>();
+    const projected=new Set<string>();
+    let selectedBody:string|undefined;
     const offset=opts.offset??0, filterKind=opts.kind, needle=opts.query?opts.query.trim().toLowerCase():'';
     const capacity={...limits};
     if(opts.limit!==undefined)for(const k of kinds)capacity[k]=opts.limit;
     let partial=false,truncated=false;
-    const add=(kind:StarmapKind,id:string,title:string,day:string,body:string)=>{
+    const add=(origin:Origin,kind:StarmapKind,id:string,title:string,day:string,body:string)=>{
+      if(ref&&(ref.origin!==origin||ref.id!==id))return;
       if(!body||(filterKind&&filterKind!==kind))return;
       if(needle&&!title.toLowerCase().includes(needle)&&!body.toLowerCase().includes(needle))return;
       const itemRef=key(session,which,kind,id,title,day,body);
-      if(contents.has(itemRef))return;
-      contents.set(itemRef,body);
-      if(ref)return;
+      if(ref){
+        if(ref.revision===itemRef)selectedBody=body;
+        return;
+      }
+      if(projected.has(itemRef))return;
+      projected.add(itemRef);
       if(seen[kind]++<offset)return;
       if(rows[kind].length>=capacity[kind]){truncated=true;return;}
-      rows[kind].push({id:itemRef,ref:itemRef,title:trim(title,80),date:day,text:trim(body,320)});
+      rows[kind].push({id:itemRef,ref:reference(origin,id,itemRef),title:trim(title,80),date:day,text:trim(body,320)});
     };
     let persona:{name:string,role:string,summary:string,traits:string[][]}={name:'千星',role:'本机私聊',summary:'',traits:[]};
-    if(which==='local'){
-      const {memories,journal}=review();
-      if(opts.limit===undefined)capacity.diary+=journal.entries.length;
-      if(journal.nextBefore)truncated=true;
-      for(const {day,text} of journal.entries)add('diary','private-diary-'+day,'生活日记 · '+day,day,text);
-      persona.summary=memories.filter((r:any)=>r.kind==='identity').slice(0,2).map((r:any)=>trim(r.text,150)).join(' · ');
-      for(const r of memories)add('memory',r.id,trim(r.text,40),date(r.observedAt??r.createdAt),r.text);
+    if(!selected){
+      if(!ref||ref.origin==='ledger'||ref.origin==='journal'){
+        const {memories,journal}=review();
+        if(opts.limit===undefined)capacity.diary+=journal.entries.length;
+        if(journal.nextBefore)truncated=true;
+        for(const {day,text} of journal.entries)add('journal','diary','private-diary-'+day,'生活日记 · '+day,day,text);
+        persona.summary=memories.filter((r:any)=>r.kind==='identity').slice(0,2).map((r:any)=>trim(r.text,150)).join(' · ');
+        for(const r of memories)add('ledger','memory',r.id,trim(r.text,40),date(r.observedAt??r.createdAt),r.text);
+      }
       const localIds=new Set(list.map((item:any)=>item.id));
+      const eligible=(asset:any)=>localIds.has(asset.id)&&!typeByPath(asset.name,false);
       for(const [kind,shelf] of [['diary','diary'],['notes','thought']] as const){
-        const page=notebook.view({kind:shelf,limit:ref?256:offset+capacity[kind]+1});
-        if(page.nextOffset!=null)truncated=true;
-        for(const r of page.items){
-          if(r.status==='unavailable'){partial=true;continue;}
-          if(r.assetId&&(!localIds.has(r.assetId)||typeByPath(r.source,false)))continue;
-          add(kind,r.id,r.title,r.assetId?date(r.title):date(r.createdAt),r.body||r.title);
+        if(filterKind&&filterKind!==kind||ref&&ref.origin!==shelf)continue;
+        const addEntry=(r:any)=>{
+          if(r.status==='unavailable'){partial=true;return;}
+          if(r.assetId&&!eligible({id:r.assetId,name:r.source}))return;
+          add(shelf,kind,r.id,r.title,r.assetId?date(r.title):date(r.createdAt),r.body||r.title);
+        };
+        if(ref){
+          const entry=notebook.findEntry(shelf,ref.id,eligible);
+          if(entry)addEntry(entry);
+          continue;
         }
+        // The notebook owns a 50-entry page; a graph page may span several of them.
+        let cursor:number|null=0;
+        while(cursor!==null&&seen[kind]<=offset+capacity[kind]){
+          const page:{items:any[],nextOffset:number|null}=notebook.view({
+            kind:shelf,offset:cursor,limit:Math.min(50,offset+capacity[kind]+1-seen[kind]),
+          });
+          page.items.forEach(addEntry);
+          cursor=page.nextOffset;
+        }
+        if(cursor!==null)truncated=true;
       }
     }else persona={name:selected.name,role:'未导入人设',summary:'',traits:[]};
     const depth=selected?selected.root.split('/').length-1:0;
     for(const item of list.sort((a:any,b:any)=>b.name.localeCompare(a.name))){
+      if(ref&&(ref.origin!=='asset'||ref.id.split(':',1)[0]!==item.id))continue;
       const path=depth?item.name.split('/').slice(depth).join('/'):item.name;
       if(!textName.test(path)){
         if(selected&&/^(?:archive\.sqlite(?:3)?|conversations\/[^/]+\.jsonl)$/iu.test(path))partial=true;
         continue;
       }
       const kind=typeByPath(path,!!selected) as StarmapKind|'';
-      const isPersona=selected&&path==='persona.md';
-      if(!kind&&!isPersona)continue;
+      const isPersona=!ref&&selected&&path==='persona.md';
+      if(!kind&&!isPersona||kind&&filterKind&&kind!==filterKind)continue;
       if(item.size>128*1024){partial=true;continue;}
       let body;
       try{body=vault.read(item.id,128*1024).toString('utf8');}catch{partial=true;continue;}
       if(isPersona)persona=parsePersonaMarkdown(body);
       else if(kind==='notes'&&noteFile.test(path)){
         for(const [n,line] of body.split(/\r?\n/u).filter((x:string)=>x.trim()).reverse().entries())
-          add(kind,item.id+':'+n,trim(line,38),date(line.trim().replace(/^-\s+/u,'')),line);
+          add('asset',kind,item.id+':'+n,trim(line,38),date(line.trim().replace(/^-\s+/u,'')),line);
       }else if(kind){
         const leaf=path.split('/').at(-1)!.replace(/\.[^.]+$/u,'');
-        add(kind,item.id,leaf,date(leaf),body);
+        add('asset',kind,item.id,leaf,date(leaf),body);
       }
     }
     if(ref){
-      const content=contents.get(ref);
-      if(content===undefined)return null;
-      const start=Math.min(opts.readOffset??0,content.length);
-      return {content:content.slice(start,start+4000),nextOffset:start+4000<content.length?start+4000:null};
+      if(selectedBody===undefined)return null;
+      const start=Math.min(opts.readOffset??0,selectedBody.length);
+      return {content:selectedBody.slice(start,start+4000),nextOffset:start+4000<selectedBody.length?start+4000:null};
     }
     const nextOffsets=Object.fromEntries(kinds.map(k=>[k,offset+rows[k].length<seen[k]?offset+rows[k].length:null])) as Record<StarmapKind,number|null>;
     return {worlds,world:which,persona,...rows,tools:[],truncated,pagination:{offset,totals:{...seen},nextOffsets},coverage:partial?'partial':'ready'};
   }
 
-  for(const [name,mime] of [['starmap.html','text/html'],['starmap.css','text/css'],['starmap.js','text/javascript']]){
+  for(const [name,mime] of [['starmap.html','text/html'],['starmap.css','text/css'],['starmap.js','text/javascript'],['memory-graph.js','text/javascript']]){
     const path=new URL('starmap/'+name,import.meta.url);
     ctx.web.page(base+name,async(_req:any,res:any)=>{
       if(!await trusted())return reply(res,403,{error:'请先选择千星的桌面私聊。'});
