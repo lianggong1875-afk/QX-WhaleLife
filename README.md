@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-- **自主宿主零热替换**：`desktop-release.json` 配对宿主 `87bb70bd38fae55991f2c57177ac2293dbcc8f8d`（源码树 `639a864419dd2d4c8296125643b457a1951ef66c`）；原生入口直接调用宿主源码，不再在启动时改写文件。`node tools/host-anchors.mjs` 检查配对版本及旧改写标记。
+- **自主宿主零热替换**：[发布清单](QX-WhaleLife/desktop-release.json)是配对宿主提交和源码树的唯一来源；原生入口直接调用宿主源码，不再在启动时改写文件。
 - **新接手必读入口**：先读 [AGENTS.md](AGENTS.md) → [CODING-STANDARDS.md](QX-WhaleLife/docs/CODING-STANDARDS.md) → [ARCHITECTURE.md](QX-WhaleLife/ARCHITECTURE.md) → [DEVELOPMENT-PROGRESS.md](QX-WhaleLife/docs/DEVELOPMENT-PROGRESS.md)。
 - **独立插件扩展**：新增独立功能应作为 WhaleLife 隔离插件放于 `<data>/host/plugins/<plugin-id>/`（`plugin.yaml` + `index.ts`），与主控解耦、删除目录即可彻底卸载；不要继续往 `native-life/index.ts` 里硬塞新业务模块。
 - 宿主以可读的源码补丁交付。`host/prepare.mjs` 从公开基线重建，并核对源码树和配对提交。详细来源及许可见 [host/NOTICE.md](host/NOTICE.md)。
@@ -45,6 +45,6 @@ dotnet publish .\desktop\QX.WhaleLife.Desktop.csproj -c Release -r win-x64 --sel
 
 ## 参与和边界
 
-从 `main` 新建分支后提交 PR，附问题、复现步骤、验证命令与结果；分支命名、Issue 表单与评审要求见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [.github](.github/pull_request_template.md)。请只提交合成夹具，不提交本机配置、聊天、密钥、账号凭据或私人附件。文档按主题放在 [QX-WhaleLife/docs](QX-WhaleLife/docs/README.md)；现役／兼容模块边界与版本目录改名步骤见 [模块生命周期](QX-WhaleLife/docs/MODULE-LIFECYCLE.md) 与 [迁移计划](QX-WhaleLife/docs/VERSION-DIRECTORY-MIGRATION.md)；历史版本只在 [docs/archive](QX-WhaleLife/docs/archive/README.md) 溯源，不代表当前行为。
+`main` 是唯一产品主干。以最新 `origin/main` 为基线新建分支后提交 PR；审计和验收记录产品与宿主的完整 SHA，附问题、复现步骤、验证命令与结果；分支命名、Issue 表单与评审要求见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [.github](.github/pull_request_template.md)。请只提交合成夹具，不提交本机配置、聊天、密钥、账号凭据或私人附件。文档按主题放在 [QX-WhaleLife/docs](QX-WhaleLife/docs/README.md)；现役／兼容模块边界与版本目录改名步骤见 [模块生命周期](QX-WhaleLife/docs/MODULE-LIFECYCLE.md) 与 [迁移计划](QX-WhaleLife/docs/VERSION-DIRECTORY-MIGRATION.md)；历史版本只在 [docs/archive](QX-WhaleLife/docs/archive/README.md) 溯源，不代表当前行为。
 
 宿主沿用 [原作者声明](host/NOTICE.md)、[AGPL-3.0](host/LICENSE)、[附加条款](host/LICENSE-ADDITIONAL) 和 [第三方声明](host/THIRD_PARTY_NOTICES.md)。各组件保留其原有许可。
