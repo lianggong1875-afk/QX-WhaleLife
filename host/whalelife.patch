@@ -4491,14 +4491,14 @@ index c0fdfdb..8119352 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..5ea6b74 100644
+index f520e96..8995234 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,35 +3,41 @@
   * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
   */
  import { persona, personaIdentity } from "./persona.ts";
-+import { useStablePrivateClock } from "./qx-bridge.ts";
++import { dailyAllowance, useStablePrivateClock } from "./qx-bridge.ts";
 +import { desktopModel, modelBackground, modelSelection } from "./dialogue-model.ts";
  import { conversationRows } from "./channel-history.ts";
 +import { chatDocumentsOf, chatDocumentEvidence, boundedDocumentHistory, privateDocumentScope } from "./qx-bridge.ts";
@@ -4524,9 +4524,8 @@ index f520e96..5ea6b74 100644
  import { timezone, timeContext, timeLabel, messageTime, summaryTime, TIME_GUIDANCE } from "./time.ts";
  import { safeId } from "./memory.ts";
  import { createHash, randomUUID } from "node:crypto";
--import { estimateTokens } from "./memory-engine.ts";
+ import { estimateTokens } from "./memory-engine.ts";
 -import type { ChannelRoute } from "./channels.ts";
-+import { DEFAULT_DAILY_MEMORY_TOKENS, estimateTokens } from "./memory-engine.ts";
 +import { calibrationKey, captureSample, contextCalibration, type ContextSample } from "./context-calibration.ts";
 +import { WEB_ORIGIN, type ChannelRoute } from "./channels.ts";
  import { shortSummaryKey, shortContext, compressShort, consolidateLong, shouldDeferShortToLong } from "./memory-lifecycle.ts";
@@ -4655,7 +4654,7 @@ index f520e96..5ea6b74 100644
      signal.throwIfAborted();
      const history = matchingHistory(rows, p.revision, policy.history_scope);
      // Scoped technical replies are excluded from memory, but their actual usage still belongs here.
-@@ -158,65 +222,107 @@ export class Sessions {
+@@ -158,66 +222,107 @@ export class Sessions {
        (visibleRows.has(row.id) || (row.transient === true && row.text === TRANSIENT_REPLY &&
          (row.context_scope === "task" || row.context_scope === "isolated"))));
      const usage = last?.request_usage;
@@ -4783,11 +4782,12 @@ index f520e96..5ea6b74 100644
          invalid: diary.invalid, enabled: !!policy.diary_enabled, ...(diary.paused ? { paused: diary.paused } : {}),
          ...(typeof last?.memory_notice === "string" ? { notice: last.memory_notice } : {}),
 -        budget_remaining: Math.max(0, (state?.settings.daily_memory_tokens ?? 20000) -
-+        budget_remaining: Math.max(0, (state?.settings.daily_memory_tokens ?? DEFAULT_DAILY_MEMORY_TOKENS) -
-           (state?.daily?.day === new Date().toISOString().slice(0, 10) ? state.daily.reserved : 0)) },
+-          (state?.daily?.day === new Date().toISOString().slice(0, 10) ? state.daily.reserved : 0)) },
++        budget_remaining: dailyAllowance(state ?? {}, Infinity) },
        memory_window: {
          short_term_messages: window.short.filter((row: any) => row.type === "message").length,
-@@ -235,14 +341,13 @@ export class Sessions {
+         long_term_messages: window.long.filter((row: any) => row.type === "message").length,
+@@ -235,14 +340,13 @@ export class Sessions {
          .length,
        stored_messages: storedRows.filter((row: any) => row.type === "message").length,
        consumption: engine ? (await engine.state(id)).usage : undefined,
@@ -4806,7 +4806,7 @@ index f520e96..5ea6b74 100644
                last.context_scope === "isolated" || last.context_scope === "task" ||
                JSON.stringify(last.context_policy) !== JSON.stringify(policy) ||
                (!!engine && last.memory_revision !== memoryRevision),
-@@ -283,7 +388,7 @@ export class Sessions {
+@@ -283,7 +387,7 @@ export class Sessions {
        if (!meta || meta.deleted) throw Error("会话不存在或已删除");
        const policy = contextPolicy(this.config.memory, meta.context);
        if (!policy.diary_enabled) throw Error("请先启用该会话的自动日记整理");
@@ -4815,7 +4815,7 @@ index f520e96..5ea6b74 100644
      } finally { this.locks.delete(id); }
      return this.contextStatus(id);
    }
-@@ -415,6 +520,16 @@ export class Sessions {
+@@ -415,6 +519,16 @@ export class Sessions {
        };
        signal.throwIfAborted();
        const p = await persona(this.root, this.config, channel.persona);
@@ -4832,7 +4832,7 @@ index f520e96..5ea6b74 100644
        const contextScope = isolated ? "isolated" as const : task ? "task" as const : undefined;
        this.identities.set(id, { persona_id: p.id, persona_name: p.name, persona_revision: p.revision, timezone: zone });
        const policy = contextPolicy(this.config.memory, meta?.context);
-@@ -434,7 +549,11 @@ export class Sessions {
+@@ -434,7 +548,11 @@ export class Sessions {
            )
            .digest("hex")
            .slice(0, 40);
@@ -4844,7 +4844,7 @@ index f520e96..5ea6b74 100644
          persona_id: p.id,
          timezone: zone,
          persona_name: p.name,
-@@ -447,17 +566,18 @@ export class Sessions {
+@@ -447,17 +565,18 @@ export class Sessions {
          id,
          ...source,
          personaId: p.id,
@@ -4865,7 +4865,7 @@ index f520e96..5ea6b74 100644
          const existing = engine
            ? await engine.summaryState(id, summaryId)
            : null;
-@@ -507,7 +627,6 @@ export class Sessions {
+@@ -507,7 +626,6 @@ export class Sessions {
        });
        // appendEvent 不是原子的：JSONL 追加成功、随后的 index/session 元数据写失败也会抛。
        // 用固定 id 才能在该情况下回读核对——「不确定」按已落库处理，宁可留孤儿图也不断链。
@@ -4873,7 +4873,7 @@ index f520e96..5ea6b74 100644
        const userRow = {
          id: userEventId,
          type: "message",
-@@ -519,6 +638,7 @@ export class Sessions {
+@@ -519,6 +637,7 @@ export class Sessions {
          text,
          ts: receivedAt,
          ...(input?.messageId ? { external_message_id: input.messageId } : {}),
@@ -4881,7 +4881,7 @@ index f520e96..5ea6b74 100644
          ...context,
        };
        if (!transient) {
-@@ -540,20 +660,20 @@ export class Sessions {
+@@ -540,20 +659,20 @@ export class Sessions {
            throw error;
          }
        }
@@ -4908,7 +4908,7 @@ index f520e96..5ea6b74 100644
          : { checkpoint: { covered: 0 }, text: "", remaining: shortRows };
        let shortSummary = short.text;
        const scope = policy.history_scope === "persona" ? "persona:" + p.revision : "session";
-@@ -561,7 +681,9 @@ export class Sessions {
+@@ -561,7 +680,9 @@ export class Sessions {
          : { entries: [], remaining: shortRows, invalid: 0, paused: undefined };
        const diaryApplied = !isolated && !legacy && policy.history_enabled;
        const diaryEnabled = !isolated && !task && !!policy.diary_enabled && policy.history_enabled;
@@ -4919,7 +4919,7 @@ index f520e96..5ea6b74 100644
        const budget = cfg.budget_tokens ?? 6000;
        // Pin registrations for this execution; reload must never substitute another handler.
        const toolScope = isolated ? tools.openIsolatedContext(id, isolated.tools!.filter(name => !task?.excludeTools.includes(name)))
-@@ -571,13 +693,19 @@ export class Sessions {
+@@ -571,13 +692,19 @@ export class Sessions {
          session.allowedTools = Object.freeze([...toolScope.entries.keys()]);
        }
        const allowed: Map<string, any> | undefined = toolScope?.entries;
@@ -4943,7 +4943,7 @@ index f520e96..5ea6b74 100644
          persistTrace: !transient,
          exclude: [...provisional.map((x: any) => x.content), text, ...facts],
          revision: policy.history_scope === "persona" ? p.revision : undefined,
-@@ -586,15 +714,17 @@ export class Sessions {
+@@ -586,15 +713,17 @@ export class Sessions {
        const snippets = recalledMaterial(recalled.items, zone);
        const plainChat = !transient && !isolated && !task && policy.memory_mode === "full" &&
          policy.history_enabled && shortRows.every((row: any) => row.type === "message");
@@ -4966,7 +4966,7 @@ index f520e96..5ea6b74 100644
        const temporaryInput = transient ? "【本轮插件临时输入，不是真人发言，不作为经历保存】\n来源：" +
          JSON.stringify(source.origin) + "\n" + text + (task ? taskReference(task) : "") : "";
        // 图片只在真正发请求时展开；估算与预算一路走占位文本，不会被 base64 撑爆。
-@@ -602,16 +732,20 @@ export class Sessions {
+@@ -602,16 +731,20 @@ export class Sessions {
        if (imageBytes > IMAGE_LIMITS.totalBytes)
          throw Error("本轮图片合计 " + (imageBytes / 1048576).toFixed(1) + "MiB，超过 16MiB 上限，请分几次发或先压缩");
        const imageDetail: "auto" | "low" = imageBytes > IMAGE_LIMITS.softBytes ? "low" : "auto";
@@ -4991,7 +4991,7 @@ index f520e96..5ea6b74 100644
        const capacity = (compressed = shortSummary) => Math.min(
          budget - estimateTokens(summary + compressed + (summary ? originNote(summaryOrigin) + summaryTime(summaryOrigin, zone) : "") +
            (compressed ? originNote(short.checkpoint) + summaryTime(short.checkpoint, zone) : "") + facts.join("\n") + JSON.stringify(snippets)),
-@@ -622,80 +756,215 @@ export class Sessions {
+@@ -622,80 +755,215 @@ export class Sessions {
        let shortAttempted = false;
        // Short-term classification never changes because its prompt representation is compressed.
        if (!task && legacy && engine && policy.include_summary && policy.history_enabled && overBudget() && recent.length > 1 &&
@@ -5256,7 +5256,7 @@ index f520e96..5ea6b74 100644
        };
        if (route?.messageId) attachPictures(messages[messages.length - 1], route.messageId, route.images);
        // 网页本轮带进来的图：跟渠道图走同一条保护链，模型侧拿图、历史与工具档案只留占位。
-@@ -714,13 +983,21 @@ export class Sessions {
+@@ -714,13 +982,21 @@ export class Sessions {
        let originalProtocolReply: string | undefined;
        let literalExample = requestsProtocolExample(text);
        const offeredNames = new Set<string>(toolList.map((item: any) => item.function.name));
@@ -5279,7 +5279,7 @@ index f520e96..5ea6b74 100644
          : undefined;
        // A real person's additions remain history even after transient tools.
        const inputRow = (message: TurnMessage) => ({ type: "message", ...source, ...context,
-@@ -752,55 +1029,63 @@ export class Sessions {
+@@ -752,55 +1028,63 @@ export class Sessions {
        for (let round = 0; ; round++) {
          turn.round = round + 1;
          const activeTools = toolsAfterWriteRejection ?? toolList;
@@ -5369,7 +5369,7 @@ index f520e96..5ea6b74 100644
              await execution?.write("channel_image_fallback", { round: turn.round, messages: channelPictures.length });
              continue;
            }
-@@ -823,11 +1108,26 @@ export class Sessions {
+@@ -823,11 +1107,26 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
@@ -5397,7 +5397,7 @@ index f520e96..5ea6b74 100644
          if (engine) await engine.usage(id, "chat", reply.usage);
          requestSignal.throwIfAborted();
          if (!reply.toolCalls.length) {
-@@ -839,9 +1139,20 @@ export class Sessions {
+@@ -839,9 +1138,20 @@ export class Sessions {
              continue;
            }
            final = reply.text;
@@ -5419,7 +5419,7 @@ index f520e96..5ea6b74 100644
            if (stream) {
              final = stream.finish(reply.text, offeredNames);
              if (final !== reply.text) {
-@@ -853,13 +1164,20 @@ export class Sessions {
+@@ -853,13 +1163,20 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
@@ -5443,7 +5443,7 @@ index f520e96..5ea6b74 100644
            tool_calls: reply.toolCalls.map((c: any) => ({
              id: c.id,
              type: "function",
-@@ -873,6 +1191,7 @@ export class Sessions {
+@@ -873,6 +1190,7 @@ export class Sessions {
              tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
          const attachments = [];
          let superseded = false;
@@ -5451,7 +5451,7 @@ index f520e96..5ea6b74 100644
          for (const call of reply.toolCalls) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-@@ -892,16 +1211,28 @@ export class Sessions {
+@@ -892,16 +1210,28 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -5487,7 +5487,7 @@ index f520e96..5ea6b74 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -917,6 +1248,12 @@ export class Sessions {
+@@ -917,6 +1247,12 @@ export class Sessions {
              // Keep the original scoped tools, including any plugin's completion action.
              toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
@@ -5500,7 +5500,7 @@ index f520e96..5ea6b74 100644
            }
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
-@@ -952,6 +1289,12 @@ export class Sessions {
+@@ -952,6 +1288,12 @@ export class Sessions {
            diagnostics?.event("context.change", { operation: "append", source: "tool_result", after: messages.at(-1) });
          }
          messages.push(...attachments);
@@ -5513,7 +5513,7 @@ index f520e96..5ea6b74 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -963,23 +1306,34 @@ export class Sessions {
+@@ -963,23 +1305,34 @@ export class Sessions {
          }
        }
        if (!final) throw new EmptyModelResponseError(undefined);
@@ -10175,7 +10175,7 @@ index 0000000..c6996bb
 +  assert.equal(result.entry!.source_ids.length, 2);
 +});
 diff --git a/tests/diary-context.test.ts b/tests/diary-context.test.ts
-index 3ae11a3..9068be3 100644
+index 3ae11a3..4c04f28 100644
 --- a/tests/diary-context.test.ts
 +++ b/tests/diary-context.test.ts
 @@ -38,8 +38,8 @@ async function fixture(t: TestContext, enabled = false, limit = 30000, cached =
@@ -10189,7 +10189,7 @@ index 3ae11a3..9068be3 100644
    } } };
    sessions = new Sessions(root, config, services);
    await memory.saveSessionMeta("one", { name: "合成测试" });
-@@ -104,11 +104,11 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
+@@ -104,11 +104,14 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
    const f = await fixture(t, true, 10000, cached);
    await f.seed(12);
    await f.sessions.chat("one", "继续", () => {});
@@ -10197,13 +10197,16 @@ index 3ae11a3..9068be3 100644
 +  assert.equal(f.calls.filter(c => c.qxPromptChannel === "compression").length, 1);
    const state = await f.engine.state("one");
    assert.equal(state.diaries?.length, 1);
++  assert.ok((state.daily.diary ?? 0) > 0);
++  const status = await f.sessions.contextStatus("one");
++  assert.equal(status.diary.budget_remaining, state.settings.daily_memory_tokens - state.daily.diary!);
    const original = await f.memory.readSession("one"), ids = new Set(state.diaries![0].source_ids);
 -  const messages = f.calls.find(c => !c.max_tokens).messages;
 +  const messages = f.calls.find(c => c.qxPromptChannel !== "compression").messages;
    const chat = JSON.stringify(messages);
    assert.equal(messages.filter((message: any) => message.role === "system").length, cached ? 3 : 1);
    if (cached) {
-@@ -120,10 +120,16 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
+@@ -120,10 +123,16 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
    assert.match(chat, /长期日记/);
    for (const row of original.filter(r => ids.has(r.id))) assert.ok(!chat.includes(row.text), "covered text is replaced, not duplicated");
    assert.match(chat, /原文编号11/);
@@ -10221,7 +10224,7 @@ index 3ae11a3..9068be3 100644
    const before = await f.sessions.contextStatus("one");
    await f.sessions.updateContext("one", { ...before.policy, diary_enabled: false });
    f.config.models[0].context_window = Math.ceil(before.context_estimate.total_tokens / 0.85);
-@@ -135,7 +141,7 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
+@@ -135,7 +144,7 @@ for (const cached of [false, true]) test(`diary triggers by occupation and stays
    assert.match(JSON.stringify(f.calls.at(-1).messages), /【长期日记/);
    for (const row of original.filter(r => ids.has(r.id)))
      assert.ok(!JSON.stringify(f.calls.at(-1).messages).includes(row.text), "switching off cannot restore already covered raw history");
@@ -10230,7 +10233,7 @@ index 3ae11a3..9068be3 100644
    assert.deepEqual((await f.engine.state("one")).diaries![0], firstDiary);
    await assert.rejects(f.sessions.retryDiary("one"), /先启用/);
    await f.sessions.updateContext("one", { ...(await f.sessions.contextStatus("one")).policy, history_enabled: false });
-@@ -149,12 +155,12 @@ test("failed diary pauses across subsequent chats and resumes only explicitly, w
+@@ -149,12 +158,12 @@ test("failed diary pauses across subsequent chats and resumes only explicitly, w
    f.diaryText("INVALID JSON");
    await f.sessions.chat("one", "继续", () => {});
    await f.sessions.chat("one", "再继续", () => {});
@@ -10245,7 +10248,7 @@ index 3ae11a3..9068be3 100644
    assert.equal((await f.engine.state("one")).diaries?.length, 1);
  });
  
-@@ -173,11 +179,48 @@ test("a single completed large exchange can become a diary while current input r
+@@ -173,11 +182,48 @@ test("a single completed large exchange can become a diary while current input r
    const f = await fixture(t, true, 20000);
    await f.seed(2, 5200);
    await f.sessions.chat("one", "这一条新问题绝不归档", () => {});

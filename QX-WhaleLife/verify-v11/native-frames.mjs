@@ -10,8 +10,8 @@ import {HOST_PIN} from '../native-runtime/host-release.mjs';
 export {leanRequest};
 
 export const HOST_SHA = HOST_PIN;
-// Pinned whalelife-owned@ca7e1e5d71c24a4cb90d86354b70620c51e3c7d7 core/*.ts sha256 digest.
-const FILE_DIGEST = 'e9ec33c7db514a49e076e4d042269abbc3273a739822d5046fa617360268239b';
+// Pinned whalelife-owned@d1527dd28f9e6c60296d196a3ec7bc02aa1362bb core/*.ts sha256 digest.
+const FILE_DIGEST = '6186ad098f74c1d8f05fec52a326850e6bcc752e60d402c1ced78e66ce3928cf';
 export const MODEL = 'deepseek-flash';
 export const PROVIDER = {base_url:'https://api.deepseek.com',model:MODEL,protocol:'openai-compatible'};
 
