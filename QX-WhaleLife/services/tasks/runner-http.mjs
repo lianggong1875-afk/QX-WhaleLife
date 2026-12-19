@@ -1,3 +1,4 @@
+/** 仅监听本机回环地址的工程任务交接 HTTP 服务，校验 Bearer 令牌与同源头后委托 exchange 处理；不直接执行外部命令。 */
 import {createServer} from "node:http";
 import {once} from "node:events";
 import {randomUUID} from "node:crypto";
@@ -12,6 +13,7 @@ export async function startRunnerHttp(exchange,{port=0,projectScope}={}){
     });res.end(JSON.stringify(value));}};
     const address="127.0.0.1:"+server.address()?.port;
     const method=METHODS.get(req.url);
+    // 严格校验回环来源、Host 与 Origin，阻断跨站请求与 DNS 重绑定访问本机交接接口。
     if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==address||
       req.headers.origin&&req.headers.origin!=="http://"+address)return send(403,{error:"loopback-required"});
     if(req.method!=="POST"||!method)return send(404,{error:"route-not-found"});

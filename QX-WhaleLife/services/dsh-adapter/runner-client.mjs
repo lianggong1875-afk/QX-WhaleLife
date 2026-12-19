@@ -1,3 +1,4 @@
+/** 操作员 CLI 与 DSH 人工命令共用的本机 127.0.0.1 交接 HTTP 客户端；不含执行器、自动轮询或外发逻辑，依赖 task-exchange.mjs 敏感词规则。 */
 // Shared operator CLI + DSH human command transport. There is no executor,
 // automatic polling, generic URL parameter or external sender in this module.
 import {TASK_SENSITIVE_RE as sensitive} from '../tasks/task-exchange.mjs';
@@ -43,6 +44,7 @@ export async function callRunner({endpoint,token,action,request,signal}){
     let parsed;
     try{parsed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(data)));}
     catch{return fail("runner-response-format");}
+    // 拒绝回显 Bearer 令牌的异常响应，防止凭据被带入上游日志或界面。
     if(JSON.stringify(parsed).includes(token))return fail("runner-response-format");
     const cell=parsed?.value;
     if(action==="watch"){

@@ -1,3 +1,4 @@
+/** 审核记忆的分区权限校验、敏感词/历史意图正则与按预算筛选的纯选择逻辑；不负责持久化，为上层召回与生命周期模块提供统一契约。 */
 import { createHash } from "node:crypto";
 
 export const providerId = "qx-memory-v05";
@@ -47,6 +48,7 @@ export function checkedScope(scope) {
 export function scopeAllows(row, scope, grants) {
   if(!kinds.has(row.kind) || !validId(row.scopeId) || row.persona !== scope.persona) return false;
   if(row.kind==="identity") return row.scopeId===scope.persona && scope.kind!=="engineering" && scope.kind!=="task";
+  // relationship 类记忆仅允许在已显式授权的私聊分区内可见，严禁进入群聊或工程会话。
   if(row.kind==="relationship") return scope.kind==="private" && Array.isArray(grants) && grants.some(g=>
     g?.relationshipId===row.scopeId && g.partitionId===scope.id && g.persona===scope.persona && g.approved===true);
   if(row.kind==="engineering" && scope.kind==="task") return row.scopeId===scope.project;

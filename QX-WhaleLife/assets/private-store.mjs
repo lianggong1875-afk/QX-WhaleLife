@@ -1,3 +1,4 @@
+/** 私人资产、笔记本与节律共用的同步 SQLite 存储封装与字段清洗工具；不承载具体业务语义，提供嵌套 SAVEPOINT 事务与非符号链接文件门禁。 */
 // Shared synchronous storage for private assets, notebooks and local rhythm.
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync,openSync,closeSync} from 'node:fs';
@@ -28,6 +29,7 @@ export function revision(expected,current){
 
 export function transaction(db,fn,write=true){
   const nested=db.isTransaction;
+  // 已处于事务内时改用 SAVEPOINT，顶层写事务用 BEGIN IMMEDIATE 提前占锁避免升级死锁。
   db.exec(nested?'SAVEPOINT qx_local_change':write?'BEGIN IMMEDIATE':'BEGIN');
   try{
     const result=fn();
@@ -54,6 +56,7 @@ export function privateStore({db,file,now=Date.now,owner='native-desktop-owner'}
       }
       for(const tail of ['','-wal','-shm','-journal']){
         const stat=lstatSync(file+tail,{throwIfNoEntry:false});
+        // 连同 WAL/SHM/journal 伴生文件一并拒绝符号链接与硬链接，防止写穿数据目录外文件。
         if(stat&&(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1))fail('unsafe-store');
       }
       try{closeSync(openSync(file,'wx',0o600));}catch(e){if(e.code!=='EEXIST')throw e;}

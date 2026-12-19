@@ -1,3 +1,4 @@
+/** 隔离试验环境下受限的宿主 fetch 传输封装，仅放行已绑定端点的单次准入对话与模型列表请求；不是操作系统沙箱，依赖 trial-gate.mjs。 */
 import {AsyncLocalStorage} from "node:async_hooks";
 import {readTrialBinding} from "./trial-gate.mjs";
 
@@ -20,6 +21,7 @@ export function createTrialTransport({data,agent,fetcher=globalThis.fetch}={}){
   const headers=new Headers();
   headers.set("Content-Type","application/json");
   // No bearer token, cookies, caller dispatcher or redirects cross the trial transport.
+  // 每次 run() 准入票据仅允许消耗一次 /chat/completions POST，防止插件在单轮内偷发额外模型请求。
   if(chat)ticket.consumed=true;
   return fetcher(provided.href,{method,headers,redirect:"error",credentials:"omit",dispatcher:agent,
     ...(chat?{body:init.body}:{}),signal:init.signal});

@@ -1,3 +1,4 @@
+/** 旧家（World）只读归档导入与“旧家原话”查询桥接；原始 World 数据库全程以只读方式打开，依赖 sqlite-snapshot.mjs、extract.mjs 与 quote.mjs。 */
 // Explicit local selection only. The original World database stays read-only.
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -45,6 +46,7 @@ export function importWorldHome({directory,dataRoot,db,scope,ownerConfirmed}){
   if(present(journal)||present(wal)!==present(shm))throw Error('旧 World 正在变更，无法一致读取');
   const log=present(wal)?localFile(wal):null,index=log?localFile(shm):null;
   if(log?.size>268435456n)throw Error('旧 World 日志过大，请关闭旧程序后重试');
+  // 存在活动 WAL 时不能加 immutable=1，否则会漏读最新日志页；静态单文件则用 immutable 只读锁定。
   const uri=pathToFileURL(archiveFile).href+(log?'?mode=ro':'?mode=ro&immutable=1');
   const archive=new DatabaseSync(uri,{readOnly:true,allowExtension:false,timeout:1000}),rows=[];
   try{

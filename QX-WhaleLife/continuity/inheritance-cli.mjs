@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** 交接文件只读预检 CLI（无 --apply 选项）；绝不打开或修改 qx-memory.sqlite，仅调用 inheritance.mjs 输出预检报告。 */
 // Dry-run only: reads named handover files and optional exported snapshot.
 // There is deliberately no --apply and this tool never opens qx-memory.sqlite.
 import {readFileSync,statSync,readdirSync} from 'node:fs';

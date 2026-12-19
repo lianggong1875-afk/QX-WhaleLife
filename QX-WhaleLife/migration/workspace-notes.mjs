@@ -1,3 +1,4 @@
+/** 本地工作区 Markdown 笔记与生活权限（full/workspace）配置读写及检索门禁；拒绝符号链接与敏感路径，并在异步写入前复核 stillOwner，依赖 recall.mjs 与 letter-access.mjs。 */
 import {open,lstat,realpath,opendir,rm,writeFile,rename} from 'node:fs/promises';
 import {join,dirname,isAbsolute,resolve,relative,sep} from 'node:path';
 import {homedir} from 'node:os';
@@ -32,6 +33,7 @@ export function workspacePermission(query){
 
 async function bounded(file,max,signal){
   const at=await lstat(file);
+  // 读取工作区笔记前拒绝符号链接、硬链接与超大文件，防止越权读取工作区外内容。
   if(!at.isFile()||at.isSymbolicLink()||at.nlink!==1||at.size>max)return null;
   const h=await open(file,'r');
   try{

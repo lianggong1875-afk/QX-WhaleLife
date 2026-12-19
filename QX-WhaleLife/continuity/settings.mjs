@@ -1,3 +1,4 @@
+/** 连续性模式、样本与缓存策略配置（qx_continuity_policy）的 SQLite 持久化及私聊会话标识校验；不管理记忆正文，依赖受管 qx-memory.sqlite。 */
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync} from 'node:fs';
 import {join} from 'node:path';
@@ -15,6 +16,7 @@ export function isUnboundSession(meta){
 export function openContinuitySettings(dataRoot){
   const file=join(dataRoot,'qx-memory.sqlite');
   const stat=lstatSync(file);
+  // 打开策略表前拒绝符号链接与多重硬链接，防止读写数据目录外的任意 SQLite 文件。
   if(!stat.isFile()||stat.nlink!==1||stat.isSymbolicLink())throw Error('not a managed memory database');
   const db=new DatabaseSync(file);
   try{

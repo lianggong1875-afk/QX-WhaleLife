@@ -1,3 +1,4 @@
+/** 搬家 JSONL 批次与权限清单的格式解析、规范哈希、凭据过滤及审核单校验纯函数；不执行磁盘或数据库 I/O。 */
 import {createHash} from "node:crypto";
 
 const format="qx-move-jsonl-v1";

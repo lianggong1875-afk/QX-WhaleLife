@@ -1,3 +1,4 @@
+/** 试验网关主进程，管理按房间隔离的 worker 子进程池、HTTP/QQ 入口、生活世界与任务调度；不直接运行模型推理，依赖 policy.mjs、worker.mjs、jobs.mjs、notes.mjs 与 onebot.mjs。 */
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { fork, execFileSync } from 'node:child_process';
@@ -96,6 +97,7 @@ async function ensureClose(ctx) {
       ...[...ctx.work.values()].map(entry => entry.retiring ?? stopEntry(entry)),
     ]);
     const cleanup = await Promise.allSettled([
+      // 必须在 HTTP 服务、业务存储与全部 worker 退出之后再释放 stateLock/sourceHold，避免停机期间与更新器竞态。
       ctx.stateLock && ctx.stateLock.close().then(async () => {
         try { if (ctx.endpointRecord) await rm(ctx.endpointRecord, { force: true }); }
         finally { await rm(ctx.lock, { force: true }); }

@@ -1,3 +1,4 @@
+/** 语义记忆整理工具（qx_organize_memory）的协议定义、批次提示构建与模型输出严格校验；只做确定性协议核验，不直接写库。 */
 // The model interprets. The host supplies immutable evidence and candidate slots.
 const subjects=['owner','persona','joint','third-party'];
 const worlds=['real','virtual','dream','creative'];
@@ -62,6 +63,7 @@ export function meaningOperations(args,source,targets){
       if(args.operations.length!==1||Object.keys(v).length!==1)return null;
       return [{action}];
     }
+    // 强制校验 quote 为原话的逐字子串，拦截模型编造或篡改证据片段。
     if(!str(quote,640)||!/[\p{L}\p{N}]/u.test(quote)||!source.text.includes(quote))return null;
     if(has(v,'target')&&(!Number.isInteger(target)||!targets[target]||used.has(target)||action==='create'))return null;
     if(['revise','cancel','retire'].includes(action)&&(!has(v,'target')||confidence==='uncertain'))return null;

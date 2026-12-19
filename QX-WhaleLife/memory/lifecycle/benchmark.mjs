@@ -1,3 +1,4 @@
+/** 记忆生命周期选择算法（v0.5 vs v0.6）的受控离线消融基准测试脚本；不涉及真实向量模型或生产存储，依赖 fixtures.mjs 与 lifecycle.mjs。 */
 import {createHash} from "node:crypto";
 import {performance} from "node:perf_hooks";
 import {pathToFileURL} from "node:url";

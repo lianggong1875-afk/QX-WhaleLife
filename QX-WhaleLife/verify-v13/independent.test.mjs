@@ -252,12 +252,13 @@ async function syntheticHost(run,corrupt){
         if(failSession)throw Error('Synthetic session lookup failure');
         return 'web_'+'a'.repeat(32);
       },currentPersona:async()=>'qx',list:async()=>[],registerContextProvider(){}},
-      models:{list:()=>[]},memory:{readFacts:async()=>[],localFacts:async()=>({text:''}),
+      models:{list:()=>[]},memory:{readFacts:async()=>[],localFacts:async()=>({text:'',current:true,binding:''}),
         registerMeaning(listener){assert.equal(typeof listener,'function');return ()=>{};}},
       tools:{registerTransient(){}},on(){},effect:f=>cleanup.push(f()),web:{page(){},api:(path,f)=>routes.set(path,f)}};
     const callRoute = async (route, body) => {
       const req = Readable.from([Buffer.from(JSON.stringify(body))]);
       const reply = {};
+      req.method = 'POST';
       req.headers = { 'content-type': 'application/json' };
       await routes.get(route)(req, {
         writeHead: (code) => { reply.code = code; },
@@ -301,30 +302,85 @@ test('independent: a failed native plugin startup releases all databases already
     proto[name]=function(...args){touched.add(this);return method.apply(this,args);};
   try{
     for (const leaf of ['qx-world-v06.sqlite',
-      'qx-home-v10.sqlite', 'qx-evidence-v06.sqlite', 'qx-specialties-v06.sqlite', 'qx-planner-models-v07.sqlite',
-      'qx-planner-v07.sqlite', 'qx-semantic-preferences-v07.sqlite', 'qx-vectors-v07.sqlite',
       '../qx-cloud-memory/qx-semantic.sqlite', '../qx-memory.sqlite', '../qx-assets.sqlite']) {
       await syntheticHost(async api => assert.throws(api.apply), join('host', leaf));
       assert.deepEqual([...touched].filter(db => db.isOpen).map(db => db.location()), [], leaf);
       touched.clear();
     }
+    const lazyStores = [
+      'qx-registry-v10.sqlite',
+      'qx-home-v10.sqlite',
+      'qx-evidence-v06.sqlite',
+      'qx-specialties-v06.sqlite',
+      'qx-planner-models-v07.sqlite',
+      'qx-planner-v07.sqlite',
+      'qx-semantic-preferences-v07.sqlite',
+      'qx-vectors-v07.sqlite',
+    ];
     await syntheticHost(async api => {
       api.apply();
-      assert.equal(existsSync(join(api.host, 'qx-registry-v10.sqlite')), false);
+      for (const leaf of lazyStores) {
+        assert.equal(existsSync(join(api.host, leaf)), false, `startup should not create ${leaf}`);
+      }
       const session = (await api.callRoute('/plugins/qx-life/registry', { action: 'locate' })).body.session;
-      const read = await api.callRoute('/plugins/qx-life/registry', { action: 'read', session });
-      assert.equal(read.code, 200);
-      assert.deepEqual(read.body, { modules: [], grants: [], receipts: [], events: [] });
-      assert.equal(existsSync(join(api.host, 'qx-registry-v10.sqlite')), false);
+      const regRead = await api.callRoute('/plugins/qx-life/registry', { action: 'read', session });
+      assert.equal(regRead.code, 200);
+      assert.deepEqual(regRead.body, { modules: [], grants: [], receipts: [], events: [] });
+
+      const homeRead = await api.callRoute('/plugins/qx-life/home-v10/state', { action: 'read', session });
+      assert.equal(homeRead.code, 200);
+      assert.deepEqual(homeRead.body, { paused: false, version: 0, nextOffset: null, items: [] });
+
+      const memRead = await api.callRoute('/plugins/qx-life/memory', { action: 'read', session });
+      assert.equal(memRead.code, 200);
+      assert.deepEqual(memRead.body.notes, []);
+
+      const specRead = await api.callRoute('/plugins/qx-life/specialties', { action: 'read', session });
+      assert.equal(specRead.code, 200);
+      assert.equal(specRead.body.value.termsCount, 0);
+
+      const plannerRead = await api.callRoute('/plugins/qx-life/planner', { action: 'read', session });
+      assert.equal(plannerRead.code, 200);
+      assert.deepEqual(plannerRead.body.settings, { enabled: false, rev: 0 });
+      assert.deepEqual(plannerRead.body.proposals, []);
+
+      const biliGrant = await api.callRoute('/plugins/qx-life/connections', { action: 'biliGrant', session });
+      assert.equal(biliGrant.code, 200);
+      assert.deepEqual(biliGrant.body.result, { enabled: false, dailyLimit: 20, usedToday: 0, revision: 0 });
+
+      const semRead = await api.callRoute('/plugins/qx-life/semantic', { action: 'read', session });
+      assert.equal(semRead.code, 200);
+      assert.equal(semRead.body.settings, null);
+
+      const semSearch = await api.callRoute('/plugins/qx-life/semantic', { action: 'search', session, text: '测试' });
+      assert.equal(semSearch.code, 200);
+      assert.deepEqual(semSearch.body.result.ranked, []);
+
+      for (const leaf of lazyStores) {
+        assert.equal(existsSync(join(api.host, leaf)), false, `read-only access should not create ${leaf}`);
+      }
     });
     assert.equal([...touched].filter(db => db.isOpen).length, 0);
-    await syntheticHost(async api => {
-      api.apply();
-      const session = (await api.callRoute('/plugins/qx-life/registry', { action: 'locate' })).body.session;
-      const badRead = await api.callRoute('/plugins/qx-life/registry', { action: 'read', session });
-      assert.equal(badRead.code, 400);
-    }, join('host', 'qx-registry-v10.sqlite'));
-    assert.equal([...touched].filter(db => db.isOpen).length, 0);
+    const corruptCases = [
+      ['qx-registry-v10.sqlite', '/plugins/qx-life/registry', { action: 'read' }, 400],
+      ['qx-home-v10.sqlite', '/plugins/qx-life/home-v10/state', { action: 'read' }, 500],
+      ['qx-evidence-v06.sqlite', '/plugins/qx-life/memory', { action: 'read' }, 409],
+      ['qx-specialties-v06.sqlite', '/plugins/qx-life/specialties', { action: 'read' }, 400],
+      ['qx-planner-models-v07.sqlite', '/plugins/qx-life/planner', { action: 'read' }, 400],
+      ['qx-planner-v07.sqlite', '/plugins/qx-life/planner', { action: 'read' }, 400],
+      ['qx-semantic-preferences-v07.sqlite', '/plugins/qx-life/semantic', { action: 'read' }, 400],
+      ['qx-vectors-v07.sqlite', '/plugins/qx-life/semantic', { action: 'search', text: '测试' }, 400],
+    ];
+    for (const [leaf, route, payload, expectedCode] of corruptCases) {
+      await syntheticHost(async api => {
+        api.apply();
+        const session = (await api.callRoute('/plugins/qx-life/registry', { action: 'locate' })).body.session;
+        const badRead = await api.callRoute(route, { ...payload, session });
+        assert.equal(badRead.code, expectedCode, leaf);
+      }, join('host', leaf));
+      assert.deepEqual([...touched].filter(db => db.isOpen).map(db => db.location()), [], leaf);
+      touched.clear();
+    }
   }finally{
     for(const [name,method] of original)proto[name]=method;
     for(const db of touched)if(db.isOpen)db.close();

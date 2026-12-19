@@ -1,3 +1,4 @@
+/** 试验网关通过 IPC 拉起的单房间隔离工作子进程，负责启动宿主插件并按消息 ID 追踪可中止的对话/任务执行；不直接监听外部端口，依赖 policy.mjs。 */
 import {cp, mkdir, writeFile} from "node:fs/promises";
 import {randomBytes} from "node:crypto";
 import {resolve,join} from "node:path";

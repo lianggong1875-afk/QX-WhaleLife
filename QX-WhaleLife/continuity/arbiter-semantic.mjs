@@ -1,3 +1,4 @@
+/** 语义记忆整理结果的落地控制器，处理新鲜度校验、冲突记录、短期状态与长期偏好分流及去重合并；依赖 semantic-memory.mjs、arbiter-schema.mjs 与 migration/recall.mjs。 */
 import {meaningOperations} from './semantic-memory.mjs';
 import {choose,rankTargets} from '../migration/recall.mjs';
 import {digest,folded,normalize} from '../migration/format.mjs';
@@ -49,6 +50,7 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
   const storedKind=lastingState?'preference':temporaryPreference?'state':kind;
   const temporary=!inactive&&(storedKind==='state'||claim.persistence==='temporary');
   const expiresAt=temporary?source.at+7*DAY:undefined;
+  // 临时状态对长期偏好发起 revise 时降级为独立 create，避免短期例外顶掉稳定偏好。
   const separate=action==='revise'&&old&&isDurable(old)&&temporary;
   const effectiveAction=separate?'create':action;
   const externalId=ordinal||separate?source.id+':'+ordinal:source.id;

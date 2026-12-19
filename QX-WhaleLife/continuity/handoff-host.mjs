@@ -1,3 +1,4 @@
+/** 宿主私聊会话的旧对话衔接与日记上下文装饰器，仅由宿主主人门禁在排队准入后调用；不安装全局补丁也不改动原生档案，依赖 handoff.mjs、extract.mjs 与 settings.mjs。 */
 // v0.1.22, core/session.ts:554-567 -> memory-diary.ts:diaryContext.
 // Called only from the pinned host owner gate after the queue admits a turn.
 // Never install a global patch or change the native archive or a diary.
@@ -62,6 +63,7 @@ export function createHandoffDecorator({read,build=buildHandoff,preview:check=bu
     const session=turn?.sessionId,services=sessions?.services,engine=services?.memoryEngine;
     const diary=turn?.policy?.memory_mode==='diary'&&turn.policy.diary_enabled===true;
     const full=turn?.policy?.memory_mode==='full'&&!turn.policy.diary_enabled;
+    // 仅在已验证本机私聊且当前轮次允许注入参考时启用衔接，避免污染群聊或无权限会话。
     if(!isPrivateWebId(session)||!turn.referenceAllowed||!(diary||full)||
         turn.policy.history_enabled!==true||turn.signal?.aborted||
         !engine||typeof engine.contextRows!=='function'||typeof read!=='function')return sessions;

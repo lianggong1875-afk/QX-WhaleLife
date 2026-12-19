@@ -1,3 +1,4 @@
+/** 从已确认消息回执投影当前与历史对话模型状态的只读适配器；不读取模型正文、本机时钟序或前端活跃标签页。 */
 // The original assistant event (or acknowledged QQ row) owns its receipt.
 // This projection never reads model answers, clock order or the latest open tab.
 import {createHash} from 'node:crypto';
@@ -7,6 +8,7 @@ export function modelLabel(value,provider){
   const name=value.trim();
   if(!/^[\p{L}\p{N}][\p{L}\p{N} ·._+/@:()（）-]{0,95}$/u.test(name)||
       /:\/|\/\/|\.\.|(?:^|\b)(?:sk-|bearer |api[_-]?key\b)|\b\d{1,3}(?:\.\d{1,3}){3}\b/iu.test(name))return null;
+  // 过滤包含 api_key 的异常模型标签，防止错误配置把凭据泄露进系统背景上下文。
   if(provider?.api_key&&name.includes(provider.api_key))return null;
   return name;
 }

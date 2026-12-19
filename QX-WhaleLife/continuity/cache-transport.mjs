@@ -1,3 +1,4 @@
+/** 受控付费缓存实测的 DeepSeek 传输层与预算签名门禁；禁止端点覆盖与自动重试，依赖 cache.mjs 计算命中指标。 */
 // No endpoint override or automatic retries. A caller can exercise wire handling
 // against a local stub without granting the caller real billing credentials.
 import { cacheMetrics } from './cache.mjs';
@@ -220,6 +221,7 @@ export async function paidTurn(request, step, key, transport = globalThis.fetch)
     },
   });
   const { text, usage, firstMs } = await readStream(response);
+  // 阻断模型或上游响应回显 API 密钥，防止凭据意外落入测试报告或日志。
   need(!text.includes(key), 'secret-reflection');
   const metrics = cacheMetrics(usage, {
     provider: { ...PROVIDER, model: request.model },

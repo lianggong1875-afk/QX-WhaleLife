@@ -1,3 +1,4 @@
+/** 头像选片与无损裁剪参数存储；不改动原图字节，通过 revision 乐观锁持久化于 private-store.mjs 并校验 gallery-media 原件。 */
 import {privateStore} from './private-store.mjs';
 import {check,hashOK,keysOnly} from './gallery-meta.mjs';
 import {original,supported} from './gallery-media.mjs';
@@ -23,6 +24,7 @@ export function openPortrait({vault,db=vault.db,owner=vault.owner}){
   function save(input){
     check(keysOnly(input,['revision','selection'])&&integer(input.revision,0,Number.MAX_SAFE_INTEGER));
     return atomic(()=>{
+      // 头像保存要求匹配当前 revision，避免并发修改导致裁剪参数静默回退。
       check(input.revision===(get.get(owner)?.revision??0),'头像已经在另一处更新，请刷新后再保存。',409);
       const v=input.selection;
       if(v===null)set.run(owner,null,null,null,null,null,null);

@@ -1,3 +1,4 @@
+/** 旧版 DSH World / Room 存档结构的纯只读解析与字段映射；不读写磁盘或调度任务，仅产出标准化的位置、日程与记录投影。 */
 // Read-only projection of DSH World v0.8.10–0.8.11 / Room 0.1.0.
 // Upstream provenance, MIT notice, and unsupported legacy formats: WORLD-IMPORT.md.
 import {createHash} from 'node:crypto';

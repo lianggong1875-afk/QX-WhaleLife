@@ -1,3 +1,4 @@
+/** 嵌入与重排模型端点的安全校验、向量归一化、余弦相似度与带超时中止的 HTTP 调用封装；默认禁止未授权外发远端数据。 */
 import {createHash} from "node:crypto";
 
 const MAX_BODY=1024*1024, MAX_INPUT=16000, MAX_DOCS=24, MAX_DIM=8192;
@@ -10,6 +11,7 @@ function target(cfg,defaultDimensions,allowRemote){
   try{url=new URL(cfg.url);}catch{throw Error("invalid-memory-endpoint");}
   if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname==="/")
     throw Error("invalid-memory-endpoint");
+  // 非本机回环端点必须走 HTTPS 且显式开启 allowRemote，阻断明文传输或未授权外发私密记忆。
   if(loopback(url)?false:url.protocol!=="https:"||!allowRemote)throw Error("remote-memory-provider-disabled");
   if(cfg.apiKey!=null&&(!text(cfg.apiKey,2000)||/[\r\n\u0000-\u001f\u007f]/u.test(cfg.apiKey)))throw Error("invalid-memory-credential");
   if(cfg.revision!=null&&!text(cfg.revision,100))throw Error("invalid-memory-model-revision");

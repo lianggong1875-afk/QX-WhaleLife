@@ -1,3 +1,4 @@
+/** 旧版 World 存档在宿主侧的只读投影与本地增量改写适配器；不含定时器、模型调用或外发请求，依赖 world-schema.mjs 与 private-store.mjs。 */
 // Host-only, selected-owner World adapter. No timer, provider, execution or outbound dependency.
 import {randomInt} from 'node:crypto';
 import {assetReadProblem} from './asset-format.mjs';
@@ -214,6 +215,7 @@ function load(vault,db,owner,now,worldId,offset,limit,roomOnly,allowMissing){
     out.inventory=inventory;
     out.furniture=furniture;
     out.cottage={...viewCottage(live,now),source:out.source};
+    // 系统时钟早于上次存档时间时锁定写入，防止倒流时间戳破坏增量顺序。
     if(row?.changed>now)out.cottage.clockBehind=true;
     if(out.cottage.clockBehind)issue('clock-behind');
     if(roomOnly)return {out};

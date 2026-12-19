@@ -1,3 +1,4 @@
+/** 隔离搬家试验（move）的命令行入口，串联预览、审核、建隔离目标、导入与撤回；所有写操作均要求显式确认口令，依赖 ledger.mjs 与 trial-gate.mjs。 */
 import {writeFileSync,lstatSync,realpathSync,openSync,fstatSync,readFileSync,closeSync,constants} from "node:fs";
 import {resolve,isAbsolute} from "node:path";
 import {previewBundle,buildReview,createTrialTarget,importReviewed,setProjectionPaused,trialStatus,retractBatch,archiveSearch} from "./ledger.mjs";
@@ -13,6 +14,7 @@ function read(path,max){
  const fd=openSync(path,constants.O_RDONLY|(process.platform==="win32"?0:constants.O_NOFOLLOW??0));
  try{
   const f=fstatSync(fd);
+  // 打开后复核 fd 的 inode/dev/size，防止 lstat 到 open 期间文件被掉包。
   if(f.ino!==st.ino||f.dev!==st.dev||f.size!==st.size||f.nlink!==1)fail("file-changed");
   return readFileSync(fd);
  }finally{closeSync(fd);}

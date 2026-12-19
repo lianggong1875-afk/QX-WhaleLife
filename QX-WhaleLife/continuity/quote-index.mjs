@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** 经主人确认的 DSH/World 离线归档（含 zstd 流）解码与原话索引入库 CLI/工具；不自动扫描目录也不改写源文件，依赖 extract.mjs、quote.mjs 与 arbiter.mjs。 */
 // Offline, owner-initiated DSH/World imports. Same qx-memory.sqlite and
 // dialogue projection as the panel. Never discover files or update the source.
 import {parseArgs} from 'node:util';
@@ -130,6 +131,7 @@ export function indexQuoteArchive({db,scope,source,sourceId,session,name,bytes,o
     // The session is outside the transcript. Do not silently flatten an
     // authorized multi-room export into one index partition.
     if(projected.some(r=>r.session!==session))stop();
+    // 用 SAVEPOINT 包裹整包入库，确保金丝雀校验或解码失败时整批回滚不留半截索引。
     db.exec('SAVEPOINT qx_quote_ingress');active=true;
     const dialogue=openDialogue(db,scope);
     const quotes=openQuotes(db,scope,{exclude,now});

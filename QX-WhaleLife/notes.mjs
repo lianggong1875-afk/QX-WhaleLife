@@ -1,3 +1,4 @@
+/** 按分区隔离的候选笔记 SQLite 存储与乐观锁审核流转；不负责自动提取或上下文拼装，依赖 policy.mjs 校验标识与正文。 */
 import { DatabaseSync } from "node:sqlite";
 import { id,snippet } from "./policy.mjs";
 export function createNotes(path) {

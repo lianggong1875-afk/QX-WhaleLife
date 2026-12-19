@@ -1,3 +1,4 @@
+/** 混合检索（词法 + 向量）的资格过滤、显式建索引与结果格式化编排；禁止在后台召回中隐式上传全量记忆，依赖 core/select.mjs、lifecycle.mjs 与 providers.mjs。 */
 import {HISTORY_INTENT_RE as historyIntent,checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../core/select.mjs";
 import {lexicalScore,lifecycleState} from "../lifecycle/lifecycle.mjs";
 import {normalizeVector} from "./providers.mjs";
@@ -61,6 +62,7 @@ export async function indexDocument({scope,record,records,grants=[],provider,ind
   try{vector=normalizeVector(await provider.embed(source.text,{signal,allowExternalData}),provider.dimensions);}
   catch{signal?.throwIfAborted();return {indexed:false,status:"provider-unavailable"};}
   signal?.throwIfAborted();
+  // 嵌入请求返回后必须重读最新快照复核资格，防止请求期间被遗忘或改写的记录落入向量库。
   const current=readSnapshot?await readSnapshot(authority):{records:records??[record],grants};
   const revalidated=eligibleRecords({...range,now,grants:current?.grants??[],records:current?.records??[]})
     .find(row=>row.id===source.id&&row.rev===source.rev&&row.text===source.text);

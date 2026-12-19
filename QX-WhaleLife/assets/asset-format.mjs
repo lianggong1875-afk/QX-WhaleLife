@@ -1,3 +1,4 @@
+/** 资产导入严格格式校验、敏感路径/凭据过滤与媒体魔数检测；不负责渲染或路径解析，供选择器与本机 CLI 共用并依赖 gallery-media.mjs。 */
 // Strict intake, never a renderer or a path resolver. Shared by picker and local CLI.
 import {createHash} from 'node:crypto';
 import {crc32, inflateSync} from 'node:zlib';
@@ -26,6 +27,7 @@ export function safeName(name){
   for(const [i,component] of parts.entries()){
     const s=component.normalize('NFKC');
     if(!s || s.length>255 || s.startsWith('.') || /\p{Cf}/u.test(s) || winUnsafe.test(s))reject('invalid-name');
+    // 逐级拦截凭据、缓存与敏感路径片段，防止私密密钥或系统目录混入导入批次。
     if((i===parts.length-1?blockLeaf:blockDir).test(s)||secretText.test(s))reject('excluded-path');
   }
   return parts.join('/');

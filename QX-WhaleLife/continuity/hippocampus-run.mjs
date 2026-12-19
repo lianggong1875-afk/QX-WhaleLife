@@ -1,184 +1,237 @@
 /** Hippocampus background consolidation cycles (daily/weekly/monthly)
  * and budgeted semantic review planning. */
-import {digest} from '../migration/format.mjs';
-import {batchDecisions,meaningBatch} from './semantic-memory.mjs';
+import { digest } from '../migration/format.mjs';
+import { batchDecisions, meaningBatch } from './semantic-memory.mjs';
 import {
-  DAY,ZONE,cycles,int,fail,day,when,newest,classify,heat,independent,
-  topics,infer,externalSources,conflictsOf,calendar,
+  DAY, ZONE, cycles, int, fail, day, when, newest, classify, heat, independent,
+  topics, infer, externalSources, conflictsOf, calendar,
 } from './hippocampus-model.mjs';
 
-export function createHipRunner(h){
-  const {owner,db,tx,memory,now,stmt,get,put,all,currentConfig,heats,edge,latest,append,semanticTargets,applySemantics,onSemanticsApplied}=h;
-
-  function organize(rows,at,result){
-    const topicsSeen=new Map();
-    for(const row of rows.slice().sort(newest).reverse()){
-      if(!independent(row))continue;
-      for(const term of topics(row).slice(0,3)){
-        const earlier=topicsSeen.get(term);
-        if(earlier){
-          edge(earlier.id,row.id,'related');
-          if(when(row)>when(earlier))edge(earlier.id,row.id,'followed-by');
-        }
-        topicsSeen.set(term,row);
+function organizeWeekly(h, rows, at, result) {
+  const topicsSeen = new Map();
+  for (const row of rows.slice().sort(newest).reverse()) {
+    if (!independent(row)) continue;
+    for (const term of topics(row).slice(0, 3)) {
+      const earlier = topicsSeen.get(term);
+      if (earlier) {
+        h.edge(earlier.id, row.id, 'related');
+        if (when(row) > when(earlier)) h.edge(earlier.id, row.id, 'followed-by');
       }
-    }
-    const candidates=infer(rows,owner),existing=new Map(all(latest).map(v=>[v.id,v]));
-    for(const candidate of candidates){
-      const old=existing.get(candidate.id);
-      if(old?.actor==='owner'||old?.refs===JSON.stringify(candidate.refs))continue;
-      append({...candidate,version:old?.version??0,reason:'至少三份独立原始记录，覆盖一周以上。'},at);
-      if(old)result.updated++;else result.created++;
+      topicsSeen.set(term, row);
     }
   }
-
-  function run({manual=false,world,diary}={}){
-    const at=now(),out={status:'not-due',cycles:[],created:0,updated:0,archived:0,reactivated:0,activities:0,diaries:0,conflicts:0,calls:0};
-    if(world?.state==='paused'||world?.state==='quiet'&&!manual)return {...out,status:'paused'};
-    return tx(()=>{
-      const config=currentConfig();
-      if(!config.enabled)return {...out,status:'disabled'};
-      const {last,dueAt}=calendar(db,owner,config);
-      const due=cycles.filter(cycle=>manual||at>=dueAt(cycle));
-      if(!due.length)return out;
-      const rows=memory.records().sort(newest),refs=externalSources(world,diary,owner),signals=heats();
-      const current=new Set(rows.map(x=>x.id));
-      const cold=rows.filter(x=>!['identity','relationship'].includes(x.kind)&&
-        heat(x,classify(x),signals.get(x.id),config,at)<.08);
-      const signature=digest(rows.map(x=>x.id));
-      const delta={daily:digest([signature,refs,...signals.values()]),weekly:signature,
-        monthly:digest([signature,cold.map(x=>x.id)])};
-      const empty=!rows.length&&!refs.activities.length&&!refs.diaries.length;
-      out.status='unchanged';
-      for(const cycle of due){
-        const old=last.get(cycle);
-        // A changed input stays pending for each cadence independently.
-        // Claim + schedule + projection + run receipt commit together.
-        if(!old||old.signature!==delta[cycle]||!manual&&day(old.stamp)!==day(at))
-          put('INSERT OR REPLACE INTO qx_hip_schedule VALUES(?,?,?,?)',cycle,at,delta[cycle]);
-        if(old?.signature===delta[cycle]||!old&&empty)continue;
-        out.cycles.push(cycle);out.status='ok';
-        if(cycle==='daily'){
-          out.activities=refs.activities.length;out.diaries=refs.diaries.length;
-          const {conflicts}=conflictsOf(rows.filter(r=>!r.claim));
-          out.conflicts=conflicts.length;
-          for(const c of conflicts)for(const ref of c.evidence.slice(1,7))
-            edge(ref,c.id,c.kind==='temporary'?'temp-exception':'contradicts');
-        }
-        if(cycle==='weekly')organize(rows,at,out);
-        if(cycle==='monthly'){
-          const archived=new Set(all('SELECT id FROM qx_hip_archive WHERE owner=?').map(x=>x.id));
-          for(const x of cold){
-            if(!archived.delete(x.id)){
-              put('INSERT INTO qx_hip_archive VALUES(?,?,?)',x.id,at);
-              out.archived++;
-            }
-          }
-          // This table is a rebuildable projection, not an evidence store.
-          for(const id of archived){
-            put('DELETE FROM qx_hip_archive WHERE owner=? AND id=?',id);
-            if(current.has(id))out.reactivated++;
-          }
-        }
-      }
-      if(out.status==='ok')put('INSERT INTO qx_hip_runs(owner,at,body) VALUES(?,?,?)',at,JSON.stringify(out));
-      return out;
-    });
+  const candidates = infer(rows, h.owner);
+  const existing = new Map(h.all(h.latest).map(v => [v.id, v]));
+  for (const candidate of candidates) {
+    const old = existing.get(candidate.id);
+    if (old?.actor === 'owner' || old?.refs === JSON.stringify(candidate.refs)) continue;
+    h.append({ ...candidate, version: old?.version ?? 0, reason: '至少三份独立原始记录，覆盖一周以上。' }, at);
+    if (old) result.updated++;
+    else result.created++;
   }
+}
 
-  // One existing review budget. Raw source IDs are re-read before adopting a reply.
-  async function plan({provider,signal,authorize=false,budget,maxCost=0,maxCalls=1,maxTokens=1024,readSources}={}){
-    if(authorize!==true||typeof provider!=='function'||typeof readSources!=='function'||typeof budget?.reserve!=='function'||
-      typeof budget?.settle!=='function'||!Number.isFinite(maxCost)||maxCost<=0||!int(maxCalls,1,100)||!int(maxTokens,32,1024))
-      return {status:'disabled',calls:0};
-    signal?.throwIfAborted();
-    const at=now(),config=currentConfig();
-    if(!config.enabled)return {status:'disabled',calls:0};
-    // A charge of unknown outcome must not send the same sources again.
-    // It must also not leave the next unrelated experience behind that batch.
-    const held=new Set(all("SELECT DISTINCT s.value AS id FROM qx_hip_review r,json_each(r.body,'$.sources') s "+
-      "WHERE r.owner=? AND (r.status='attempted' OR json_extract(r.body,'$.chargeUnknown')=1)").map(r=>r.id));
-    const eligible=(await readSources(undefined,[...held])).filter(r=>!held.has(r.id));
-    const rows=eligible.slice(0,6);
-    if(!rows.length)return {status:'no-evidence',calls:0};
-    const seen=new Map();
-    for(const source of rows)for(const row of semanticTargets(source.text,source.recent??[]))
-      if(seen.size<12)seen.set(row.id,row);
-    const targets=[...seen.values()];
-    const sourceIds=rows.map(r=>r.id);
-    const signature=digest([day(at),rows.map(x=>[x.id,x.signature])]);
-    const reserved=tx(()=>{
-      if(get('SELECT 1 FROM qx_hip_review WHERE owner=? AND signature=?',signature))return 'already-tried';
-      if(get('SELECT count(*) AS n FROM qx_hip_review WHERE owner=? AND at>=?',day(at)*DAY-ZONE).n>=maxCalls)return 'daily-limit';
-      put("INSERT INTO qx_hip_review VALUES(?,?,?,'attempted',?)",signature,at,JSON.stringify({sources:sourceIds}));
-      return true;
-    });
-    if(reserved!==true)return {status:'cached-or-limited',reason:reserved,calls:0,eligible:eligible.length};
-    let ticket;
-    try{ticket=budget.reserve({maxCost});}
-    finally{
-      if(!ticket)put("DELETE FROM qx_hip_review WHERE owner=? AND signature=? AND status='attempted'",signature);
+function runMonthlyArchive(h, cold, current, at, out) {
+  const archived = new Set(h.all('SELECT id FROM qx_hip_archive WHERE owner=?').map(x => x.id));
+  for (const x of cold) {
+    if (!archived.delete(x.id)) {
+      h.put('INSERT INTO qx_hip_archive VALUES(?,?,?)', x.id, at);
+      out.archived++;
     }
-    if(!ticket)return {status:'budget',calls:0};
-    const deadline=AbortSignal.timeout(15_000),stop=signal?AbortSignal.any([signal,deadline]):deadline;
-    let reply,decisions,cancel,stage='model';
-    const started=Date.now();
-    try{
-      const interrupted=new Promise((_,reject)=>{
-        cancel=()=>reject(Error('整理已中止'));
-        stop.addEventListener('abort',cancel,{once:true});
-      });
-      stop.throwIfAborted();
-      reply=await Promise.race([interrupted,provider({max_tokens:maxTokens,signal:stop,messages:meaningBatch(rows,targets)})]);
-      stop.throwIfAborted();
-      if(reply?.toolCalls?.length||reply?.tool_calls?.length||reply?.finish_reason&&reply.finish_reason!=='stop'||
-         typeof reply?.text!=='string'||reply.text.length>8192)fail('未收到完整的语义判断');
-      decisions=batchDecisions(reply.text,rows,targets);
-      if(!decisions)fail('语义判断未能定位证据');
-    }catch{decisions=null;}
-    finally{stop.removeEventListener('abort',cancel);}
-    try{
-      if(budget.settle(ticket,{usage:reply?.usage,provider:'memory',ok:!!decisions,totalMs:Date.now()-started})===false)
-        fail('费用结算未确认');
-    }catch{decisions=null;stage='settlement';}
-    let current;
-    if(decisions){
-      try{
-        current=new Map((await readSources(rows)).map(source=>[source.id,source.signature]));
-        if(stop.aborted)decisions=null;
-      }catch{decisions=null;stage='source';}
-    }
-    const appliedBatches=[];
-    const out=tx(()=>{
-      const result={status:'uncertain',stage,calls:1,applied:0,conflicts:0,pending:eligible.length,changed:false};
-      if(decisions&&currentConfig().revision===config.revision){
-        result.status='applied';
-        result.stage='adjudication';
-        for(const {slot,operations} of decisions){
-          const source=rows[slot];
-          if(current.get(source.id)!==source.signature)continue;
-          const done=applySemantics(source,targets,{operations});
-          if(done.status==='applied'||done.status==='conflict'){
-            result.pending--;result.applied++;
-            if(done.status==='conflict')result.conflicts++;
-            if(done.changed){
-              result.changed=true;
-              appliedBatches.push({source,targets,args:{operations}});
-            }
+  }
+  // This table is a rebuildable projection, not an evidence store.
+  for (const id of archived) {
+    h.put('DELETE FROM qx_hip_archive WHERE owner=? AND id=?', id);
+    if (current.has(id)) out.reactivated++;
+  }
+}
+
+function runConsolidation(h, { manual = false, world, diary } = {}) {
+  const at = h.now();
+  const out = { status: 'not-due', cycles: [], created: 0, updated: 0, archived: 0, reactivated: 0, activities: 0, diaries: 0, conflicts: 0, calls: 0 };
+  if (world?.state === 'paused' || (world?.state === 'quiet' && !manual)) return { ...out, status: 'paused' };
+  return h.tx(() => {
+    const config = h.currentConfig();
+    if (!config.enabled) return { ...out, status: 'disabled' };
+    const { last, dueAt } = calendar(h.db, h.owner, config);
+    const due = cycles.filter(cycle => manual || at >= dueAt(cycle));
+    if (!due.length) return out;
+    const rows = h.memory.records().sort(newest);
+    const refs = externalSources(world, diary, h.owner);
+    const signals = h.heats();
+    const current = new Set(rows.map(x => x.id));
+    const cold = rows.filter(x => !['identity', 'relationship'].includes(x.kind) &&
+      heat(x, classify(x), signals.get(x.id), config, at) < 0.08);
+    const signature = digest(rows.map(x => x.id));
+    const delta = {
+      daily: digest([signature, refs, ...signals.values()]),
+      weekly: signature,
+      monthly: digest([signature, cold.map(x => x.id)]),
+    };
+    const empty = !rows.length && !refs.activities.length && !refs.diaries.length;
+    out.status = 'unchanged';
+    for (const cycle of due) {
+      const old = last.get(cycle);
+      // A changed input stays pending for each cadence independently.
+      // Claim + schedule + projection + run receipt commit together.
+      if (!old || old.signature !== delta[cycle] || (!manual && day(old.stamp) !== day(at))) {
+        h.put('INSERT OR REPLACE INTO qx_hip_schedule VALUES(?,?,?,?)', cycle, at, delta[cycle]);
+      }
+      if (old?.signature === delta[cycle] || (!old && empty)) continue;
+      out.cycles.push(cycle);
+      out.status = 'ok';
+      if (cycle === 'daily') {
+        out.activities = refs.activities.length;
+        out.diaries = refs.diaries.length;
+        const { conflicts } = conflictsOf(rows.filter(r => !r.claim));
+        out.conflicts = conflicts.length;
+        for (const c of conflicts) {
+          for (const ref of c.evidence.slice(1, 7)) {
+            h.edge(ref, c.id, c.kind === 'temporary' ? 'temp-exception' : 'contradicts');
           }
         }
-        if(!result.applied)result.status='pending';
       }
-      stmt('UPDATE qx_hip_review SET status=?,body=? WHERE owner=? AND signature=?')
-        .run(result.status,JSON.stringify({...result,sources:sourceIds,
-          chargeUnknown:!reply||stage==='settlement'}),owner,signature);
-      return result;
-    });
-    if(onSemanticsApplied&&appliedBatches.length){
-      for(const batch of appliedBatches)onSemanticsApplied(batch);
+      if (cycle === 'weekly') organizeWeekly(h, rows, at, out);
+      if (cycle === 'monthly') runMonthlyArchive(h, cold, current, at, out);
     }
+    if (out.status === 'ok') h.put('INSERT INTO qx_hip_runs(owner,at,body) VALUES(?,?,?)', at, JSON.stringify(out));
     return out;
-  }
+  });
+}
 
-  return {run,plan};
+async function invokeSemanticProvider(provider, rows, targets, maxTokens, stop) {
+  let reply;
+  let decisions;
+  let cancel;
+  try {
+    const interrupted = new Promise((_, reject) => {
+      cancel = () => reject(Error('整理已中止'));
+      stop.addEventListener('abort', cancel, { once: true });
+    });
+    stop.throwIfAborted();
+    reply = await Promise.race([interrupted, provider({ max_tokens: maxTokens, signal: stop, messages: meaningBatch(rows, targets) })]);
+    stop.throwIfAborted();
+    if (reply?.toolCalls?.length || reply?.tool_calls?.length || (reply?.finish_reason && reply.finish_reason !== 'stop') ||
+        typeof reply?.text !== 'string' || reply.text.length > 8192) {
+      fail('未收到完整的语义判断');
+    }
+    decisions = batchDecisions(reply.text, rows, targets);
+    if (!decisions) fail('语义判断未能定位证据');
+  } catch {
+    decisions = null;
+  } finally {
+    stop.removeEventListener('abort', cancel);
+  }
+  return { reply, decisions };
+}
+
+function commitSemanticBatch(h, { config, rows, targets, sourceIds, signature, eligibleCount, decisions, current, reply, stage }) {
+  const appliedBatches = [];
+  const out = h.tx(() => {
+    const result = { status: 'uncertain', stage, calls: 1, applied: 0, conflicts: 0, pending: eligibleCount, changed: false };
+    if (decisions && h.currentConfig().revision === config.revision) {
+      result.status = 'applied';
+      result.stage = 'adjudication';
+      for (const { slot, operations } of decisions) {
+        const source = rows[slot];
+        if (current.get(source.id) !== source.signature) continue;
+        const done = h.applySemantics(source, targets, { operations });
+        if (done.status === 'applied' || done.status === 'conflict') {
+          result.pending--;
+          result.applied++;
+          if (done.status === 'conflict') result.conflicts++;
+          if (done.changed) {
+            result.changed = true;
+            appliedBatches.push({ source, targets, args: { operations } });
+          }
+        }
+      }
+      if (!result.applied) result.status = 'pending';
+    }
+    h.stmt('UPDATE qx_hip_review SET status=?,body=? WHERE owner=? AND signature=?')
+      .run(result.status, JSON.stringify({ ...result, sources: sourceIds, chargeUnknown: !reply || stage === 'settlement' }), h.owner, signature);
+    return result;
+  });
+  if (h.onSemanticsApplied && appliedBatches.length) {
+    for (const batch of appliedBatches) h.onSemanticsApplied(batch);
+  }
+  return out;
+}
+
+// One existing review budget. Raw source IDs are re-read before adopting a reply.
+async function planSemanticReview(h, {
+  provider, signal, authorize = false, budget, maxCost = 0, maxCalls = 1, maxTokens = 1024, readSources,
+} = {}) {
+  const invalidArgs = authorize !== true || typeof provider !== 'function' || typeof readSources !== 'function' ||
+    typeof budget?.reserve !== 'function' || typeof budget?.settle !== 'function' ||
+    !Number.isFinite(maxCost) || maxCost <= 0 || !int(maxCalls, 1, 100) || !int(maxTokens, 32, 1024);
+  if (invalidArgs) return { status: 'disabled', calls: 0 };
+  signal?.throwIfAborted();
+  const at = h.now();
+  const config = h.currentConfig();
+  if (!config.enabled) return { status: 'disabled', calls: 0 };
+  // A charge of unknown outcome must not send the same sources again.
+  // It must also not leave the next unrelated experience behind that batch.
+  const held = new Set(h.all("SELECT DISTINCT s.value AS id FROM qx_hip_review r,json_each(r.body,'$.sources') s " +
+    "WHERE r.owner=? AND (r.status='attempted' OR json_extract(r.body,'$.chargeUnknown')=1)").map(r => r.id));
+  const eligible = (await readSources(undefined, [...held])).filter(r => !held.has(r.id));
+  const rows = eligible.slice(0, 6);
+  if (!rows.length) return { status: 'no-evidence', calls: 0 };
+  const seen = new Map();
+  for (const source of rows) {
+    for (const row of h.semanticTargets(source.text, source.recent ?? [])) {
+      if (seen.size < 12) seen.set(row.id, row);
+    }
+  }
+  const targets = [...seen.values()];
+  const sourceIds = rows.map(r => r.id);
+  const signature = digest([day(at), rows.map(x => [x.id, x.signature])]);
+  const reserved = h.tx(() => {
+    if (h.get('SELECT 1 FROM qx_hip_review WHERE owner=? AND signature=?', signature)) return 'already-tried';
+    if (h.get('SELECT count(*) AS n FROM qx_hip_review WHERE owner=? AND at>=?', day(at) * DAY - ZONE).n >= maxCalls) return 'daily-limit';
+    h.put("INSERT INTO qx_hip_review VALUES(?,?,?,'attempted',?)", signature, at, JSON.stringify({ sources: sourceIds }));
+    return true;
+  });
+  if (reserved !== true) return { status: 'cached-or-limited', reason: reserved, calls: 0, eligible: eligible.length };
+  let ticket;
+  try {
+    ticket = budget.reserve({ maxCost });
+  } finally {
+    if (!ticket) h.put("DELETE FROM qx_hip_review WHERE owner=? AND signature=? AND status='attempted'", signature);
+  }
+  if (!ticket) return { status: 'budget', calls: 0 };
+  const deadline = AbortSignal.timeout(15_000);
+  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const started = Date.now();
+  let stage = 'model';
+  let { reply, decisions } = await invokeSemanticProvider(provider, rows, targets, maxTokens, stop);
+  try {
+    if (budget.settle(ticket, { usage: reply?.usage, provider: 'memory', ok: !!decisions, totalMs: Date.now() - started }) === false) {
+      fail('费用结算未确认');
+    }
+  } catch {
+    decisions = null;
+    stage = 'settlement';
+  }
+  let current;
+  if (decisions) {
+    try {
+      current = new Map((await readSources(rows)).map(source => [source.id, source.signature]));
+      if (stop.aborted) decisions = null;
+    } catch {
+      decisions = null;
+      stage = 'source';
+    }
+  }
+  return commitSemanticBatch(h, {
+    config, rows, targets, sourceIds, signature,
+    eligibleCount: eligible.length, decisions, current, reply, stage,
+  });
+}
+
+export function createHipRunner(h) {
+  return {
+    run: opts => runConsolidation(h, opts),
+    plan: opts => planSemanticReview(h, opts),
+  };
 }

@@ -673,75 +673,275 @@ function paintQxContext(target, value, detail = false) {
   paint();
 }
 const css = `
-#messages .qx-detail{display:block;margin:.35rem 0 0 auto;padding:4px 8px;border:0;\
-background:transparent;font-size:12px;color:var(--muted);cursor:pointer}
-#messages .qx-detail:hover{color:var(--accent);text-decoration:underline}
-dialog.qx-turn-dialog{width:min(760px,94vw);max-height:88dvh;overflow:auto;\
-background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:0}
-.qx-turn-dialog::backdrop{background:#14203955}
-.qx-turn-dialog form{position:sticky;top:0;z-index:1;background:var(--surface);\
-text-align:right;padding:10px 14px 0}
-#qx-context-inspector .qx-background{margin:10px 0;padding:12px;border-radius:10px;background:var(--bg);\
-font-size:13px;line-height:1.8}
-.qx-background summary{cursor:pointer;color:var(--accent)}
-#qx-context-inspector{padding:clamp(12px,2.5vw,20px);margin-bottom:14px;min-width:0;overflow-wrap:anywhere}
-#qx-context-inspector :is(h2,p){margin:0}
-#qx-context-inspector .qx-stat-head{display:flex;align-items:center;justify-content:space-between;\
-gap:8px;flex-wrap:wrap}
-#qx-context-inspector h2{font-size:20px;margin:.2rem 0 0}
-#qx-context-inspector .eyebrow,#qx-context-inspector .qx-stat-help{color:var(--muted);font-size:12px}
-#qx-model-state:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;\
-margin-bottom:12px;padding:12px 14px;background:color-mix(in srgb,var(--primary,#5b54bd) 7%,var(--bg));\
-border-radius:12px;overflow-wrap:anywhere;font-size:13px}
-#qx-model-state small{flex-basis:100%;color:var(--muted)}
-#qx-context-inspector .qx-stat-label{font-size:11px;padding:3px 7px;background:var(--accent-soft);\
-color:var(--accent);border-radius:99px}
-#qx-context-inspector :is(.qx-stat-help,.qx-stat-foot){margin-block:7px 10px}
-#qx-context-inspector :is(.qx-stat-foot,.qx-stat-meta){font-size:12px;color:var(--muted)}
-#qx-context-inspector .qx-stat-meta{margin:9px 0;padding:8px 10px;background:var(--bg);border-radius:8px}
-#qx-context-inspector .qx-stat-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));\
-gap:8px;margin-bottom:10px}
-#qx-context-inspector .qx-stat-tile{padding:10px 12px;border-radius:10px;border:1px solid var(--line);\
-background:var(--bg);display:grid;gap:2px}
-#qx-context-inspector .qx-stat-tile>span{color:var(--muted);font-size:12px}
-#qx-context-inspector .qx-stat-tile>strong{font-size:clamp(18px,2vw,25px);line-height:1.3;\
-color:var(--text);font-variant-numeric:tabular-nums}
-#qx-context-inspector .qx-stat-tile>small{font-size:11px}
-#qx-context-inspector #qx-lifecycle strong{font-size:16px;color:var(--accent)}
-#qx-context-inspector :is(.qx-stat-controls,.qx-stat-step){display:flex;align-items:end;gap:8px;flex-wrap:wrap}
-#qx-context-inspector [hidden]{display:none !important}
-#qx-context-inspector .qx-stat-controls label{display:grid;flex:1 1 9rem;gap:3px;color:var(--text);\
-min-width:0;font-size:12px}
-#qx-context-inspector .qx-stat-controls select{width:100%;min-height:36px;padding:6px 8px}
-#qx-context-inspector :is(button,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#qx-context-inspector table{width:100%;border-spacing:0;table-layout:fixed;text-align:left;\
-font-variant-numeric:tabular-nums}
-#qx-context-inspector caption{text-align:left;font-size:13px;font-weight:650;padding:6px 0}
-#qx-context-inspector table :is(th,td){border-bottom:1px solid var(--line);padding:5px 6px;font-size:12px}
-#qx-context-inspector thead th{color:var(--muted);font-weight:550}
-#qx-context-inspector table th:first-child{width:43%}
-#qx-context-inspector table :is(th:last-child,td:last-child){width:23%;text-align:right}
-#qx-context-inspector tbody th{font-weight:550}
-#qx-context-inspector tbody td:nth-child(2){position:relative;text-align:right;isolation:isolate}
-#qx-context-inspector .qx-stat-bar{position:absolute;z-index:-1;left:4px;top:5px;\
-height:calc(100% - 10px);width:var(--fill);
-  max-width:calc(100% - 8px);border-radius:5px;background:var(--accent-soft)}
-#qx-context-inspector .qx-memory-gap{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
-#qx-context-inspector .qx-memory-gap h3{font-size:15px;margin:0 0 8px}
-#qx-context-inspector .qx-memory-finding{margin:4px 0;padding:5px 8px;border-radius:7px;font-size:12px;\
-background:var(--bg)}
-#qx-context-inspector .qx-memory-finding.warn{background:color-mix(in srgb,#d9822b 14%,var(--bg))}
-#qx-context-inspector .qx-memory-grid{display:grid;grid-template-columns:max-content minmax(0,1fr);\
-gap:5px 12px;margin:8px 0;font-size:12px}
-#qx-context-inspector .qx-memory-grid dt{color:var(--muted)}
-#qx-context-inspector .qx-memory-grid dd{margin:0;overflow-wrap:anywhere}
-#qx-context-inspector .qx-export-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;\
-margin:10px 0 6px}
-#qx-context-inspector .qx-export-actions span{font-size:12px;color:var(--muted)}
-@media(max-width:620px){
-  #qx-context-inspector .qx-stat-tiles{grid-template-columns:minmax(0,1fr)}
-  #qx-context-inspector .qx-stat-tile{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px}
-  #qx-context-inspector .qx-stat-tile small{grid-column:1/-1}
+#messages .qx-detail {
+  display: block;
+  margin: .35rem 0 0 auto;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+#messages .qx-detail:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+dialog.qx-turn-dialog {
+  width: min(760px, 94vw);
+  max-height: 88dvh;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 0;
+}
+.qx-turn-dialog::backdrop {
+  background: #14203955;
+}
+.qx-turn-dialog form {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  text-align: right;
+  padding: 10px 14px 0;
+}
+#qx-context-inspector .qx-background {
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 13px;
+  line-height: 1.8;
+}
+.qx-background summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+#qx-context-inspector {
+  padding: clamp(12px, 2.5vw, 20px);
+  margin-bottom: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#qx-context-inspector :is(h2, p) {
+  margin: 0;
+}
+#qx-context-inspector .qx-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#qx-context-inspector h2 {
+  font-size: 20px;
+  margin: .2rem 0 0;
+}
+#qx-context-inspector .eyebrow,
+#qx-context-inspector .qx-stat-help {
+  color: var(--muted);
+  font-size: 12px;
+}
+#qx-model-state:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--primary, #5b54bd) 7%, var(--bg));
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#qx-model-state small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+#qx-context-inspector .qx-stat-label {
+  font-size: 11px;
+  padding: 3px 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 99px;
+}
+#qx-context-inspector :is(.qx-stat-help, .qx-stat-foot) {
+  margin-block: 7px 10px;
+}
+#qx-context-inspector :is(.qx-stat-foot, .qx-stat-meta) {
+  font-size: 12px;
+  color: var(--muted);
+}
+#qx-context-inspector .qx-stat-meta {
+  margin: 9px 0;
+  padding: 8px 10px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+#qx-context-inspector .qx-stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#qx-context-inspector .qx-stat-tile {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  display: grid;
+  gap: 2px;
+}
+#qx-context-inspector .qx-stat-tile > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+#qx-context-inspector .qx-stat-tile > strong {
+  font-size: clamp(18px, 2vw, 25px);
+  line-height: 1.3;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+#qx-context-inspector .qx-stat-tile > small {
+  font-size: 11px;
+}
+#qx-context-inspector #qx-lifecycle strong {
+  font-size: 16px;
+  color: var(--accent);
+}
+#qx-context-inspector :is(.qx-stat-controls, .qx-stat-step) {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#qx-context-inspector [hidden] {
+  display: none !important;
+}
+#qx-context-inspector .qx-stat-controls label {
+  display: grid;
+  flex: 1 1 9rem;
+  gap: 3px;
+  color: var(--text);
+  min-width: 0;
+  font-size: 12px;
+}
+#qx-context-inspector .qx-stat-controls select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+}
+#qx-context-inspector :is(button, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#qx-context-inspector table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+#qx-context-inspector caption {
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 6px 0;
+}
+#qx-context-inspector table :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 6px;
+  font-size: 12px;
+}
+#qx-context-inspector thead th {
+  color: var(--muted);
+  font-weight: 550;
+}
+#qx-context-inspector table th:first-child {
+  width: 43%;
+}
+#qx-context-inspector table :is(th:last-child, td:last-child) {
+  width: 23%;
+  text-align: right;
+}
+#qx-context-inspector tbody th {
+  font-weight: 550;
+}
+#qx-context-inspector tbody td:nth-child(2) {
+  position: relative;
+  text-align: right;
+  isolation: isolate;
+}
+#qx-context-inspector .qx-stat-bar {
+  position: absolute;
+  z-index: -1;
+  left: 4px;
+  top: 5px;
+  height: calc(100% - 10px);
+  width: var(--fill);
+  max-width: calc(100% - 8px);
+  border-radius: 5px;
+  background: var(--accent-soft);
+}
+#qx-context-inspector .qx-memory-gap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#qx-context-inspector .qx-memory-gap h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+#qx-context-inspector .qx-memory-finding {
+  margin: 4px 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  background: var(--bg);
+}
+#qx-context-inspector .qx-memory-finding.warn {
+  background: color-mix(in srgb, #d9822b 14%, var(--bg));
+}
+#qx-context-inspector .qx-memory-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+#qx-context-inspector .qx-memory-grid dt {
+  color: var(--muted);
+}
+#qx-context-inspector .qx-memory-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#qx-context-inspector .qx-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 10px 0 6px;
+}
+#qx-context-inspector .qx-export-actions span {
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 620px) {
+  #qx-context-inspector .qx-stat-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #qx-context-inspector .qx-stat-tile {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 6px;
+  }
+  #qx-context-inspector .qx-stat-tile small {
+    grid-column: 1 / -1;
+  }
 }
 `;
 const consoleFunctions = [
@@ -760,7 +960,7 @@ const consoleFunctions = [
   showQxDetail,
   paintQxContext,
 ];
-export const contextConsole = 'const qxContextStyle=document.createElement("style");\n' +
-  'qxContextStyle.textContent=' + JSON.stringify(css) + ';\n' +
-  'document.head.append(qxContextStyle);\n' +
-  consoleFunctions.map((fn) => fn.toString()).join('\n') + '\n';
+export const contextConsole = 'const qxContextStyle = document.createElement("style");\n'
+  + 'qxContextStyle.textContent = ' + JSON.stringify(css) + ';\n'
+  + 'document.head.append(qxContextStyle);\n'
+  + consoleFunctions.map((fn) => fn.toString()).join('\n') + '\n';

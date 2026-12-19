@@ -1,3 +1,4 @@
+/** 单进程 SQLite 后台任务队列管理器，保证同 ID 幂等与串行消费；不提供跨进程分布式锁，由调用方注入 execute 回调。 */
 import {DatabaseSync} from 'node:sqlite';
 
 // One live manager per database. Persistence is not a distributed worker lock.

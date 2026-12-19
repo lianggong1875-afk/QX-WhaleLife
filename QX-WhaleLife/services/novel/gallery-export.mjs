@@ -1,3 +1,4 @@
+/** 导出单张已审核绘画回执到本机绝对目录的操作员工具；不消耗令牌也不调外部接口，强制校验确认口令并剥离 PNG 注释元数据，依赖 novel-protocol.mjs。 */
 // Operator exports a single *existing* receipt. No token, provider call, chat
 // context or prompt is required. Images retain pixel data but not PNG comments.
 import {lstatSync,mkdirSync,writeFileSync,readFileSync} from "node:fs";

@@ -1,3 +1,4 @@
+/** 试验仓库快进式安全更新器，校验固定远端、宿主提交与数据格式标记并在停机双锁下更新；拒绝非快进合并与钩子执行。 */
 import {randomUUID} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {open,readFile,realpath,rename,rm,writeFile} from "node:fs/promises";
@@ -68,6 +69,7 @@ export function createUpdater({
     const sourceLock=join(repo,appDir,"gateway.source.lock");
     let hold,source;
     try{
+      // 固定按先 sourceLock 后 gateway.lock 顺序加锁、逆序释放，与网关停机逻辑对齐防止死锁或误删活锁。
       source=await open(sourceLock,"wx",0o600);
       hold=await open(lock,"wx",0o600);
       return await operation();

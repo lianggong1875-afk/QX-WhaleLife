@@ -1,3 +1,4 @@
+/** NovelAI 绘图草稿校验、请求体序列化、ZIP 归档解包与 PNG 完整性/元数据剥离纯协议模块；不发起网络请求也不写盘。 */
 import {crc32,inflateRawSync,inflateSync} from "node:zlib";
 import {createHash,randomInt,randomUUID} from "node:crypto";
 const V5_MODELS=new Set(["nai-diffusion-5-full","nai-diffusion-5-curated"]);

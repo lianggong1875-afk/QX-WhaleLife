@@ -1,3 +1,4 @@
+/** 私人信匣提及检测、当轮访问拒绝门禁与按页读取逻辑；禁止自动预读信件正文，仅在模型按需调工具且未遭显式拒绝时分页放行。 */
 // Daily letter metadata detection, turn-access gating, and paged reading.
 // Automatic body pre-reading is retired: QX reads letter pages on demand via
 // her read tool, constrained only by explicit owner refusal, inventory-only

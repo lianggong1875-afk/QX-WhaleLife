@@ -1,3 +1,4 @@
+/** 缓存看板的策略参数校验、上下文限额计算、单轮诊断与多周期聚合纯函数；不读写数据库或发起网络请求，依赖 cache.mjs。 */
 // Pure metrics validation, sanitization, diagnosis, and rollup helpers for the cache dashboard.
 import {publicCacheModel} from './cache.mjs';
 

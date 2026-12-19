@@ -1,3 +1,4 @@
+/** 隔离搬家试验账本（migration.sqlite）的建库、幂等导入、批次撤回与暂停开关；严格拦截受保护的日用目录与符号链接，依赖 format.mjs 与 private-store.mjs。 */
 import {DatabaseSync} from "node:sqlite";
 import {transaction} from "../assets/private-store.mjs";
 import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readdirSync,realpathSync,writeFileSync} from "node:fs";
@@ -62,6 +63,7 @@ function readMarker(path){
 function verifyBinding(marker,opts){
   if(marker.ownerId!==opts.ownerId||marker.sessionId!==opts.sessionId||
      typeof opts.seal!=="string"||!sealPattern.test(opts.seal)||
+     // 使用恒定时间比较校验试验目录 seal 令牌，防止跨目标误写或时序侧信道泄露。
      !timingSafeEqual(Buffer.from(marker.seal),Buffer.from(opts.seal)))fail("trial-binding-mismatch");
 }
 function initialize(db,binding){

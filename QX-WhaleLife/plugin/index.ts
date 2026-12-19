@@ -1,3 +1,4 @@
+/** 试验区宿主插件入口，注册 qx-local 渠道、文本统计工具与按轮次串行化的隔离上下文提供器；不执行外部网络发布。 */
 export function apply(ctx: any) {
   if (!ctx.sessions.isolatedContext || !ctx.sessions.transientTaskData ||
       typeof ctx.sessions.registerContextProvider !== "function") throw Error("Missing QX host capabilities");
@@ -21,6 +22,7 @@ export function apply(ctx: any) {
   ctx.provide("qx-trial",{
     chat(message:any, scopedReference:string|null,signal:AbortSignal) {
       // Provider only observes an immutable copy for this serialized turn.
+      // 通过 chatTail 串行化对话轮次，避免闭包变量 reference 在并发调用间串台。
       const run=chatTail.then(async()=>{
         reference=typeof scopedReference==="string"&&scopedReference.length<=2048?scopedReference:null;
         try{signal.throwIfAborted();return await adapter.receive(message,{signal});}finally{reference=null;}

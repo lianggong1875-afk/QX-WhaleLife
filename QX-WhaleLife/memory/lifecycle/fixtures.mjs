@@ -1,3 +1,4 @@
+/** 生命周期检索基准测试用的手工合成数据集与预期相关性标注；独立于打分实现且绝不混入生产记忆库。 */
 // Hand-authored synthetic benchmark. Keep the data and expected relevance independent of scoring.
 export const NOW=Date.UTC(2026,0,1);
 const D=86_400_000;

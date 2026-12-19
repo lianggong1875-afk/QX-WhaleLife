@@ -1,3 +1,4 @@
+/** 小屋私密兴趣、心愿与待办账本（SQLite）的乐观锁读写存储；仅限已验证私聊作用域访问，依赖 assets/private-store.mjs 事务封装。 */
 import {DatabaseSync} from "node:sqlite";
 import {randomUUID} from "node:crypto";
 import {lstatSync,openSync,closeSync} from "node:fs";

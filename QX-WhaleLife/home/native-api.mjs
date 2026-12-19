@@ -1,3 +1,4 @@
+/** 小屋账本的本机 JSON POST HTTP 处理器；不自行签发认证，依赖调用方提供的 ledger 与 resolveOwnerSession 完成会话边界校验。 */
 import {HomeError} from "./ledger.mjs";
 
 const send=(res,status,data)=>{
@@ -26,6 +27,7 @@ export function createHomeApi({ledger,resolveOwnerSession}={}){
       if(signal?.aborted)return;
       const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
       if(!body||typeof body!=="object"||Array.isArray(body))return send(res,400,{error:"bad-input"});
+      // 异步读取请求体后再次核对主人会话，防止传输期间会话切换导致跨房间写入。
       const current=await resolveOwnerSession(req);
       if(signal?.aborted)return;
       if(current?.kind!=="private"||current.ownerVerified!==true||current.ownerId!==initial.ownerId||

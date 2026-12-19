@@ -1,3 +1,4 @@
+/** 受信任本机目录扫描与外部 SQLite 只读白名单投影；绝不直接挂载未知数据库或保存触发器/可执行 schema，依赖 asset-format.mjs 与 gallery-media.mjs。 */
 // Trusted local picker/CLI only. Never attach arbitrary files to the QX database.
 // A single SQLite read transaction pins the source. Only a projection of reviewed
 // base tables is emitted. No SQLite page, executable schema or trigger is stored.
@@ -50,6 +51,7 @@ export function assertSeparate(source,target){
 }
 function loadBytes(path,st){
   if(st.size<1||st.size>maxFile)reject('invalid-size');
+  // 使用 O_NOFOLLOW 与 O_NONBLOCK 打开源文件，阻断符号链接跳转和命名管道阻塞。
   const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
   try{
     if(!unchanged(st,fstatSync(fd,{bigint:true})))reject('changed-source');

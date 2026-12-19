@@ -1,3 +1,4 @@
+/** 迁移导入数据的 UTF-8 解析、规范化、凭据/提示词注入过滤与分区安全检查；绝不解析或打开外部文件路径，也不拼接 SQL/命令。 */
 // The picker supplies bytes decoded as UTF-8. Neither source descriptions nor file
 // names are ever resolved, opened, evaluated, or used as SQL/command fragments.
 import {createHash} from "node:crypto";

@@ -1,3 +1,4 @@
+/** 只读搬家参考资料的独立隐私过滤与预算截断门禁；无模型调用与文件系统 I/O，确保仅已审核的当前事实进入上下文。 */
 // Independent privacy gate for read-only migration references. No model or filesystem I/O.
 const textNorm=s=>s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
 const resume=/^\s*(?:千星[，, ]*)?(?:请[问 ]*)?(?:昨天|上次|现在|今天)?(?:我们|我)?(?:还(?:有|剩))?(?:(?:哪[些件条]|什么)(?:我(?:们)?)?(?:还没完成的|未完成|没有完成的|待做的|有效)?(?:事情|事项|待办|约定|承诺)|(?:没做完|没处理|未完成|有效)(?:的)?(?:事情|事项|待办|约定|承诺)(?:还有|有哪些|是什么)?)[？?。！!\s]*$/iu;

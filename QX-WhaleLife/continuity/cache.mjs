@@ -1,3 +1,4 @@
+/** 私聊提示词前缀缓存计费估算、请求稳定性规整与时钟冻结插件；不信任模型消息内的身份标签，作用域由 turn-scope.mjs 的宿主门禁认证。 */
 // Scope is authenticated by the pinned host, never by labels in model messages.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { currentPrivateTurn, installPrivateTurnGate } from './turn-scope.mjs';

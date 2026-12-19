@@ -1,3 +1,4 @@
+/** 生命周期记忆账本与变更回执（SQLite）的持久化存储及证据读取器；不执行检索排序，通过 rev 乐观锁与非符号链接门禁保障一致性，依赖 core/select.mjs。 */
 import { DatabaseSync } from "node:sqlite";
 import { lstatSync, openSync, closeSync } from "node:fs";
 import { checkedScope, scopeAllows, validId, fingerprint } from "../core/select.mjs";
@@ -16,6 +17,7 @@ function secureFile(path){
   try {closeSync(openSync(path,"wx",0o600));}
   catch(e){if(e.code!=="EEXIST")throw e;}
   const stat=lstatSync(path);
+  // 仅允许打开单一硬链接的普通文件，防止符号链接重定向到非受管数据库。
   if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)fail("Unsafe memory store");
 }
 function toScope(s){

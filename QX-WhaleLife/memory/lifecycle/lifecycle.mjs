@@ -1,3 +1,4 @@
+/** 基于分级半衰期、词法相关度与时间衰减的生命周期记忆筛选器；不读写数据库，依赖 core/select.mjs 的分区边界与预算估算。 */
 import {HISTORY_INTENT_RE as internalMode,checkedScope,estimatedReferenceTokens,fingerprint,scopeAllows,validId} from "../core/select.mjs";
 
 const day=86_400_000;

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+/** 本地能力包校验与打包 CLI，仅从非符号链接的常规文件读取清单；不安装或加载执行任何能力代码，依赖 sdk.mjs 与 package.mjs。 */
+  // 使用 O_NOFOLLOW 与 O_NONBLOCK 读取清单文件，阻断符号链接跳转和设备文件阻塞。
 import {open,writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {validateManifest,MAX_PACKAGE} from './sdk.mjs';

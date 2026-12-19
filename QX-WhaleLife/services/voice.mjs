@@ -1,3 +1,4 @@
+/** 本机已审核语音引擎（TTS/ASR）的宿主专用端口，管理串行执行、确认门禁与版本号撤销；不内置适配器，也不接受网络地址、密钥或模型签发授权，依赖 gallery-media.mjs。 */
 // Host-only interface for pre-reviewed, local speech engines. Never accepts an
 // endpoint, model path, voice clone, API key, JS source or model-issued grant.
 // No adapter is bundled; an injected function is trusted application code,
@@ -24,6 +25,7 @@ export function createSpeechPort({vault,adapters=[]}){
   const status=()=>({revision,...settings,closed,active,allowedCostMicros:0,network:false});
   function revoke(){
     const old=life;
+    // 配置变更或撤销时先递增 revision 再中止旧请求，防止在途调用使用过期配置或重放旧确认。
     life=new AbortController();revision++;old.abort();
   }
   function configure(options){

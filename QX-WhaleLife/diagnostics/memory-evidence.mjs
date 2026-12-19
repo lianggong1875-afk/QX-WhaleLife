@@ -1,3 +1,4 @@
+/** 将单轮已观测的记忆与上下文证据归一、诊断遗忘原因并脱敏生成匿名报告的纯函数；不查询数据库、不调模型，严格区分 null（未观测）与 0/false。 */
 // Normalizes already-observed turn evidence for "why doesn't she remember".
 // It performs no lookup and no model/embedding/rerank call, and owns no store.
 // null means unobserved; observed zero/false stays distinct from null.

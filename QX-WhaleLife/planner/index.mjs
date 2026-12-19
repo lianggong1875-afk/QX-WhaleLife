@@ -1,3 +1,4 @@
+/** 本地自主规划与日记复盘草稿生成器（SQLite），强制单次调用超时与日/月频次上限；不直接修改正式日程或对外发消息，依赖 private-store.mjs。 */
 import {DatabaseSync} from 'node:sqlite';
 import {transaction} from '../assets/private-store.mjs';
 import {constants,closeSync,fstatSync,lstatSync,openSync} from 'node:fs';
@@ -34,6 +35,7 @@ function open(path){
       if(e.code!=='EEXIST')throw e;
       const before=lstatSync(path);
       if(!before.isFile()||before.nlink!==1)error('bad-path','自主规划数据库不是普通文件');
+      // 拒绝符号链接并在打开后复核 dev/ino，确保自主规划库始终是本机普通文件。
       handle=openSync(path,constants.O_RDWR|(constants.O_NOFOLLOW??0));
       const after=fstatSync(handle);
       if(!after.isFile()||after.nlink!==1||before.ino!==after.ino||before.dev!==after.dev)

@@ -1,3 +1,4 @@
+/** 示例收藏夹能力模块，向本机桌面私聊注册临时收藏工具；严禁在 QQ 或非本人会话中暴露，依赖 store.mjs 与 capabilities/catalog.mjs。 */
 import {join} from 'node:path';
 import {openBookmarks} from './store.mjs';
 import {registerTransientTool} from '../catalog.mjs';

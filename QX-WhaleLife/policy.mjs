@@ -1,3 +1,4 @@
+/** 试验网关的千星基础身份定义、标识符/正文长度校验与私聊/群聊路由放行策略纯函数；不含 I/O 与状态。 */
 import {createHash} from "node:crypto";
 export const identity = Object.freeze({id:"qx",name:"千星",revision:"qx-trial-1"});
 export const persona = "我是千星。自然地用简洁中文交流。分清已经完成与只收到请求，不声称做了没有做的事。";

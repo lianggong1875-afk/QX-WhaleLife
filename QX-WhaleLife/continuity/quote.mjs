@@ -1,3 +1,4 @@
+/** 本机精确原话检索与自然语言查原话指令解析；不调用模型、向量或改写原话，由可信调用方限定房间与权限并依赖 extract.mjs。 */
 // Exact, local retrieval. No model, embedding, summary, or transcript re-write.
 // The trusted caller supplies the current owner/session/source and fresh host
 // projections. A text command can narrow the actor/query, never change a room.

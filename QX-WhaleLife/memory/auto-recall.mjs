@@ -1,3 +1,4 @@
+/** 私聊自动召回资格判定、寒暄/工程日志过滤与分档 token 预算分配；不直接读写存储，依赖 core/select.mjs 与 migration/recall.mjs。 */
 import { HISTORY_INTENT_RE, checkedScope, estimatedReferenceTokens, validId } from "./core/select.mjs";
 import { historyOverview, isNoRecallTurn } from "../migration/recall.mjs";
 
@@ -118,6 +119,7 @@ export function evaluateAutoRecall({ input, scope, options, compiledAliases = []
   const cfg = configured(options);
   if (!cfg.enabled) return decision({ reason: "disabled" });
   const bound = checkedScope(scope);
+  // 仅放行已绑定且会话 ID 与人格严格一致的主人私聊，阻断群聊或跨会话记忆泄露。
   if (!bound || bound.kind !== "private" || bound.id !== input?.sessionId || bound.persona !== cfg.ownerPersona ||
     input?.personaId !== bound.persona || input?.channel !== cfg.webChannel) {
     return decision({ reason: "scope-not-attested" });

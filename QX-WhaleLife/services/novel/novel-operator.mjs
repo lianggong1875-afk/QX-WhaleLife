@@ -1,3 +1,4 @@
+/** NovelAI 绘画预览、提交、查态与导出的操作员 CLI；提交付费请求强制要求显式确认口令，依赖 novel-art.mjs、gallery-export.mjs 与 novel-protocol.mjs。 */
 import {basename,isAbsolute} from 'node:path';
 import {closeSync,existsSync,fstatSync,openSync,readSync,realpathSync} from 'node:fs';
 import {openNovelArt,previewNovelArt} from './novel-art.mjs';

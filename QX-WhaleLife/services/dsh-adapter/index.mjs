@@ -1,3 +1,4 @@
+/** DSH 侧人工工程交接命令插件（/qx-handoff），读取环境变量一次性绑定后即清除令牌；绝不从聊天、模型或清单读取凭据，依赖 runner-client.mjs。 */
 import {createHash,randomUUID} from "node:crypto";
 import {realpathSync,statSync} from "node:fs";
 import {callRunner,validRunner} from "./runner-client.mjs";
@@ -11,6 +12,7 @@ const uncertain=()=>({kind:"error",text:"未确认交接。请先核对 QX 状�
 // model. Never persist or print a token; clear it in this process on activation.
 export function apply(ctx,config={}){
   let token=process.env.QX_DSH_HANDOFF_TOKEN;
+  // 激活时立即从 process.env 抹除令牌，防止同进程其他插件或子进程读取交接凭据。
   delete process.env.QX_DSH_HANDOFF_TOKEN;
   if(config.enabled!==true){token=undefined;return;}
   const sessionId=process.env.QX_DSH_HANDOFF_SESSION;

@@ -1,3 +1,4 @@
+/** 经主人显式授权的离线静态 MemeWiki SQLite 只读查询器；禁止活动 WAL/journal、HTTP、钩子或整库导出。 */
 // Offline operator only: look up a handful of entries in an owner-authorized,
 // static MemeWiki database. No HTTP, hooks, model context or database export.
 import {DatabaseSync} from "node:sqlite";
@@ -20,6 +21,7 @@ function staticDatabase(path){
   const f=lstatSync(file);
   check(f.isFile()&&!f.isSymbolicLink()&&f.nlink===1&&f.size>0&&f.size<=96*1024*1024,"unsafe-database");
   for(const suffix of ["-wal","-shm","-journal"]){
+    // 存在 WAL/SHM/journal 伴生文件时拒绝打开，确保仅查询离线静态快照而非活动数据库。
     check(!lstatSync(file+suffix,{throwIfNoEntry:false}),"static-database-required");
   }
   // SQLite may create -shm even on a read-only WAL connection. Never open

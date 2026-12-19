@@ -1,3 +1,4 @@
+/** 主人私密记忆权威仲裁入口，以 qx_memories 为唯一事实表挂载视图、写操作与语义控制器；不直接调用外部模型，依赖 migration/index.mjs 与 arbiter-* 子模块。 */
 // Owner-private authority. Keep 0.10 qx_memories as the *only* fact table.
 // Other producers may attest an event by reference, never by quoting it into facts.
 import {extractDialogue} from './extract.mjs';

@@ -36,6 +36,7 @@ function main(){
   if(!/\.(?:json|ndjson|jsonl|md|txt)$/iu.test(input)||!/\.jsonl$/iu.test(output))throw Error('format');
   const stat=lstatSync(input);
   if(!stat.isFile()||stat.nlink!==1||stat.size<1||stat.size>fileLimit)throw Error('input');
+  // 以 O_NOFOLLOW 打开并在读后核对 dev/ino/size，防止符号链接跳转或读取期间源文件被替换。
   const fd=openSync(input,constants.O_RDONLY|(constants.O_NOFOLLOW??0));
   let raw;
   try{

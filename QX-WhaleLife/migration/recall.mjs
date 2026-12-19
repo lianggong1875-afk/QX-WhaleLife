@@ -1,3 +1,4 @@
+/** 私人记忆主题提取、禁忆轮次判定、目标排序与多路召回精选算法；仅消费单轮用户输入，默认不把全部导入笔记塞入上下文，依赖 format.mjs 与 letter-access.mjs。 */
 // The private host supplies one user turn, not the previous transcript. We never
 // rank source descriptions or append all of the imported notes by default.
 import { folded } from "./format.mjs";

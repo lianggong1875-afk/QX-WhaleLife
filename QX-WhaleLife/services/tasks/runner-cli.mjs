@@ -1,3 +1,4 @@
+/** 工程任务交接（claim/complete）的操作员命令行入口，从 stdin 限长读取 JSON 并复用 dsh-adapter/runner-client.mjs 发送。 */
 // Explicit operator invocation. Shares one transport with the DSH human command.
 import {callRunner,validRunner} from "../dsh-adapter/runner-client.mjs";
 const action=process.argv[2];

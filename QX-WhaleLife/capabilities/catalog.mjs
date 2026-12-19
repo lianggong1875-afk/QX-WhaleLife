@@ -1,3 +1,4 @@
+/** 可插拔能力目录与临时工具注册封装；仅负责按功能分组挂载与逆序卸载，不承载具体业务状态，并隔离 transient 工具的 content 与 receipt。 */
 // Capability registration rides on WhaleLife's own transient tools and effects.
 // This module only groups one feature so its tools can be listed and removed.
 // WhaleLife's Tools.invoke requires transient tools to return content + receipt;

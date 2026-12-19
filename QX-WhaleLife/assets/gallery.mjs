@@ -1,3 +1,4 @@
+/** 本机作品相册读写、乐观锁覆盖层编辑与 HTTP 路由挂载；绝不覆写 vault 原件，依赖 private-store.mjs、gallery-meta.mjs、gallery-media.mjs 与 portrait.mjs。 */
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {check,cleanText,collections,GalleryError,hashOK,keysOnly,patchFields,readMetadata} from './gallery-meta.mjs';
@@ -130,6 +131,7 @@ export function openGallery({vault,db=vault.db,owner=vault.owner,links=()=>[]}) 
       const previous=edits.get(id),revision=previous?.revision??0;
       const next={...(previous?JSON.parse(previous.edits):{}),...clean};
       const encoded=JSON.stringify(next);
+      // 覆盖层写入按 revision 做乐观锁校验，防止多窗口并发编辑互相覆盖。
       check(upsert.run(owner,id,encoded,revision).changes===1,'作品已变化。',409);
       return detail(all,project(id,{revision:revision+1,edits:encoded}),active,available);
     });

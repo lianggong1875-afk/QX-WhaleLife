@@ -1,3 +1,4 @@
+/** 记忆仲裁器的 SQLite 辅助表 DDL、字段/时间窗校验、隐私行判定与会话笔记溯源匹配工具；不直接持有外部连接生命周期，依赖 migration/format.mjs 与 settings.mjs。 */
 import {digest} from '../migration/format.mjs';
 import {UNSAFE_TEXT_RE as unsafe} from '../memory/core/select.mjs';
 import {isPrivateWebId} from './settings.mjs';

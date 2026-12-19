@@ -1,3 +1,4 @@
+/** 桌面壁纸上传、裁剪规格校验、偏好持久化与 HTTP 路由挂载；不处理跨站请求或外部拉图，依赖 asset-format.mjs、gallery-media.mjs 与 private-store.mjs。 */
 import {sha} from './asset-format.mjs';
 import {dimensions} from './gallery-media.mjs';
 import {clean,fields,privateStore} from './private-store.mjs';

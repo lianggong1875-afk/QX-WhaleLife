@@ -1,3 +1,4 @@
+/** 将单次完整实测缓存报告与主人核对账单进行本地对账的校验工具；不查询远端账户也不做估算分摊，依赖 cache-transport.mjs。 */
 // Local reconciliation of one COMPLETE measured study with an explicitly
 // owner-matched receipt. Never query an account or apportion a total as estimates.
 import { lstatSync, readFileSync } from 'node:fs';

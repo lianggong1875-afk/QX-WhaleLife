@@ -1,3 +1,4 @@
+/** 本地能力包清单的规范化排序、SHA-256 封装与完整性校验；不读写磁盘也不执行插件代码，依赖 sdk.mjs。 */
 import {createHash} from 'node:crypto';
 import {validateManifest,shape,fail} from './sdk.mjs';
 const sorted=value=>{

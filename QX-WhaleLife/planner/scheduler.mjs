@@ -1,3 +1,4 @@
+/** 空闲零开销的自主规划调度器，串联 alarm-timer.mjs 按窗口驱动 planner.run；资格判定与免打扰时间窗完全由可信宿主注入。 */
 import {createAlarmTimer,realTimers} from './alarm-timer.mjs';
 
 /** A separable zero-when-idle scheduler; eligibility/quiet/current owner comes from the trusted host. */

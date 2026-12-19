@@ -1,3 +1,5 @@
+/** 运行时特色工具（梗百科、B 站摘要、绘画开关与缓存）的分区 SQLite 存储与预览校验入口；仅限已验证私聊访问，依赖 assets/private-store.mjs。 */
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { transaction } from "../assets/private-store.mjs";
 import { createHash } from "node:crypto";
@@ -80,9 +82,17 @@ function featureSwitches(get,scope){
 }
 
 // The host's local chat command shares the same session switch without opening a writer.
-export function readSpecialtySwitches(path,scope){
-  const db=new DatabaseSync(path,{readOnly:true});
-  try{return featureSwitches(db.prepare(toolRowSql),scope);}finally{db.close();}
+export function readSpecialtySwitches(path, scope) {
+  if (path !== ":memory:" && !existsSync(path)) {
+    scopeKey(scope);
+    return { meme: true, bili: true, novel: true, revision: 0 };
+  }
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return featureSwitches(db.prepare(toolRowSql), scope);
+  } finally {
+    db.close();
+  }
 }
 
 /* --------------------------- tools environment ---------------------------- */

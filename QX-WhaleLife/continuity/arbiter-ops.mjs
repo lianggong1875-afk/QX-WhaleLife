@@ -1,3 +1,4 @@
+/** 记忆仲裁器的用户笔记迁移、人工审核、恢复与纠错写操作集；不负责数据库建表或语义判定，依赖 arbiter-schema.mjs 与 migration/format.mjs。 */
 import {randomUUID} from 'node:crypto';
 import {digest,folded,normalize,readSelection} from '../migration/format.mjs';
 import {

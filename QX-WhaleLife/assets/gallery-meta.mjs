@@ -1,3 +1,4 @@
+/** 相册作品元数据校验、北京时间归一与补丁字段清洗；不执行写入或模型提示词注入，仅投影 vault 中已激活的授权引用。 */
 // Metadata is a view over active, owner-authorized vault references. Nothing
 // here is executable, uploaded, or used as a system instruction or prompt.
 export const hashOK = id => typeof id === 'string' && /^[a-f0-9]{64}$/u.test(id);

@@ -1,3 +1,4 @@
+/** 收藏夹示例能力的独立 JSON 文件存储；停用或删除时不影响聊天记录与核心记忆库。 */
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';

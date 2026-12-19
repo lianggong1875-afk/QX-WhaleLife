@@ -1,3 +1,4 @@
+/** 可重建的云端语义向量索引库管理、凭据加密存储与同步调度；不替代私人权威记忆账本，依赖 cloud-format.mjs、private-store.mjs 与 migration/recall.mjs。 */
 // Disposable semantic index. Authoritative memory and scope decisions stay in
 // the private ledger. No transcript, source path, or provider response is stored.
 import { randomUUID } from 'node:crypto';
@@ -54,6 +55,7 @@ function validated(input, previous, hasOldSecret) {
   const keep = !supplied && hasOldSecret && previous.baseUrl === cfg.baseUrl;
   if ((supplied && !/^[!-~]{1,2048}$/u.test(supplied)) ||
       (cfg.enabled && url.protocol === 'https:' && !keep && !supplied) ||
+      // 切换服务地址时拒绝自动复用旧密钥，防止凭据被静默转发到新端点。
       (hasOldSecret && previous.baseUrl !== cfg.baseUrl && !supplied)) {
     throw Error('新服务需要单独填写密钥，旧密钥不会转发。');
   }
@@ -100,6 +102,7 @@ function database(dir) {
   }
   const db = new DatabaseSync(file);
   try {
+    // 启用 secure_delete 并在初始化阶段用 BEGIN IMMEDIATE 锁库，防止凭据残留与并发建表冲突。
     db.exec('PRAGMA busy_timeout=2500; PRAGMA secure_delete=ON; BEGIN IMMEDIATE');
     const id = db.prepare('PRAGMA application_id').get().application_id;
     const version = db.prepare('PRAGMA user_version').get().user_version;

@@ -1,3 +1,4 @@
+/** 隔离搬家试验的数据根绑定、HMAC 轮次签名与外发参考门禁；拒绝非隔离目录与符号链接绑定文件，依赖 reference.mjs。 */
 import {createHmac,randomBytes,timingSafeEqual} from "node:crypto";
 import {existsSync,lstatSync,realpathSync,openSync,fstatSync,readFileSync,closeSync,writeFileSync,constants} from "node:fs";
 import {basename,dirname,isAbsolute,join,resolve} from "node:path";

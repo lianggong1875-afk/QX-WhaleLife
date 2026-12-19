@@ -1,4 +1,4 @@
-
+/** 千星本地绘画法典目录的原子迁移校验与只读读取器；拒绝符号链接与覆盖已有不同版本法典，不发起网络请求。 */
 import {createHash} from 'node:crypto';
 import {lstat,readdir,readFile,realpath,mkdtemp,mkdir,rename,rm,writeFile} from 'node:fs/promises';
 import {dirname,basename,isAbsolute,join,resolve} from 'node:path';

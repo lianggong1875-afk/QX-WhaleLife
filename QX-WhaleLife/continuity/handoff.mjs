@@ -1,3 +1,4 @@
+/** 可重建的 L2 对话衔接投影、原话摘录与日记证据筛选引擎；不调用模型、不写事实账本且回执不落明文正文。 */
 // Rebuildable L2 projection. No model, no fact writes and no raw text in receipts.
 import {createHash} from 'node:crypto';
 

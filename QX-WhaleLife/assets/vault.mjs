@@ -1,3 +1,4 @@
+/** 私人资产金库（qx-assets.sqlite）的核心状态机，管理分块对象、预览封存、确认入库与撤回；不向渲染层暴露本机路径，依赖 asset-format.mjs 与 sqlite-snapshot.mjs。 */
 // Asset authority: batches, names and content hashes are private to an owner.
 // None of the below functions exposes a filesystem path to a picker or renderer.
 import { randomBytes, createHash } from 'node:crypto';
@@ -49,6 +50,7 @@ function openStore(root) {
   }
   const db = new DatabaseSync(path, { allowExtension: false });
   try {
+    // 关闭 trusted_schema 并强制外键与 FULL 同步，防止恶意 schema 执行与掉电损坏资产账本。
     db.exec('PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;');
     if (!stat?.size) db.exec('PRAGMA auto_vacuum=INCREMENTAL');
     transaction(db, () => {
@@ -60,6 +62,7 @@ function openStore(root) {
       }
       db.exec(schema);
     });
+    // 开启 secure_delete 确保撤回或取消的私密资产分块在页内清零，不残留旧字节。
     db.exec('PRAGMA secure_delete=ON;');
     return db;
   } catch (error) {

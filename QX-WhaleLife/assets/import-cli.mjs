@@ -1,3 +1,4 @@
+/** 本地资产目录导入 CLI（preview/list/show/confirm/report/cancel）；不启动 WhaleLife 宿主，依赖 sqlite-snapshot.mjs 与 vault.mjs。 */
 // Node 24 CLI for a local, owner-selected directory. It does not start WhaleLife.
 import {resolve,join,isAbsolute} from 'node:path';
 import {existsSync,readdirSync,lstatSync,readFileSync} from 'node:fs';
@@ -39,6 +40,7 @@ function run([cmd,...argv]){
   const target=resolve(p.target),source=p.source&&localDirectory(p.source);
   if(source)assertSeparate(source,target);
   const names=existsSync(target)?readdirSync(localDirectory(target)):[];
+  // 存在运行时锁文件时拒绝离线导入，避免与正在运行的宿主并发写库。
   if(names.includes('native-runtime.lock'))reject('stop-target-before-cli');
   if(names.includes('native-runtime.format')){
     const marker=join(target,'native-runtime.format'),st=lstatSync(marker);

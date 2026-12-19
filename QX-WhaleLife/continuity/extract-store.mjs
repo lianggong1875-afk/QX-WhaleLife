@@ -1,3 +1,4 @@
+/** 可溯源对话行与撤回墓碑的 SQLite 投影存储（qx_dialogue_rows/batches）；不改写原始聊天档案，按 source/session/message 稳定建键。 */
 // SQLite projection store for attributable dialogue lines and tombstones.
 import {createHash} from 'node:crypto';
 

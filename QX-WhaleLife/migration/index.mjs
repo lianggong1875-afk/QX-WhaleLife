@@ -1,3 +1,4 @@
+/** 主人确认记忆与修订历史的唯一 SQLite 权威库（qx-memory.sqlite）；导入阶段无后台迁移、定时任务或外部副作用，依赖 format.mjs、recall.mjs 与 private-store.mjs。 */
 // One SQLite authority for confirmed imports, ordinary facts and revisions.
 // No baseline migration, service call, timer or external side effect on import.
 import { DatabaseSync } from 'node:sqlite';
@@ -27,6 +28,7 @@ function database(root) {
   const file = join(root, 'qx-memory.sqlite');
   for (const suffix of ['', '-journal', '-wal', '-shm']) {
     const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
+    // 连同 WAL/SHM/journal 检查文件类型与硬链接数，防止符号链接指向非私人存储。
     if (stat && (!stat.isFile() || stat.nlink !== 1)) problem('存储路径不是私人数据文件');
   }
   if (!existsSync(file)) {

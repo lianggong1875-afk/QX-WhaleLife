@@ -1,3 +1,4 @@
+/** 相册图片尺寸解析、音频容器魔数校验与原件字节读取；不负责元数据编辑或路由处理，依赖 gallery-meta.mjs 与 vault 原件接口。 */
 import {check,hashOK} from './gallery-meta.mjs';
 
 const MiB=1024*1024;

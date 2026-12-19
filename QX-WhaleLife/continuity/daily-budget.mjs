@@ -1,3 +1,4 @@
+/** 日记模式下的输入上下文预算、触发/目标阈值与可截断前缀计算纯函数；不负责落盘提交，日记边界与配额扣减仍归原生写入器所有。 */
 // The host already persists each conversation's budget and compression ratios.
 // In legacy mode budget_tokens is a history limit, not this opt-in input budget.
 export function dailyBudget(policy,available){

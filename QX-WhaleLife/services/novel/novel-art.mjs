@@ -1,3 +1,4 @@
+/** NovelAI 绘画任务账本（SQLite）、配额门禁与请求执行器；provider 模式下锁定官方源禁止自定义 transport，依赖 novel-protocol.mjs。 */
 import {randomUUID} from "node:crypto";
 import {closeSync,lstatSync,openSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
@@ -92,6 +93,7 @@ export function openNovelArt(path,{enabled=false,mode="provider",getApiKey,trans
  check(["fixture","provider"].includes(mode)&&typeof enabled==="boolean"&&typeof clock==="function"&&
   Number.isInteger(timeoutMs)&&timeoutMs>=100&&timeoutMs<=120000,"invalid-provider-config");
  check(mode!=="fixture"||typeof transport==="function","fixture-transport-required");
+ // provider 模式禁止注入自定义 transport，防止 API 密钥被重定向到非官方端点。
  check(mode!=="provider"||!transport,"provider-origin-fixed");
  check(!enabled||(limit(limits.perRequest)&&limit(limits.perDay)&&limit(limits.perMonth)&&limits.perRequest<=limits.perDay&&limits.perDay<=limits.perMonth),"invalid-cost-limits");
  const policy={perRequest:limits.perRequest,perDay:limits.perDay,perMonth:limits.perMonth};

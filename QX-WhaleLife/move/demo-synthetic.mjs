@@ -1,3 +1,4 @@
+/** 使用合成搬家样本验证预览、导入防重放、撤回与隔离目录清理的端到端自测脚本；绝不触碰真实日用数据，依赖 ledger.mjs。 */
 import {mkdtempSync,readFileSync,realpathSync,rmSync} from 'node:fs';
 import {join,isAbsolute,dirname,basename} from 'node:path';
 import assert from 'node:assert/strict';

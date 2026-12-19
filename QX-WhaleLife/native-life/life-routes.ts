@@ -143,7 +143,10 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
             {id:proof,text:"你确认完成了一项本机约定（"+when+" UTC）。",occurredAt:entry.updatedAt,tier:"daily",classification:"experience",importance:2},
             {type:"activity-completed",id:"world-"+proof});
           evidenceSaved=Boolean(normal?.registerWorldReceipt("world-"+proof));
-        }catch {evidenceSaved=false;}
+        } catch (error) {
+          ctx.logger?.warn?.("保存约定完成凭据失败", error instanceof Error ? error.message : String(error));
+          evidenceSaved = false;
+        }
       }
       if(v.action==="policy")world.policy({paused:v.paused,quietStart:v.quietStart,quietEnd:v.quietEnd,rev:v.rev});
       if(v.action==="review")world.tick({reviewNow:true});

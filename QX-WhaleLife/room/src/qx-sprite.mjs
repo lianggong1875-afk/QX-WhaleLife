@@ -1,3 +1,4 @@
+/** 小屋 3D 场景中的千星纸片精灵贴图切分、地面贴合与多视角预览渲染器；仅依赖 Three.js 与浏览器 Canvas，不接触网络或后端状态。 */
 import * as THREE from 'three';
 
 const HEIGHT=1.25,ALPHA=.16;

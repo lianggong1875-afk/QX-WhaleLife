@@ -1,3 +1,4 @@
+/** 将连续性设置、仲裁器、原话检索、旧对话衔接、海马体整理与缓存看板统一桥接到原生运行时；不直接暴露 HTTP 路由，整合 continuity/* 与 memory/core/store.mjs。 */
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {openContinuitySettings,QX_OWNER,isPrivateWebId,isUnboundSession} from './settings.mjs';
@@ -46,6 +47,7 @@ export function installContinuity(runtime,dataRoot,{publish=()=>{},contextPolicy
     const dashboard=openCacheDashboard(settings.db,QX_OWNER);
     const paused=()=>Boolean(settings.db.prepare('SELECT paused FROM qx_private_options WHERE id=1').get()?.paused);
     const pluginActive=()=>runtime.runtime.list().some(row=>row.id==='qx-life'&&row.status==='active');
+    // 插件未激活或主人开启记忆暂停时统一视为 paused，确保所有下游连续性钩子一致停用。
     const read=()=>({...settings.read(),paused:!pluginActive()||paused()});
     const policyEnabled=()=>{if(!pluginActive())return false;const x=read();return x.mode!=='native'||x.samples||x.cache||x.lean;};
     async function activeSources(session,identityRevision,limit=64){

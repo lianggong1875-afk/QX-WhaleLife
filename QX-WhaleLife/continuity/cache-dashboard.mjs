@@ -1,3 +1,4 @@
+/** 复用受管 qx-memory.sqlite 连接的本机缓存与记忆诊断遥测存储；不新开文件或网络套接字，依赖 cache.mjs、cache-dashboard-metrics.mjs 与 diagnostics/memory-evidence.mjs。 */
 // Owner-local numerical telemetry only. Callers use the existing managed
 // qx-memory.sqlite connection; this module opens no files or network sockets.
 import {createHmac, randomBytes} from 'node:crypto';

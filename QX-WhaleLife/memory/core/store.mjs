@@ -1,3 +1,4 @@
+/** v0.5 分区审核记忆账本（SQLite）的读写、状态流转与授权绑定管理；不承担语义检索或模型调用，依赖 core/select.mjs 与 assets/private-store.mjs。 */
 import { DatabaseSync } from "node:sqlite";
 import { transaction } from "../../assets/private-store.mjs";
 import { closeSync, constants, lstatSync, openSync } from "node:fs";
@@ -42,6 +43,7 @@ export function createScopedMemory(path,{clock=Date.now,archiveOnly=false}={}) {
     if(!lstatSync(path).isFile()) throw Error("审核账本必须是本应用目录内的普通文件");
   }
   const db=new DatabaseSync(path);
+  // 禁用 trusted_schema 并开启外键约束，防止打开外部或受损账本时执行非预期 SQL 钩子。
   db.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
   try{db.exec(`
     CREATE TABLE IF NOT EXISTS qx05_approved_memory(

@@ -1,3 +1,4 @@
+/** 仅由用户显式搜索框触发的 B 站公开信息查询与每日配额门禁；绝不消费聊天上下文、记忆或后台定时任务，依赖 services/tasks/bili.mjs。 */
 import {createBiliReader} from '../services/tasks/bili.mjs';
 
 // Local public lookup only. Source is always the user's explicit search field,

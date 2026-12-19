@@ -1,3 +1,4 @@
+/** 云端语义记忆的目录指纹构建、索引差异比对、片段摘录与敏感文本过滤纯函数；不发起网络请求或持库写锁，依赖 hybrid/providers.mjs。 */
 // Pure catalogue, index-diff, excerpt, and recall-value formatting helpers for cloud semantic memory.
 import {createHash, randomUUID} from 'node:crypto';
 import {normalizeVector, vectorCosine} from './hybrid/providers.mjs';

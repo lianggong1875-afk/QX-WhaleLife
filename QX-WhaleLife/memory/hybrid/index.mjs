@@ -1,3 +1,4 @@
+/** 分区作用域向量索引与墓碑表（SQLite）的持久化与审计核对；仅存向量与版本摘要不存原文权威，依赖 core/select.mjs、hybrid.mjs 与 providers.mjs。 */
 import {DatabaseSync} from "node:sqlite";
 import {transaction} from "../../assets/private-store.mjs";
 import {createHash} from "node:crypto";
@@ -21,6 +22,7 @@ function ownedFile(path){
   if(path===":memory:")return;
   try{closeSync(openSync(path,"wx",0o600));}catch(e){if(e.code!=="EEXIST")throw e;}
   const stat=lstatSync(path);
+  // 拒绝符号链接或多重硬链接的向量库文件，确保索引读写严格限定在受管本地文件内。
   if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw Error("unsafe-memory-vector-index");
 }
 function ownedPartition(scope){
