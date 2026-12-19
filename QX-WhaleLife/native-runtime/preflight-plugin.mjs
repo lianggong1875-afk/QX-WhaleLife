@@ -2,6 +2,7 @@
 import {isAbsolute,join,resolve} from 'node:path';
 import {realpath} from 'node:fs/promises';
 import {deployManagedLife} from './plugin-deploy.mjs';
+import { previousDesktopProgram } from './previous-program.mjs';
 
 async function run(){
   const [data,candidate]=process.argv.slice(2);
@@ -10,7 +11,10 @@ async function run(){
   const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
   // 拒绝经由符号链接指向的数据根目录，防止预检误扫或替换非预期宿主目录。
   if(real!==null&&!same(real,resolve(data)))throw Error('linked-data-root');
-  return deployManagedLife(join(resolve(data),'host'),resolve(candidate),'read-only',{preview:true});
+  return deployManagedLife(join(resolve(data), 'host'), resolve(candidate), 'read-only', {
+    preview: true,
+    previous: () => previousDesktopProgram(resolve(data), resolve(candidate), true),
+  });
 }
 try{process.stdout.write(JSON.stringify(await run())+'\n');}
 catch{

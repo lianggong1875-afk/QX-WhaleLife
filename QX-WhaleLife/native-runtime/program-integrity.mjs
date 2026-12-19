@@ -144,7 +144,7 @@ export const managedProgramFiles=Object.freeze([
   'world-v06.mjs',
   'thoughts.mjs','thought-native.ts','thought-ui.js','initiative.mjs','LICENSE-drop-by.txt',
 ]);
-const EOL_REVIEWED_PATHS=new Set(['qq-tide-engine.mjs',...managedProgramFiles.filter(path=>!path.endsWith('.png'))]);
+const EOL_REVIEWED_PATHS=new Set(managedProgramFiles.filter(path=>!path.endsWith('.png')));
 const decode=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 
@@ -174,39 +174,5 @@ export function sameProgramTree(actual,expected){
     if(a.raw===(typeof b==='string'?b:b.raw))return true;
     if(!a.lf)return false;
     return a.lf===(typeof b==='string'?b:b.lf);
-  });
-}
-
-// Adjacent released trees share most files; deltas retain every exact snapshot.
-const MAIN_BASELINES_FORMAT = 'qx-main-baselines-delta-v1';
-
-export function encodeMainBaselines(history) {
-  let previous = {};
-  const snapshots = history.map((current) => {
-    const set = Object.fromEntries(Object.entries(current).filter(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key])
-    ));
-    const remove = Object.keys(previous).filter((key) => !Object.hasOwn(current, key));
-    previous = current;
-    return { set, remove };
-  });
-  return { format: MAIN_BASELINES_FORMAT, snapshots };
-}
-
-export function decodeMainBaselines(data) {
-  if (Array.isArray(data)) return data;
-  if (data?.format !== MAIN_BASELINES_FORMAT || !Array.isArray(data.snapshots)) {
-    throw new Error('Unsupported main baseline format');
-  }
-  let previous = {};
-  return data.snapshots.map(({ set, remove }) => {
-    if (!set || typeof set !== 'object' || Array.isArray(set) ||
-        !Array.isArray(remove) || remove.some((key) => typeof key !== 'string')) {
-      throw new Error('Invalid main baseline delta');
-    }
-    const current = { ...previous, ...set };
-    for (const key of remove) delete current[key];
-    previous = current;
-    return current;
   });
 }

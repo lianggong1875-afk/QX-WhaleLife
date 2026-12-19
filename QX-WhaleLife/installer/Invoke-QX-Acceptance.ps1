@@ -17,7 +17,8 @@ param(
  [string]$Baseline0137,
  [string]$Baseline01310,
  [switch]$ReleaseReview, [string]$DshElectron, [string]$DshCoreArchive,
- [switch]$LifecycleReview, [string]$TidePatch
+ [switch]$LifecycleReview,
+ [string]$PreviousCommit, [string]$PreviousHost
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot -Parent
@@ -29,10 +30,9 @@ $previous=@{WHALELIFE_ROOT=$env:WHALELIFE_ROOT;QX_BASE=$env:QX_BASE;QX_AUDIT_PRO
 $exitCode=2
 if($LifecycleReview){$ReleaseReview=$true}
 if($ReleaseReview){
- $RequireFullOffline=$true
  $stages=[ordered]@{}
  $names=@('sessionNotes','nativeHandoff','activatedRecovery','oemDshWrite','oemDshProgress')
- if($LifecycleReview){$names+=@('semanticMemory','semanticSchedule','semanticRecall','semanticOwnerRead','diarySources','privateDiagnostics','nativeContinuity','memoryLifecycle','purgeWire','memoryReadonly','channelEdge','tideRecovery','autonomousLife','modelAwareness','trayOffline')}
+ if($LifecycleReview){$names+=@('semanticMemory','semanticSchedule','semanticRecall','semanticOwnerRead','diarySources','privateDiagnostics','nativeContinuity','memoryLifecycle','purgeWire','memoryReadonly','channelEdge','autonomousLife','modelAwareness','trayOffline')}
  foreach($name in $names){
    $stages[$name]=[ordered]@{status='not-run'}
  }
@@ -105,16 +105,12 @@ try{
  $env:QX_BASE=$project
  $env:QX_AUDIT_PROJECT=$project
  if(!$ReleaseReview -and ($DshElectron -or $DshCoreArchive)){throw 'OEM DSH 路径只用于 -ReleaseReview。'}
- if($TidePatch -and !$LifecycleReview){throw '-TidePatch 只用于 -LifecycleReview。'}
- if($LifecycleReview){
-   if(!$TidePatch -or !(Test-Path -LiteralPath $TidePatch -PathType Leaf)){
-     throw '完整生命周期验收需要 -TidePatch，指向本机原始 QQ-Tide.patch 附件，不要把它加入仓库。'
-   }
-   $tidePatchPath=(Resolve-Path -LiteralPath $TidePatch).ProviderPath
- }
  if($ReleaseReview){
    if(!$IsWindows -or $InstallTrial -or $Commit -cnotmatch '^[a-f0-9]{40}$' -or !$Chromium){
      throw '发布离线验收需要 Windows、-Commit 完整 SHA、-Chromium 本机浏览器；不能与 -InstallTrial 同用。'
+   }
+   if($PreviousCommit -cnotmatch '^[a-f0-9]{40}$' -or $PreviousCommit -ceq $Commit){
+     throw '发布离线验收需要 -PreviousCommit 指定实际上一个成功版本；宿主有变更时还需 -PreviousHost。'
    }
    if([bool]$DshElectron -ne [bool]$DshCoreArchive){throw 'OEM DSH 专项需要同时指定 -DshElectron 和 -DshCoreArchive。'}
    $git=(Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -144,7 +140,7 @@ try{
    if ($src){[Environment]::SetEnvironmentVariable($key,(Resolve-Path -LiteralPath $src).ProviderPath,'Process')}
    elseif ($RequireFullOffline){throw "Full offline acceptance requires -Baseline$tag or $key."}
  }
- if($RequireFullOffline -and !$Python){throw 'Full offline acceptance requires browser testing.'}
+ if(($ReleaseReview -or $RequireFullOffline) -and !$Python){throw 'Release review and full historical acceptance require browser testing.'}
  $node=(Get-Command node -ErrorAction Stop).Source
  if($LifecycleReview){$result.releaseReview.nodeVersion=(& $node --version)}
  $report=[IO.Path]::GetFullPath($ReportDir)
@@ -248,8 +244,10 @@ try{
  if($ReleaseReview){
    Invoke-ReviewProbe 'sessionNotes' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--session-notes')
    Invoke-ReviewProbe 'nativeHandoff' 'continuity/tests/handoff-native.probe.mjs' @($upstream)
-   Invoke-ReviewProbe 'activatedRecovery' 'verify-v13/profile-backup-windows.mjs' @($upstream,$pwsh,'--activated') {
-     param($r) $r.activatedRecovery.candidate -ceq $Commit -and $r.restoredEdge -eq $true
+   $previousArgs = if ($PreviousHost) { @((Resolve-Path -LiteralPath $PreviousHost).ProviderPath) } else { @() }
+   Invoke-ReviewProbe 'activatedRecovery' 'verify-v13/profile-backup-windows.mjs' (@($upstream,$pwsh,'--activated',$PreviousCommit) + $previousArgs) {
+     param($r) $r.activatedRecovery.from -ceq $PreviousCommit -and
+       $r.activatedRecovery.candidate -ceq $Commit -and $r.restoredEdge -eq $true
    }
    if($DshElectron){
      $oem=@($project,$upstream,$dsh,$core,$chromiumPath,$Commit)
@@ -355,11 +353,6 @@ try{
          (Test-Path -LiteralPath (Join-Path $channelShots 'qq-tide-320.png') -PathType Leaf) -and
          (Test-Path -LiteralPath (Join-Path $channelShots 'thoughts-320.png') -PathType Leaf) -and
          (Test-Path -LiteralPath (Join-Path $channelShots 'contact-1220.png') -PathType Leaf)
-     }
-     Invoke-ReviewProbe 'tideRecovery' 'verify-v13/profile-backup-windows.mjs' @($upstream,$pwsh,'--activated','--tide-patch',$tidePatchPath) {
-       param($r) $r.activatedRecovery.candidate -ceq $Commit -and $r.restoredEdge -eq $true -and
-         $r.tideLifecycle.verifiedBaseline -eq $true -and $r.tideLifecycle.exactOlderProgramRestored -eq $true -and
-         $r.tideLifecycle.restoredProfileManagedReupgrade -eq $true
      }
      Invoke-ReviewProbe 'autonomousLife' 'native-runtime.test.mjs' @('--test-name-pattern=QQ native console') {
        param($r) $r.syntheticOnly -eq $true -and $r.realQQ -eq $false -and $r.paidRequests -eq 0 -and

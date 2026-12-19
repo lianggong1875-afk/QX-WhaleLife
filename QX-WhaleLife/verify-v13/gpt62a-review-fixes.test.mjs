@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { EventEmitter } from 'node:events';
 
 import { deployManagedLife } from '../native-runtime/plugin-deploy.mjs';
+import { previousDesktopProgram } from '../native-runtime/previous-program.mjs';
 import { readAppointment, syncCancelledCommitments, cstMinute } from '../native-life/chat-appointments.mjs';
 import { classify } from '../continuity/hippocampus-model.mjs';
 import { openArbiter, bindOwnerLedger, admitOwnerTurn } from '../continuity/arbiter.mjs';
@@ -31,9 +32,23 @@ test('P0-1: deployManagedLife upgrades cleanly from published main commits (incl
   const publishedFile = (sha, path) => execFileSync('git', ['-C', repoRoot, 'show', `${sha}:QX-WhaleLife/${path}`], {
     maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
   });
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  const current = git(repoRoot, 'rev-parse', 'HEAD');
   try {
     for (const sha of revisions) {
-      const hostDir = join(dir, 'host-' + sha.slice(0, 7));
+      const installRoot = join(dir, sha.slice(0, 7));
+      const data = join(installRoot, 'native-life');
+      const hostDir = join(data, 'host');
+      const managed = join(installRoot, '.qx-desktop');
+      const repo = join(installRoot, 'qx-workspace');
+      const stage = join(managed, 'stage/src/QX-WhaleLife');
+      mkdirSync(stage, { recursive: true });
+      git(repoRoot, 'clone', '--shared', '--no-checkout', repoRoot, repo);
+      git(repo, 'update-ref', 'HEAD', sha);
+      const proof = { root: installRoot, old: sha, target: current, prior: 'present', candidate: 'pending' };
+      writeFileSync(join(managed, 'update-pending.json'), JSON.stringify(proof));
       const pluginDir = join(hostDir, 'plugins', 'qx-life');
       // A renamed file still belongs to the old program. Read that commit's manifest as text.
       const manifest = publishedFile(sha, 'native-runtime/program-integrity.mjs').toString('utf8');
@@ -45,19 +60,25 @@ test('P0-1: deployManagedLife upgrades cleanly from published main commits (incl
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(out, buf);
       }
-      const prev = await deployManagedLife(hostDir, projectRoot, 'test-upg-prev-' + sha.slice(0, 7), { preview: true });
+      const prev = await deployManagedLife(hostDir, projectRoot, 'test-upg-prev', {
+        preview: true, previous: () => previousDesktopProgram(data, stage, true),
+      });
       assert.equal(prev.ok, true);
       assert.equal(prev.status, 'recognized-baseline');
 
-      const txn = await deployManagedLife(hostDir, projectRoot, 'test-upg-run-' + sha.slice(0, 7));
+      git(repo, 'update-ref', 'HEAD', current);
+      writeFileSync(join(managed, 'update-committed.json'), JSON.stringify({ ...proof, candidate: 'present' }));
+      const previous = () => previousDesktopProgram(data, join(repo, 'QX-WhaleLife'));
+      const txn = await deployManagedLife(hostDir, projectRoot, 'test-upg-run', { previous });
       assert.ok(txn);
       await txn.commit();
 
       writeFileSync(join(pluginDir, 'onebot.mjs'), '// local unknown edit\n', 'utf8');
       await assert.rejects(
-        () => deployManagedLife(hostDir, projectRoot, 'test-upg-bad-' + sha.slice(0, 7), { preview: true }),
-        /不是可识别的已发布版本/
+        () => deployManagedLife(hostDir, projectRoot, 'test-upg-bad', { preview: true, previous }),
+        /不是上次成功版本/
       );
+      assert.equal(readFileSync(join(pluginDir, 'onebot.mjs'), 'utf8'), '// local unknown edit\n');
     }
   } finally {
     cleanDir(dir);

@@ -88,8 +88,7 @@ Consolidated into `main` (single active branch). Long-running continuous chat st
 - **后续方向**：先将生产所需传输辅助模块迁入 `continuity/`，迁出 `verify-v05/resources.mjs` 入口，再将无引用的历史验收与安装目录成组归档。
 
 ### 5. 发版基线与更新渠道收口（P2 · 发布债）
-- **当前边界**：正式更新渠道已收口到 `main`，以 [发布清单](../desktop-release.json) 为准。受管文件与升级/回退指纹由 [版本规范](VERSIONING.md) 管理。配对宿主遗留的静态依赖环仍由宿主维护单独处理。
-- **后续方向**：按上一已发布程序树维护兼容指纹，不批量删除仍用于回退的记录。
+- **当前边界**：正式更新渠道为 `main`，以 [发布清单](../desktop-release.json) 为准。升级只核对上一次安装的程序树，规则见 [版本规范](VERSIONING.md)。
 
 ### 6. 自动化 GUI 渲染验收缺口（P2 · 验收债）
 - **现状**：本轮已完成后端 HTTP、单测、300 轮长聊、真模型实机与真 QQ 实机验证，但 Playwright / Edge 浏览器渲染自动化脚本（如 `native-assets-ui.py`、`test-native.py`）尚未在最新主干补跑。

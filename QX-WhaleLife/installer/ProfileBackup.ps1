@@ -574,51 +574,22 @@ function Assert-ActivatedPlugin($L, [string]$Node) {
     }
 }
 
-function Confirm-PreviousUpdate($L, $Current, [string]$Commit, [string]$CurrentPin = '', [string]$PreviousPin = '') {
+function Confirm-PreviousUpdate($L, $Current, [string]$Commit, [string]$CurrentPin, [string]$PreviousPin) {
     $path = (Get-UpdateFiles $L).committed
     NoLinks $path
-    if (Test-Path -LiteralPath $path) {
-        $record = Read-UpdateRecord $L $path
-        $app = Get-AppFingerprint $L.App
-        if ($record.old -cne $Commit -or
-            !(Test-CommittedUpdateMatch $record $Current.commit $Current.branch $app)) {
-            throw '成功更新记录与当前程序或指定的上版 SHA 不符。'
-        }
-        if ($CurrentPin -and $record.Contains('targetPin') -and $record.targetPin -cne $CurrentPin) {
-            throw '成功更新记录与当前宿主不一致。'
-        }
-        if ($PreviousPin -and $record.Contains('oldPin') -and $record.oldPin -cne $PreviousPin) {
-            throw '成功更新记录与上版宿主不一致。'
-        }
-        return
+    if (!(Test-Path -LiteralPath $path)) { throw '没有上次成功更新记录。' }
+    $record = Read-UpdateRecord $L $path
+    $app = Get-AppFingerprint $L.App
+    if ($record.old -cne $Commit -or !(Test-CommittedUpdateMatch $record $Current.commit $Current.branch $app)) {
+        throw '成功更新记录与当前程序或指定的上版 SHA 不符。'
     }
-
-    # Installers predating durable update records only wrote this successful report.
-    $receipt = Get-ProfileFile (Join-Path $L.Report 'install.json')
-    $installed = [IO.File]::ReadAllText($receipt.FullName) | ConvertFrom-Json
-    $facts = $installed.facts
-    $upstreamPin = [string]$facts.upstream
-    if (!$Commit -or $Commit -ceq $Current.commit -or $installed.operation -cne 'install' -or
-        $installed.exitCode -ne 0 -or $facts.committed -ne $true -or
-        $facts.commit -cne $Current.commit -or $facts.previous -cne $Commit -or
-        $upstreamPin -cnotmatch '^[a-f0-9]{40}$') {
-        throw '上次成功安装回执与当前程序或指定的上版 SHA 不符。'
-    }
-    if ($CurrentPin -and $upstreamPin -cne $CurrentPin) {
-        throw '上次成功安装的宿主与当前安装不一致。'
-    }
-    $previousProperty = $facts.PSObject.Properties['previousUpstream']
-    if ($previousProperty) {
-        $recordedPrevious = [string]$previousProperty.Value
-        if ($recordedPrevious -cnotmatch '^[a-f0-9]{40}$' -or
-            ($PreviousPin -and $recordedPrevious -cne $PreviousPin)) {
-            throw '上次成功安装记录的上版宿主与指定上版不一致。'
-        }
+    if ($record['targetPin'] -cne $CurrentPin -or $record['oldPin'] -cne $PreviousPin) {
+        throw '成功更新记录与当前或上版宿主不一致。'
     }
 }
 
 # A committed upgrade cannot be undone by swapping Git or by starting an old plugin on newer live data.
-function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination, [string]$PreviousTideCheckout) {
+function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination) {
     $target = LocalPath $Destination
     NoLinks $target
     if ((In-ProfilePath $target $L.Root) -or (Test-Path -LiteralPath $target) -or
@@ -630,7 +601,8 @@ function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination, [str
     $current = Confirm-Checkout $L $tools.Git
     $currentRelease = Get-ReleaseManifest $L $tools.Git $current.commit 'current installation'
     $allowedChannels = @($script:StableBranch, $script:CandidateBranch) + $script:LegacyChannels
-    if ($currentRelease.whaleLifeCommit -cnotmatch '^[a-f0-9]{40}$' -or
+    if ($currentRelease.version -cne $script:Release.version -or
+        $currentRelease.whaleLifeCommit -cnotmatch '^[a-f0-9]{40}$' -or
         $currentRelease.nativeDataFormat -cne $script:NativeFormat -or
         $currentRelease.updateChannel -cnotin $allowedChannels) {
         throw '当前安装的版本记录无效。'
@@ -639,26 +611,13 @@ function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination, [str
     $null = Capture $tools.Git @('-C', $L.Repo, 'merge-base', '--is-ancestor', $Commit, $current.commit) `
         '上版提交不是当前程序的祖先。'
     $old = Get-ReleaseManifest $L $tools.Git $Commit 'previous installation'
-    if ($old.version -cne (Profile-Version) -or
-        $old.nativeDataFormat -cne $script:NativeFormat -or
+    if ($old.nativeDataFormat -cne $script:NativeFormat -or
         $old.whaleLifeCommit -cnotmatch '^[a-f0-9]{40}$' -or
         $old.updateChannel -cnotin $allowedChannels) {
-        throw '只支持相同版本、资料格式和已确认渠道的上一份程序。'
+        throw '只支持相同资料格式和已确认渠道的上一份程序。'
     }
     Confirm-PreviousUpdate $L $current $Commit $currentRelease.whaleLifeCommit $old.whaleLifeCommit
     Assert-ActivatedPlugin $L $tools.Node
-
-    $tideSource = $null
-    if ($PreviousTideCheckout) {
-        $PreviousTideCheckout = LocalPath $PreviousTideCheckout
-        NoLinks $PreviousTideCheckout
-        if (In-ProfilePath $target (Split-Path -Parent $PreviousTideCheckout)) {
-            throw '恢复目录不能位于作为来源的旧版潮汐工作树内。'
-        }
-        $tideSource = Join-Path $PSScriptRoot 'legacy-tide-source.mjs'
-        $null = Capture $tools.Node @($tideSource, $Commit, $PreviousTideCheckout) `
-            '没有找到固定 f1185b9 的已核对潮汐源码；请保留原安装或用固定原版恢复。'
-    }
 
     $packages = if ($env:NUGET_PACKAGES) {
         $env:NUGET_PACKAGES
@@ -677,10 +636,6 @@ function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination, [str
     Utf8 (Join-Path $copy.Managed 'install.guard') ''
     Publish-QXDesktop $tools $L.Repo $Commit $copy.Stage $copy.Repo $copy.App $packages
     CleanOwned $copy.Stage $copy.Managed
-    if ($PreviousTideCheckout) {
-        $null = Capture $tools.Node @($tideSource, $Commit, $PreviousTideCheckout, $copy.Project) `
-            '旧版潮汐源码已变化，未启动恢复副本；新版与冷备份已保留。'
-    }
     New-PreparedHost $tools $L.Repo $Commit $copy.Upstream $old.whaleLifeCommit $L.Upstream
     FixedUpstream $copy $tools.Git -ExpectedPin $old.whaleLifeCommit
     $restored = Invoke-ProfileRecovery $L $backup.archive $copy.Native $backup.sha256
@@ -704,7 +659,7 @@ function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination, [str
         sha256 = $backup.sha256
         destination = $restored.destination
         desktop = $exe
-        previousProgramVariant = $(if ($PreviousTideCheckout) { 'f1185b9-tide' } else { 'fixed-git' })
+        previousProgramVariant = 'fixed-git'
         withdrawnSessionNotes = $projected.notes
         hiddenSessionReplies = $projected.replies
         workspace = '重新关联原笔记目录'

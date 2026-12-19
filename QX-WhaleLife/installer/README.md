@@ -10,27 +10,7 @@
 
 **搬家召回和工作区接入**见[维护说明](../migration/WORKSPACE-NOTES.md)。
 
-**从已安装的 0.13.10 更新**：原程序为 `f1185b97c49a92789333bc72e0977942b2d551c4`（`fix/qx-long-stability`）。先确认最终验收 SHA 已进入同一候选渠道并可从该原 SHA 快进；仅在开发分支上通过验收还不能安装。用新版工具指定 `-Channel Candidate -NoShortcut -Commit <完整 SHA>`；不带 `-Apply` 仅做本机预检，不证实远端已接收。确认最终验收后才加 `-Apply`，无需再次导入资料。
-
-更新前先用 7 正常退出窗口和托盘，再用旧版工具按 8 备份一份，用 9 核对 SHA256 后直接回车（不恢复）。记下原程序 SHA 和包 SHA，不另存整套仓库或个人库。更新中断且未提交用 4；已提交若有故障，优先发布经验证的前向修复。只有在必须读取旧包时才用原版本工具，解到新目录验证；不要把旧数据库覆盖回日用根。
-
-**从 0.13.5 升到 0.13.6**：现装基线是固定提交 bcd895e1039763608a52baff6dac93cca9ec49c0。先省略 Apply 检查本机安装，再用验收报告中的完整 SHA 更新。无需再次导入资料，也不需要 PromoteFrom012。
-
-~~~powershell
-pwsh -NoProfile -File .\Install-QX.ps1 -Root 'C:\path\to\QX-WhaleLife-Trial' -Channel Candidate -ExpectedVersion 0.13.6 -Commit '<验收报告的完整 SHA>' -NoShortcut -Apply
-~~~
-
-用 verify-v13/Test-QX-LifeAssets.ps1 的 Baseline0135 参数复验固定基线、升级回退和重启；Invoke-QX-Acceptance.ps1 则运行全仓回归。程序更新中断时使用 QianXing.ps1 -Action Recover；已完成的安装不会被该入口降级。
-
-**从现用 0.12.0 更新**：用已验收提交附带的**新**安装工具，不要运行旧仓库的安装器。正式 0.12.0 须仍在 `feat/qx-whalelife-acceptance` 的 `fdd25b62872c9a058ccfd267ae28888378aab6f5`。先结束正在处理的工作，明确选渠道后运行一个命令：
-
-~~~powershell
-# 只有稳定渠道已经包含该已验收 SHA，才选 Stable。
-pwsh -NoProfile -File .\QianXing.ps1 -Action Update -PromoteFrom012 -Channel Stable -Commit '<已验收的完整 SHA>'
-# 候选尚未进入稳定渠道时，只有明确决定使用该候选才改为 -Channel Candidate。
-~~~
-
-可预先将 `QianXing.ps1` 换为 `Install-QX.ps1`、去掉 `-Action Update`，运行只读本机预检。预检不联网，不证明 SHA 已进入所选远端渠道。成功换版后仍在原根使用程序与个人资料；旧验收分支引用不会被推进。目标本地分支已存在时只有在能快进、未被别的工作树使用时才切换。未提交的改动不会自动暂存，被 Git 忽略的本地文件也不会被覆盖；若 Git 报冲突，保留文件，在核对后再重试。稳定与候选之间手动切换同样要明确指定渠道、SHA，并满足快进。
+**已有安装**：使用已验收的新工具，指定现装根与候选的完整 SHA。新版须位于发布渠道，并能从当前提交快进。需仅检查本机时，用 `Install-QX.ps1` 而不传 `-Apply`；它不联网，也不证明 SHA 已发布。Git 若发现独立改动或文件冲突，不会重置或覆盖；核对后再重试。
 
 适用已有原生安装或已准备好同样 Git 布局的机器，不是免依赖安装包。默认沿用脚本内置的试装目录（可用 `-Root` 指向自己的位置），**目录名不决定运行模式**。其中 `qx-workspace` 是唯一千星 Git 工作区，`whalelife-pinned` 是已装依赖的固定宿主，`.qx-desktop\app` 是桌面程序，`native-life` 是主数据目录。运行所需 PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Desktop Runtime、WebView2 Evergreen、Git，以及对安装器所配置远端的访问权限。安装器只从所配置的验收渠道、固定宿主和 NuGet 获取程序，不发送个人资料。第一次准备全新隔离测试机见[Windows 验收](../verify-v10/windows-acceptance/README.md)。
 
@@ -55,35 +35,27 @@ pwsh -NoProfile -File .\QianXing.ps1 -Action Update -Root 'C:\path\to\qx-workspa
 
 诊断失败先核对依赖、Git 登录与分支，不要把私密配置复制到工单。更新前置条件不合格不会强停或重置用户自己的改动。中断恢复只认本事务记录的原分支、目标分支与提交；安全切回时不覆盖 Git 忽略的文件。程序文件、分支或待恢复程序出现意外修改、进程锁仍在、指纹无法核对时，会保留原件和现场；此时不要删除 `previous`、`stage`、锁或事务记录。桌面异常退出可本机查看 `native-life/qx-desktop-lifecycle.jsonl` 内有限的事件类别和时间，无需导出模型或会话内容。
 
-更新程序返回码：0 成功，10 更新未生效，11 需选择恢复或人工核对，12 已安装但清理或快捷方式待查。程序一旦完成交换并以新版本启动过，其插件目录或数据库可能已经被新版本正常使用。此时不能把「恢复上次中断」当成降级；如需降级，先在独立根验证旧程序兼容性，绝不以旧 SQLite 覆盖现有资料。成功清理后只留当前程序和小型状态记录，不长期复制数据或仓库。还原个人记忆使用千星生活中的批次撤回，不使用程序回退。
+若旧维护工具在交换前报告已有上一版程序，请从已核对的新源码检出运行上面的命令，仍将 `-Root` 指向原安装。不要手动删掉回退位。
+
+更新程序返回码：0 成功，10 更新未生效，11 需选择恢复或人工核对，12 已安装但清理或快捷方式待查。程序一旦完成交换并以新版本启动过，其插件目录或数据库可能已经被新版本正常使用。此时不能把「恢复上次中断」当成降级；如需降级，先在独立根验证旧程序兼容性，绝不以旧 SQLite 覆盖现有资料。本机只保留一个上次成功安装的程序回退位和对应回执；之后每次成功更新轮换。程序回退与私人资料备份独立。还原个人记忆使用千星生活中的批次撤回，不使用程序回退。
 
 ## 已成功启动后退回上次程序
 
-只按已核对的上次成功更新记录退回，版本号和资料格式必须一致，以完整 SHA 区分。若程序已交换但清理中断，先用菜单 4 完成清理；之后的更新失败不会覆盖这份记录。退出千星和托盘，从**新版维护工具**运行：
+只按已核对的上次成功更新记录退回，以完整 SHA 区分。要求资料格式匹配，且成功回执可核对新旧两个宿主。若程序已交换但清理中断，先用菜单 4 完成清理；之后的更新失败不会覆盖这份记录。退出千星和托盘，从**新版维护工具**运行：
 
 ~~~powershell
-pwsh -NoProfile -File .\QianXing.ps1 -Action RestorePrevious -Root 'C:\path\to\qx-workspace' -Commit f1185b97c49a92789333bc72e0977942b2d551c4 -RestoreTo 'C:\path\to\previous-qx'
+pwsh -NoProfile -File .\QianXing.ps1 -Action RestorePrevious -Root 'C:\path\to\qx-workspace' -Commit '<上次程序完整 SHA>' -RestoreTo 'C:\path\to\previous-qx'
 ~~~
 
-使用本机 NuGet 缓存中的 WebView2 1.0.2903.40，在全新目录生成包含升级后新增资料的即时备份、旧程序和恢复副本。只复用原安装的固定宿主，不切换原 Git、程序、资料或快捷方式。退出码 0 且旧版桌面试启动和插件核验成功后，使用返回的 desktop 路径打开。两份资料此后各自写入，不自动同步；保留原安装和 snapshot 下的 ZIP。
+使用本机 NuGet 缓存中的 WebView2 1.0.2903.40，在全新目录生成包含升级后新增资料的即时备份、旧程序和恢复副本。构建与上一程序配对的固定宿主，不切换原 Git、程序、资料或快捷方式。退出码 0 且旧版桌面试启动和插件核验成功后，使用返回的 desktop 路径打开。两份资料此后各自写入，不自动同步；保留原安装和 snapshot 下的 ZIP。
 
-模型账号不复制。记忆 → 工作区重新选择原笔记目录和读取方式，外部文件留在原处。f1185b9 保留新待办和执行事件，但没有新版的自动回顾操作与结果栏。已撤回的旧补记不再召回。有来源标记的相关回复及能按原生轮次确认的相邻完整复述会从旧副本的模型上下文中排除；聊天原话、备份、其他会话照常保留。旧版无来源标记的历史不能精确归因；如果不想让这些原话进入模型，可在相关旧会话中关闭历史，或继续使用新版。无法核对补记对应关系时不启动旧版，可用当前版恢复冷备份。不同版本的恢复仍需分别验证。
+模型账号不复制。记忆 → 工作区重新选择原笔记目录和读取方式，外部文件留在原处。已撤回的旧补记不再召回。有来源标记的相关回复及能按原生轮次确认的相邻完整复述会从旧副本的模型上下文中排除；聊天原话、备份、其他会话照常保留。旧版无来源标记的历史不能精确归因；如果不想让这些原话进入模型，可在相关旧会话中关闭历史，或继续使用新版。无法核对补记对应关系时不启动旧版，可用当前版恢复冷备份。不同版本的恢复仍需分别验证。
 
 在候选源码目录运行离线演练（固定 Git HEAD、本机依赖、仅临时合成资料，不拉取或改动发布渠道）：
 
 ~~~powershell
-node .\verify-v13\profile-backup-windows.mjs 'C:\path\to\whalelife-pinned' pwsh --activated
+node .\verify-v13\profile-backup-windows.mjs 'C:\path\to\whalelife-pinned' pwsh --activated '<上次程序完整 SHA>' 'C:\path\to\previous-whalelife-pinned'
 ~~~
-
-## f1185b9 本机潮汐版的升级与退回
-
-旧安装的程序回执、仓库 HEAD 与磁盘插件可能不是同一版。识别按受管插件的完整内容，不按版本字符串。实际交付的 `5a1a086` 与公开提交 `ba37fbb` 的 124 个插件文件相同；完整产品克隆可用 `node --test --test-name-pattern="installed 5a1a086" native-runtime/plugin-deploy.test.mjs` 验证：一字节非换行改动会被保留不覆盖，升级中断后可精确恢复。
-
-候选识别官方 f1185b9 和已核对附件潮汐版的完整受管插件树，包括实装的两处精确混合换行。其他文件、额外插件程序或同名未知编辑不被覆盖。本机潮汐的 Git 工作树仍保持原样，普通原地升级不会清空未提交改动。准备一个独立、干净且固定在 f1185b9 的安装根；先安装同版外壳但不首次启动，便能保留上一版程序的回退记录。用**新版**维护工具冷备份原根并验包，把 ZIP 恢复到新根下尚未创建的 `native-life`。然后在干净根按正常流程更新到已验收 SHA（不建立快捷方式）。原安装仍可使用，外部笔记目录无需复制，只在新实例中重新关联；模型与 QQ 连接凭据需重新接入。
-
-用 `legacy-tide-source.mjs <完整 f1185b9 SHA> <旧版本地 QX-WhaleLife 源码目录>` 只读确认附件版。需要退回并保留旧潮汐界面时，给上面的 `RestorePrevious` 命令追加 `-PreviousTideCheckout 'C:\path\to\old-qx\qx-workspace\QX-WhaleLife'`。该选项仅从已核对旧工作树复制九份程序文件到新建的旧版副本；不修改原工作树、不下载原补丁。若旧源码不在手、内容不符或有其他改动，可用固定官方原版恢复，潮汐资料仍留在备份。恢复的便携副本不是可变的发布工作树；再次升级可在独立干净安装根恢复其 ZIP，或继续使用已验证的候选根。
-
-Windows 独立演练可追加 `--tide-patch 'C:\path\to\attachments\QQ-Tide.patch'`；补丁仅应用到临时 f1185b9，尺寸很小的合成潮汐记录、其他合成资料和本地依赖用于实机验证。不要将附件、第三方程序、私人备份上传 Git。
 
 ## 备份与恢复私人资料
 
@@ -109,19 +81,19 @@ node 'C:\path\to\qx-workspace\QX-WhaleLife\native-runtime\start.mjs' --upstream 
 
 在 **干净、固定提交的** Windows 验收工作树进入 QX-WhaleLife（不是日用目录）。使用 Node 24、PowerShell 7.4+、.NET 10 桌面运行时、本机 Edge/WebView2 与已装 Playwright 的 Python。启用前核对 WhaleLife 与候选清单一致；NuGet 缓存需已有 WebView2 1.0.2903.40（非默认缓存可用 NUGET_PACKAGES 指定本地目录）。无需下载或启动正式应用。
 
-在 PowerShell 中，先把已有隔离基线的绝对路径放进 $baselines 参数表（键沿用本脚本的 Baseline05 至 Baseline01310，含各中间基线；也支持原有 QX*_CHECKOUT）。报告目录用源码、宿主和日用根之外尚不存在的目录。DeepSeek 本机从同一候选工作树运行：
+上一个成功安装的产品与宿主分别传 `-PreviousCommit`、`-PreviousHost`；若宿主未变化可省略后者。更早的历史检出只在显式指定 `-RequireFullOffline` 时才必需，日常发布验收不要求重建历史矩阵。缺少历史夹具的测试单独报告跳过。报告目录用源码、宿主和日用根之外尚不存在的目录。DeepSeek 本机从同一候选工作树运行：
 
 ~~~powershell
-.\installer\Invoke-QX-Acceptance.ps1 -LifecycleReview -TidePatch 'C:\path\to\handoff\QQ-Tide.patch' -Runs 1 @baselines -Commit '<候选完整 SHA>' -WhaleLife 'C:\path\to\whalelife-pinned' -Python 'C:\path\to\python.exe' -Chromium 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' -ReportDir 'C:\path\to\acceptance-report-new'
+.\installer\Invoke-QX-Acceptance.ps1 -LifecycleReview -PreviousCommit '<上次产品完整 SHA>' -PreviousHost 'C:\path\to\previous-whalelife-pinned' -Runs 1 -Commit '<候选完整 SHA>' -WhaleLife 'C:\path\to\whalelife-pinned' -Python 'C:\path\to\python.exe' -Chromium 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' -ReportDir 'C:\path\to\acceptance-report-new'
 ~~~
 
 此模式启用现有完整离线验收，追加旧会话补记、原生日记/回传隔离、升级后新增资料与旧版恢复。只在合成临时根演练，不允许 -InstallTrial，不更改日用或发布渠道。若已有 OEM DSH 测试二进制，可同时传入 -DshElectron 与 -DshCoreArchive；未提供则报告跳过，不能算真实 DSH 通过。
 
-上例包含原发布离线验收。如果仅需复跑上一轮发布检查，可换成 `-ReleaseReview` 并去掉 `-TidePatch`；不能把它记成完整生命周期验收通过。完整模式另对账旧精简模式的工具兼容与长对话原话、Purge 最终请求、只读索引与发送前截停、QQ/潮汐的 Edge 和 OneBot 回环，带旧定制的 f1185b9 升级、中断、退回和再次升级，以及念头和主动联系、模型切换认知、Windows 托盘与离线计时。托盘为实际 Windows；关机跨日和断网后的恢复走隔离运行和受控时钟，检查旧机会不会补发，不代表验证了系统休眠或真实断网。Edge 截图在报告的 `purge-ui`、`channels-ui` 子目录。潮汐附件必须是未修改的原件；只在合成临时根使用，不保存进报告或 Git。若默认临时目录盘符根有现用的 `SnowCat.Portable`，把本次 PowerShell 的 `TEMP`、`TMP`、`TMPDIR` 指向另一盘已有的临时目录，不要移动现用连接配置。
+上例包含原发布离线验收。如果仅需复跑上一轮发布检查，可换成 `-ReleaseReview`；不能把它记成完整生命周期验收通过。完整模式另对账旧精简模式的工具兼容与长对话原话、Purge 最终请求、只读索引与发送前截停、QQ/潮汐的 Edge 和 OneBot 回环，上次正式版本的升级、中断和退回，以及念头和主动联系、模型切换认知、Windows 托盘与离线计时。托盘为实际 Windows；关机跨日和断网后的恢复走隔离运行和受控时钟，检查旧机会不会补发，不代表验证了系统休眠或真实断网。Edge 截图在报告的 `purge-ui`、`channels-ui` 子目录。若默认临时目录盘符根有现用的 `SnowCat.Portable`，把本次 PowerShell 的 `TEMP`、`TMP`、`TMPDIR` 指向另一盘已有的临时目录，不要移动现用连接配置。
 
 语义记忆仍由同一次 `-LifecycleReview` 核对：`semanticMemory` 看新增原档、语义提案、撤回及版本生效，`semanticSchedule` 用真实定时器检查一次后台整理及空批零调用，`semanticRecall` 看桌面最终请求的主体、原话、历史与当前呈现，`semanticOwnerRead` 看主人 QQ 回环、滚出原档和显式撤回，`diarySources` 看四种交接对照、原话及失败或中断不推进资料覆盖，`privateDiagnostics` 看普通日志和传输诊断都不留私人整理正文且仍保留用量。`memoryReadonly` 同时核对旧资料的匿名来源预览和合成副本的增量索引演练，不修改真实安装。供应商响应和 QQ 端都是合成回环；这只验应用如何处理可追溯的证据，不评判真实模型是否理解了这些问题。未运行、失败和通过分开报告，旧失败报告不要覆盖。
 
-**本机复验指令**：核对候选完整 SHA、固定宿主和干净隔离旧基线，再运行 `Invoke-QX-Acceptance.ps1 -LifecycleReview`，按上例提供两套源码、基线、原始潮汐附件和新报告目录。只允许合成临时库、固定宿主、Edge/WebView2 和本机回环，不使用日用库、实际 QQ、模型凭据、付费服务或 `-InstallTrial`。报告进程退出码、每个 JSON 阶段的状态、Node 通过及跳过数、截图相对路径和失败证据；未跑的项目标未验，不能用离线数据推断真实理解、成本或缓存命中。只读诊断的真人库用法与此合成套件分开运行，任何私密资料留在本机。
+**本机复验指令**：核对候选完整 SHA、固定宿主和干净隔离旧基线，再运行 `Invoke-QX-Acceptance.ps1 -LifecycleReview`，按上例提供候选和上次产品 SHA、对应的宿主、基线和新报告目录。只允许合成临时库、固定宿主、Edge/WebView2 和本机回环，不使用日用库、实际 QQ、模型凭据、付费服务或 `-InstallTrial`。报告进程退出码、每个 JSON 阶段的状态、Node 通过及跳过数、截图相对路径和失败证据；未跑的项目标未验，不能用离线数据推断真实理解、成本或缓存命中。只读诊断的真人库用法与此合成套件分开运行，任何私密资料留在本机。
 
 以进程退出码和报告中的阶段结果为准。JSON/Markdown 继续写到原验收文件，失败的新增阶段附本机日志。不要把任何离线结果写成付费模型、真实账号或日用发布通过。
 

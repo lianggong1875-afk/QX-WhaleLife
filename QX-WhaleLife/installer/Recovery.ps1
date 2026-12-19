@@ -182,9 +182,28 @@ function Save-UpdateState($L, [System.Collections.IDictionary]$State, [switch]$F
     Write-UpdateRecord $files.pending $State -First:$First
 }
 
+function Get-RetainedPrevious($L, $Head, [string]$CurrentApp = '') {
+    $previous = Get-AppFingerprint $L.Previous
+    if ($previous -eq 'absent') { return $previous }
+    $record = (Get-UpdateFiles $L).committed
+    NoLinks $record
+    $proof = Read-UpdateRecord $L $record
+    $expectedApp = if ($CurrentApp) { $CurrentApp } else { $proof.candidate }
+    if (!(Test-CommittedUpdateMatch $proof $Head.commit $Head.branch $expectedApp) -or
+        $previous -cne $proof.prior) {
+        throw 'Previous program does not match the last committed update.'
+    }
+    return $previous
+}
+
+function Update-PriorApp($L, $State) {
+    if ($State.schema -eq 3) { return (Join-Path $L.Stage 'prior-app') }
+    return $L.Previous
+}
+
 function Start-UpdateState($L, $Old, [string]$Target, [string]$Branch, [string]$TargetBefore,
                           [string]$OldPin = '', [string]$TargetPin = '') {
-    if ((Test-Path -LiteralPath $L.Stage) -or (Test-Path -LiteralPath $L.Previous)) {
+    if (Test-Path -LiteralPath $L.Stage) {
         throw 'Unexpected recovery files.'
     }
     foreach ($pin in @($OldPin, $TargetPin)) {
@@ -208,6 +227,12 @@ function Start-UpdateState($L, $Old, [string]$Target, [string]$Branch, [string]$
     }
     if ($TargetPin) {
         $state.targetPin = $TargetPin
+    }
+    $previous = Get-RetainedPrevious $L $Old $(if ($Old.commit -cne $Target) { $state.prior } else { '' })
+    if ($previous -ne 'absent' -or $Old.commit -ceq $Target) {
+        # An older recovery tool must refuse rather than clear a stage holding the current app.
+        $state.schema = 3
+        $state.retainedPrevious = $previous
     }
     Save-UpdateState $L $state -First
     return $state
@@ -298,8 +323,12 @@ function Commit-UpdateState($L, $Tools, $Transaction) {
     }
     Save-UpdateState $L $Transaction
     # No old shell may start with the wrong runner if power is lost.
+    if ($Transaction.schema -eq 3 -and
+        (Get-AppFingerprint $L.Previous) -cne $Transaction.retainedPrevious) {
+        throw 'Previous program changed during staging.'
+    }
     if ($Transaction.prior -ne 'absent') {
-        [IO.Directory]::Move($L.App, $L.Previous)
+        [IO.Directory]::Move($L.App, (Update-PriorApp $L $Transaction))
     }
     Set-UpdateTarget $L $Tools.Git $Transaction
     Switch-UpdateHost $L $Tools $Transaction
@@ -319,12 +348,16 @@ function Read-UpdateRecord($L, [string]$Record) {
         throw 'Invalid recovery record.'
     }
     $transaction = [IO.File]::ReadAllText($Record) | ConvertFrom-Json -AsHashtable
-    if ($transaction.schema -notin @(1, 2) -or $transaction.root -ine $L.Root -or
+    if ($transaction.schema -notin @(1, 2, 3) -or $transaction.root -ine $L.Root -or
         $transaction.old -cnotmatch '^[a-f0-9]{40}$' -or
         $transaction.target -cnotmatch '^[a-f0-9]{40}$' -or
         $transaction.prior -cnotmatch '^(absent|[A-F0-9]{64})$' -or
         $transaction.candidate -cnotmatch '^(pending|[A-F0-9]{64})$') {
         throw 'Invalid recovery record.'
+    }
+    if ($transaction.schema -eq 3 -and
+        $transaction['retainedPrevious'] -cnotmatch '^(absent|[A-F0-9]{64})$') {
+        throw 'Invalid previous program record.'
     }
     if ($transaction.Contains('oldPin') -and $transaction.oldPin -cnotmatch '^[a-f0-9]{40}$') {
         throw 'Invalid recovery record.'
@@ -342,8 +375,38 @@ function Test-CommittedUpdateMatch($Proof, [string]$Commit, [string]$Branch, [st
         $Proof.candidate -ceq $App
 }
 
+function Finish-PreviousSlot($L, $State, [string]$PriorApp, [string]$PriorHash) {
+    if ($State.schema -ne 3) { return }
+    $previous = Get-AppFingerprint $L.Previous
+    if ($State.old -ceq $State.target -or $State.prior -eq 'absent') {
+        if ($previous -cne $State.retainedPrevious) { throw 'Previous program no longer matches.' }
+        return
+    }
+
+    $retired = Join-Path $L.Stage 'retired-app'
+    $retiredHash = Get-AppFingerprint $retired
+    if ($PriorHash -eq 'absent') {
+        # The program may already have been promoted before cleanup was interrupted.
+        if ($previous -cne $State.prior -or $retiredHash -cnotin @('absent', $State.retainedPrevious)) {
+            throw 'Previous program rotation no longer matches.'
+        }
+        return
+    }
+    if ($retiredHash -eq 'absent' -and $previous -ceq $State.retainedPrevious) {
+        if ($previous -ne 'absent') { [IO.Directory]::Move($L.Previous, $retired) }
+    } elseif ($retiredHash -cne $State.retainedPrevious -or $previous -ne 'absent') {
+        throw 'Previous program rotation no longer matches.'
+    }
+    [IO.Directory]::Move($PriorApp, $L.Previous)
+}
+
 function Finish-CommittedUpdate($L, $Files, $State) {
     if ($State.old -cne $State.target) {
+        if ($State.schema -eq 3) {
+            $State.schema = 2
+            $State.Remove('retainedPrevious')
+            Write-UpdateRecord $Files.done $State
+        }
         [IO.File]::Move($Files.done, $Files.committed, $true)
         return
     }
@@ -377,8 +440,11 @@ function Resolve-UpdateState($L, [string]$Git) {
         throw 'Conflicting recovery records.'
     }
     if (!$done -and !$pending) {
-        if ((Test-Path -LiteralPath $L.Stage) -or (Test-Path -LiteralPath $L.Previous)) {
+        if (Test-Path -LiteralPath $L.Stage) {
             throw 'Recovery files predate transaction metadata. Inspect without deleting.'
+        }
+        if (Test-Path -LiteralPath $L.Previous) {
+            [void](Get-RetainedPrevious $L (Confirm-Checkout $L $Git) (Get-AppFingerprint $L.App))
         }
         return 'nothing-to-recover'
     }
@@ -401,7 +467,7 @@ function Resolve-UpdateState($L, [string]$Git) {
 
     $channels = @($script:StableBranch, $script:CandidateBranch)
     $sourceChannels = @($channels + $script:LegacyChannels)
-    if ($transaction.schema -eq 2 -and (
+    if ($transaction.schema -ge 2 -and (
         $transaction.sourceBranch -cnotin $sourceChannels -or
         $transaction.targetBranch -cnotin $channels -or
         $transaction.targetBefore -cnotmatch '^(absent|[0-9a-f]{40})$' -or
@@ -422,7 +488,8 @@ function Resolve-UpdateState($L, [string]$Git) {
     [void](Capture $Git @('-C', $L.Repo, 'merge-base', '--is-ancestor', $transaction.old, $transaction.target) `
         'Unrelated revisions.')
     $app = Get-AppFingerprint $L.App
-    $previous = Get-AppFingerprint $L.Previous
+    $priorApp = Update-PriorApp $L $transaction
+    $previous = Get-AppFingerprint $priorApp
     $stagedDesktop = Join-Path $L.Stage "artifact/$script:Exe"
     if ((Test-Path -LiteralPath (Join-Path $L.Stage 'smoke-data/native-runtime.lock')) -or
         (Get-Process -Name 'QX.WhaleLife.Desktop' -ErrorAction SilentlyContinue |
@@ -438,8 +505,13 @@ function Resolve-UpdateState($L, [string]$Git) {
             FixedUpstream $L $Git -ExpectedPin $transaction.targetPin
         }
         NoLinks $files.committed
+        Finish-PreviousSlot $L $transaction $priorApp $previous
         $result = 'cleaned-committed-update'
     } else {
+        if ($transaction.schema -eq 3 -and
+            (Get-AppFingerprint $L.Previous) -cne $transaction.retainedPrevious) {
+            throw 'Previous program no longer matches.'
+        }
         if ($previous -ne 'absent' -or $app -cne $transaction.prior -or !$atSource) {
             Assert-QXIdle $L
             if ($transaction.candidate -ceq 'pending' -or $previous -cne $transaction.prior -or
@@ -490,7 +562,7 @@ function Resolve-UpdateState($L, [string]$Git) {
                 [IO.Directory]::Move($L.App, $discard)
             }
             if ($previous -ne 'absent') {
-                [IO.Directory]::Move($L.Previous, $L.App)
+                [IO.Directory]::Move($priorApp, $L.App)
             }
         }
         if ((Get-AppFingerprint $L.App) -cne $transaction.prior) {

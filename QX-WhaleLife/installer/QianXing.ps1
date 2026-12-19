@@ -11,7 +11,6 @@ param(
     [ValidateSet(1,2)][int]$KeepCopies=1,
     [string]$Archive,
     [string]$RestoreTo,
-    [string]$PreviousTideCheckout,
     [ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$ArchiveSha256
 )
 . (Join-Path $PSScriptRoot 'Common.ps1')
@@ -45,16 +44,16 @@ function Get-LocalDiagnosis($L){
     }
     if(Test-Path -LiteralPath $state.pending){$facts.recovery='上次更新未提交，请选择恢复'}
     elseif(Test-Path -LiteralPath $state.done){$facts.recovery='新版本已安装，选择恢复完成清理'}
-    elseif((Test-Path -LiteralPath $L.Stage) -or (Test-Path -LiteralPath $L.Previous)){$facts.recovery='发现旧版遗留目录，请先检查；未清理'}
+    elseif(Test-Path -LiteralPath $L.Stage){$facts.recovery='发现未登记的暂存目录；未清理'}
+    elseif(Test-Path -LiteralPath $L.Previous){
+        try { [void](Get-RetainedPrevious $L $facts.source (Get-AppFingerprint $L.App)) }
+        catch { $facts.recovery='上一版程序不可核验；未清理' }
+    }
     $facts.runningLock=Test-Path -LiteralPath (Join-Path $L.Native 'native-runtime.lock')
     return $facts
 }
 
 if(!$IsWindows){Write-Host '本工具只操作 Windows 桌面安装。'; exit 2}
-if($PreviousTideCheckout -and $Action -ne 'RestorePrevious'){
-    Write-Host '旧版潮汐源码参数只用于退回上一次程序。'
-    exit 2
-}
 $guard=$null
 try{
     if($Action -eq 'RestorePrevious' -and (!$Root -or !$Commit -or !$RestoreTo)){
@@ -116,7 +115,7 @@ try{
         $state=Get-UpdateFiles $L
         if((Test-Path -LiteralPath $state.pending) -or (Test-Path -LiteralPath $state.done)){throw '请先处理未完成的程序更新，再备份资料。'}
         if($Action -eq 'RestorePrevious'){
-            Restore-PreviousDesktop $L $Commit $RestoreTo $PreviousTideCheckout | ConvertTo-Json
+            Restore-PreviousDesktop $L $Commit $RestoreTo | ConvertTo-Json
         }else{Show-ProfileResult (Invoke-ProfileBackup $L $BackupDirectory $KeepCopies) $interactiveMenu}
     }elseif($Action -in @('InspectBackup','RestoreBackup')){
         if($interactiveMenu -and !$Archive){$Archive=(Read-Host '备份 ZIP 完整路径（留空取消）').Trim();if(!$Archive){exit 0}}
