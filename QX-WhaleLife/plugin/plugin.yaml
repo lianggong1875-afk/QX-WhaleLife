@@ -1,5 +1,0 @@
-id: qx-trial
-name: QX acceptance adapter
-version: 0.2.0
-description: Per-partition local transport and bounded engineering tool.
-apiVersion: "1"

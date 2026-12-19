@@ -73,9 +73,10 @@ function fixturePng(seed){
 }
 
 const toolRowSql="SELECT id,payload,ts FROM qx06_tools WHERE scope=? AND type=? AND id=?";
+const defaultSwitches=Object.freeze({meme:true,bili:true,novel:true,revision:0});
 function featureSwitches(get,scope){
   const row=get.get(scopeKey(scope),"control","specialties");
-  if(!row)return {meme:true,bili:true,novel:true,revision:0};
+  if(!row)return {...defaultSwitches};
   const {meme,bili,novel,revision}=JSON.parse(row.payload);
   assert([meme,bili,novel].every(x=>typeof x==="boolean")&&Number.isSafeInteger(revision)&&revision>=1,"开关记录异常");
   return {meme,bili,novel,revision};
@@ -85,7 +86,7 @@ function featureSwitches(get,scope){
 export function readSpecialtySwitches(path, scope) {
   if (path !== ":memory:" && !existsSync(path)) {
     scopeKey(scope);
-    return { meme: true, bili: true, novel: true, revision: 0 };
+    return { ...defaultSwitches };
   }
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -299,30 +300,69 @@ function snapshot(env,scope){
     capabilities:{liveBilibili:false,paidArt:false,liveDsh:false,simulatedArt:enabled.novel}};
 }
 
-function boundTools(env){
-  const gate=(feature,fn)=>(scope,...args)=>{
-    assert(switches(env,scope)[feature],"当前会话已停用该功能");
-    return fn(env,scope,...args);
+function boundTools(read, write, close) {
+  const gate = (feature, fn, environment = read) => (scope, ...args) => {
+    const env = environment();
+    assert(switches(env, scope)[feature], "当前会话已停用该功能");
+    return fn(env, scope, ...args);
   };
-  return {switches:scope=>switches(env,scope),configure:(scope,defs)=>configure(env,scope,defs),
-    putTerms:gate("meme",putTerms),previewTermPack:gate("meme",previewTermPack),
-    importTermPack:gate("meme",importTermPack),parseLocalTermPack,lookup:gate("meme",lookup),
-    recordReading:gate("bili",recordReading),readingFixtures:gate("bili",readingFixtures),importReadingFixture:gate("bili",importReadingFixture),
-    planArt:gate("novel",planArt),renderFixture:gate("novel",renderFixture),readArt:gate("novel",readArt),
-    createHandoff:(scope,input)=>createHandoff(env,scope,input),
-    returnHandoff:(scope,input)=>returnHandoff(env,scope,input),
-    snapshot:scope=>snapshot(env,scope),close:()=>env.db.close()};
+  return {
+    switches: scope => switches(read(), scope),
+    configure: (scope, defs) => configure(write(), scope, defs),
+    putTerms: gate("meme", putTerms, write),
+    previewTermPack: gate("meme", previewTermPack),
+    importTermPack: gate("meme", importTermPack, write),
+    parseLocalTermPack,
+    lookup: gate("meme", lookup),
+    recordReading: gate("bili", recordReading, write),
+    readingFixtures: gate("bili", readingFixtures),
+    importReadingFixture: gate("bili", importReadingFixture, write),
+    planArt: gate("novel", planArt, write),
+    renderFixture: gate("novel", renderFixture),
+    readArt: gate("novel", readArt),
+    createHandoff: (scope, input) => createHandoff(write(), scope, input),
+    returnHandoff: (scope, input) => returnHandoff(read(), scope, input),
+    snapshot: scope => snapshot(read(), scope),
+    close,
+  };
 }
 
-export function openTools(path,{now=Date.now}={}){
-  const db=new DatabaseSync(path);
-  try {db.exec(`
-    PRAGMA busy_timeout=1000;
-    CREATE TABLE IF NOT EXISTS qx06_tools (
-      scope TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL,
-      payload TEXT NOT NULL, asset BLOB, ts INTEGER NOT NULL,
-      PRIMARY KEY(scope,type,id)
-    ) STRICT;
-  `);}catch(e){db.close();throw e;}
-  return boundTools(makeEnv(db,now));
+function openToolsEnvironment(path, now) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`
+      PRAGMA busy_timeout=1000;
+      CREATE TABLE IF NOT EXISTS qx06_tools (
+        scope TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL,
+        payload TEXT NOT NULL, asset BLOB, ts INTEGER NOT NULL,
+        PRIMARY KEY(scope,type,id)
+      ) STRICT;
+    `);
+    return makeEnv(db, now);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+export function openTools(path, { now = Date.now, lazy = false } = {}) {
+  let durable;
+  let empty;
+  const write = () => {
+    if (!durable) {
+      durable = openToolsEnvironment(path, now);
+      empty?.db.close();
+      empty = undefined;
+    }
+    return durable;
+  };
+  // Read an absent optional store through the same rules without creating a file.
+  // Existing-record edits also use this path: there is nothing to edit in an empty store.
+  const read = () => durable ?? (existsSync(path) ? write() : (empty ??= openToolsEnvironment(":memory:", now)));
+  if (!lazy) write();
+  return boundTools(read, write, () => {
+    empty?.db.close();
+    durable?.db.close();
+    empty = durable = undefined;
+  });
 }

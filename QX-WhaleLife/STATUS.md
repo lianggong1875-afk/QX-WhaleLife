@@ -36,7 +36,7 @@
 | 宿主 `tsc --noEmit` + 全量 `tests/*.test.ts` | 退出码 `0`；`1,511/1,511` 通过、`0` 失败 |
 | `node tools/host-anchors.mjs --host <宿主>` | 退出码 `0`；`pinMatchesHost: true`，`legacyOverlayModules: none`，`missing: none` |
 | `node tools/check-docs.mjs` | 退出码 `0`；`370` 条相对 Markdown 链接，断裂 `0` |
-| `npm test` + 串行 `gateway` / `idle-worker` | 全部退出码 `0`；主套件 `682` 通过 / `0` 失败 / `23` 跳过，`gateway` `2/2`，`idle-worker` `2/2` |
+| `npm test` 与当时的独立试验台回归 | 全部退出码 `0`；主套件 `682` 通过 / `0` 失败 / `23` 跳过，旧试验台 `4/4`（历史） |
 | `tools/arch-audit.mjs`（当前候选） | 生产 JS/TS `41,173` 行（196 文件）、`> 120` 行函数 `28`、`≥ 240` 行函数 `2`、静态循环 `0` |
 
 ## 接手入口（推荐按顺序阅读）

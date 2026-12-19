@@ -1,5 +1,5 @@
 #Requires -Version 7.4
-param([string]$Root='D:\0QX-WhaleLife-Trial',[switch]$AlsoStopLegacy)
+param([string]$Root='D:\0QX-WhaleLife-Trial')
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $L=$null
 try {
@@ -9,7 +9,6 @@ try {
     if (Test-Path -LiteralPath $binary -PathType Leaf) {
         if ((Launch $binary @('--request-stop') 45) -ne 0) { throw 'Desktop did not confirm shutdown.' }
     }
-    if ($AlsoStopLegacy) { StopLegacy $L }
     if(Test-Path -LiteralPath (Join-Path $L.Native 'native-runtime.lock')){
         throw 'The runtime lock is still present. Stop was not verified.'
     }

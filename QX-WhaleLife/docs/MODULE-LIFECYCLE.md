@@ -18,7 +18,7 @@
 | `native-life/`（清单中裸文件名及页面资源） | `qx-life` 插件入口、页面、QQ/私人/生活/资产/注册表/搬家接线 | 单一挂载点；新增运行文件必须登记清单。 |
 | `continuity/` 的受管子集 | 缓存、预算交接、上下文、对话实报、连续性、撤回、仲裁与语义记忆 | 私人作用域与“一个事实写入方”是硬约束。 |
 | `assets/`、`capabilities/`、`life/`、`diagnostics/` | 图库/笔记/壁纸等资产、书签能力样例、生活循环、记忆证据诊断 | 只按清单发货；程序与个人数据分根。 |
-| `memory/core/` | `store.mjs` 分域审核记忆库；`select.mjs` 授权过滤与选择（原 `memory-v05/`） | **现役基础层**。`memory/lifecycle`、`memory/hybrid`、`memory/auto-recall.mjs`、`gateway.mjs`、`continuity/native-bridge.mjs`、`native-life` 均依赖。 |
+| `memory/core/` | `store.mjs` 分域审核记忆库；`select.mjs` 授权过滤与选择（原 `memory-v05/`） | **现役基础层**。`memory/lifecycle`、`memory/hybrid`、`memory/auto-recall.mjs`、`continuity/native-bridge.mjs`、`native-life` 均依赖。 |
 | `memory/lifecycle/` | `lifecycle.mjs` 生命周期/取代替换；`store.mjs` 账本（原 `memory-v06/`） | 被 `memory/hybrid` 与 `native-life` 使用。 |
 | `memory/hybrid/` | `providers.mjs`、`index.mjs`、`hybrid.mjs` 语义与混合召回（原 `memory-v07/`） | 被 `memory/cloud.mjs`、`native-life/semantic-native-v07.ts` 等使用。 |
 | `memory/auto-recall.mjs` | 原生私人自动召回门控（原 `memory-v08/auto-recall.mjs`） | 被 `native-life/private-native.ts` 与 `continuity/native-bridge.mjs` 使用。 |
@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | `tools/arch-audit.mjs`、`tools/check-docs.mjs`、`tools/host-anchors.mjs`、`tools/language-audit/`、`tools/context-audit/`、`benchmarks/memory/` | 架构盘点、文档链接、零热替换/pin 检查、语言/上下文审计、记忆基准与回放 | 否，仓库开发/审计工具。 |
 | `migration-v07/`、`migration-v10/`、`move/` CLI | 只读预演、Windows 导出盘点、隔离搬家 | 仅受管运行时子集随插件；CLI 为操作工具。 |
-| `installer/` 与根 `Open-QX-Desktop.ps1`、`Start-QX-Trial.ps1`、`Update-QX.ps1` | 当前 Windows 安装、启停、验收辅助与显式更新入口 | 否；默认路径与验证边界见其 README，不在本轮文档改动中重写安装器。 |
+| `installer/` | 当前 Windows 安装、启停、验收辅助与显式更新入口 | 否；默认路径与验证边界见其 README，不在本轮文档改动中重写安装器。 |
 | `verify-v10/` … `verify-v13/` | 各轮真实宿主、浏览器、长期记忆、渠道、隔离升级等验收驱动/证据 | 否。被当前 `package.json`、脚本或文档使用的继续维护；未接入的旧套件冻结。 |
 | `tests/` 与共置 `*.test.mjs` | 单元、回环、部署、契约回归 | 否。测试清单由 `package.json` 与各套件入口决定。 |
 

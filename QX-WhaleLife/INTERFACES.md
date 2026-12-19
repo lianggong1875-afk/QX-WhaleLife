@@ -6,11 +6,11 @@
 
 **判断标准：一个业务动作只有一个权威实现。** 同一个实现可以被 UI、聊天或 CLI 调用。多个不同职责的数据库不是天然重复；多个模块分别决定同一动作能不能做、写什么、何时重试，才是要拆除的重复。
 
-- **桌面**：浏览器 → WhaleLife 鉴权与同源转发 → 隔离的 qx-life 插件 → 已有业务入口。插件向宿主查当前会话等走现有 RPC。没有必要再建一层 QX 通用网关。根目录的旧 `gateway.mjs` 是独立诊断入口，不在普通桌面聊天请求中。
+- **桌面**：浏览器 → WhaleLife 鉴权与同源转发 → 隔离的 qx-life 插件 → 已有业务入口。插件向宿主查当前会话等走现有 RPC。没有必要再建一层 QX 通用网关。
 - **聊天**：WhaleLife 当前会话 → 已安装的连续性桥与用户生效策略 → 构建本轮相关上下文 → 本轮选择的模型。QQ／群、工程记录和私聊不共用同一个读取许可。
 - **数据**：本机资料按哈希去重，资产库拥有原件和批次；普通聊天数据库保存原话，记忆账本负责事实有效性，向量和页面卡片只是可重建投影；日程由对应的本机调度器负责。已经撤回的数据不能被摘要、索引、另一个读口重新启用。
 
-## 入口清单：默认宿主、搬家试验和旧试验台
+## 入口清单：默认宿主与隔离搬家
 
 历史基线：维护候选 0.13.1（不含独立星图分支），当时 WhaleLife 固定提交 `1e68207c3e7322013bb1d575ffbcf9e8471091aa`。当前宿主与自主化迁移见 [HOST-INTEGRATION](docs/HOST-INTEGRATION.md)。以下仍以当时的**可达注册点 → 唯一状态写入者**为准；某些老路由仍注册，不能因为没有日常按钮就当成已删除；共用数据库也不代表各表的状态可以互相覆盖。下表 `D`＝由启动器指定的原生数据根，`H=D/host`；路径从项目根算，原生插件 URL 省去 `/plugins/qx-life/`。
 
@@ -60,14 +60,15 @@
 | 本地离线检查/打包工具 | `migration-v10/windows/Invoke-QX-Inventory.ps1 → inventory.mjs --spec` 脱敏只读盘点；`continuity/extract-cli.mjs` 明确选择导出才新写 JSONL；`registry/registry-cli.mjs` 的 `check,verify,pack,unpack` 仅验/产声明包；`runtime-tools/memewiki.mjs` 只读现成 Memewiki SQLite（与日常词库分开）。`tools/context-audit/cli.mjs`、`tools/language-audit/cli.mjs`、`continuity/cache-reconcile.mjs` 仅分析本地审计/夹具。无后台挂载。 |
 | 本地语音能力库 | `services/voice.mjs:13–77:createSpeechPort` 提供 `status,configure,perform[tts/asr],close`。需受信本地零收费适配器，未随包提供引擎，未注册浏览器/模型/真实频道语音入口；当前相册可播放授权原有音频。 |
 | Windows 主安装入口 | `installer/QianXing.cmd → QianXing.ps1:3–6,35–90`：`Menu,Start,Tray,Stop,Update,Diagnose,Recover,CleanCache`。启动/退出由 `installer/{Start-QX,Stop-QX}.ps1`，更新由 `Install-QX.ps1`（预检/明示 Apply、候选验收、同分支快进和程序更换）；`Recovery.ps1` 唯一负责本次中断的事务回退及可重建 WebView2 缓存。仅 `install-v05/06` 保留有旧版参数或专项验收的工具，诊断与验收脚本不走日用更新。 |
-| 桌面宿主进程 | `desktop/Program.cs:9–80` 支持正常启动、`--config`、`--tray` 和 `--check/--smoke/--request-stop`；`--url` 只用于旧诊断。桌面程序在代码中使用 `DesktopInstall.cs` 的激活/退出 IPC；它启动 `start.mjs --upstream --data [--life-plugin]`。父进程管道 `stop/foreground/background`（后两项只切换托盘后台标记）及 EOF、信号收尾，不用通用命令执行器、不粘接到别的 Node 进程。 |
-| 旧试验台（按需，不属于原生桌面） | `Start-QX-Trial.ps1` / `npm run diagnostics -- <upstream> <trial-data> [profiles]` → `gateway.mjs:197–295`；`Open-QX-Desktop.ps1` 是旧台入口，`Update-QX.ps1 → updater.mjs:137–145` 是旧源码 `check/apply/rollback`，不替代 Windows 原生安装器。使用独立试验格式和数据根。 |
+| 桌面宿主进程 | `desktop/Program.cs:9–80` 支持正常启动、`--config`、`--tray` 和 `--check/--smoke/--request-stop`；`--url` 只用于指向指定环回实例的桌面诊断。桌面程序在代码中使用 `DesktopInstall.cs` 的激活/退出 IPC；它启动 `start.mjs --upstream --data [--life-plugin]`。父进程管道 `stop/foreground/background`（后两项只切换托盘后台标记）及 EOF、信号收尾，不用通用命令执行器、不粘接到别的 Node 进程。 |
 
-旧试验台的实际 HTTP：`gateway.mjs:197–265` 在独立环回服务挂 **GET** `/、/app.js、/style.css、/api/status、/api/world、/api/jobs、/api/returns、/api/notes`；**POST** `/api/world、/api/admin/stop、/api/chat、/api/notes、/api/notes/review、/api/jobs、/api/jobs/cancel、/api/jobs/return`。仅同源回环，业务路由使用当次控制台授权。`notes.mjs`、`jobs.mjs`、`native-life/world.mjs` 各负责旧试验库；`worker.mjs → plugin/index.ts` 提供隔离会话和本机文本统计工具，不是默认原生插件。旧网关与日用版复用 `native-life/onebot.mjs` 的本机 OneBot v11 传输和账号校验；旧网关的工程 worker、群自动发送及更新端点并非日用能力。
+旧试验台已退役。旧资料根不由原生启动器接管，也不会被升级脚本自动迁移或清理。
+需要查看原有试验程序时，从 Git 历史使用对应版本；旧笔记可以单独选入原生资产库，
+旧任务和旧日程不会自动转为现行工单或约定。
 
 **日用 QQ**：`native-life/qq-native.ts` 挂载 `GET /plugins/qx-life/qq.{html,js,css}` 和 `POST /plugins/qx-life/qq`（locate、connect、read、stop、clear）。可信 OneBot 登录号与在线状态核对后，按照端点、登录号、类型和对端隔离；群仅真 @ 才拟稿。单个 `qx-qq-receipts.sqlite` 持久化去重与送达回执，显式留存才写正文，解绑不续传、不重放。旧程序可继续读原回执表。私聊可选择用 `private-native.ts` 的 `qqRecall`，与工程工具隔离，每次发送按实时模型设置与本轮授权核对。见 [QQ 验收](QQ-TRIAL.md)。
 
-**独立探针实测。** Node 24.24.0、真实固定 WhaleLife、两个临时合成数据根，子进程禁止外部 fetch。默认登录后 18 个 QX GET 全 200；18 个 QX POST 中 17 个只读/定位探针 200，二进制上传只验证 MIME 拒绝 415；另验就绪探测与 3 条导航。搬家根 7 个 QX GET、6 个 QX POST 仍可达，其余 23 个返回 404，且只有「千星生活」导航。两宿主正常退出。另用源副本复跑 `gateway.test.mjs`、`onebot.test.mjs`、`services-v07/{dsh-adapter,task-exchange-owner}.test.mjs` 13/13，及 `verify-v08/Test-QX-DshBridge.mjs`（原生宿主 + 真实 CLI + 合成工单，7 项通过）。不将探针计作所有写操作测试，不宣称 Windows、真实账号、DSH/QQ/外部模型/付费或生产迁移通过。
+**独立探针实测。** Node 24.24.0、真实固定 WhaleLife、两个临时合成数据根，子进程禁止外部 fetch。默认登录后 18 个 QX GET 全 200；18 个 QX POST 中 17 个只读/定位探针 200，二进制上传只验证 MIME 拒绝 415；另验就绪探测与 3 条导航。搬家根 7 个 QX GET、6 个 QX POST 仍可达，其余 23 个返回 404，且只有「千星生活」导航。两宿主正常退出。另用当时的源副本复跑已退役试验台和 `onebot.test.mjs`、`services-v07/{dsh-adapter,task-exchange-owner}.test.mjs` 13/13，及 `verify-v08/Test-QX-DshBridge.mjs`（原生宿主 + 真实 CLI + 合成工单，7 项通过）。不将探针计作所有写操作测试，不宣称 Windows、真实账号、DSH/QQ/外部模型/付费或生产迁移通过。
 ## 结构判断：把重复决策拿掉，不把真实边界拿掉
 
 | 现存路径 | 证据与问题 | 收敛到 A→B；不要再多一层 |

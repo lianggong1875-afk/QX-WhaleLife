@@ -46,9 +46,9 @@ const chapters = (row) => (
     : []
 );
 
-const receipt = (videoId, row, method) => ({
+const receipt = (videoId, title, row, method) => ({
   videoId,
-  title: titleOf(row),
+  title,
   description: clean(row?.desc ?? row?.description, 1200),
   ...(method === "metadata" ? { chapters: chapters(row) } : {}),
   source: "https://www.bilibili.com/video/" + videoId,
@@ -147,9 +147,10 @@ export function createBiliReader({ enabled = false, transport = globalThis.fetch
       const r = await get("/x/web-interface/view", query, signal);
       if (!r.ok) return r;
       const expected = videoId.startsWith("BV") ? r.data?.bvid : "av" + r.data?.aid;
-      if (expected !== videoId || !titleOf(r.data)) return unavailable("provider-schema");
+      const title = titleOf(r.data);
+      if (expected !== videoId || !title) return unavailable("provider-schema");
       if (restricted(r.data)) return unavailable("provider-restricted");
-      return { ok: true, result: receipt(videoId, r.data, "metadata") };
+      return { ok: true, result: receipt(videoId, title, r.data, "metadata") };
     },
     async search(query, { signal } = {}) {
       const keyword = limited(query, 100);
@@ -172,13 +173,14 @@ export function createBiliReader({ enabled = false, transport = globalThis.fetch
           || !VIDEO.test(row.bvid)
           || !row.bvid.startsWith("BV")
           || seen.has(row.bvid)
-          || !titleOf(row)
           || restricted(row)
         ) {
           continue;
         }
+        const title = titleOf(row);
+        if (!title) continue;
         seen.add(row.bvid);
-        results.push(receipt(row.bvid, row, "search-result"));
+        results.push(receipt(row.bvid, title, row, "search-result"));
         if (results.length === 8) break;
       }
       return { ok: true, results };

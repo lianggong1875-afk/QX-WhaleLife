@@ -6,7 +6,6 @@ import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {start} from "./gateway.mjs";
 import {mountQQ,messageEvent,parseQQConfig} from "./native-life/onebot.mjs";
 
 const hostRoot=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
@@ -76,35 +75,58 @@ test("QQ configuration and channel scope fail closed; visible text is not truste
   assert.equal(messageEvent(msg(),c).shouldReply,true);
   assert.equal(messageEvent(msg({message_type:"private",user_id:109}),c),null);
 });
-test("real gateway validates login, sends quoted group/private responses once, and respects listen scope", {timeout:25000},async t=>{
-  const f=await fixture(t);
+test("shared OneBot transport replies once per addressed room with the original quote", { timeout: 25000 }, async t => {
+  const f = await fixture(t);
+  const turns = [];
+  const client = mountQQ({
+    WebSocket,
+    config: parseQQConfig(opts(f.url)),
+    database: join(f.root, "qq-test.sqlite"),
+    async runTurn({ kind, peer, message, text }, account) {
+      turns.push({ account, kind, peer, message, text });
+      return { status: "generated", text: "fixture: " + text };
+    },
+  });
+  f.app = { close: () => client.close() };
+  await until(() => client.status().state === "ready");
+  assert.deepEqual(f.credentials, ["Bearer " + token]);
 
-  const app=await start({hostRoot,dataRoot:f.root,qq:opts(f.url),profiles:{private:{baseUrl:"http://127.0.0.1:1/v1",model:"unreachable-private-provider",apiKey:"synthetic"}}});
-  f.app=app;
-  const status=async ()=>(await (await fetch(app.url+"/api/status")).json()).qq;
-  await until(async ()=>(await status()).state==="ready");
-  assert.deepEqual(f.credentials,["Bearer "+token]);
-  f.emit(msg({message_id:1,group_id:333}));
-  f.emit(msg({message_id:2,message:[{type:"text",data:{text:"not addressed"}}]}));
-  f.emit(msg({message_id:3,group_id:444}));
-  f.emit(msg());f.emit(msg());
-  f.emit(msg({message_type:"private",message_id:5}));
-  const count=await until(async ()=>{const s=await status();return s.counts.sent===2?s.counts:null;});
-  assert.deepEqual(count,{observed:2,sent:2});
-  const sends=f.calls.filter(x=>x.action.startsWith("send_"));
-  assert.equal(sends.length,2);
-  const g=sends.find(x=>x.action==="send_group_msg");
-  assert.equal(g.params.group_id,222);
-  assert.deepEqual(g.params.message[0],{type:"reply",data:{id:"-53"}});
-  assert.match(g.params.message[1].data.text,/QQ_CANARY/);
-  assert.equal(sends.find(x=>x.action==="send_private_msg").params.user_id,101);
-  const again=await (await fetch(app.url+"/api/status")).json();
-  const browser=await fetch(app.url+"/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-QX-Token":again.token},
-    body:JSON.stringify({kind:"group",room:"222",sender:"101",messageId:"qq--53",text:"LOCAL_ONLY",addressed:true})});
-  const local=await browser.json();
-  assert.equal(local.duplicate,false);
-  assert.doesNotMatch(local.text,/QQ_CANARY/);
+  f.emit(msg({ message_id: 1, group_id: 333 }));
+  f.emit(msg({ message_id: 2, message: [{ type: "text", data: { text: "[CQ:at,qq=99] @99" } }] }));
+  f.emit(msg({ message_id: 3, group_id: 444 }));
+  f.emit(msg({ message_id: 4, message_type: "private", user_id: 109 }));
+  f.emit(msg());
+  f.emit(msg());
+  // OneBot IDs can be equal across separate conversation scopes.
+  const privateMessage = msg({
+    message_type: "private", sub_type: "friend", group_id: undefined,
+    message: [{ type: "text", data: { text: "PRIVATE_CANARY" } }],
+  });
+  f.emit(privateMessage);
+  f.emit(privateMessage);
+
+  await until(() => client.status().counts.sent === 2);
+  assert.deepEqual(client.status().counts, { observed: 2, sent: 2 });
+  assert.deepEqual(turns.sort((a, b) => a.kind.localeCompare(b.kind)), [
+    { account: "99", kind: "group", peer: "222", message: "-53", text: "QQ_CANARY" },
+    { account: "99", kind: "private", peer: "101", message: "-53", text: "PRIVATE_CANARY" },
+  ]);
+  const replies = f.calls.filter(call => call.action.startsWith("send_"));
+  assert.equal(replies.length, 2);
+  const group = replies.find(call => call.action === "send_group_msg").params;
+  const privateReply = replies.find(call => call.action === "send_private_msg").params;
+  assert.equal(group.group_id, 222);
+  assert.equal(privateReply.user_id, 101);
+  assert.deepEqual(group.message, [
+    { type: "reply", data: { id: "-53" } },
+    { type: "text", data: { text: "fixture: QQ_CANARY" } },
+  ]);
+  assert.deepEqual(privateReply.message, [
+    { type: "reply", data: { id: "-53" } },
+    { type: "text", data: { text: "fixture: PRIVATE_CANARY" } },
+  ]);
 });
+
 test("outcome unknown persists and cannot be replayed on reconnect or restart", {timeout:20000}, async t=>{
   const f=await fixture(t), config=parseQQConfig(opts(f.url));
   f.withhold=true;

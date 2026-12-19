@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createMemoryProvider, estimatedReferenceTokens, providerId, selectLegacyMemory, selectMemory } from "./select.mjs";
+import { createMemoryProvider, estimatedReferenceTokens, providerId, selectMemory } from "./select.mjs";
 import { createScopedMemory } from "./store.mjs";
 
 const now=Date.parse("2026-12-15T01:00:00Z");
@@ -112,14 +112,6 @@ test("task notes require an expiry and never outlive another project's context",
     assert.equal(db.snapshot(task).records.length,0);
     assert.equal(db.list(location)[0].text,"仅用于运行");
   }finally{db.close();}
-});
-
-test("legacy adapter does not restore rejected records or expose origin in host text",()=>{
-  const p="a".repeat(64);
-  const out=selectLegacyMemory({records:[{state:"approved",id:"a",text:"可以引用",origin:"审核人手机号"},
-    {state:"forgotten",id:"b",text:"不能引用"}],text:"引用",kind:"private",partition:p,pluginId:"qx-trial"});
-  assert.ok(out.reference.includes("可以引用"));
-  assert.doesNotMatch(out.reference,/不能引用|手机号/);
 });
 
 test("provider obtains scope from trusted resolver, obeys cancellation and keeps audit payload redacted",async()=>{

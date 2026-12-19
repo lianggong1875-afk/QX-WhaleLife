@@ -22,26 +22,7 @@ import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
 import { registerLifeApis, registerLifePages } from "./life-routes.ts";
 
-const VALID_TOOL_ID_RE = /^[A-Za-z0-9_-]{1,128}$/u;
-const INVALID_CONTROL_RE = /[\x00-\x08\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/u;
-const DEFAULT_SWITCHES = Object.freeze({ meme: true, bili: true, novel: true, revision: 0 });
-
 const localDbPath = (name: string) => fileURLToPath(new URL("../../" + name, import.meta.url));
-
-function assertPrivateToolScope(scope: any) {
-  if (scope?.kind !== "private" || typeof scope.id !== "string" || !VALID_TOOL_ID_RE.test(scope.id)) {
-    throw Error("仅限已验证且选定的私聊");
-  }
-}
-
-function assertLookupInput(query: unknown, limit = 5, mode = "explicit") {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 10 || !["explicit", "on-demand"].includes(mode)) {
-    throw Error("检索参数无效");
-  }
-  if (typeof query !== "string" || !query.trim() || query.length > 240 || INVALID_CONTROL_RE.test(query)) {
-    throw Error("查询无效");
-  }
-}
 
 function createLazyEvidenceLedger(evidencePath: string) {
   let store: ReturnType<typeof createLifecycleLedger> | null = null;
@@ -66,122 +47,6 @@ function createLazyEvidenceLedger(evidencePath: string) {
       const active = openIfNeeded(false);
       if (!active) throw Error("Record scope or revision does not match");
       return active.withdraw(scope, input);
-    },
-    close() {
-      store?.close();
-      store = null;
-    },
-  };
-}
-
-function createLazySpecialtiesTools(toolsPath: string) {
-  let store: ReturnType<typeof openTools> | null = null;
-
-  function openIfNeeded(create: boolean) {
-    if (store) return store;
-    if (!create && !existsSync(toolsPath)) return null;
-    store = openTools(toolsPath);
-    return store;
-  }
-
-  function withEphemeral<T>(fn: (tools: ReturnType<typeof openTools>) => T): T {
-    const ephemeral = openTools(":memory:");
-    try {
-      return fn(ephemeral);
-    } finally {
-      ephemeral.close();
-    }
-  }
-
-  return {
-    switches(scope: any) {
-      const active = openIfNeeded(false);
-      if (!active) {
-        assertPrivateToolScope(scope);
-        return { ...DEFAULT_SWITCHES };
-      }
-      return active.switches(scope);
-    },
-    configure(scope: any, defs: any) {
-      return openIfNeeded(true)!.configure(scope, defs);
-    },
-    putTerms(scope: any, records: any) {
-      return openIfNeeded(true)!.putTerms(scope, records);
-    },
-    parseLocalTermPack(text: any) {
-      if (store) return store.parseLocalTermPack(text);
-      return withEphemeral((ephemeral) => ephemeral.parseLocalTermPack(text));
-    },
-    previewTermPack(scope: any, pack: any) {
-      const active = openIfNeeded(false);
-      if (active) return active.previewTermPack(scope, pack);
-      return withEphemeral((ephemeral) => ephemeral.previewTermPack(scope, pack));
-    },
-    importTermPack(scope: any, input: any) {
-      return openIfNeeded(true)!.importTermPack(scope, input);
-    },
-    lookup(scope: any, input: any = {}) {
-      const active = openIfNeeded(false);
-      if (!active) {
-        assertPrivateToolScope(scope);
-        assertLookupInput(input?.query, input?.limit ?? 5, input?.mode ?? "explicit");
-        return [];
-      }
-      return active.lookup(scope, input);
-    },
-    recordReading(scope: any, input: any) {
-      return openIfNeeded(true)!.recordReading(scope, input);
-    },
-    planArt(scope: any, input: any) {
-      return openIfNeeded(true)!.planArt(scope, input);
-    },
-    renderFixture(scope: any, input: any) {
-      const active = openIfNeeded(false);
-      if (!active) {
-        assertPrivateToolScope(scope);
-        if (typeof input?.id !== "string" || !VALID_TOOL_ID_RE.test(input.id)) {
-          throw Error("标识无效");
-        }
-        throw Error("创作计划不存在");
-      }
-      return active.renderFixture(scope, input);
-    },
-    readArt(scope: any, id: any) {
-      const active = openIfNeeded(false);
-      if (!active) {
-        assertPrivateToolScope(scope);
-        if (typeof id !== "string" || !VALID_TOOL_ID_RE.test(id)) {
-          throw Error("标识无效");
-        }
-        return null;
-      }
-      return active.readArt(scope, id);
-    },
-    createHandoff(scope: any, input: any) {
-      return openIfNeeded(true)!.createHandoff(scope, input);
-    },
-    returnHandoff(scope: any, input: any) {
-      const active = openIfNeeded(false);
-      if (!active) {
-        assertPrivateToolScope(scope);
-        throw Error("工程交接不存在");
-      }
-      return active.returnHandoff(scope, input);
-    },
-    snapshot(scope: any) {
-      const active = openIfNeeded(false);
-      if (!active) {
-        assertPrivateToolScope(scope);
-        return {
-          termsCount: 0,
-          readings: [],
-          album: [],
-          handoffs: [],
-          switches: { ...DEFAULT_SWITCHES },
-          capabilities: { liveBilibili: false, paidArt: false, liveDsh: false, simulatedArt: true },
-        };
-      }
-      return active.snapshot(scope);
     },
     close() {
       store?.close();
@@ -219,7 +84,7 @@ export function apply(ctx: any) {
   const ledger = createLazyEvidenceLedger(localDbPath("qx-evidence-v06.sqlite"));
   ctx.effect(() => () => ledger.close());
 
-  const tools = createLazySpecialtiesTools(localDbPath("qx-specialties-v06.sqlite"));
+  const tools = openTools(localDbPath("qx-specialties-v06.sqlite"), { lazy: true });
   ctx.effect(() => () => tools.close());
 
   mountRegistry(ctx);
