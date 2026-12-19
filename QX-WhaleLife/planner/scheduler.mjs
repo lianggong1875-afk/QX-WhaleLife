@@ -2,7 +2,7 @@
 import {createAlarmTimer,realTimers} from './alarm-timer.mjs';
 
 /** A separable zero-when-idle scheduler; eligibility/quiet/current owner comes from the trusted host. */
-export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTimers,onResult=()=>{},onError=()=>{}}={}){
+export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTimers,onResult=()=>{},onError=(error)=>console.warn("[planner scheduler]",error)}={}){
   if(typeof next!=='function'||typeof planner?.run!=='function')throw Error('Missing trusted planner scheduler dependencies');
   let closed=false,running=null;
   const handled=new Set();
@@ -15,9 +15,17 @@ export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTim
     if(handled.has(key)||!planner.settings(item.scope).enabled)return null;
     return {at,item,key};
   }
+  function reportError(error){
+    const failed=handlerError=>console.warn("[planner scheduler] error handler failed",handlerError);
+    try{
+      Promise.resolve(onError(error)).catch(failed);
+    }catch(handlerError){
+      failed(handlerError);
+    }
+  }
   function checked(){
     try{return calculate();}catch(error){
-      try{onError(error);}catch{}
+      reportError(error);
       return null;
     }
   }
@@ -40,10 +48,16 @@ export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTim
       }
       handled.add(row.key);
       if(handled.size>96)handled.delete(handled.values().next().value);
-      if(!closed)try{onResult(result);}catch{}
+      if(!closed){
+        try{
+          Promise.resolve(onResult(result)).catch(reportError);
+        }catch(error){
+          reportError(error);
+        }
+      }
       running=null;alarm.reset();
     }catch(cause){
-      if(!closed)try{onError(cause);}catch{}
+      if(!closed)reportError(cause);
       running=null;alarm.failed();
     }
   }
