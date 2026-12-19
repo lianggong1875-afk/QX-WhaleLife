@@ -49,3 +49,20 @@
 3. **证据分层诚实**：严格区分静态分析、单测、合成模型真宿主、真实浏览器与真实付费模型，绝不混为一谈。
 4. **隐私与日用安全**：推送公开仓前必扫个人路径、QQ 号、密钥、Token（0 命中）；未经主人明确授权不触碰正在运行的日用数据目录，不发送真实 QQ 消息，不触发未授权付费调用。
 5. **改动收口 6 项对账**：每轮交付必须如实列出①固定 SHA 与文件变更、②lint/typecheck/test/build 结果、③目录与依赖、④剩余风险、⑤API 与费用、⑥是否需要主人确认。
+
+---
+
+## 六、实机踩坑硬红线（血泪复盘沉淀，严禁再犯）
+
+以下 6 条均来自真实日用故障的直接根因，优先级高于一切“测试数字好看”的判断：
+
+1. **改前端必过 AST + 真浏览器全页全标签**：凡改动任何浏览器端 `.js`/`.html`（尤其是瘦身重构、将闭包函数提到顶层），合并前**必须**同时通过 `verify-v13/ui-undeclared-globals.test.mjs`（AST 未声明自由变量检查）与无头 Edge 实际加载（`life.html` 全部 8 个标签页、`assets.html`、`qq.html`、`starmap/starmap.html`），确认 `Runtime.exceptionThrown === 0`。禁止只跑后端单测就交付前端改动。
+2. **严禁对大窗口思考模型强塞小 `max_tokens`**：DeepSeek、GLM-5、Gemini 思考模型的 `reasoning_tokens` 计入 `max_tokens`。未由用户显式设置输出上限时，大窗口（`>= 16k`）思考模型**禁止**默认压到 `2048` 或 `480`（会因思考占满上限直接 `EmptyModelResponseError` 截断正文）；日常聊天保持用户配置的 `reasoning_effort`（默认 `low`），不得擅自改 `max`。
+3. **工具校验失败绝不静默吞回复**：桌面或 QQ 工具在参数、时间或 `quote` 校验不通过时，必须把明确的结构化 `{ ok: false, error }` 回传给模型继续向用户答复，**严禁**直接 `return null` / `done()` 导致消息石沉大海。
+4. **「去鱼味」必须抓真实 Wire 报文逐字核查，不靠猜**：凡修改提示词、常驻上下文、工具描述/回包或宿主 `contextFrame`，必须打印真实发给模型的 `messages` + `tools` 全文并对照真实回复验证：
+   - 桌面默认必须走干净 `life` 热桌模式，禁止默认回落 `original` 强塞 WhaleLife 助手免责八股、`inspect_execution`、空的 `【参考记忆】无` 或裸 `{"plugin":"core",...}`；
+   - 常驻上下文与工具返回值必须说自然中文，**禁止**向模型吐出裸 `null`、英文内部枚举（`available`/`due`/`local-policy`）、13 位原始毫秒时间戳或「派生只读 / 不可据此断言」法务腔；
+   - `【当轮记忆整理】` 保持一句轻提醒，避免普通闲聊吐槽误触发记忆工具；
+   - 非缓存前缀专用渠道在工具续轮后不得强插伪造 `role: "user"` 的 `【WhaleLife 时间更新】`。
+5. **真模型实测必须复刻真实日用配置与失败分支**：不能用魔改过的短上下文或短问短答冒充真实日用验收；必须用隔离快照的真实 `config.json` 与真实迁移数据（含多条记忆与候选），专门覆盖长思考翻记忆、闲聊吐槽、预约/闹钟、工具校验失败分支，并亲眼审阅模型回复原文。
+6. **修改宿主或托管插件必过「发布同步四件套」**：凡改动 `whalelife-gemini-host/core/*.ts`，必须同步更新 `host/whalelife.patch`、`QX-WhaleLife/desktop-release.json`（`whaleLifeCommit` 与 `whaleLifeTree`）和 `QX-WhaleLife/verify-v11/native-frames.mjs`（`FILE_DIGEST`）；凡改动托管插件文件，合并前须确认上一个已发布主干的快照已录入 `native-runtime/qx-life-v01310-main-baselines.json`，避免日用升级被完整性校验拦住。
