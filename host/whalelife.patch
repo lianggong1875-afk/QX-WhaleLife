@@ -1447,7 +1447,7 @@ index c0fdfdb..8119352 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..b8caefd 100644
+index f520e96..32f5348 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,35 +3,38 @@
@@ -2164,8 +2164,8 @@ index f520e96..b8caefd 100644
        let measured: any = null;
 +      let requestPlan: NonNullable<SessionContext["request_plan"]> | undefined;
        let toolsAfterWriteRejection: any[] | undefined;
-+      let lastRoundMeaningOnly = false;
-+      let retriedEmptyAfterMeaning = false;
++      let retriedEmptyAfterTool = false;
++      let forcePlainReply = false;
        const executedToolIds = new Set<string>();
        const mediaSignals: AbortSignal[] = [];
        let mediaImages = 0, mediaBytes = 0;
@@ -2175,7 +2175,7 @@ index f520e96..b8caefd 100644
          : undefined;
        // A real person's additions remain history even after transient tools.
        const inputRow = (message: TurnMessage) => ({ type: "message", ...source, ...context,
-@@ -752,42 +986,39 @@ export class Sessions {
+@@ -752,42 +986,46 @@ export class Sessions {
        for (let round = 0; ; round++) {
          turn.round = round + 1;
          const activeTools = toolsAfterWriteRejection ?? toolList;
@@ -2232,16 +2232,23 @@ index f520e96..b8caefd 100644
          const stream = activeTools.length && !literalExample ? new ToolProtocolStream(onChunk) : undefined;
          const showReasoning = !transient && !turn.transient && !isolated && !channelPictures.length;
          let reply;
++        const plainReplyRecovery = forcePlainReply;
++        forcePlainReply = false;
++        const requestMessages = plainReplyRecovery
++          ? [...messages, { role: "system", content: "本轮工具调用已结束，请不要再调用任何工具，直接用自然语言回复用户。" }]
++          : messages;
          try {
 +          const qxRoundNotes = this.services.qxSessionNoteSources?.(id, reference, messages) ?? [];
            reply = await llm.chat({
 -            provider: activeTools.length ? glmToolProvider(p.provider) : p.provider, messages, tools: activeTools,
 +            ...(qxModels?.state.status === "pending" && {qxModelSwitch:true}),
-+            provider: activeTools.length ? glmToolProvider(replyProvider) : replyProvider, messages, tools: activeTools, qxPrompt:qxPrompt && {...qxPrompt, inputFromEnd:messages.length - messages.indexOf(qxTurnInput)},
++            provider: activeTools.length ? glmToolProvider(replyProvider) : replyProvider, messages: requestMessages, tools: activeTools,
++            ...(plainReplyRecovery && activeTools.length ? { tool_choice: "none" as const } : {}),
++            qxPrompt:qxPrompt && {...qxPrompt, inputFromEnd:messages.length - messages.indexOf(qxTurnInput)},
              onChunk: channelPictures.length ? undefined : stream?.push ?? onChunk, signal: requestSignal,
              ...(showReasoning && route?.onReasoning && {
                onReasoning: (text: string, replace?: boolean) => route.onReasoning!(text, round + 1, replace),
-@@ -795,6 +1026,7 @@ export class Sessions {
+@@ -795,6 +1033,7 @@ export class Sessions {
              ...(channelPictures.length && { privateChannelImages: true }),
              ...((task || reference) && { privateTaskData: true }),
            }, this.services.toolOrder);
@@ -2249,12 +2256,13 @@ index f520e96..b8caefd 100644
            frame.markSent(requestTime);
          } catch (error) {
            requestSignal.throwIfAborted();
-@@ -823,9 +1055,13 @@ export class Sessions {
+@@ -823,9 +1062,14 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
-+        if (qxMeaningTool && !offeredNames.has(qxMeaningTool.function.name) && reply.toolCalls.length &&
-+            reply.toolCalls.every((call:any)=>call.name===qxMeaningTool.function.name))
++        const repeatedUnofferedMeaning = !!(qxMeaningTool && !offeredNames.has(qxMeaningTool.function.name) && reply.toolCalls.length &&
++            reply.toolCalls.every((call:any)=>call.name===qxMeaningTool.function.name));
++        if (repeatedUnofferedMeaning)
 +          reply={...reply,toolCalls:[],...(reply.text?.trim()?{}:{reasoning_content:undefined})};
          if (reply.toolCalls.length) stream?.flushUnclassified();
          await execution?.write("model_result", { round: turn.round, elapsed_ms: Date.now() - modelStarted,
@@ -2263,18 +2271,20 @@ index f520e96..b8caefd 100644
          measured = requestUsage(reply.usage, p.provider, limit.tokens);
          if (contextScope && measured) measured.context_scope = contextScope;
          if (engine) await engine.usage(id, "chat", reply.usage);
-@@ -839,9 +1075,18 @@ export class Sessions {
+@@ -839,9 +1083,20 @@ export class Sessions {
              continue;
            }
            final = reply.text;
 -          if (typeof final !== "string" || !final.trim())
 +          if (typeof final !== "string" || !final.trim()) {
-+            // Some thinking models occasionally emit finish_reason="stop" with empty text right after
-+            // an internal memory-organization tool call. Recover once with a plain text turn.
-+            if (lastRoundMeaningOnly && !retriedEmptyAfterMeaning && reply.finish_reason === "stop" &&
-+                typeof reply.reasoning_content === "string" && reply.reasoning_content.trim()) {
-+              retriedEmptyAfterMeaning = true;
-+              lastRoundMeaningOnly = false;
++            // After at least one tool round, thinking models occasionally end with reasoning-only
++            // empty text or retry an already-consumed one-shot memory tool. Recover once with
++            // tool_choice="none" and an explicit plain-text nudge instead of aborting the turn.
++            const reasoningOnlyStop = reply.finish_reason === "stop" &&
++              typeof reply.reasoning_content === "string" && !!reply.reasoning_content.trim();
++            if (round > 0 && !retriedEmptyAfterTool && (reasoningOnlyStop || repeatedUnofferedMeaning)) {
++              retriedEmptyAfterTool = true;
++              forcePlainReply = true;
 +              continue;
 +            }
              throw new EmptyModelResponseError(reply.finish_reason,
@@ -2283,7 +2293,7 @@ index f520e96..b8caefd 100644
            if (stream) {
              final = stream.finish(reply.text, offeredNames);
              if (final !== reply.text) {
-@@ -853,9 +1098,14 @@ export class Sessions {
+@@ -853,9 +1108,14 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
@@ -2301,16 +2311,15 @@ index f520e96..b8caefd 100644
          messages.push({
            role: "assistant",
            content: reply.text || null,
-@@ -873,6 +1123,8 @@ export class Sessions {
+@@ -873,6 +1133,7 @@ export class Sessions {
              tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
          const attachments = [];
          let superseded = false;
 +        let qxMeaningChanged=false;
-+        lastRoundMeaningOnly = reply.toolCalls.length > 0 && reply.toolCalls.every((call: any) => call.name === "qx_organize_memory");
          for (const call of reply.toolCalls) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-@@ -892,16 +1144,28 @@ export class Sessions {
+@@ -892,16 +1153,28 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -2346,7 +2355,7 @@ index f520e96..b8caefd 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -918,6 +1182,10 @@ export class Sessions {
+@@ -918,6 +1191,10 @@ export class Sessions {
              toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
            }
@@ -2357,7 +2366,7 @@ index f520e96..b8caefd 100644
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
            if (channelPictures.length && (echoesPictures(JSON.stringify(storedResult)) ||
-@@ -952,6 +1220,12 @@ export class Sessions {
+@@ -952,6 +1229,12 @@ export class Sessions {
            diagnostics?.event("context.change", { operation: "append", source: "tool_result", after: messages.at(-1) });
          }
          messages.push(...attachments);
@@ -2370,7 +2379,7 @@ index f520e96..b8caefd 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -975,11 +1249,14 @@ export class Sessions {
+@@ -975,11 +1258,14 @@ export class Sessions {
          ...(originalProtocolReply === undefined ? {} : { tool_protocol_original: originalProtocolReply }),
          ...(transient && turn.transient ? { transient: true } : {}),
          ...context,
@@ -4613,6 +4622,37 @@ index 6455155..db9b20c 100644
 +  assert.equal((await f.engine.state("one")).diary_failures.session.kind, "fault");
 +  assert.deepEqual(await f.engine.retryDiary("one", "session"), { reset: true, kind: "fault" });
 +  assert.equal((await f.engine.state("one")).diary_failures.session, undefined);
++});
+diff --git a/tests/empty-response.test.ts b/tests/empty-response.test.ts
+index 89a1706..1c466d0 100644
+--- a/tests/empty-response.test.ts
++++ b/tests/empty-response.test.ts
+@@ -271,3 +271,26 @@ test("technical inputs and turns with transient tools keep leaked protocol argum
+   assert.equal(f.actions(), 0);
+   assert.equal(f.requests.length, 3);
+ });
++
++test("post-tool reasoning-only empty stop recovers once with tool_choice=none and never loops", async t => {
++  const f = await fixture(t, [
++    { tool: true, reasoning: privateThought, finish: "tool_calls" },
++    { text: "", reasoning: privateThought, finish: "stop" },
++    { text: "工具查完了，结果在这里。", finish: "stop" },
++  ]);
++  const reply = await f.chat();
++  assert.equal(reply, "工具查完了，结果在这里。");
++  assert.equal(f.actions(), 1);
++  assert.equal(f.requests.length, 3);
++  assert.equal(f.requests[2].tool_choice, "none");
++
++  const f2 = await fixture(t, [
++    { tool: true, reasoning: privateThought, finish: "tool_calls" },
++    { text: "", reasoning: privateThought, finish: "stop" },
++    { text: "", reasoning: privateThought, finish: "stop" },
++  ]);
++  await assert.rejects(f2.chat(), (error: any) => error instanceof EmptyModelResponseError && error.reason === "reasoning_only");
++  assert.equal(f2.actions(), 1);
++  assert.equal(f2.requests.length, 3);
++  assert.equal(f2.requests[2].tool_choice, "none");
 +});
 diff --git a/tests/execution-archive.test.ts b/tests/execution-archive.test.ts
 index 15dd229..f2dce6e 100644

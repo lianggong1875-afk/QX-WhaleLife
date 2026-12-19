@@ -102,9 +102,9 @@ export function capture(body,res){
     wire.at(-1).receipt=result.status;
   }
   // A provider can keep offering only the optional one-shot tool instead of talking.
-  // The fixture stops after two tool-only replies so the red probe cannot hang.
+  // Keep returning tool-only across the one plain-text recovery request so missingBody verifies fail-closed termination.
   if((user?.content===samples.repeat&&toolNames.includes(tool)||user?.content===samples.missingBody)&&
-     wire.filter(x=>x.user===user.content).length<=2)
+     wire.filter(x=>x.user===user.content).length<=3)
     return proposal(res,[{action:'noop'}]);
   sse(res,{content:samples.userVisible},'stop');return true;
 }
@@ -196,8 +196,9 @@ export async function exercise({data,q,privateSession,get,post,send,restart,edge
     const beforeEmpty=await get('/api/session?id='+session+'&limit=100');
     await assert.rejects(()=>send(samples.missingBody),/正文为空.*本轮未自动重试/u);
     const missing=receivedFor('missingBody');
-    assert.equal(missing.length,2,'an unoffered repeated tool-only reply must not start a third request');
+    assert.equal(missing.length,3,'defiant unoffered repeated tool-only reply must fail closed after one plain-text recovery');
     assert.equal(missing[1].tool,false);
+    assert.equal(missing[2].tool,false);
     const afterEmpty=await get('/api/session?id='+session+'&limit=100');
     assert.equal(afterEmpty.items.filter(row=>row.role==='user'&&row.text===samples.missingBody).length,1);
     assert.equal(afterEmpty.items.filter(row=>row.role==='assistant').length,beforeEmpty.items.filter(row=>row.role==='assistant').length,

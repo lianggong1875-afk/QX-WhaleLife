@@ -10,8 +10,10 @@ const MAX_OUTSTANDING=256;
 const digest=v=>createHash("sha256").update(v).digest();
 export const TASK_SENSITIVE_RE=/(?:\b(?:sessdata|bili[_-]?jct|skey|api[_ -]?(?:key|token)(?:[_-]?raw)?|cookie|authorization|password|secret|access[_-]?token|refresh[_-]?token)["']?\s*[:=]|\bbearer\s+|\bsk-[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/iu;
 const restrictedPath=/https?:\/\/[^\s]*[?&](?:token|key|secret|auth|sig)=|(?:^|[\s(])[A-Za-z]:[\\/]|(?:^|\s)(?:~\/|\/home\/|\/Users\/)/iu;
-const shareable=(value,max)=>typeof value==="string"&&value.trim()&&value.length<=max&&!/[\p{Cc}\p{Cf}]/u.test(value)&&!TASK_SENSITIVE_RE.test(value)&&!restrictedPath.test(value);
-const textValue=(value,max)=>{check(shareable(value,max),"invalid-or-sensitive-summary");return value.trim().replace(/ {2,}/gu," ");};
+const CONTROL_SINGLE = /[\p{Cc}\p{Cf}]/u;
+const CONTROL_MULTILINE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\p{Cf}]/u;
+const shareable=(value,max,multiline=false)=>typeof value==="string"&&value.trim()&&value.length<=max&&!(multiline?CONTROL_MULTILINE:CONTROL_SINGLE).test(value)&&!TASK_SENSITIVE_RE.test(value)&&!restrictedPath.test(value);
+const textValue=(value,max,multiline=false)=>{check(shareable(value,max,multiline),"invalid-or-sensitive-summary");return value.trim().replace(/\r\n?/gu,"\n").replace(/ {2,}/gu," ");};
 const validToken=t=>typeof t==="string"&&/^[A-Za-z0-9_-]{32,128}$/u.test(t);
 const toRow=row=>{
   if(!row)return null;
@@ -72,7 +74,7 @@ export function readTaskReceipt(path,scope,key,{detail=false}={}){
     return readRow(db,tenant,key,detail);
   }finally{db.close();}
 }
-export const taskDraft=({id:key,title,summary})=>({id:id(key),title:textValue(title,160),summary:textValue(summary,1200)});
+export const taskDraft=({id:key,title,summary})=>({id:id(key),title:textValue(title,160,false),summary:textValue(summary,1200,true)});
 export function openTaskExchange(path,{scope,runnerToken,clock=Date.now,experiences}={}){
   const tenant=privateTenant(scope);
   check(validToken(runnerToken),"invalid-runner-token");const expected=digest(runnerToken);

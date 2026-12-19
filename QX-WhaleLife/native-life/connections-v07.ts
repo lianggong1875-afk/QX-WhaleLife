@@ -64,9 +64,11 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
               return {content:result??{status:'not-found'},receipt:result};
             }
           }catch(error:any){
-            if(error.message!=='invalid-id'&&error.message!=='invalid-or-sensitive-summary')throw error;
+            if(error.message==='invalid-or-sensitive-summary')
+              return {content:{status:'invalid',说明:'标题需单行且不超过 160 字、正文不超过 1200 字，且不能包含密钥、Token、控制字符或本机绝对路径（如 C:\\、D:\\）。'},receipt:null};
+            if(error.message!=='invalid-id')throw error;
           }
-          return {content:{status:'invalid'},receipt:null};
+          return {content:{status:'invalid',说明:'参数格式无效，请检查 action（prepare/status）及字段格式。'},receipt:null};
         }
       });
       runner=candidate;
