@@ -354,7 +354,7 @@ try{
          (Test-Path -LiteralPath (Join-Path $channelShots 'thoughts-320.png') -PathType Leaf) -and
          (Test-Path -LiteralPath (Join-Path $channelShots 'contact-1220.png') -PathType Leaf)
      }
-     Invoke-ReviewProbe 'autonomousLife' 'native-runtime.test.mjs' @('--test-name-pattern=QQ native console') {
+     Invoke-ReviewProbe 'autonomousLife' 'native-runtime/native-runtime.test.mjs' @('--test-name-pattern=QQ native console') {
        param($r) $r.syntheticOnly -eq $true -and $r.realQQ -eq $false -and $r.paidRequests -eq 0 -and
          $r.platform -ceq 'win32' -and $r.pinnedHost -ceq $release.whaleLifeCommit -and
          $r.backgroundRequests -ge 8 -and $r.qqProactiveAttempts -eq 3 -and $r.qqAcknowledged -eq 2 -and $r.qqUncertain -eq 1 -and

@@ -1,6 +1,7 @@
-import { buildBackground } from './background.js';
 /** 记忆星图 3D 画布渲染与交互脚本，负责三层球壳、星野、归档条投影绘制及详情面板联动。 */
+import { buildBackground } from './background.js';
 import { buildMemoryGraph, rgbChannels } from './memory-graph.js';
+import { showMemoryPages } from './memory-pages.js';
 
 /* ===== 基础工具 ===== */
 var TAU = Math.PI * 2;
@@ -734,57 +735,6 @@ if (glBtn && glCard) glBtn.addEventListener('click', function () {
 var EMPTY_WORLD = { persona: { name: '当前世界', role: '世界人设', summary: '', traits: [] } };
 var fetchingMemory = false;
 var mapRequest = 0, loadedWorld = null;
-function showMemoryPages(data, request) {
-  const status = $('#stateText');
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.className = 'gl-btn';
-  more.style.marginLeft = '8px';
-
-  function render(failed) {
-    const count = data.memory.length + data.diary.length + data.wiki.length + data.notes.length;
-    status.textContent = data.coverage === 'partial'
-      ? '部分来源未读到 · 已载入 ' + count + ' 条'
-      : count ? '已载入 ' + count + ' 条记忆' : '这个世界还没有记忆';
-    if (Object.values(data.pagination.nextOffsets).some(offset => offset !== null)) {
-      more.textContent = failed ? '重试加载' : '加载更多';
-      status.append(failed ? ' · 加载更多失败 ' : ' · 仅展示部分资料 ', more);
-    } else if (data.truncated) {
-      status.append(' · 仅展示近期资料');
-    }
-  }
-
-  more.onclick = async () => {
-    more.disabled = true;
-    // A failed batch must not advance any cursor or replace the visible graph.
-    const nextOffsets = { ...data.pagination.nextOffsets };
-    const next = { ...data, pagination: { ...data.pagination, nextOffsets }, truncated: false };
-    try {
-      for (const [kind, offset] of Object.entries(nextOffsets)) {
-        if (offset === null) continue;
-        const query = new URLSearchParams({ world: data.world, kind, offset });
-        const response = await fetch('./data.json?' + query, { cache: 'no-store' });
-        if (!response.ok) throw new Error('读取分页失败：HTTP ' + response.status);
-        const page = await response.json();
-        if (request !== mapRequest) return;
-        next[kind] = data[kind].concat(page[kind]);
-        nextOffsets[kind] = page.pagination.nextOffsets[kind];
-        next.truncated ||= page.truncated;
-        if (page.coverage === 'partial') next.coverage = 'partial';
-      }
-    } catch {
-      if (request === mapRequest) render(true);
-      return;
-    } finally {
-      more.disabled = false;
-    }
-    data = next;
-    build(data, selected?.data.ref);
-    render(false);
-  };
-  render(false);
-}
-
 async function refreshMemory() {
   var request = ++mapRequest, which = $('#worldSelect').value;
   // 只保留会话、世界和内容绑定的引用，原文在重新授权后重读。
@@ -823,7 +773,10 @@ async function refreshMemory() {
       panel.scrollTop = panelTop;
       if (readerTop !== undefined) void readSource(readerTop, panelTop);
     }
-    showMemoryPages(data, request);
+    showMemoryPages(status, data, {
+      isCurrent: () => request === mapRequest,
+      commit: next => build(next, selected?.data.ref),
+    });
   } catch (_) {
     if (request !== mapRequest) return;
     build(EMPTY_WORLD);

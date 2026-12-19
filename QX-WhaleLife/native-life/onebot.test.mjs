@@ -6,7 +6,7 @@ import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {mountQQ,messageEvent,parseQQConfig} from "./native-life/onebot.mjs";
+import {mountQQ,messageEvent,parseQQConfig} from "./onebot.mjs";
 
 const hostRoot=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
 const WebSocket=createRequire(join(hostRoot,"package.json"))("ws");

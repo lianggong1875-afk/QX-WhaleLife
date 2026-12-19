@@ -10,10 +10,10 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 import {tmpdir} from "node:os";
 import {createInterface} from "node:readline";
 import {setTimeout as delay} from "node:timers/promises";
-import {HOST_PIN as pin} from "./native-runtime/host-release.mjs";
+import {HOST_PIN as pin} from "./host-release.mjs";
 
 const root=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
-const runner=fileURLToPath(new URL("./native-runtime/start.mjs",import.meta.url));
+const runner=fileURLToPath(new URL("./start.mjs",import.meta.url));
 const marker="QX-NATIVE-READY ";
 function launch(data,{entry=runner,upstream=root,preload=[],env=process.env}={}){
   const child=spawn(process.execPath,[...preload,entry,"--upstream",upstream,"--data",data],{
@@ -71,14 +71,14 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   const dispatch = await req(ep.url, "/plugins/qx-life/dispatch-ui.js", { headers: { Cookie: cookie } });
   assert.equal(dispatch.status, 200, "the managed dispatch module must be served by the installed host");
   assert.match(dispatch.headers.get("content-type"), /javascript/u);
-  assert.deepEqual(Buffer.from(await dispatch.arrayBuffer()), await readFile(new URL("./native-life/dispatch-ui.js", import.meta.url)));
+  assert.deepEqual(Buffer.from(await dispatch.arrayBuffer()), await readFile(new URL("../native-life/dispatch-ui.js", import.meta.url)));
   const {value:opened}=await call("/api/session/current",{});
   const prior=opened.id;
   const notebook = await req(ep.url, "/plugins/qx-life/notebook-ui.js", { headers: { Cookie: cookie } });
   assert.equal(notebook.status, 200, "the installed assets page must be able to import the notebook module");
   assert.match(notebook.headers.get("content-type"), /^text\/javascript\b/u);
-  assert.deepEqual(Buffer.from(await notebook.arrayBuffer()), await readFile(new URL("./native-life/notebook-ui.js", import.meta.url)));
-  const stars = new URL("./starmap/", import.meta.url);
+  assert.deepEqual(Buffer.from(await notebook.arrayBuffer()), await readFile(new URL("../native-life/notebook-ui.js", import.meta.url)));
+  const stars = new URL("../starmap/", import.meta.url);
   for (const file of (await readdir(stars)).filter(name => name.endsWith(".js"))) {
     const actual = await req(ep.url, "/plugins/qx-life/starmap/" + file, { headers: { Cookie: cookie } });
     assert.equal(actual.status, 200, file);
@@ -107,9 +107,9 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   assert.equal((await reviewed({action:"forget",session:prior,id:first.id,rev:first.rev+1})).status,200);
   assert.equal((await reviewed({action:"read",session:prior})).value.notes[0].state,"forgotten");
   if (process.env.QX_EDGE) {
-    const { withNativeEdge } = await import("./verify-v13/starmap-edge.mjs");
-    const { verifyDispatchPanel } = await import("./verify-v13/dispatch-edge.mjs");
-    const { verifyNotebookPanel } = await import("./verify-v13/notebook-edge.mjs");
+    const { withNativeEdge } = await import("../verify-v13/starmap-edge.mjs");
+    const { verifyDispatchPanel } = await import("../verify-v13/dispatch-edge.mjs");
+    const { verifyNotebookPanel } = await import("../verify-v13/notebook-edge.mjs");
     const { WebSocket } = createRequire(join(root, "package.json"))("ws");
     await withNativeEdge({ edge: process.env.QX_EDGE, profile: join(stage, "edge"), url: ep.url, cookie, WebSocket },
       async browser => {
@@ -230,7 +230,7 @@ test("World's pending owner wake survives native restart exactly once; cancellat
   }
   const eventId=verify(world);
   if(process.env.QX_EDGE){
-    const {withNativeEdge}=await import("./verify-v13/starmap-edge.mjs");
+    const {withNativeEdge}=await import("../verify-v13/starmap-edge.mjs");
     const {WebSocket}=createRequire(join(root,"package.json"))("ws");
     await withNativeEdge({edge:process.env.QX_EDGE,profile:join(stage,"edge-world-wake"),url:second.url,cookie:second.cookie,WebSocket},
       async({cdp,evaluate,expect})=>{

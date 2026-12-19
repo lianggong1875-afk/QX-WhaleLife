@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {performance} from 'node:perf_hooks';
 import {DatabaseSync} from 'node:sqlite';
-import {createLifeEngine,createLifeScheduler} from './native-life/world-v06.mjs';
+import {createLifeEngine,createLifeScheduler} from '../native-life/world-v06.mjs';
 
 const EPOCH=Date.parse('2026-01-01T00:00:00Z'),DAY=86400000,HOUR=3600000;
 function simulate(days){
@@ -107,6 +107,6 @@ function simulate(days){
 const supplied=process.argv.slice(2).map(Number);
 const horizons=supplied.length?supplied:[7,30,180,365];
 if(horizons.some(n=>!Number.isSafeInteger(n)||n<1||n>365)){
-  console.error('usage: node world-v06.sim.mjs [days up to 365...]');
+  console.error('usage: node benchmarks/world-v06.sim.mjs [days up to 365...]');
   process.exitCode=2;
 }else console.log(JSON.stringify({fixture:'synthetic; local SQLite state and policy time are real',seed:'calendar-v1',runs:horizons.map(simulate)},null,2));
