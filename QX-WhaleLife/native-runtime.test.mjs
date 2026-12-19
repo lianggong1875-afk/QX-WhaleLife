@@ -1044,7 +1044,11 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.deepEqual((await thoughts('web')).items,sharedBefore,'desktop and QQ now share the same master thought lane');
     const startWeb=requests.length;
     await desktopChat('晚安 NOTE_WEB');
-    assert.ok(requests[startWeb].tools.some(t=>t.function.name==='qx_thought'));
+    const desktopWire = requests[startWeb];
+    assert.ok(desktopWire.tools.some(t => t.function.name === 'qx_thought'));
+    const desktopDialogue = desktopWire.messages.filter(message => message.role === 'user' || message.role === 'assistant');
+    assert.equal(desktopDialogue.findLast(message => message.role === 'user').content, '晚安 NOTE_WEB');
+    assert.doesNotMatch(JSON.stringify(desktopDialogue), /ONLY_GROUP|ONLY_PRIVATE|NOTE_GROUP|只听同步/u);
     const local=(await thoughts('web')).items;
     const own=local.filter(item=>item.origin==='web');
     assert.equal(own.length,1,JSON.stringify(requests.slice(startWeb).map(r=>r.messages.filter(m=>m.role==='tool'))));

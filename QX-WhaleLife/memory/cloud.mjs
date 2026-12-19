@@ -109,8 +109,8 @@ function database(dir) {
     if (id === appId ? version !== 1 : id || version || db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
       throw Error('unknown-semantic-file');
     }
-    db.exec(`PRAGMA application_id=${appId}; PRAGMA user_version=1;
-      CREATE TABLE IF NOT EXISTS settings (scope TEXT PRIMARY KEY, generation TEXT NOT NULL, cfg TEXT NOT NULL, secret BLOB NOT NULL, synced INTEGER, lastError TEXT) STRICT;
+    if (id === 0) db.exec(`PRAGMA application_id=${appId}; PRAGMA user_version=1`);
+    db.exec(`CREATE TABLE IF NOT EXISTS settings (scope TEXT PRIMARY KEY, generation TEXT NOT NULL, cfg TEXT NOT NULL, secret BLOB NOT NULL, synced INTEGER, lastError TEXT) STRICT;
       CREATE TABLE IF NOT EXISTS attempts (scope TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(scope,day)) STRICT, WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS vectors (scope TEXT NOT NULL, fingerprint TEXT NOT NULL, data BLOB, pendingSince INTEGER, ticket TEXT, PRIMARY KEY(scope,fingerprint)) STRICT, WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS vector_sources (scope TEXT NOT NULL, source TEXT NOT NULL, part INTEGER NOT NULL, version INTEGER NOT NULL, locator TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(scope,source,part)) STRICT, WITHOUT ROWID;
@@ -449,7 +449,7 @@ async function cloudLookup(context, currentConfig, text, signal, deadlineAt, cri
   }
   try {
     const before = cloudRecords(context, currentConfig, criteria);
-    if (!before.size || !statements.hasVectors.all(context.sid).some(v => before.has(v.fingerprint))) {
+    if (!before.size || !statements.hasVectors.iterate(context.sid).some(v => before.has(v.fingerprint))) {
       report.semantic = 'skipped';
       return [];
     }

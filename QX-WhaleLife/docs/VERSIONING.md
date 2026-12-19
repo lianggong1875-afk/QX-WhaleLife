@@ -11,7 +11,6 @@
 | 托管插件版本 | `native-life/plugin.yaml` | 随 QX 包版本更新；它是受管文件，升级前须记入上一个发布树。 |
 | 宿主配对 | `desktop-release.json` 的 `whaleLifeCommit` 与 `host/whalelife.patch` | 独立完整 SHA，以发布清单为准。 |
 | 原生数据格式 | `nativeDataFormat` | 当前 `QX_WHALELIFE_NATIVE_HOST_V1`；只在实际存储契约改变时升版。 |
-| 试验数据格式 | `trialDataFormat` | 当前 `QX_WHALELIFE_TRIAL_V2`；与包版本无固定对应。 |
 
 目录里的 `memory-v05`、`services-v08`、`home-v10`、`verify-v13` 是历史演进标签，不是可独立发布的包版本，也不表示同时维护多套发布线。新目录不沿用这种命名；迁移见 [VERSION-DIRECTORY-MIGRATION.md](VERSION-DIRECTORY-MIGRATION.md)。
 

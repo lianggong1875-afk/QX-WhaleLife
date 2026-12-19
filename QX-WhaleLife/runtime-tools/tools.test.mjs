@@ -1,10 +1,38 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {mkdtempSync,rmSync} from "node:fs";
+import {existsSync,mkdtempSync,rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {openTools} from "./index.mjs";
 const alice={kind:"private",id:"alice"}, bob={kind:"private",id:"bob"}, group={kind:"group",id:"alice"};
+
+test("optional specialties use the same reads and validation before the database exists", t => {
+  const root = mkdtempSync(join(tmpdir(), "qx-optional-specialties-"));
+  const path = join(root, "specialties.sqlite");
+  const tools = openTools(path, { lazy: true });
+  t.after(() => { tools.close(); rmSync(root, { recursive: true, force: true }); });
+
+  const before = tools.snapshot(alice);
+  assert.deepEqual(tools.lookup(alice, { query: "晨光" }), []);
+  assert.throws(() => tools.lookup(alice, { query: "晨光", limit: null }), /检索参数无效/u);
+  assert.throws(() => tools.switches(group), /仅限已验证/u);
+  assert.equal(tools.readArt(alice, "not-found"), null);
+  assert.throws(() => tools.returnHandoff(alice, {
+    id: "not-found", summary: "没有派遣", archiveRef: "none",
+  }), /工程交接不存在/u);
+  assert.throws(() => tools.renderFixture(alice, { id: "not-found", confirmLocal: true }), /创作计划不存在/u);
+  assert.equal(existsSync(path), false, "read, preview and missing-record actions must not create a file");
+
+  const pack = tools.parseLocalTermPack('{"晨光":"合成测试词条"}');
+  const { fingerprint } = tools.previewTermPack(alice, pack);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(tools.importTermPack(alice, { pack, fingerprint, confirmed: true }), { added: 1, kept: 0 });
+  assert.equal(existsSync(path), true);
+  assert.equal(tools.lookup(alice, { query: "晨光" })[0].term, "晨光");
+  assert.deepEqual(tools.snapshot(alice).switches, before.switches);
+  assert.deepEqual(tools.snapshot(bob), before);
+  assert.throws(() => tools.lookup(alice, { query: "晨光", limit: null }), /检索参数无效/u);
+});
 
 test("meme lookup is bounded, exact-first, opt-in, time-aware, and filters scope before retrieval",()=>{
   let now=100;

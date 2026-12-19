@@ -31,8 +31,6 @@ $branch = if ($Channel -eq 'Candidate') {
 $namedChannel = $PSBoundParameters.ContainsKey('Channel')
 $step = 'preflight'
 $committed = $false
-$legacyWasActive = $false
-$legacyStopped = $false
 $candidateStopped = $true
 $oldRelease = $null
 $oldPin = $null
@@ -103,7 +101,6 @@ try {
         throw 'Unsupported release manifest.'
     }
 
-    # Never import, read or overwrite v040\data beyond the stop receipt.
     # An existing v05 native-life directory belongs to one install; do not accept an arbitrary data directory.
     $ownerMarker = Join-Path $L.Managed 'native-owner-v1'
     NoLinks $ownerMarker
@@ -169,22 +166,15 @@ try {
     if (Test-Path -LiteralPath $L.Native) {
         $step = 'check installed qx-life compatibility'
         $checkScript = Join-Path $trialLayout.Project 'native-runtime/preflight-plugin.mjs'
-        if ((Test-Path -LiteralPath $checkScript -PathType Leaf) -or [version]$ExpectedVersion -ge [version]'0.10.0') {
-            $check = Capture $tools.Node @($checkScript, $L.Native, $trialLayout.Project) `
-                'Installed plugin differs from known programs.'
-            if (($check | ConvertFrom-Json).ok -ne $true) {
-                throw 'Unknown installed program or interrupted plugin upgrade.'
-            }
+        $check = Capture $tools.Node @($checkScript, $L.Native, $trialLayout.Project) `
+            'Installed plugin differs from known programs.'
+        if (($check | ConvertFrom-Json).ok -ne $true) {
+            throw 'Unknown installed program or interrupted plugin upgrade.'
         }
     }
 
-    $step = 'stop the verified QX instances'
+    $step = 'stop the verified QX desktop'
     Write-Host $step
-    if ($ExpectedVersion -eq '0.5.0') {
-        $legacyWasActive = Test-Path -LiteralPath (Join-Path $L.Legacy 'gateway.endpoint.json') -PathType Leaf
-        StopLegacy $L
-        $legacyStopped = $legacyWasActive
-    }
     $existing = Join-Path $L.App $script:Exe
     if (Test-Path -LiteralPath $existing -PathType Leaf) {
         NoLinks $existing
@@ -263,16 +253,12 @@ try {
     } else {
         'Installation did not complete. No data was migrated and no process was forcibly killed.'
     }
-    if ($legacyStopped -and !$committed) {
-        $detail += ' The old gateway was stopped. After inspecting recovery, reopen it using the original shortcut or the project-root Open-QX.ps1.'
-    }
     if ($L) {
         try {
             Receipt $L 'install-attempt' $code $detail @{
                 failedAt = $failedAt
                 target = $Commit
                 committed = $committed
-                legacyStopped = $legacyStopped
             }
         } catch {
             # Preserve the original failure if reporting itself fails.

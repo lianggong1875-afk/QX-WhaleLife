@@ -15,7 +15,7 @@ const UI_FILES = [
   'native-life/thought-ui.js', 'native-life/assets.js', 'native-life/notebook-ui.js', 'native-life/gallery-ui.js',
   'native-life/portrait-ui.js', 'native-life/wallpaper-ui.js', 'native-life/qq.js',
   ...managedProgramFiles.filter(file => file.startsWith('starmap/') && file.endsWith('.js')),
-  'home/home.js', 'ui/app.js',
+  'home/home.js',
 ];
 
 const BROWSER_GLOBALS = new Set([

@@ -130,15 +130,6 @@ export function selectMemory({records=[],scope,grants=[],text="",excludeTexts=[]
   return output;
 }
 
-export function selectLegacyMemory({records, text, kind, partition, headroomTokens, pluginId, signal}) {
-  const scope={kind,id:partition,persona:"qx"};
-  return selectMemory({scope,text,headroomTokens,pluginId,signal,records:records.map((row,index)=>({
-    ...row, kind, scopeId:partition, persona:"qx", importance:3,
-    // Legacy records do not have timestamps. Use row order only as a deterministic tie breaker.
-    updatedAt:-(index+1),
-  }))});
-}
-
 /** Wire only to a server-side session registry. No channel, ID, or binding from model/user text. */
 export function createMemoryProvider({resolveScope, readSnapshot, readApproved=()=>[], readGrants=()=>[], readNativeFacts=()=>[], recordAudit=()=>{}, pluginId=providerId}) {
   return async input=>{

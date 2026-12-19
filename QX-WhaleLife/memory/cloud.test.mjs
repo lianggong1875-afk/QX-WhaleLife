@@ -115,6 +115,20 @@ test('real loopback HTTP: authorize once, 4096D batch, out-of-order embeddings, 
   if(process.platform==='win32')assert.equal(readFileSync(dbPath).includes(key),false);
   else assert.equal(statSync(dbPath).mode&0o777,0o600);
 });
+test('opening an existing healthy semantic index does not rewrite the SQLite file', async t => {
+  const {open,calls,dbPath}=setup(t);
+  const first=open();
+  first.configure({enabled:true,baseUrl:'http://127.0.0.1:1/v1',dimensions:2,rerank:false});
+  assert.equal((await first.sync()).indexed,1);
+  first.close();
+  const bytes=readFileSync(dbPath);
+  const reopened=open();
+  assert.equal(reopened.status().indexed,1);
+  reopened.close();
+  assert.equal(Buffer.compare(readFileSync(dbPath),bytes),0);
+  assert.equal(calls.length,1);
+});
+
 test('stable scope partition; URL change cannot reuse a key; disabling, revoking, restarting protect budget and suppress credentials',async t=>{
   const {open,calls,dbPath}=setup(t);
   const a=open(),b=open({scope:'owner-other',readRecords:()=>[example('Other')]});

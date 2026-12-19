@@ -4,7 +4,6 @@
 
 - WhaleLife 原生会话、事实、日记、压缩摘要、归档归宿主所有。本模块不打开它的事实文件、日记、历史或 Horon SQLite，不迁移或写入原生资料。
 - `store.mjs` 是可选独立 QX 审核资料库；不是新的自动记忆引擎。它管理人工提交的候选、审核、出处、重要性、有效期及撤回。重复资料去重；历史审核保留，撤回是后续不读取，不承诺抹除已发送/已有对话。
-- 旧验收台可以原库不迁移，按可信房间键调用 `selectLegacyMemory({records:notes.list(partition),partition,kind,text,pluginId:"qx-trial"})`。旧行缺时间、权重或绑定；只在原范围使用，不自动提升为共享记忆。
 - 原生集成应使用已有可信会话注册表解析作用域；不得根据消息正文、模型生成的字段、浏览器随意传入的房间 ID 推断授权。绑定是私聊操作者明确授权，和发言渠道的消息权限不同。不同 QQ 私聊主体和桌面默认不互通。原生和 QX 同文本去重只在宿主提供同范围的明确原生事实快照时启用（`readNativeFacts`）；未提供快照时不能声称已检查原生记忆重复。
 - 分类：`identity` 全局自我认知，只能由可信操作者确认全局发布，不包含任何联系人经历；`relationship` 为明确绑定到每个私聊分区的关系；`private` 仅一个私聊分区的共同经历；`group` 仅一个群；`engineering` 仅对应工程（其受信子任务可读）；`task` 仅工程下同名任务，最长 24 小时可注入。群不可能通过绑 ID 获得私人关系；任务和工程不读日常人格记忆。单个房间最多 20 个有效关系绑定。所有审核、绑定都有版本检查。
 
@@ -15,7 +14,7 @@
 测试（Node 24；环境变量省略会跳过与真实固定宿主实现对照的一项）：
 
 ```sh
-WHALELIFE_ROOT=/absolute/pinned-whalelife node --test memory-v05/memory.test.mjs
+WHALELIFE_ROOT=/absolute/pinned-whalelife node --test memory/core/memory.test.mjs
 ```
 
 独立模块在云端 Node 24.24.0、固定上游实际执行 8 项测试连续三轮全过，包含范围与绑定、冲突、撤销、任务失效、预算/转义和真实固定提供器验收。未做 Windows 或真实模型测试；此结果不等同于原生 UI 已挂载审核入口、模型端已收到记忆或跨渠道已运营。

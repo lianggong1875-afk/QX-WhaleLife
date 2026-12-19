@@ -16,7 +16,6 @@ import { openArbiter, bindOwnerLedger, admitOwnerTurn } from '../continuity/arbi
 import { openHippocampus } from '../continuity/hippocampus.mjs';
 import { createLifeEngine } from '../native-life/world-v06.mjs';
 import { mountQQ } from '../native-life/onebot.mjs';
-import { createUpdater } from '../updater.mjs';
 import { lifePermission } from '../migration/workspace-notes.mjs';
 import { openAssetVault } from '../assets/vault.mjs';
 import { openNotebook } from '../assets/notebook.mjs';
@@ -80,62 +79,6 @@ test('P0-1: deployManagedLife upgrades cleanly from published main commits (incl
       );
       assert.equal(readFileSync(join(pluginDir, 'onebot.mjs'), 'utf8'), '// local unknown edit\n');
     }
-  } finally {
-    cleanDir(dir);
-  }
-});
-
-test('P0-2: updater migrates legacy fix/qx-013-stability release to main and rolls back cleanly while refusing non-main apply targets', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'qx-updater-legacy-'));
-  try {
-    const src = join(dir, 'src'), repo = join(dir, 'repo'), hostRoot = join(dir, 'host'), dataRoot = join(dir, 'data'), remote = join(dir, 'remote');
-    for (const p of [src, hostRoot, dataRoot, remote]) mkdirSync(p, { recursive: true });
-    const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    const commit = (cwd, msg) => {
-      git(cwd, 'add', '.');
-      git(cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', msg);
-      return git(cwd, 'rev-parse', 'HEAD');
-    };
-    git(remote, 'init', '--bare');
-    git(hostRoot, 'init');
-    writeFileSync(join(hostRoot, 'fixture'), 'host');
-    const hostSha = commit(hostRoot, 'host');
-    git(src, 'init', '-b', 'main');
-    mkdirSync(join(src, 'QX-WhaleLife'), { recursive: true });
-    writeFileSync(join(src, 'QX-WhaleLife', '.gitignore'), 'gateway.source.lock\n');
-    const format = 'QX_WHALELIFE_TRIAL_V2';
-    writeFileSync(join(dataRoot, 'qx-trial.marker'), format + '\n');
-    const manifest = (channel, version) => JSON.stringify({
-      version, trialDataFormat: format, whaleLifeCommit: hostSha, updateChannel: channel,
-    });
-    const mPath = join(src, 'QX-WhaleLife', 'desktop-release.json');
-    writeFileSync(mPath, manifest('fix/qx-013-stability', '0.13.9'));
-    const legacySha = commit(src, 'legacy release');
-    git(src, 'remote', 'add', 'origin', remote);
-    git(src, 'push', 'origin', 'main');
-    git(dir, 'clone', '-b', 'main', remote, repo);
-
-    writeFileSync(mPath, manifest('main', '0.13.10'));
-    const mainSha = commit(src, 'main release');
-    git(src, 'push', 'origin', 'main');
-
-    const u = createUpdater({ repoRoot: repo, remote });
-    const applied = await u.apply({ expected: mainSha, dataRoot, hostRoot });
-    assert.equal(applied.state, 'updated');
-    assert.equal(applied.previous, legacySha);
-    assert.equal(applied.current, mainSha);
-    assert.equal(git(repo, 'rev-parse', 'HEAD'), mainSha);
-
-    const rolled = await u.rollback({ expected: legacySha, dataRoot, hostRoot });
-    assert.equal(rolled.state, 'rolled-back');
-    assert.equal(rolled.current, legacySha);
-    assert.equal(git(repo, 'rev-parse', 'HEAD'), legacySha);
-
-    // Refuses applying TO a legacy-channel commit
-    writeFileSync(mPath, manifest('fix/qx-013-stability', '0.13.11'));
-    const badTarget = commit(src, 'legacy target');
-    git(src, 'push', 'origin', 'main');
-    await assert.rejects(() => u.apply({ expected: badTarget, dataRoot, hostRoot }), /Invalid release manifest/i);
   } finally {
     cleanDir(dir);
   }

@@ -76,7 +76,7 @@ Windows 桌面壳 / 命令行
 
 ### 离线工具与验收
 
-`gateway.mjs` 与 `npm run diagnostics` 属于旧试验网关。Windows 日用、独立的现代宿主验证都从 `native-runtime/start.mjs` 进入；旧网关继续支持回归和原位切换，不是另一条日用发布线。
+日用桌面和隔离宿主验收都由 `native-runtime/start.mjs` 启动。各项诊断复用现有工具，不启动另一套试验台。
 
 | 路径 | 职责 |
 | --- | --- |

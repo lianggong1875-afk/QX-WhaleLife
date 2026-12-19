@@ -57,7 +57,6 @@ function Layout([string]$Root) {
         Native = $nativePath
         Managed = $managedPath
         Report = (Join-Path $managedPath 'reports')
-        Legacy = (Join-Path $rootPath 'v040\data')
         App = (Join-Path $managedPath 'app')
         Stage = (Join-Path $managedPath 'stage')
         Previous = (Join-Path $managedPath 'previous')
@@ -387,58 +386,6 @@ function CreateOwned([string]$Path) {
     }
     $null = New-Item -ItemType Directory -Path $Path
     Utf8 (Join-Path $Path '.qx-managed') 'qx-desktop-temp-v1'
-}
-
-function StopLegacy($L) {
-    $endpoint = Join-Path $L.Legacy 'gateway.endpoint.json'
-    $lock = Join-Path $L.Legacy 'gateway.lock'
-    foreach ($path in @($endpoint, $lock)) {
-        NoLinks $path
-    }
-    if (!(Test-Path -LiteralPath $endpoint)) {
-        if (Test-Path -LiteralPath $lock) {
-            throw 'Legacy gateway lock has no verified endpoint. No recovery attempted.'
-        }
-        return
-    }
-    if ((Get-Item -LiteralPath $endpoint).Length -gt 4096) {
-        throw 'Invalid legacy gateway receipt.'
-    }
-    try {
-        $entry = [IO.File]::ReadAllText($endpoint) | ConvertFrom-Json
-        if ($entry.identity -cne 'qx' -or $entry.url -notmatch '^http://127\.0\.0\.1:([1-9]\d{0,4})$') {
-            throw 'Receipt identity mismatch.'
-        }
-        $port = [int]$Matches[1]
-        if ($port -gt 65535 -or [long]$entry.pid -le 0 -or $entry.instance -notmatch '^[a-fA-F0-9-]{16,64}$') {
-            throw 'Receipt identity mismatch.'
-        }
-        $requestOptions = @{
-            TimeoutSec = 3
-            MaximumRedirection = 0
-            NoProxy = $true
-        }
-        $status = Invoke-RestMethod @requestOptions -Uri ($entry.url + '/api/status')
-        if ($status.identity.id -cne 'qx' -or $status.version -cne '0.4.0' -or
-            $status.pid -ne $entry.pid -or $status.instance -cne $entry.instance -or !$status.token) {
-            throw 'Live gateway identity mismatch.'
-        }
-        $result = Invoke-RestMethod @requestOptions -Uri ($entry.url + '/api/admin/stop') -Method Post `
-            -Headers @{ 'x-qx-token' = $status.token } -ContentType 'application/json' -Body '{"confirm":true}'
-        if ($result.status -cne 'stopping') {
-            throw 'Legacy gateway did not acknowledge stop.'
-        }
-        $wait = [Diagnostics.Stopwatch]::StartNew()
-        while (((Test-Path -LiteralPath $endpoint) -or (Test-Path -LiteralPath $lock)) -and
-            $wait.Elapsed.TotalSeconds -lt 20) {
-            Start-Sleep -Milliseconds 200
-        }
-        if ((Test-Path -LiteralPath $endpoint) -or (Test-Path -LiteralPath $lock)) {
-            throw 'Legacy gateway did not release its files.'
-        }
-    } catch {
-        throw 'The 0.4 instance is busy, stale, or unverified. It has not been forcibly stopped.'
-    }
 }
 
 function Assert-NoTreeLinks([string]$p) {
