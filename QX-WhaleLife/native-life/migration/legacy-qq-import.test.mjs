@@ -129,3 +129,25 @@ test('旧 QQ 预检区分附件不存在与实际读取失败', (t) => {
   assert.equal(report.mediaSummary.outboundPresent, 0);
   assert.equal(report.mediaSummary.outboundMissing, 1);
 });
+
+test('写入失败关闭临时 QQ 档案并清除 SQLite 日志，修正来源后可以重试', (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  const original = fs.readFileSync(f.file);
+  const [header] = readZstdLines(f.file).lines;
+  const events = f.events.map(event => event.data?.id === 'm3'
+    ? { ...event, data: { ...event.data, id: { invalid: true } } }
+    : event);
+  const lines = [header, ...events.map(event => JSON.stringify(event))].join('\n') + '\n';
+  fs.writeFileSync(f.file, zstdCompressSync(Buffer.from(lines)));
+
+  const options = { dataRoot: f.data, out: f.archive };
+  assert.throws(() => importArchive(options), /SQLite parameter/u);
+  assert.equal(fs.existsSync(f.archive), false);
+  const staged = fs.readdirSync(f.root).filter(name => name.startsWith(path.basename(f.archive) + '.tmp-'));
+  assert.deepEqual(staged.map(name => name.endsWith('-journal') ? 'SQLite journal' : 'staged archive'), []);
+
+  fs.writeFileSync(f.file, original);
+  assert.equal(importArchive(options).ok, true);
+  assert.equal(verifyArchive({ out: f.archive }).ok, true);
+});

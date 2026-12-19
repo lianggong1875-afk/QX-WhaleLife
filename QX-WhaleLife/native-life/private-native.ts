@@ -383,7 +383,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const { stage, originalIds, pendingTargets } = ledger;
   const skills = openSkillLibrary(dataRoot);
   registerPrivateTools({
-    ctx, dataRoot, world, memory, cycle, hip, selfKnowledge, recallLimit, pendingTargets, originalIds,
+    ctx, dataRoot, world, memory, settings, cycle, hip, selfKnowledge, recallLimit, pendingTargets, originalIds,
     toolTurns, trusted, webSession, warn, letterShelf, readLetter, notebookRead, galleryList,
     galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });

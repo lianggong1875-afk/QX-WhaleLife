@@ -88,7 +88,7 @@ const server=createServer(async(req,res)=>{
         const prior=messages.some(m=>m.role==='assistant'&&typeof m.content==='string'&&normalize(m.content).includes('QX_MOON_LETTER_REPLY'));
         entry.priorAssistantResident=prior;
         assert.ok(prior,'ordinary-chat assistant reply was not resident in the natural follow-up request');
-        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{query:'打开第1封信第2页'},{query:'打开第2封信第2页'}]));
+        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{view:'letter',ordinal:1,page:'last'},{view:'letter',ordinal:2,page:'last'}]));
       }
       if(activeTurn.label==='thanks'){
         const prior=messages.some(m=>m.role==='assistant'&&typeof m.content==='string'&&normalize(m.content).includes('QX_LETTER_DONE'));
@@ -108,6 +108,8 @@ const server=createServer(async(req,res)=>{
       assert.ok(receipts[1].includes('PRIVATE_LETTER_BODY_CANARY'),'second letter page 1 missing from real tool receipts');
     }else if(activeTurn.label==='follow'){
       assert.equal(receipts.length,2,'page-2 follow-up should return two per-letter tool receipts');
+      assert.ok(!receipts[0].includes('QX_SECOND_LETTER'),'requesting the last page must not return the first');
+      assert.ok(!receipts[1].includes('PRIVATE_LETTER_BODY_CANARY'),'requesting the last page must not return the first');
       assert.ok(receipts[0].includes('QX_LETTER_FINAL_PAGE'),'first letter page 2 tail marker missing from first tool receipt: '+receipts[0].slice(0,400));
       assert.ok(receipts[1].includes('QX_OTHER_LETTER_TAIL'),'second letter page 2 tail marker missing from second tool receipt: '+receipts[1].slice(0,400));
       entry.page2Markers=true;

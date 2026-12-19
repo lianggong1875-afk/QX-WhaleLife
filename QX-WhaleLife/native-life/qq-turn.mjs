@@ -268,13 +268,13 @@ function buildTurnMessages({ voice, evidence, privateChat, history, selected, ms
 }
 
 async function dispatchLifeTool(result, t, env) {
-  const { call, same, recall, recallTurn, msg, signal, messages, afterTool } = t;
+  const { call, same, recall, recallTurn, signal, messages, afterTool } = t;
   if (!toolGuard(result, t, env.canSpend)) return done();
   const args = parseArgs(call.arguments);
   if (!args) return done();
   let found;
   try {
-    found = await env.normal.ownerRead(args, signal, { ...recallTurn, text: msg.text });
+    found = await env.normal.ownerRead(args, signal, recallTurn);
   } catch (error) {
     if (signal.aborted) throw error;
     found = { ok: false, error: '暂时无法读取，原件未改动' };
@@ -430,7 +430,7 @@ async function handleParallelToolCalls(result, t, env) {
       const args = parseArgs(call.arguments);
       if (args) {
         try {
-          const found = await env.normal.ownerRead(args, signal, { ...recallTurn, text: msg.text });
+          const found = await env.normal.ownerRead(args, signal, recallTurn);
           const { stillActive, refs: toolRefs, ...content } = found;
           if (Array.isArray(toolRefs)) collectedRefs.push(...toolRefs);
           if (typeof stillActive === 'function') activeChecks.push(stillActive);
@@ -496,7 +496,7 @@ async function runTurn(msg, env) {
   const voice = privateChat
     ? await readFile(process.env.QX_QQ_PERSONA, { encoding: 'utf8', signal })
     : '你是千星。' + publicVoice;
-  const recallTurn = { scope: pictureKey(room.key), nativeId: msg.message };
+  const recallTurn = { scope: pictureKey(room.key), nativeId: msg.message, text: msg.text };
   const recall = privateChat && shared
     ? await normal.qqRecall(msg.text, undefined, recallTurn, false, signal)
     : null;

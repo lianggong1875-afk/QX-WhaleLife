@@ -5564,7 +5564,7 @@ index 97a9b8a..de8aba9 100644
    readonly messageId: string;
  
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..b77766f 100644
+index 6a3f55c..c1d85e9 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -6858,15 +6858,34 @@ index 6a3f55c..b77766f 100644
      this.renderNavigation();
      $("breadcrumb").textContent = page.name;
      document.title = page.name + " · WhaleLife";
-@@ -1169,10 +2285,16 @@ class ConsoleApp {
+@@ -1169,10 +2285,34 @@ class ConsoleApp {
      $("nav-model-count").textContent = count;
      $("nav-model-count").title = `${count} 个已启用且配置有效的模型`;
      $("nav-model-count").setAttribute("aria-label", `${count} 个可用模型`);
 -    const markup = page.render(this);
 -    if (!preserveExtension || !updateExtensionContent(this.content, markup)) this.content.innerHTML = markup;
-+    const markup = this.state.page === "chat" ? nativeChatMarkup(this, page.render(this)) : page.render(this);
-+    if (!(preserveExtension || qxMemory) || !updateExtensionContent(this.content, markup)) this.content.innerHTML = markup;
-     page.bind?.(this);
+-    page.bind?.(this);
++    const isChat = this.state.page === "chat";
++    const keepComposer = isChat && this.renderedChatSession === this.state.session &&
++      document.activeElement?.id === "chat-input";
++    const markup = isChat ? nativeChatMarkup(this, page.render(this)) : page.render(this);
++    if (keepComposer) {
++      // Reply refreshes may arrive mid-keystroke or during IME composition.
++      const next = document.createElement("template");
++      next.innerHTML = markup;
++      for (const selector of [".page-heading", ".chat-header", "#chat-context"]) {
++        this.content.querySelector(selector).replaceWith(next.content.querySelector(selector));
++      }
++      bindChat(this, true);
++      qxProjectLookup.bind(this);
++      this.updateChatControls();
++    } else {
++      if (!(preserveExtension || qxMemory) || !updateExtensionContent(this.content, markup)) {
++        this.content.innerHTML = markup;
++      }
++      page.bind?.(this);
++    }
++    this.renderedChatSession = isChat ? this.state.session : null;
      this.updateConnection();
 +    if(this.qxPortrait) void this.qxPortrait.sync();
 +    else if(!this.qxPortraitLoading && this.authenticated && this.state.status?.persona === "qx" && ["chat","personas"].includes(this.state.page)) {
@@ -6877,7 +6896,7 @@ index 6a3f55c..b77766f 100644
    }
    configDraft() {
      const c = structuredClone(this.state.config);
-@@ -1235,6 +2357,7 @@ class ConsoleApp {
+@@ -1235,6 +2375,7 @@ class ConsoleApp {
    }
    closeDialog() {
      if (this.dialogBusy) return;
@@ -6885,7 +6904,7 @@ index 6a3f55c..b77766f 100644
      $("dialog").close();
      $("dialog-content").replaceChildren();
    }
-@@ -1250,7 +2373,8 @@ class ConsoleApp {
+@@ -1250,7 +2391,8 @@ class ConsoleApp {
        if (!current()) return;
        if (kind === "logs") this.state.logs = [];
        this.updateConnection();
@@ -6895,7 +6914,7 @@ index 6a3f55c..b77766f 100644
          this.syncView();
        if (this.state.page === "chat") this.updateChatControls();
        if (this.state.page === "logs") this.render();
-@@ -1265,39 +2389,10 @@ class ConsoleApp {
+@@ -1265,39 +2407,10 @@ class ConsoleApp {
          return;
        }
        if (data.type === "append") {
@@ -6937,7 +6956,7 @@ index 6a3f55c..b77766f 100644
        if (data.type === "started") {
          // 记住这一轮的 id：两个窗口跑同一会话时，补充要落到自己那一轮上
          this.turn = typeof data.turn === "string" ? data.turn : null;
-@@ -1319,6 +2414,7 @@ class ConsoleApp {
+@@ -1319,6 +2432,7 @@ class ConsoleApp {
            return;
          }
          this.replyPersonaName = data.personaName;
@@ -6945,7 +6964,7 @@ index 6a3f55c..b77766f 100644
          this.state.status.persona = data.personaId;
          this.state.status.personaName = data.personaName;
          if (this.state.page === "chat") this.render();
-@@ -1354,10 +2450,11 @@ class ConsoleApp {
+@@ -1354,10 +2468,11 @@ class ConsoleApp {
          return;
        }
        if (data.type === "done" || data.type === "error") {
@@ -6959,7 +6978,7 @@ index 6a3f55c..b77766f 100644
          if (data.type === "done") {
            const sent = this.pendingSend;
            this.pendingSend = null;
-@@ -1380,7 +2477,8 @@ class ConsoleApp {
+@@ -1380,7 +2495,8 @@ class ConsoleApp {
            // 服务端说 entered 的这轮已经交给会话了：历史里可能已经有这一条、工具也可能
            // 已经跑过。这时再撤气泡回填，等于让用户顺手把同一条再发一遍。勘 2026-12-08
            const sid = pending?.session || this.state.session;
@@ -6969,7 +6988,7 @@ index 6a3f55c..b77766f 100644
            // 输入框里已经有字的话，"文字请从上面复制"这句就是废话；
            // 纯图消息根本没有文字可复制，两种情况都不提。勘 2026-12-09
            const textNote =
-@@ -1388,6 +2486,7 @@ class ConsoleApp {
+@@ -1388,6 +2504,7 @@ class ConsoleApp {
                ? "；这条已经送进去了，别急着再发，文字请从上面那条气泡里复制"
                : "";
            if (!data.entered) {
@@ -6977,7 +6996,7 @@ index 6a3f55c..b77766f 100644
              // 确认真没发出去：撤掉乐观上屏的气泡，把原文放回输入框，省得重打一遍
              if (pending && this.state.messages[pending.index]?.role === "user")
                this.state.messages.splice(pending.index, 1);
-@@ -1415,14 +2514,19 @@ class ConsoleApp {
+@@ -1415,14 +2532,19 @@ class ConsoleApp {
      ws.onclose = () => {
        if (!current()) return;
        this.updateConnection();
@@ -6998,7 +7017,7 @@ index 6a3f55c..b77766f 100644
          this.state.chatBusy = false;
          this.reply = null;
          this.turn = null;
-@@ -1450,9 +2554,11 @@ class ConsoleApp {
+@@ -1450,9 +2572,11 @@ class ConsoleApp {
      const wasUpdating = resetHostUpdateSession(this);
      this.reloadAfterHostUpdate = wasUpdating;
      this.authenticated = false;
@@ -7010,7 +7029,7 @@ index 6a3f55c..b77766f 100644
      this.state.messages = [];
      this.detailsOpen = new Set();
      delete this.consoleAccess;
-@@ -1494,16 +2600,27 @@ class ConsoleApp {
+@@ -1494,16 +2618,27 @@ class ConsoleApp {
        button.innerHTML =
          (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
      }
@@ -7041,7 +7060,7 @@ index 6a3f55c..b77766f 100644
      // 同一轮会回调两次（先 error 再 onclose），按 clientId 认成同一条；
      // 不同轮各占一条，谁也不盖谁。勘 2026-12-11
      const seat = clientId ? list.findIndex((item) => item.clientId === clientId) : -1;
-@@ -1558,19 +2675,104 @@ class ConsoleApp {
+@@ -1558,19 +2693,104 @@ class ConsoleApp {
    pendingRoundKey(entry, index) {
      return entry?.clientId || "idx" + index;
    }
@@ -7152,7 +7171,7 @@ index 6a3f55c..b77766f 100644
    restorePendingRound(session, key) {
      const list = this.state.pendingAttachmentsBySession[session] || [];
      const pending = list.find((entry, index) => this.pendingRoundKey(entry, index) === key);
-@@ -1587,11 +2789,20 @@ class ConsoleApp {
+@@ -1587,11 +2807,20 @@ class ConsoleApp {
        this.toast(`一次最多发送 4 张图片，先恢复 ${back.length} 张，还剩 ${left.length} 张留在这里`, true);
        return;
      }
@@ -7173,7 +7192,7 @@ index 6a3f55c..b77766f 100644
        if (hasDraft) this.toast("原配文已追加到输入框末尾");
      }
      this.clearPendingAttachments(session, key);
-@@ -1605,7 +2816,8 @@ class ConsoleApp {
+@@ -1605,7 +2834,8 @@ class ConsoleApp {
    }
    renderPendingAttachments() {
      const session = this.state.session;
@@ -7183,7 +7202,7 @@ index 6a3f55c..b77766f 100644
      let banner = $("pending-attachments");
      if (!list.length) {
        banner?.remove?.();
-@@ -1628,15 +2840,23 @@ class ConsoleApp {
+@@ -1628,15 +2858,23 @@ class ConsoleApp {
        const degradedNote = pending.imagesDegraded === true
          ? `<p class="pending-note">${pending.images.length ? "这一轮的图只在当前页面有效，刷新后无法恢复" : "这一轮的图未能保存，刷新后无法恢复"}</p>`
          : "";
@@ -7209,7 +7228,7 @@ index 6a3f55c..b77766f 100644
          ${degradedNote}
          <div class="composer-images">${pending.images.map(image =>
            `<figure class="pending-image"><img src="${e(image.dataUrl)}" alt="待确认图片"></figure>`,
-@@ -1655,50 +2875,83 @@ class ConsoleApp {
+@@ -1655,50 +2893,83 @@ class ConsoleApp {
        else this.discardPendingRound(session, key);
      };
    }
@@ -7303,7 +7322,7 @@ index 6a3f55c..b77766f 100644
          persona: this.state.status.persona,
          ...(images.length
            ? { images: images.map((image) => ({ mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) })) }
-@@ -1815,6 +3068,8 @@ class ConsoleApp {
+@@ -1815,6 +3086,8 @@ class ConsoleApp {
        }
        this.addImages(files);
      };
@@ -7312,7 +7331,7 @@ index 6a3f55c..b77766f 100644
    }
    async newSession() {
      if (this.state.chatBusy || this.sessionChanging) return;
-@@ -1822,7 +3077,6 @@ class ConsoleApp {
+@@ -1822,7 +3095,6 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ create: true });
@@ -7320,7 +7339,7 @@ index 6a3f55c..b77766f 100644
        this.render();
      } catch (error) {
        this.toast(error.message, true);
-@@ -1850,7 +3104,7 @@ class ConsoleApp {
+@@ -1850,7 +3122,7 @@ class ConsoleApp {
    }
    streamingReply() {
      if (!this.reply) {
@@ -7329,7 +7348,7 @@ index 6a3f55c..b77766f 100644
        this.state.messages.push(this.reply);
      }
      return this.reply;
-@@ -1863,6 +3117,7 @@ class ConsoleApp {
+@@ -1863,6 +3135,7 @@ class ConsoleApp {
      const personaName = this.state.status.personaName || "助手";
      const box = $("messages");
      if (!box) return;
@@ -7337,7 +7356,7 @@ index 6a3f55c..b77766f 100644
      // 重画会整块换掉 innerHTML，滚动位置跟着归零。这里先记住：贴底才跟到底，
      // 否则原地不动——否则定时刷新一次就把正在读的旧消息甩到最新。
      const prevTop = box.scrollTop;
-@@ -1887,9 +3142,10 @@ class ConsoleApp {
+@@ -1887,9 +3160,10 @@ class ConsoleApp {
        const disclosure = thoughts
          ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-reasoning-text">${e(thoughts)}</div></details>`
          : "";
@@ -7350,7 +7369,7 @@ index 6a3f55c..b77766f 100644
        );
      });
      box.innerHTML = parts.join("");
-@@ -1899,12 +3155,13 @@ class ConsoleApp {
+@@ -1899,12 +3173,13 @@ class ConsoleApp {
          "beforeend",
          `<div class="message" data-thinking="1"><span class="mini-avatar" title="${e(personaName)}">${e(avatarLabel(personaName))}</span><div class="bubble thinking"><i></i><i></i><i></i><span>思考中 <em class="think-face">${pickThinkingFace()}</em></span></div></div>`,
        );
@@ -7365,7 +7384,7 @@ index 6a3f55c..b77766f 100644
    }
    takeScrollPin() {
      const pin = this.pendingScrollBottom === true;
-@@ -1977,6 +3234,8 @@ class ConsoleApp {
+@@ -1977,6 +3252,8 @@ class ConsoleApp {
          hasMore: page.hasMore,
        };
        const rows = messageRows(page.items, page.positions);
@@ -7374,7 +7393,7 @@ index 6a3f55c..b77766f 100644
        // 只有拉到顶（start 0）才敢说「前面没有更早的了」，这时已加载的轮序就是全会话轮序。
        // 中间那几页只攒了个半截数，不能拿去显示成绝对轮号，宁可继续标「已加载」。（勘 2026-11-26 修）
        this.railPrefix = page.start === 0 ? 0 : undefined;
-@@ -2022,13 +3281,93 @@ class ConsoleApp {
+@@ -2022,13 +3299,93 @@ class ConsoleApp {
      if (nearBottom) box.scrollTop = box.scrollHeight;
      this.syncRail();
    }
@@ -7470,7 +7489,7 @@ index 6a3f55c..b77766f 100644
      if (!list.length) {
        bar.hidden = true;
        bar.innerHTML = "";
-@@ -2036,13 +3375,14 @@ class ConsoleApp {
+@@ -2036,13 +3393,14 @@ class ConsoleApp {
      }
      bar.hidden = false;
      bar.innerHTML =
@@ -7490,7 +7509,7 @@ index 6a3f55c..b77766f 100644
          )
          .join("");
      if (bar.dataset.bound) return;
-@@ -2051,21 +3391,19 @@ class ConsoleApp {
+@@ -2051,21 +3409,19 @@ class ConsoleApp {
        const resend = event.target.closest("[data-nudge-resend]");
        const drop = event.target.closest("[data-nudge-drop]");
        if (!resend && !drop) return;
@@ -7523,7 +7542,7 @@ index 6a3f55c..b77766f 100644
      });
    }
    filteredLogs() {
-@@ -2131,9 +3469,12 @@ function messageRows(rows, positions) {
+@@ -2131,9 +3487,12 @@ function messageRows(rows, positions) {
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
          role: row.role,
@@ -8059,7 +8078,7 @@ index 6bbb4f4..b81cdb1 100644
  .memory-usage {
    font-size: 13px;
 diff --git a/core/ui/views.js b/core/ui/views.js
-index 230b447..58ffbc3 100644
+index 230b447..1011cb3 100644
 --- a/core/ui/views.js
 +++ b/core/ui/views.js
 @@ -17,6 +17,7 @@ import { bindManagementIcons } from "./plugin-store.js";
@@ -8086,7 +8105,7 @@ index 230b447..58ffbc3 100644
    const toggle = app.content.querySelector("#open-browser-on-start");
    toggle.onchange = async () => {
      if (app.pendingOpenBrowser !== undefined || app.consoleAccess?.saving) return;
-@@ -285,7 +289,7 @@ export function bindPlugins(app) {
+@@ -285,16 +289,21 @@ export function bindPlugins(app) {
  export function renderChat(app) {
    const model = activeChat(app);
    const personaName = app.state.status.personaName || "助手";
@@ -8094,9 +8113,13 @@ index 230b447..58ffbc3 100644
 +  return `<div class="page-heading"><div><div class="eyebrow">PLAYGROUND</div><h1>和${e(personaName)}聊聊</h1><p>测试当前人格的回复，也可以要求记下一条事实。</p></div><div class="heading-actions"><button type="button" class="btn small" id="rename-session" title="给这个会话改名">${icon("edit")}改名</button><a class="btn" href="#bindings">当前会话：${e(sessionName(app.state))} ${icon("sliders")}</a></div></div><section class="panel chat-panel"><div class="chat-header"><span class="avatar">${e(personaName.slice(0, 1))}</span><div><h3>${e(app.state.status.personaName || "鲸鲸")}</h3><small>${e(model?.name || "请先选择对话模型")} <span>·</span> ${e(app.state.status.persona)}</small></div><div class="spacer"></div><a href="#bindings" class="btn small link">更换模型 ${icon("sliders")}</a></div><div id="chat-context">${renderContextMeter(app.state.sessionContext, true)}</div><div class="chat-body"><div id="chat-rail" class="chat-rail" role="navigation" aria-label="会话导航" hidden></div><div id="messages" class="messages" aria-live="polite"></div></div><div id="nudge-unsent" class="nudge-unsent" hidden></div><form id="chat-form" class="composer"><textarea id="chat-input" aria-label="聊天消息" placeholder="和${e(personaName)}说点什么…" rows="2"></textarea><div id="composer-images" class="composer-images" hidden></div><div class="composer-footer"><small>Enter 发送 · Shift + Enter 换行</small><label class="btn small attach" title="添加图片（也可直接粘贴或拖进来）">图片<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label><button id="stop" class="btn small" type="button" aria-label="停止生成" ${app.state.chatBusy ? "" : "hidden"}>停止</button><button id="send" class="btn primary small" type="submit" ${!app.chatConnected || !model ? "disabled" : ""}>${app.state.chatBusy ? "补充" : "发送"} ${icon("send")}</button></div></form></section>`;
  }
  
- export function bindChat(app) {
-@@ -293,8 +297,10 @@ export function bindChat(app) {
+-export function bindChat(app) {
++export function bindChat(app, keepComposer = false) {
+   app.refreshSessionContext();
    app.renderMessages();
++  const renameBtn = document.querySelector("#rename-session");
++  if (renameBtn) renameBtn.onclick = () => app.renameSession();
++  if (keepComposer) return;
    const input = document.querySelector("#chat-input");
    input.value = app.state.chatDraft || "";
 -  input.oninput = () => (app.state.chatDraft = input.value);
@@ -8107,15 +8130,6 @@ index 230b447..58ffbc3 100644
    input.onkeydown = (event) => {
      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
        event.preventDefault();
-@@ -305,6 +311,8 @@ export function bindChat(app) {
-     event.preventDefault();
-     app.sendMessage();
-   };
-+  const renameBtn = document.querySelector("#rename-session");
-+  if (renameBtn) renameBtn.onclick = () => app.renameSession();
- }
- 
- export function renderLogs(app) {
 diff --git a/core/web.ts b/core/web.ts
 index 54347d3..affb54e 100644
 --- a/core/web.ts

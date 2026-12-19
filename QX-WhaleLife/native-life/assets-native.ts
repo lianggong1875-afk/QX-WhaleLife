@@ -203,8 +203,13 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
   const activeKinds=db.prepare('SELECT kind,count(*) n FROM ax_active WHERE owner=? GROUP BY kind');
   function chatSummary(){
       const counts=Object.fromEntries(activeKinds.all(owner).map(({kind,n}:any)=>[kind,n]));
-      let letters=0,cottageAvailable=false;
-      try{letters=notebook.letterShelf().count;}catch{}
+      let letters: number | string;
+      let cottageAvailable=false;
+      try {
+        letters = notebook.letterShelf().count;
+      } catch {
+        letters = '暂不可读';
+      }
       try{cottageAvailable=!!cottageSnapshot();}catch{}
       return {类别:'本机生活资产（可用条目统计，不是读过原文）',
         条目:Object.values(counts).reduce((sum:number,n:any)=>sum+n,0),

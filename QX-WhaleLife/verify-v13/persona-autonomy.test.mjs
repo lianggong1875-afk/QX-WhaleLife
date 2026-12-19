@@ -72,6 +72,10 @@ test('tool grammar exposes diary, gallery, world, self, models and workspace wit
   assert.equal(recallQuery({query:'   '}),null);
   assert.equal(recallQuery({view:'models',unknown:true}),null);
   assert.equal(recallQuery({view:'models',limit:0}),null);
+  assert.equal(recallQuery({view:'letter',ordinal:2,page:'last'}).page,'last');
+  assert.equal(recallQuery({view:'letter',page:'last'}),null);
+  assert.equal(recallQuery({view:'gallery',ordinal:2,page:'last'}),null);
+  assert.equal(recallQuery({view:'letter',ordinal:2,page:0}),null);
   // Write-only qx_life_plan fields (action/title/dueAt/rev) belong exclusively to qx_life_plan's own schema, not read-only recallSchema.
   assert.equal(recallQuery({view:'world',action:'plan',title:'去晒被子',dueAt:Date.now()+3600000}),null);
 });
@@ -181,6 +185,16 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const readPage=ordinal=>runTool('qx_read_local_memory',{view:'letter',ordinal,page:2});
   await runContext('别读第一封信');
   assert.equal((await readPage(1)).receipt.status,'owner-opt-out');
+  const readTail = ordinal => runTool('qx_read_local_memory',{view:'letter',ordinal,page:'last'});
+  assert.equal((await readTail(1)).receipt.status,'owner-opt-out');
+  const tail = await readTail(2);
+  assert.equal(tail.content.页码,2);
+  assert.match(tail.content.信件原文,/FIRST_LETTER_PAGE2/);
+  assert.doesNotMatch(tail.content.信件原文,/FIRST_LETTER_HEAD_/);
+  const absentPage = await runTool('qx_read_local_memory',{view:'letter',ordinal:2,page:999});
+  assert.equal(absentPage.receipt.status,'letter-page-not-found');
+  assert.equal(absentPage.content.总页数,2);
+  assert.equal(absentPage.content.信件原文,undefined);
   assert.match((await readPage(2)).content.信件原文??'',/FIRST_LETTER_PAGE2/,'refusing letter 1 must leave letter 2 available');
   await runContext('只读第二封信');
   assert.equal((await readPage(1)).receipt.status,'letter-not-selected');
