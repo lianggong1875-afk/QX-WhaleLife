@@ -5588,10 +5588,17 @@ index f520e96..fd953f6 100644
          await consolidateLong({ services: this.services, id, key: summaryId,
            provider: p.provider, limit: limit.tokens, signal, timezone: zone,
 diff --git a/core/turn-input.ts b/core/turn-input.ts
-index 97a9b8a..de8aba9 100644
+index 97a9b8a..be6756a 100644
 --- a/core/turn-input.ts
 +++ b/core/turn-input.ts
-@@ -27,6 +27,7 @@ export class TurnInput {
+@@ -21,12 +21,14 @@ export class TurnInput {
+   private readonly historyFailure = new AbortController();
+   readonly signal: AbortSignal;
+   readonly assistantMessageId?: string;
++  qxLocalView?: true;
+   private persister?: (message: TurnMessage) => Promise<void>;
+   // 哪些补充在接收时就已经落盘了，消费方别再写一遍
+   private persistedIds = new Set<string>();
    /** 落库结果不确定时置位：图片一律保留，等人工清理。 */
    private uploadsGuarded = false;
    private resetHandler?: () => void;
@@ -5600,7 +5607,7 @@ index 97a9b8a..de8aba9 100644
    readonly messageId: string;
  
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..c1d85e9 100644
+index 6a3f55c..05bc9bd 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -7000,21 +7007,24 @@ index 6a3f55c..c1d85e9 100644
          this.state.status.persona = data.personaId;
          this.state.status.personaName = data.personaName;
          if (this.state.page === "chat") this.render();
-@@ -1354,10 +2468,11 @@ class ConsoleApp {
+@@ -1354,10 +2468,13 @@ class ConsoleApp {
          return;
        }
        if (data.type === "done" || data.type === "error") {
 -        if (data.type === "done" && this.reply?.reasoning && typeof data.messageId === "string")
+-          this.reply.id = data.messageId;
 +        endQxToolActivity(this);
-+        if (data.type === "done" && this.reply && typeof data.messageId === "string")
-           this.reply.id = data.messageId;
++        if (data.type === "done" && this.reply) {
++          if (typeof data.messageId === "string") this.reply.id = data.messageId;
++          if (data.qxLocalView === true) this.reply.qxLocalView = true;
++        }
          this.turn = null;
 -        this.pendingNudge = null;
 +        this.markUnconfirmedNudges();
          if (data.type === "done") {
            const sent = this.pendingSend;
            this.pendingSend = null;
-@@ -1380,7 +2495,8 @@ class ConsoleApp {
+@@ -1380,7 +2497,8 @@ class ConsoleApp {
            // 服务端说 entered 的这轮已经交给会话了：历史里可能已经有这一条、工具也可能
            // 已经跑过。这时再撤气泡回填，等于让用户顺手把同一条再发一遍。勘 2026-12-08
            const sid = pending?.session || this.state.session;
@@ -7024,7 +7034,7 @@ index 6a3f55c..c1d85e9 100644
            // 输入框里已经有字的话，"文字请从上面复制"这句就是废话；
            // 纯图消息根本没有文字可复制，两种情况都不提。勘 2026-12-09
            const textNote =
-@@ -1388,6 +2504,7 @@ class ConsoleApp {
+@@ -1388,6 +2506,7 @@ class ConsoleApp {
                ? "；这条已经送进去了，别急着再发，文字请从上面那条气泡里复制"
                : "";
            if (!data.entered) {
@@ -7032,7 +7042,7 @@ index 6a3f55c..c1d85e9 100644
              // 确认真没发出去：撤掉乐观上屏的气泡，把原文放回输入框，省得重打一遍
              if (pending && this.state.messages[pending.index]?.role === "user")
                this.state.messages.splice(pending.index, 1);
-@@ -1415,14 +2532,19 @@ class ConsoleApp {
+@@ -1415,14 +2534,19 @@ class ConsoleApp {
      ws.onclose = () => {
        if (!current()) return;
        this.updateConnection();
@@ -7053,7 +7063,7 @@ index 6a3f55c..c1d85e9 100644
          this.state.chatBusy = false;
          this.reply = null;
          this.turn = null;
-@@ -1450,9 +2572,11 @@ class ConsoleApp {
+@@ -1450,9 +2574,11 @@ class ConsoleApp {
      const wasUpdating = resetHostUpdateSession(this);
      this.reloadAfterHostUpdate = wasUpdating;
      this.authenticated = false;
@@ -7065,7 +7075,7 @@ index 6a3f55c..c1d85e9 100644
      this.state.messages = [];
      this.detailsOpen = new Set();
      delete this.consoleAccess;
-@@ -1494,16 +2618,27 @@ class ConsoleApp {
+@@ -1494,16 +2620,27 @@ class ConsoleApp {
        button.innerHTML =
          (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
      }
@@ -7096,7 +7106,7 @@ index 6a3f55c..c1d85e9 100644
      // 同一轮会回调两次（先 error 再 onclose），按 clientId 认成同一条；
      // 不同轮各占一条，谁也不盖谁。勘 2026-12-11
      const seat = clientId ? list.findIndex((item) => item.clientId === clientId) : -1;
-@@ -1558,19 +2693,104 @@ class ConsoleApp {
+@@ -1558,19 +2695,104 @@ class ConsoleApp {
    pendingRoundKey(entry, index) {
      return entry?.clientId || "idx" + index;
    }
@@ -7170,14 +7180,15 @@ index 6a3f55c..c1d85e9 100644
 +      if (entry.clientId && entry.sentText === undefined) entry.sentText = entry.text;
 +      entry.autoDraft = true;
 +      if (!draft.includes(entry.text)) draft = draft.trim() ? draft + "\n" + entry.text : entry.text;
-+    }
+     }
 +    if (session === this.state.session) {
 +      if (input) input.value = draft;
 +      this.state.chatDraft = draft;
 +    }
 +    drafts[session] = draft;
-+    this.savePendingAttachments();
-+  }
+     this.savePendingAttachments();
+   }
+-  // 把某一轮待确认的图放回待发区，放不下的留在原处。勘 2026-12-11
 +  onDraftInput(value) {
 +    const session = this.state.session;
 +    this.state.chatDraft = value;
@@ -7199,15 +7210,14 @@ index 6a3f55c..c1d85e9 100644
 +      delete edited.sentText;
 +      keep.push(edited);
 +      this.state.pendingAttachmentsBySession[session] = keep;
-     }
-     this.savePendingAttachments();
-   }
--  // 把某一轮待确认的图放回待发区，放不下的留在原处。勘 2026-12-11
++    }
++    this.savePendingAttachments();
++  }
 +  // 把某一轮待确认的图和文件放回待发区，放不下的留在原处。勘 2026-12-11
    restorePendingRound(session, key) {
      const list = this.state.pendingAttachmentsBySession[session] || [];
      const pending = list.find((entry, index) => this.pendingRoundKey(entry, index) === key);
-@@ -1587,11 +2807,20 @@ class ConsoleApp {
+@@ -1587,11 +2809,20 @@ class ConsoleApp {
        this.toast(`一次最多发送 4 张图片，先恢复 ${back.length} 张，还剩 ${left.length} 张留在这里`, true);
        return;
      }
@@ -7228,7 +7238,7 @@ index 6a3f55c..c1d85e9 100644
        if (hasDraft) this.toast("原配文已追加到输入框末尾");
      }
      this.clearPendingAttachments(session, key);
-@@ -1605,7 +2834,8 @@ class ConsoleApp {
+@@ -1605,7 +2836,8 @@ class ConsoleApp {
    }
    renderPendingAttachments() {
      const session = this.state.session;
@@ -7238,7 +7248,7 @@ index 6a3f55c..c1d85e9 100644
      let banner = $("pending-attachments");
      if (!list.length) {
        banner?.remove?.();
-@@ -1628,15 +2858,23 @@ class ConsoleApp {
+@@ -1628,15 +2860,23 @@ class ConsoleApp {
        const degradedNote = pending.imagesDegraded === true
          ? `<p class="pending-note">${pending.images.length ? "这一轮的图只在当前页面有效，刷新后无法恢复" : "这一轮的图未能保存，刷新后无法恢复"}</p>`
          : "";
@@ -7264,7 +7274,7 @@ index 6a3f55c..c1d85e9 100644
          ${degradedNote}
          <div class="composer-images">${pending.images.map(image =>
            `<figure class="pending-image"><img src="${e(image.dataUrl)}" alt="待确认图片"></figure>`,
-@@ -1655,50 +2893,83 @@ class ConsoleApp {
+@@ -1655,50 +2895,86 @@ class ConsoleApp {
        else this.discardPendingRound(session, key);
      };
    }
@@ -7330,6 +7340,9 @@ index 6a3f55c..c1d85e9 100644
 +      else delete this.state.pendingAttachmentsBySession[session];
 +      this.savePendingAttachments();
 +    }
++    // A new turn replaces temporary QX results, even if an older history page is in flight.
++    ++this.sessionSync;
++    this.state.messages = this.state.messages.filter(message => message.qxLocalView !== true);
      const clientId = "web_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 -    this.state.messages.push({ role: "user", text, images: images.map((image) => image.dataUrl) });
 +    this.state.messages.push({ role: "user", text, images: images.map((image) => image.dataUrl),
@@ -7358,7 +7371,7 @@ index 6a3f55c..c1d85e9 100644
          persona: this.state.status.persona,
          ...(images.length
            ? { images: images.map((image) => ({ mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) })) }
-@@ -1815,6 +3086,8 @@ class ConsoleApp {
+@@ -1815,6 +3091,8 @@ class ConsoleApp {
        }
        this.addImages(files);
      };
@@ -7367,7 +7380,7 @@ index 6a3f55c..c1d85e9 100644
    }
    async newSession() {
      if (this.state.chatBusy || this.sessionChanging) return;
-@@ -1822,7 +3095,6 @@ class ConsoleApp {
+@@ -1822,7 +3100,6 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ create: true });
@@ -7375,7 +7388,7 @@ index 6a3f55c..c1d85e9 100644
        this.render();
      } catch (error) {
        this.toast(error.message, true);
-@@ -1850,7 +3122,7 @@ class ConsoleApp {
+@@ -1850,7 +3127,7 @@ class ConsoleApp {
    }
    streamingReply() {
      if (!this.reply) {
@@ -7384,7 +7397,7 @@ index 6a3f55c..c1d85e9 100644
        this.state.messages.push(this.reply);
      }
      return this.reply;
-@@ -1863,6 +3135,7 @@ class ConsoleApp {
+@@ -1863,6 +3140,7 @@ class ConsoleApp {
      const personaName = this.state.status.personaName || "助手";
      const box = $("messages");
      if (!box) return;
@@ -7392,7 +7405,7 @@ index 6a3f55c..c1d85e9 100644
      // 重画会整块换掉 innerHTML，滚动位置跟着归零。这里先记住：贴底才跟到底，
      // 否则原地不动——否则定时刷新一次就把正在读的旧消息甩到最新。
      const prevTop = box.scrollTop;
-@@ -1887,9 +3160,10 @@ class ConsoleApp {
+@@ -1887,9 +3165,10 @@ class ConsoleApp {
        const disclosure = thoughts
          ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-reasoning-text">${e(thoughts)}</div></details>`
          : "";
@@ -7405,7 +7418,7 @@ index 6a3f55c..c1d85e9 100644
        );
      });
      box.innerHTML = parts.join("");
-@@ -1899,12 +3173,13 @@ class ConsoleApp {
+@@ -1899,12 +3178,13 @@ class ConsoleApp {
          "beforeend",
          `<div class="message" data-thinking="1"><span class="mini-avatar" title="${e(personaName)}">${e(avatarLabel(personaName))}</span><div class="bubble thinking"><i></i><i></i><i></i><span>思考中 <em class="think-face">${pickThinkingFace()}</em></span></div></div>`,
        );
@@ -7420,7 +7433,7 @@ index 6a3f55c..c1d85e9 100644
    }
    takeScrollPin() {
      const pin = this.pendingScrollBottom === true;
-@@ -1977,6 +3252,8 @@ class ConsoleApp {
+@@ -1977,6 +3257,8 @@ class ConsoleApp {
          hasMore: page.hasMore,
        };
        const rows = messageRows(page.items, page.positions);
@@ -7429,7 +7442,7 @@ index 6a3f55c..c1d85e9 100644
        // 只有拉到顶（start 0）才敢说「前面没有更早的了」，这时已加载的轮序就是全会话轮序。
        // 中间那几页只攒了个半截数，不能拿去显示成绝对轮号，宁可继续标「已加载」。（勘 2026-11-26 修）
        this.railPrefix = page.start === 0 ? 0 : undefined;
-@@ -2022,13 +3299,93 @@ class ConsoleApp {
+@@ -2022,13 +3304,93 @@ class ConsoleApp {
      if (nearBottom) box.scrollTop = box.scrollHeight;
      this.syncRail();
    }
@@ -7525,7 +7538,7 @@ index 6a3f55c..c1d85e9 100644
      if (!list.length) {
        bar.hidden = true;
        bar.innerHTML = "";
-@@ -2036,13 +3393,14 @@ class ConsoleApp {
+@@ -2036,13 +3398,14 @@ class ConsoleApp {
      }
      bar.hidden = false;
      bar.innerHTML =
@@ -7545,7 +7558,7 @@ index 6a3f55c..c1d85e9 100644
          )
          .join("");
      if (bar.dataset.bound) return;
-@@ -2051,21 +3409,19 @@ class ConsoleApp {
+@@ -2051,21 +3414,19 @@ class ConsoleApp {
        const resend = event.target.closest("[data-nudge-resend]");
        const drop = event.target.closest("[data-nudge-drop]");
        if (!resend && !drop) return;
@@ -7578,13 +7591,14 @@ index 6a3f55c..c1d85e9 100644
      });
    }
    filteredLogs() {
-@@ -2131,9 +3487,12 @@ function messageRows(rows, positions) {
+@@ -2131,9 +3492,13 @@ function messageRows(rows, positions) {
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
          role: row.role,
 +        qxRewind: row.role==="user" && row.persona_id==="qx" && row.channel==="web" && row.account==="local" && row.origin?.channel==="web" && typeof row.id==="string" && !String(row.external_message_id||"").startsWith("nudge_"),
          text: row.text,
          protocolOriginal: row.tool_protocol_original,
++        ...(row.qxLocalView === true && { qxLocalView: true }),
 +        documents: row.qx_chat_documents?.map(({name}) => ({name})),
          personaName: row.persona_name,
 +        personaId: row.persona_id,
@@ -8167,7 +8181,7 @@ index 230b447..1011cb3 100644
      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
        event.preventDefault();
 diff --git a/core/web.ts b/core/web.ts
-index 54347d3..affb54e 100644
+index 54347d3..bc09981 100644
 --- a/core/web.ts
 +++ b/core/web.ts
 @@ -12,6 +12,7 @@ import { WebSocketServer, WebSocket } from "ws";
@@ -8420,15 +8434,19 @@ index 54347d3..affb54e 100644
            await channels.web(
              data.session,
              marked,
-@@ -890,6 +1012,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -888,8 +1010,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
+           inbox?.closeInput();
+           if (turnId) webInboxes.delete(turnId);
          }
-         send({ type: "done", messageId: inbox.assistantMessageId, clientMessageId: inbox.messageId });
+-        send({ type: "done", messageId: inbox.assistantMessageId, clientMessageId: inbox.messageId });
++        send({ type: "done", messageId: inbox.assistantMessageId, clientMessageId: inbox.messageId,
++          ...(inbox.qxLocalView && { qxLocalView: true }) });
        } catch (error: any) {
 +        entered = Boolean(inbox && (inbox.persisted(inbox.messageId) || inbox.uploadsKept));
          logger.error("聊天失败", { error, entered });
          send({
            type: "error",
-@@ -899,9 +1022,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -899,9 +1023,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
            entered,
          });
        } finally {
@@ -8828,7 +8846,7 @@ index edb1afc..9f677e8 100644
    assert.equal(imageMessages(f.requests[1]).length, 0);
    assert.deepEqual(f.descriptions, []);
 diff --git a/tests/chat-reasoning-ui.test.ts b/tests/chat-reasoning-ui.test.ts
-index c9d248c..dbe0532 100644
+index c9d248c..f099433 100644
 --- a/tests/chat-reasoning-ui.test.ts
 +++ b/tests/chat-reasoning-ui.test.ts
 @@ -5,6 +5,15 @@ import { runInNewContext } from "node:vm";
@@ -8847,15 +8865,94 @@ index c9d248c..dbe0532 100644
  const { escapeHTML } = await import(new URL("../core/ui/api.js", import.meta.url).href);
  const rich = await import(new URL("../core/ui/rich.js", import.meta.url).href);
  
-@@ -18,7 +27,7 @@ function browser() {
+@@ -15,23 +24,33 @@ function browser() {
+     querySelector: (selector: string) => live[selector] ?? null,
+     querySelectorAll: () => [], insertAdjacentHTML(_: string, html: string) { this.innerHTML += html; },
+   };
++  const composer = { value: "" }, send = { disabled: false };
++  const elements: Record<string, unknown> = { messages: box, "chat-input": composer, send };
    let history: any[] = [];
-   const api = async (path: string) => path === "/api/session/list" ? { items: [] }
-     : { items: history, positions: history.map((_, i) => i), start: 0, end: history.length, total: history.length };
+-  const api = async (path: string) => path === "/api/session/list" ? { items: [] }
+-    : { items: history, positions: history.map((_, i) => i), start: 0, end: history.length, total: history.length };
 -  const app = Object.create(runInNewContext(controller + "\nConsoleApp.prototype", {
+-    ...rich, e: escapeHTML, api, localStorage: {}, location: { origin: "http://localhost" }, WebSocket: class {},
+-    $: (id: string) => id === "messages" ? box : null,
++  let pageGate: Promise<void> | undefined;
++  const api = async (path: string) => {
++    if (path === "/api/session/list") return { items: [] };
++    const items = history;
++    await pageGate;
++    return { items, positions: items.map((_, i) => i), start: 0, end: items.length, total: items.length };
++  };
 +  const app = Object.create(runInNewContext(browserHelpers + "\n" + controller + "\nConsoleApp.prototype", {
-     ...rich, e: escapeHTML, api, localStorage: {}, location: { origin: "http://localhost" }, WebSocket: class {},
-     $: (id: string) => id === "messages" ? box : null,
++    ...rich, e: escapeHTML, api, localStorage: {}, location: { origin: "http://localhost" },
++    WebSocket: class { static OPEN = 1; readyState = 1; send() {} },
++    $: (id: string) => elements[id] ?? null,
    }));
+-  Object.assign(app, { state: { page: "chat", session: "s", messages: [], status: {}, chatBusy: true },
++  Object.assign(app, { state: { page: "chat", session: "s", messages: [], status: {}, chatBusy: true,
++    pendingAttachmentsBySession: {} },
+     generation: 1, sessionSync: 0, ensureChatScroll() {}, renderOutline() {}, syncRail() {}, updateConnection() {},
+-    updateChatControls() {}, syncView() {}, toast() {}, savedView() {}, saveChatView() {},
++    updateChatControls() {}, syncView() {}, toast() {}, savedView() {}, saveChatView() {}, renderPendingImages() {},
+   });
+   app.connect("chat");
+   const emit = (frame: any, socket = app.chatWS) => socket.onmessage({ data: JSON.stringify(frame) });
+   const reason = (round: number, text: string, extra: Record<string, unknown> = {}) =>
+     emit({ type: "reasoning", turn: "t", round, text, ...extra });
+   emit({ type: "started", turn: "t" });
+-  return { app, box, live, emit, reason, setHistory: (rows: any[]) => { history = rows; } };
++  return { app, box, live, emit, reason, composer, holdHistory: (gate: Promise<void>) => { pageGate = gate; },
++    setHistory: (rows: any[]) => { history = rows; } };
+ }
+ 
+ test("网页默认折叠并转义，仅更新思考文字，工具续轮和标准字段替换都不动正文", () => {
+@@ -92,6 +111,45 @@ test("结束后仅本页同会话的确切助手消息保留思考，下一轮
+   assert.ok(app.state.messages.every((message: any) => !message.reasoning));
+ });
+ 
++test("临时作品可刷新；普通回复首字前移除旧卡，迟到分页不能放回", async () => {
++  const { app, box, emit, composer, holdHistory, setHistory } = browser();
++  const artwork = "[查看作品](/plugins/qx-life/assets.html#chat-art=fixture)";
++  setHistory([
++    { type: "message", id: "saved", role: "assistant", text: "持久正文" },
++    { type: "message", id: "qx-art-fixture", role: "assistant", text: artwork, qxLocalView: true },
++  ]);
++  app.state.chatBusy = false;
++  await app.syncSession({ id: "s" }, { adopt: true });
++  app.renderMessages();
++  assert.match(box.innerHTML, /#chat-art=fixture/);
++
++  let release!: () => void;
++  holdHistory(new Promise<void>(resolve => { release = resolve; }));
++  const stale = app.syncSession({ id: "s" }, { adopt: true });
++  composer.value = "普通问题";
++  app.sendMessage();
++  emit({ type: "chunk", text: "普通新回答" });
++  assert.match(box.innerHTML, /持久正文/);
++  assert.match(box.innerHTML, /普通新回答/);
++  assert.doesNotMatch(box.innerHTML, /#chat-art=fixture/);
++  emit({ type: "done", messageId: "new" });
++  release();
++  await stale;
++  app.renderMessages();
++  assert.match(box.innerHTML, /普通新回答/);
++  assert.doesNotMatch(box.innerHTML, /#chat-art=fixture/);
++});
++
++test("尚未分页的本地流式卡按回执识别，不靠正文或临时行 ID", () => {
++  const { app, box, composer, emit } = browser();
++  emit({ type: "chunk", text: "临时本地结果" });
++  emit({ type: "done", messageId: "425d5b35-22ed-42b2-b0d9-746762ee8273", qxLocalView: true });
++  assert.match(box.innerHTML, /临时本地结果/);
++  composer.value = "普通问题";
++  app.sendMessage();
++  assert.doesNotMatch(box.innerHTML, /临时本地结果/);
++});
++
+ test("渠道开关独立保存，冲突时恢复旧值并保留模型草稿", async t => {
+   const { renderBindings, bindBindings } = await import(new URL("../core/ui/views.js", import.meta.url).href);
+   const config = { revision: "old", models: [], personas: [], providers: [], bindings: {} };
 diff --git a/tests/claude-compat.test.ts b/tests/claude-compat.test.ts
 index e0b0d4d..c1ddf36 100644
 --- a/tests/claude-compat.test.ts

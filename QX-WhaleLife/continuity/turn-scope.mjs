@@ -110,6 +110,7 @@ async function executeLocalTurn(ctx, { id, text, onChunk, signal, input, images,
   displayLocal?.(id, answer, authorized ? result : undefined, {
     drawing, historyEnabled: policy?.history_enabled, historyScope: policy?.history_scope,
   });
+  input.qxLocalView = true;
   onChunk(answer);
   safeRecord(publish, {
     schema: 1, stage: drawing ? 'local-' + ask.kind : 'local-verbatim',
