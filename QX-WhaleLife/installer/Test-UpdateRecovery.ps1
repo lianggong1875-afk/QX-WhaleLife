@@ -54,7 +54,9 @@ try {
     $ignoredApply=Join-Path $L.Repo '候选 资料.cache'
     $ignoredRestore=Join-Path $L.Repo '历史 资料.cache'
     [void][IO.Directory]::CreateDirectory($L.Project)
-    Utf8 (Join-Path $L.Project 'desktop-release.json') (@{updateChannel=$script:StableBranch}|ConvertTo-Json -Compress)
+    $releaseFixture=@{updateChannel=$script:StableBranch;version=$script:Release.version;
+        whaleLifeCommit=$script:Pin;nativeDataFormat=$script:NativeFormat}
+    Utf8 (Join-Path $L.Project 'desktop-release.json') ($releaseFixture|ConvertTo-Json -Compress)
     $null=Repository @('add','--','QX-WhaleLife/desktop-release.json')
     foreach($rev in @('old','new')){
         Utf8 $source $rev
