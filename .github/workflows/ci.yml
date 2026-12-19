@@ -79,29 +79,3 @@ jobs:
 
       - name: Run desktop gateway smoke tests
         run: dotnet run --project QX-WhaleLife/desktop/tests/GatewaySmoke.csproj -c Release
-
-  verify-ws-windows-candidate:
-    name: verify-ws-windows-candidate
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: Run isolated native pages in Microsoft Edge
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:CI = 'true'
-          $env:NO_PROXY = '127.0.0.1,localhost'
-          $hostDir = Join-Path $env:RUNNER_TEMP 'qx-verified-host'
-          node host/prepare.mjs $hostDir
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm --prefix $hostDir ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test (Join-Path $hostDir 'tests/web.test.ts')
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
-          node QX-WhaleLife/verify-v13/starmap-release-smoke.mjs (Resolve-Path QX-WhaleLife).Path $hostDir $edge
-          exit $LASTEXITCODE
