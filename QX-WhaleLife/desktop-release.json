@@ -1,9 +1,9 @@
 {
-    "version":  "0.13.10",
-    "nativeDataFormat":  "QX_WHALELIFE_NATIVE_HOST_V1",
-    "trialDataFormat":  "QX_WHALELIFE_TRIAL_V2",
-    "whaleLifeCommit":  "11691643c4245ccbd449306a20c36e118c5aed28",
-    "updateChannel":  "main",
-    "whaleLifeBase":  "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
-    "whaleLifeTree":  "60a7ccfae8d0cd01670b4344277965c0481b6b56"
+  "version": "0.13.10",
+  "nativeDataFormat": "QX_WHALELIFE_NATIVE_HOST_V1",
+  "trialDataFormat": "QX_WHALELIFE_TRIAL_V2",
+  "whaleLifeCommit": "87bb70bd38fae55991f2c57177ac2293dbcc8f8d",
+  "updateChannel": "main",
+  "whaleLifeBase": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
+  "whaleLifeTree": "639a864419dd2d4c8296125643b457a1951ef66c"
 }

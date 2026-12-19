@@ -231,10 +231,15 @@ function buildTurnMessages({ voice, evidence, privateChat, history, selected, ms
   const recalled = evidence?.length ? memoryMessage(evidence) : null;
   if (recalled) messages.push(recalled);
   if (privateChat && shared && ownerScope && typeof normal.ownerRead === 'function') {
+    const nowText = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(new Date());
     messages.push({
       role: 'system',
-      content: 'QQ 只是说话的渠道。你仍是同一个千星：这里的长期记忆、生活档案和念头与桌面共用。' +
+      content: `当前北京时间：${nowText}。QQ 只是说话的渠道。你仍是同一个千星：这里的长期记忆、生活档案和念头与桌面共用。` +
         '需要读自己的信、日记、作品、历史或生活资料时，按需调用 qx_read_owner_life；' +
+        '主人在 QQ 私聊明确要求记下提醒或日程时，可直接调用 qx_owner_appointment（带 title、when 和主人原话 quote）写入生活日程；' +
         '不要把工具回执或整份档案当成新消息。',
     });
   }
@@ -357,48 +362,113 @@ async function dispatchThoughtTool(result, t, env) {
   });
 }
 
-async function dispatchAppointmentTool(result, t, env) {
-  const { call, same, recall, msg, messages, afterTool } = t;
-  if (!toolGuard(result, t, env.canSpend)) return done();
+function executeAppointmentCall(call, msg, env) {
   const args = parseArgs(call.arguments);
-  if (!args || !env.normal.world || msg.kind !== 'private' || msg.peer !== env.owner) return done();
-
-  if (typeof args.quote !== 'string' || args.quote.length > 200) return done();
-  const quote = args.quote.trim();
-  if (!quote || typeof msg.text !== 'string' || !msg.text.includes(quote)) return done();
-
-  if (typeof args.title !== 'string' || args.title.length > 120) return done();
-  const title = args.title.trim();
-  if (!title || title.length > 120) return done();
-
-  if (args.when !== undefined && (typeof args.when !== 'string' || args.when.length > 80)) return done();
-  const when = typeof args.when === 'string' ? args.when.trim() : '';
-
-  if (args.dueAt !== undefined && (!Number.isSafeInteger(args.dueAt) || args.dueAt < 0)) return done();
-
+  if (!args || !env.normal.world || msg.kind !== 'private' || msg.peer !== env.owner) {
+    return { ok: false, error: '当前渠道不允许写入主人日程' };
+  }
+  const quote = typeof args.quote === 'string' && args.quote.length <= 200 ? args.quote.trim() : '';
+  if (!quote || typeof msg.text !== 'string' || !msg.text.includes(quote)) {
+    return { ok: false, error: '写入主人约定需要提供来自本轮主人原话的有效 quote' };
+  }
+  const title = typeof args.title === 'string' && args.title.length <= 120 ? args.title.trim() : '';
+  if (!title) return { ok: false, error: '缺少有效日程标题' };
+  const when = typeof args.when === 'string' && args.when.length <= 80 ? args.when.trim() : '';
   const snapshot = env.normal.world.snapshot?.();
   const worldNow = Number.isSafeInteger(snapshot?.now) ? snapshot.now : Date.now();
   const parsed = when ? readWhen(when, worldNow) : null;
   const absoluteDueAt = when ? cstMinute(when) : null;
   const parsedDueAt = parsed && !parsed.rest ? parsed.dueAt : null;
-  const dueAt = Number.isSafeInteger(args.dueAt) ? args.dueAt : (absoluteDueAt ?? parsedDueAt);
-  if (!Number.isSafeInteger(dueAt) || dueAt < 0) return done();
-
+  const dueAt = Number.isSafeInteger(args.dueAt) && args.dueAt >= 0 ? args.dueAt : (absoluteDueAt ?? parsedDueAt);
+  if (!Number.isSafeInteger(dueAt) || dueAt < 0) {
+    return { ok: false, error: '无法解析提醒时间，请确认明确日期与时刻' };
+  }
   const roomKey = env.pictureKey('private:' + env.owner);
   const originRef = 'qq-' + createHash('sha256')
     .update(JSON.stringify([roomKey, msg.message])).digest('hex').slice(0, 48);
   const id = 'qq-appt-' + createHash('sha256')
     .update(JSON.stringify([originRef, title, dueAt])).digest('hex').slice(0, 40);
-
-  env.normal.world.schedule({
-    id, title, dueAt, kind: 'appointment', source: 'owner', originRef,
-  });
+  env.normal.world.schedule({ id, title, dueAt, kind: 'appointment', source: 'owner', originRef });
   env.normal.world.tick();
+  return { ok: true, id, title, dueAt };
+}
 
+async function dispatchAppointmentTool(result, t, env) {
+  const { call, same, recall, msg, messages, afterTool } = t;
+  if (!toolGuard(result, t, env.canSpend)) return done();
+  const outcome = executeAppointmentCall(call, msg, env);
+  if (!outcome.ok) return done();
   const current = () => same() && (!recall?.stillActive || recall.stillActive());
   if (!current()) return done();
-  const next = await afterTool(result, call, { ok: true, id, title, dueAt }, [], messages);
+  const next = await afterTool(result, call, outcome, [], messages);
   return finishToolReply(next, t, [], current, true);
+}
+
+async function handleParallelToolCalls(result, t, env) {
+  const { same, recall, recallTurn, msg, signal, messages, semantic, lifeTool, readTool, appointmentTool } = t;
+  const calls = result.toolCalls;
+  if (calls.length < 2 || calls.length > 4 || result.finish_reason === 'length' || !same() || !env.canSpend() ||
+      (recall?.stillActive && !recall.stillActive()) || calls.some((c) => !c.id)) {
+    return done();
+  }
+  const toolMessages = [];
+  const collectedRefs = [];
+  const activeChecks = [];
+  for (const call of calls) {
+    let payload = { ok: false, error: '当前渠道不支持该并发工具调用' };
+    if (appointmentTool && call.name === appointmentTool.function.name) {
+      payload = executeAppointmentCall(call, msg, env);
+    } else if (semantic && call.name === semantic.tool.name) {
+      try {
+        const applied = await semantic.apply(JSON.parse(call.arguments), signal);
+        payload = { status: applied?.status ?? 'pending' };
+      } catch {
+        env.ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');
+        payload = { status: 'pending' };
+      }
+    } else if (lifeTool && call.name === lifeTool.function.name) {
+      const args = parseArgs(call.arguments);
+      if (args) {
+        try {
+          const found = await env.normal.ownerRead(args, signal, { ...recallTurn, text: msg.text });
+          const { stillActive, refs: toolRefs, ...content } = found;
+          if (Array.isArray(toolRefs)) collectedRefs.push(...toolRefs);
+          if (typeof stillActive === 'function') activeChecks.push(stillActive);
+          payload = content;
+        } catch (err) {
+          if (signal.aborted) throw err;
+          payload = { ok: false, error: '暂时无法读取，原件未改动' };
+        }
+      }
+    } else if (readTool && call.name === readTool.function.name && (!recall?.stillActive || recall.stillActive())) {
+      const parsed = parseArgs(call.arguments);
+      const req = parsed ? recallQuery(parsed) : null;
+      const selected = req ? await env.normal.qqRecall(req.query, req.criteria, recallTurn, true, signal) : null;
+      if (selected?.refs) collectedRefs.push(...selected.refs);
+      if (selected?.stillActive) activeChecks.push(selected.stillActive);
+      payload = { 状态: selected ? '已查询' : '未查询', 记忆条目: selected?.items ?? [] };
+    }
+    signal.throwIfAborted();
+    toolMessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(payload) });
+  }
+  const current = () => same() && (!recall?.stillActive || recall.stillActive()) && activeChecks.every((fn) => fn());
+  if (!current()) return done();
+  const reasoning = result.reasoning_content;
+  const next = await t.ask([
+    ...messages.filter((m) => m !== semantic?.prompt),
+    {
+      role: 'assistant',
+      content: result.text || null,
+      tool_calls: calls.map((c) => ({
+        id: c.id, type: 'function',
+        function: { name: c.name, arguments: c.arguments },
+        extra_content: c.extra_content,
+      })),
+      ...(typeof reasoning === 'string' ? { reasoning_content: reasoning } : {}),
+    },
+    ...toolMessages,
+  ], []);
+  return finishToolReply(next, t, collectedRefs, current, true);
 }
 
 const TOOL_DISPATCH = [
@@ -410,6 +480,7 @@ const TOOL_DISPATCH = [
 ];
 
 async function handleToolCall(result, t, env) {
+  if (result.toolCalls.length > 1) return handleParallelToolCalls(result, t, env);
   const entry = TOOL_DISPATCH.find(([nameOf]) => nameOf(t) === t.call.name);
   return entry ? entry[1](result, t, env) : done();
 }
@@ -455,6 +526,12 @@ async function runTurn(msg, env) {
   const same = () =>
     !s.paused && !row.recalled && currentModel(privateChat)?.version === modelVersion;
 
+  const isThinkingModel = !!(provider?.parameters?.reasoning_effort || provider?.parameters?.thinking ||
+    /^deepseek/i.test(provider?.model ?? ''));
+  const qqMaxTokens = (isThinkingModel && contextWindow > 10000)
+    ? Math.min(2048, Math.max(480, Math.floor(contextWindow * 0.2)))
+    : 480;
+
   async function ask(input, callTools) {
     signal.throwIfAborted();
     if (s.remaining !== null) s.remaining--;
@@ -468,7 +545,7 @@ async function runTurn(msg, env) {
       qxPromptChannel: privateChat ? 'qq-owner' : 'qq-group',
       privateTaskData: true,
       signal,
-      max_tokens: 480,
+      max_tokens: qqMaxTokens,
     });
     signal.throwIfAborted();
     return result;
@@ -486,7 +563,7 @@ async function runTurn(msg, env) {
           function: { name: call.name, arguments: call.arguments },
           extra_content: call.extra_content,
         }],
-        ...(typeof reasoning === 'string' && reasoning.length
+        ...(typeof reasoning === 'string'
           ? { reasoning_content: reasoning }
           : {}),
       },
@@ -494,22 +571,31 @@ async function runTurn(msg, env) {
     ], callTools);
   };
 
+  const stripLeakedProtocol = (text) => text
+    .replace(/<[｜|]{1,3}\s*DSML\s*[｜|]{1,3}[\s\S]*?(?:<\/[｜|]{1,3}\s*DSML\s*[｜|]{1,3}[^>]*>|$)/giu, '')
+    .replace(/<\|(?:tool_calls?_begin|tool_call|function_call|im_end|end_of_turn)[\s\S]*$/iu, '')
+    .trim();
   const stripActions = mood && !s.tide?.actions;
   const visibleText = (value) => {
-    const raw = value.text?.trim() ?? '';
-    return stripActions ? withoutActions(raw) : raw;
+    const cleaned = stripLeakedProtocol(value.text?.trim() ?? '');
+    return stripActions ? withoutActions(cleaned) : cleaned;
   };
-  const result = await ask(messages, tools);
+  let result = await ask(messages, tools);
   let note;
   if (result.toolCalls?.length) {
     const handled = await handleToolCall(result, {
       call: result.toolCalls[0], lifeTool, readTool, appointmentTool, semantic, noteTools, canNote,
-      same, recall, recallTurn, msg, signal, messages, recalled, afterTool, visibleText, receipt, modelVersion,
+      same, recall, recallTurn, msg, signal, messages, recalled, ask, afterTool, visibleText, receipt, modelVersion,
     }, env);
     if (handled.done) return handled.value;
     note = handled.note;
   }
-  const raw = result.text?.trim() ?? '';
+  let raw = stripLeakedProtocol(result.text?.trim() ?? '');
+  // If model leaked pure protocol XML without structured tool_calls, retry once without tools.
+  if (!raw && !note && result.text?.trim() && same() && canSpend()) {
+    result = await ask(messages.filter((m) => m !== semantic?.prompt), []);
+    raw = stripLeakedProtocol(result.text?.trim() ?? '');
+  }
   if (!raw && !note) return null;
   const answer = stripActions ? withoutActions(raw) : raw;
   if (!answer && !note) return { status: 'actions_only' };

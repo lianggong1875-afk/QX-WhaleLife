@@ -2,11 +2,11 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `11691643c4245ccbd449306a20c36e118c5aed28`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前单一公开主干为 `main`，历史开发与研究分支已清理。
+**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `87bb70bd38fae55991f2c57177ac2293dbcc8f8d`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前单一公开主干为 `main`，历史开发与研究分支已清理。
 
 ## 主干进展与当前实证摘要
 
-当前主干已包含：P0 长聊阻断修复（300/300 七日合成宿主长测通过）、宿主草稿迟到确认隔离（`11691643`，Edge 6 项矩阵通过）、World `life6_origin` 伴生来源绑定（主表 `life6_activity` 保持 9 列兼容旧版回退）、`changeById` 幂等取消与严格来源校验（移除同时间误取消兜底）、桌面/QQ 双渠道可溯源预约工具、生产代码零反向依赖 `verify-*`、全仓 `≥ 240` 行生产巨型函数清零（含 `starmap.js` 解除外层 IIFE），以及 `install-v05/v06`、`verify-v05/v08` 历史目录清理。详细进展与已知待修项见 [DEVELOPMENT-PROGRESS.md](docs/DEVELOPMENT-PROGRESS.md)，编码规范见 [CODING-STANDARDS.md](docs/CODING-STANDARDS.md)。
+当前主干已包含：P0 长聊阻断修复（300/300 七日合成宿主长测通过）、宿主草稿迟到确认隔离（``，Edge 6 项矩阵通过）、World `life6_origin` 伴生来源绑定（主表 `life6_activity` 保持 9 列兼容旧版回退）、`changeById` 幂等取消与严格来源校验（移除同时间误取消兜底）、桌面/QQ 双渠道可溯源预约工具、生产代码零反向依赖 `verify-*`、全仓 `≥ 240` 行生产巨型函数清零（含 `starmap.js` 解除外层 IIFE），以及 `install-v05/v06`、`verify-v05/v08` 历史目录清理。详细进展与已知待修项见 [DEVELOPMENT-PROGRESS.md](docs/DEVELOPMENT-PROGRESS.md)，编码规范见 [CODING-STANDARDS.md](docs/CODING-STANDARDS.md)。
 
 ## 交接快照已完成
 

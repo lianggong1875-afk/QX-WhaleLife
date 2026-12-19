@@ -31,15 +31,27 @@ async function isTrustedPrivateSession(session, webSession, trusted) {
     session.origin?.channel === 'web' && webSession(session.id) &&
     session.id === await trusted();
 }
+function formatLocalClock(ms, timeZone = 'Asia/Shanghai') {
+  if (!Number.isSafeInteger(ms)) return null;
+  try {
+    return new Intl.DateTimeFormat('sv-SE', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString();
+  }
+}
 function lifeWorld(world) {
   const snapshot = world.snapshot();
+  const tz = snapshot.timeZone || 'Asia/Shanghai';
   return {
-    时间: snapshot.now, 时区: snapshot.timeZone, 状态: snapshot.state,
+    时间: snapshot.now, 当前时间: formatLocalClock(snapshot.now, tz), 时区: tz, 状态: snapshot.state,
     下次唤醒: snapshot.nextAt, 暂停: !!snapshot.policy?.paused,
     待处理: snapshot.pending, 最近运行: snapshot.lastRunAt,
     计划: (snapshot.activities ?? []).slice(0, 80).map(row => ({
-      id: row.id, 标题: row.title, 时间: row.dueAt, 状态: row.state,
-      类型: row.kind, 来源: row.source, 修订: row.rev,
+      id: row.id, 标题: row.title, 时间: row.dueAt, 时间文本: formatLocalClock(row.dueAt, tz),
+      状态: row.state, 类型: row.kind, 来源: row.source, 修订: row.rev,
       ...(row.nextAction ? { 下一动作: row.nextAction } : {}),
     })),
   };
@@ -485,19 +497,31 @@ function recordOwnerAppointment(world, toolTurns, session, args) {
     receipt: { changed: true, id: saved.id },
   };
 }
-function mutateOwnPlan(world, action, args) {
+function mutateOwnPlan(world, toolTurns, session, action, args) {
   const mutate = Object.hasOwn(PLAN_MUTATORS, action) ? PLAN_MUTATORS[action] : null;
   if (!mutate) return noChange('invalid', '计划动作无效。');
   const row = (world.snapshot().activities ?? []).find(item => item.id === args.id);
   if (!row) return noChange('not-found', '当前找不到这项计划；可能已被整理或撤回。');
-  if (row.kind !== 'plan' || row.source !== 'local-policy') {
-    return noChange('owner-agreement', '这是主人发起的约定或计划，千星不能自行改写或代办完成。');
+  const isOwnerAgreement = row.kind !== 'plan' || row.source !== 'local-policy';
+  if (isOwnerAgreement) {
+    const turn = toolTurns.get(session.id);
+    const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
+    const canOwnerMutate = (action === 'cancel' || action === 'reschedule') &&
+      turn && typeof turn.userText === 'string' && !!quote && turn.userText.includes(quote);
+    if (!canOwnerMutate) {
+      return noChange('owner-agreement', '这是主人发起的约定或计划，需要本轮主人明确原话 quote 依据才能改期或取消。');
+    }
   }
   if (!Number.isSafeInteger(args.rev)) return noChange('invalid', '调整计划需要带上当前修订号 rev。');
   const changedRow = mutate(world, args);
   if (!changedRow) return noChange('invalid', '调整计划需要新的时间。');
   return {
-    content: { 状态: '已调整千星自己的计划', 计划: changedRow, 当前: lifeWorld(world) },
+    content: {
+      状态: isOwnerAgreement
+        ? (action === 'cancel' ? '已按主人要求取消约定' : '已按主人要求改期约定')
+        : '已调整千星自己的计划',
+      计划: changedRow, 当前: lifeWorld(world),
+    },
     receipt: { changed: true, id: changedRow.id },
   };
 }
@@ -520,7 +544,7 @@ async function runLifePlan(deps, args, session) {
     }
     if (action === 'plan') return recordOwnPlan(world, args);
     if (action === 'appointment') return recordOwnerAppointment(world, toolTurns, session, args);
-    return mutateOwnPlan(world, action, args);
+    return mutateOwnPlan(world, toolTurns, session, action, args);
   } catch {
     if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
     return noChange('failed', '计划没有改动；请检查时间范围、修订号或当前状态后重试。');
@@ -533,11 +557,12 @@ const readLocalMemoryDescription =
   '读信传 view=letter、ordinal、page，看整份工作区笔记传 view=workspace、id=文件名。' +
   '明确拒绝或暂停只影响对应范围及当轮。';
 const lifePlanDescription =
-  '千星管理生活计划与主人约定。完全权限下可 action=read 看现状；action=plan 新建千星自己的计划；' +
-  'action=appointment 在主人本轮确实提出日程/提醒请求时记入主人约定（必须传 title、' +
-  'when 如“2026-12-20 15:00”或“明天下午三点”或 dueAt，以及来自主人本轮原话的 quote，' +
-  '小说台词/假设/转述不可调用）；或按 id+rev 用 reschedule/cancel/complete 调整千星自己创建的计划。' +
-  '主人约定仍受保护不可自行改删。工作区模式下不开放。';
+  '千星管理生活计划与主人约定。完全权限下可 action=read 看现状（返回含当前时间与每项的时间文本）；' +
+  'action=plan 新建千星自己的计划；action=appointment 在主人本轮确实提出日程/提醒请求时记入主人约定' +
+  '（必须传 title、when 如“2026-12-20 15:00”或“明天下午三点”或 dueAt，以及来自主人本轮原话的 quote，' +
+  '小说台词/假设/转述不可调用）；action=reschedule/cancel/complete 可按 id+rev 调整千星自己创建的计划；' +
+  '若主人本轮明确要求取消或改期某项主人约定，也可传 action=cancel/reschedule + id + rev + 来自主人本轮原话的 quote 执行。' +
+  '工作区模式下不开放。';
 const lifePlanSchema = {
   type: 'object', required: ['action'], additionalProperties: false,
   properties: {

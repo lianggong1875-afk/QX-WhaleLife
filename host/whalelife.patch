@@ -1428,7 +1428,7 @@ index c0fdfdb..8119352 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..65c483b 100644
+index f520e96..cbf2a19 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,35 +3,38 @@
@@ -1865,7 +1865,7 @@ index f520e96..65c483b 100644
        const capacity = (compressed = shortSummary) => Math.min(
          budget - estimateTokens(summary + compressed + (summary ? originNote(summaryOrigin) + summaryTime(summaryOrigin, zone) : "") +
            (compressed ? originNote(short.checkpoint) + summaryTime(short.checkpoint, zone) : "") + facts.join("\n") + JSON.stringify(snippets)),
-@@ -622,80 +710,133 @@ export class Sessions {
+@@ -622,80 +710,206 @@ export class Sessions {
        let shortAttempted = false;
        // Short-term classification never changes because its prompt representation is compressed.
        if (!task && legacy && engine && policy.include_summary && policy.history_enabled && overBudget() && recent.length > 1 &&
@@ -2044,11 +2044,84 @@ index f520e96..65c483b 100644
 +          logger.warn("模型上下文余量不足，已移除本轮插件参考资料");
 +          size = requestTokens(messages, activeTools);
 +        }
++        // Trim oldest prior-turn history messages before qxTurnInput (original archive stays untouched)
++        // so real multi-tool turns do not hard-abort when tool results arrive.
++        let droppedHistory = 0;
++        while (size > requestBudget) {
++          const turnIdx = messages.indexOf(qxTurnInput);
++          const oldIdx = messages.findIndex((m: any, idx: number) =>
++            idx < turnIdx && (m.role === "user" || m.role === "assistant"));
++          if (oldIdx < 0) break;
++          messages.splice(oldIdx, 1);
++          droppedHistory++;
++          trimmedHistory++;
++          size = requestTokens(messages, activeTools);
++        }
++        if (droppedHistory > 0) {
++          logger.warn("模型上下文余量不足，已裁剪较早历史消息以容纳本轮对话与工具结果", { session: id, dropped: droppedHistory });
++        }
++        // If still over budget during a tool continuation, trim oversized tool results
++        // (both string and multimodal array parts), strip earlier-round reasoning_content,
++        // and collapse earlier completed tool outputs rather than killing the turn.
++        const marker = "\n…（工具结果超出当前上下文余量，已截断；如需全文请缩小范围或分页查看）";
++        const contentSize = (m: any): number => {
++          if (typeof m?.content === "string") return m.content.length;
++          if (Array.isArray(m?.content)) {
++            return m.content.reduce((sum: number, part: any) =>
++              sum + (typeof part?.text === "string" ? part.text.length : 0), 0);
++          }
++          return 0;
++        };
++        for (let tries = 0; size > requestBudget && tries < 32; tries++) {
++          let bestIdx = -1, bestLen = 220;
++          for (let i = 0; i < messages.length; i++) {
++            const m = messages[i];
++            if (m?.role !== "tool") continue;
++            const len = contentSize(m);
++            if (len > bestLen) { bestLen = len; bestIdx = i; }
++          }
++          if (bestIdx < 0) break;
++          const m = messages[bestIdx];
++          if (typeof m.content === "string") {
++            const cut = Math.max(160, Math.floor(m.content.length / 2));
++            messages[bestIdx] = { ...m, content: m.content.slice(0, cut) + marker };
++          } else if (Array.isArray(m.content)) {
++            messages[bestIdx] = {
++              ...m,
++              content: m.content.map((part: any) =>
++                typeof part?.text === "string" && part.text.length > 220
++                  ? { ...part, text: part.text.slice(0, Math.max(160, Math.floor(part.text.length / 2))) + marker }
++                  : part),
++            };
++          }
++          size = requestTokens(messages, activeTools);
++        }
++        // Strip reasoning_content on earlier assistant tool-call messages if still over budget.
++        if (size > requestBudget) {
++          const turnIdx = messages.indexOf(qxTurnInput);
++          for (let i = Math.max(0, turnIdx + 1); i < messages.length && size > requestBudget; i++) {
++            if (messages[i]?.role === "assistant" && messages[i]?.reasoning_content) {
++              const { reasoning_content: _drop, ...rest } = messages[i];
++              messages[i] = rest;
++              size = requestTokens(messages, activeTools);
++            }
++          }
++        }
++        // Last resort within a multi-round tool loop: collapse earlier completed tool outputs in this turn.
++        if (size > requestBudget) {
++          const turnIdx = messages.indexOf(qxTurnInput);
++          for (let i = Math.max(0, turnIdx + 1); i < messages.length - 2 && size > requestBudget; i++) {
++            if (messages[i]?.role === "tool" && messages[i].content !== "[较早工具结果已折叠以腾出上下文]") {
++              messages[i] = { ...messages[i], content: "[较早工具结果已折叠以腾出上下文]" };
++              size = requestTokens(messages, activeTools);
++            }
++          }
++        }
 +        return size;
        };
        if (route?.messageId) attachPictures(messages[messages.length - 1], route.messageId, route.images);
        // 网页本轮带进来的图：跟渠道图走同一条保护链，模型侧拿图、历史与工具档案只留占位。
-@@ -714,13 +855,15 @@ export class Sessions {
+@@ -714,13 +928,15 @@ export class Sessions {
        let originalProtocolReply: string | undefined;
        let literalExample = requestsProtocolExample(text);
        const offeredNames = new Set<string>(toolList.map((item: any) => item.function.name));
@@ -2065,7 +2138,7 @@ index f520e96..65c483b 100644
          : undefined;
        // A real person's additions remain history even after transient tools.
        const inputRow = (message: TurnMessage) => ({ type: "message", ...source, ...context,
-@@ -752,42 +895,39 @@ export class Sessions {
+@@ -752,42 +968,39 @@ export class Sessions {
        for (let round = 0; ; round++) {
          turn.round = round + 1;
          const activeTools = toolsAfterWriteRejection ?? toolList;
@@ -2131,7 +2204,7 @@ index f520e96..65c483b 100644
              onChunk: channelPictures.length ? undefined : stream?.push ?? onChunk, signal: requestSignal,
              ...(showReasoning && route?.onReasoning && {
                onReasoning: (text: string, replace?: boolean) => route.onReasoning!(text, round + 1, replace),
-@@ -795,6 +935,7 @@ export class Sessions {
+@@ -795,6 +1008,7 @@ export class Sessions {
              ...(channelPictures.length && { privateChannelImages: true }),
              ...((task || reference) && { privateTaskData: true }),
            }, this.services.toolOrder);
@@ -2139,7 +2212,7 @@ index f520e96..65c483b 100644
            frame.markSent(requestTime);
          } catch (error) {
            requestSignal.throwIfAborted();
-@@ -823,9 +964,13 @@ export class Sessions {
+@@ -823,9 +1037,13 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
@@ -2153,17 +2226,25 @@ index f520e96..65c483b 100644
          measured = requestUsage(reply.usage, p.provider, limit.tokens);
          if (contextScope && measured) measured.context_scope = contextScope;
          if (engine) await engine.usage(id, "chat", reply.usage);
-@@ -853,8 +998,7 @@ export class Sessions {
+@@ -853,9 +1071,14 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
 -        // Quoted history does not make Google's function-call signature a reasoning_content field.
 -        if (historyReference && layout !== "gemini" && typeof reply.reasoning_content !== "string")
-+        if (activeTools.length && thinkingHistory && layout !== "gemini" && typeof reply.reasoning_content !== "string")
-           throw Error("思考模式工具响应缺少 reasoning_content，未执行本次工具调用");
+-          throw Error("思考模式工具响应缺少 reasoning_content，未执行本次工具调用");
++        if (activeTools.length && thinkingHistory && layout !== "gemini" && typeof reply.reasoning_content !== "string") {
++          const params = (replyProvider as any)?.parameters ?? {};
++          const explicitThinking = params.thinking?.type === "enabled" || params.enable_thinking === true;
++          const allowEmpty = !explicitThinking && typeof params.reasoning_effort === "string" &&
++            (replyProvider as any)?.reasoning_compatibility?.fill_missing !== false;
++          if (allowEmpty) reply = { ...reply, reasoning_content: "" };
++          else throw Error("思考模式工具响应缺少 reasoning_content，未执行本次工具调用");
++        }
          messages.push({
            role: "assistant",
-@@ -873,6 +1017,7 @@ export class Sessions {
+           content: reply.text || null,
+@@ -873,6 +1096,7 @@ export class Sessions {
              tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
          const attachments = [];
          let superseded = false;
@@ -2171,7 +2252,7 @@ index f520e96..65c483b 100644
          for (const call of reply.toolCalls) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-@@ -892,16 +1037,28 @@ export class Sessions {
+@@ -892,16 +1116,28 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -2207,7 +2288,7 @@ index f520e96..65c483b 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -918,6 +1075,10 @@ export class Sessions {
+@@ -918,6 +1154,10 @@ export class Sessions {
              toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
            }
@@ -2218,7 +2299,7 @@ index f520e96..65c483b 100644
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
            if (channelPictures.length && (echoesPictures(JSON.stringify(storedResult)) ||
-@@ -952,6 +1113,12 @@ export class Sessions {
+@@ -952,6 +1192,12 @@ export class Sessions {
            diagnostics?.event("context.change", { operation: "append", source: "tool_result", after: messages.at(-1) });
          }
          messages.push(...attachments);
@@ -2231,7 +2312,7 @@ index f520e96..65c483b 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -975,11 +1142,14 @@ export class Sessions {
+@@ -975,11 +1221,14 @@ export class Sessions {
          ...(originalProtocolReply === undefined ? {} : { tool_protocol_original: originalProtocolReply }),
          ...(transient && turn.transient ? { transient: true } : {}),
          ...context,

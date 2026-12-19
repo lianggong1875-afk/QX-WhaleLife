@@ -122,7 +122,8 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
       const info=state.instance?.read(v.action==='read'?v.room:undefined,v.revision)??{connection:null,state:state.disconnected,rooms:[]};
       send(200,{session,models,...info,...extra,dialogue,tide:tide?.snapshot(),
         saved:publicQQSettings(state.saved),...(state.lastRestoreError?{restoreError:state.lastRestoreError}:{})});
-    }catch{
+    }catch(err){
+      ctx.logger?.warn?.('QQ 控制台请求被拒绝', { action: req.method, error: err?.message ?? String(err) });
       if(!signal.aborted&&!res.writableEnded)send(400,{error:'请检查本机 OneBot 地址、账号、独立令牌、群号和模型授权。'});
     }
   });
