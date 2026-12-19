@@ -81,6 +81,11 @@ export async function verifyMapPagination({ cdp, evaluate, expect, memory, canar
   })()`);
   const more = "document.querySelector('#stateText button')";
   async function clickMore() {
+    // Chromium's compositor can lag behind the DOM hit test after replacing the status button.
+    await cdp('Runtime.evaluate', {
+      expression: 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
+      awaitPromise: true,
+    });
     const point = await evaluate(`(() => {
       const button = ${more};
       const { x, y, width, height } = button.getBoundingClientRect();
@@ -88,6 +93,7 @@ export async function verifyMapPagination({ cdp, evaluate, expect, memory, canar
       return document.elementFromPoint(point.x, point.y) === button ? point : null;
     })()`);
     assert.ok(point, 'pager must accept real pointer input');
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
     for (const type of ['mousePressed', 'mouseReleased']) {
       await cdp('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
     }
