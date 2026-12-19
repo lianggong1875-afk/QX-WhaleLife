@@ -734,6 +734,57 @@ if (glBtn && glCard) glBtn.addEventListener('click', function () {
 var EMPTY_WORLD = { persona: { name: '当前世界', role: '世界人设', summary: '', traits: [] } };
 var fetchingMemory = false;
 var mapRequest = 0, loadedWorld = null;
+function showMemoryPages(data, request) {
+  const status = $('#stateText');
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'gl-btn';
+  more.style.marginLeft = '8px';
+
+  function render(failed) {
+    const count = data.memory.length + data.diary.length + data.wiki.length + data.notes.length;
+    status.textContent = data.coverage === 'partial'
+      ? '部分来源未读到 · 已载入 ' + count + ' 条'
+      : count ? '已载入 ' + count + ' 条记忆' : '这个世界还没有记忆';
+    if (Object.values(data.pagination.nextOffsets).some(offset => offset !== null)) {
+      more.textContent = failed ? '重试加载' : '加载更多';
+      status.append(failed ? ' · 加载更多失败 ' : ' · 仅展示部分资料 ', more);
+    } else if (data.truncated) {
+      status.append(' · 仅展示近期资料');
+    }
+  }
+
+  more.onclick = async () => {
+    more.disabled = true;
+    // A failed batch must not advance any cursor or replace the visible graph.
+    const nextOffsets = { ...data.pagination.nextOffsets };
+    const next = { ...data, pagination: { ...data.pagination, nextOffsets }, truncated: false };
+    try {
+      for (const [kind, offset] of Object.entries(nextOffsets)) {
+        if (offset === null) continue;
+        const query = new URLSearchParams({ world: data.world, kind, offset });
+        const response = await fetch('./data.json?' + query, { cache: 'no-store' });
+        if (!response.ok) throw new Error('读取分页失败：HTTP ' + response.status);
+        const page = await response.json();
+        if (request !== mapRequest) return;
+        next[kind] = data[kind].concat(page[kind]);
+        nextOffsets[kind] = page.pagination.nextOffsets[kind];
+        next.truncated ||= page.truncated;
+        if (page.coverage === 'partial') next.coverage = 'partial';
+      }
+    } catch {
+      if (request === mapRequest) render(true);
+      return;
+    } finally {
+      more.disabled = false;
+    }
+    data = next;
+    build(data, selected?.data.ref);
+    render(false);
+  };
+  render(false);
+}
+
 async function refreshMemory() {
   var request = ++mapRequest, which = $('#worldSelect').value;
   // 只保留会话、世界和内容绑定的引用，原文在重新授权后重读。
@@ -772,47 +823,7 @@ async function refreshMemory() {
       panel.scrollTop = panelTop;
       if (readerTop !== undefined) void readSource(readerTop, panelTop);
     }
-    var count = data.memory.length + data.diary.length + data.wiki.length + data.notes.length;
-    status.textContent = data.coverage === 'partial'
-      ? '部分来源未读到 · 已载入 ' + count + ' 条'
-      : count ? '已载入 ' + count + ' 条记忆' : '这个世界还没有记忆';
-    var nextOffsets = data.pagination && data.pagination.nextOffsets;
-    var hasMore = nextOffsets && Object.keys(nextOffsets).some(function (k) { return nextOffsets[k] !== null; });
-    if (data.truncated && hasMore) {
-      var more = document.createElement('button');
-      more.type = 'button';
-      more.textContent = '加载更多';
-      more.style.marginLeft = '8px';
-      more.onclick = async function () {
-        more.disabled = true;
-        var merged = { worlds: data.worlds, world: data.world, persona: data.persona, tools: [], coverage: data.coverage,
-          memory: data.memory.slice(), diary: data.diary.slice(), wiki: data.wiki.slice(), notes: data.notes.slice(), truncated: false, pagination: data.pagination };
-        for (var k of ['memory', 'diary', 'wiki', 'notes']) {
-          var off = nextOffsets[k];
-          if (off === null || off === undefined) continue;
-          var r = await fetch('./data.json?world=' + encodeURIComponent(which) + '&kind=' + k + '&offset=' + off, { cache: 'no-store' });
-          if (!r.ok) continue;
-          var page = await r.json();
-          merged[k] = merged[k].concat(page[k] || []);
-          merged.pagination.nextOffsets[k] = page.pagination && page.pagination.nextOffsets ? page.pagination.nextOffsets[k] : null;
-          if (merged.pagination.nextOffsets[k] !== null) merged.truncated = true;
-        }
-        // A refresh or world switch has already replaced this graph.
-        if (request !== mapRequest) return;
-        data = merged;
-        nextOffsets = merged.pagination.nextOffsets;
-        build(merged, selected && selected.data.ref);
-        var nextCount = merged.memory.length + merged.diary.length + merged.wiki.length + merged.notes.length;
-        status.textContent = '已载入 ' + nextCount + ' 条记忆';
-        if (merged.truncated) {
-          more.disabled = false;
-          status.append(' ', more);
-        }
-      };
-      status.append(' · 仅展示部分资料 ', more);
-    } else if (data.truncated) {
-      status.textContent += ' · 仅展示近期资料';
-    }
+    showMemoryPages(data, request);
   } catch (_) {
     if (request !== mapRequest) return;
     build(EMPTY_WORLD);
