@@ -11,7 +11,7 @@ import {SENTINEL,MOCK_DIARY} from './stimuli.mjs';
 import {describe,summarize} from './measures.mjs';
 import {HOST_SHA} from './native-frames.mjs';
 import {createPrefixMeter} from '../continuity/cache.mjs';
-import {validateStudy,paidPermission,paidTurn,TARIFF,reservation} from './transport.mjs';
+import {validateStudy,paidPermission,paidTurn,TARIFF,reservation} from '../continuity/cache-transport.mjs';
 import {makeBlind,revealFiles} from './blind.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));

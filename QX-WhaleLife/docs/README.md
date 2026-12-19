@@ -1,6 +1,6 @@
 # 千星文档导航
 
-这里是 `QX-WhaleLife/docs/` 的活跃文档目录。项目总入口见 [项目 README](../README.md)，实际架构见 [ARCHITECTURE.md](../ARCHITECTURE.md)，历史快照统一收在 [archive/README.md](archive/README.md)。
+这里是 `QX-WhaleLife/docs/` 的活跃文档目录。项目总入口见 [项目 README](../README.md)，实际架构见 [ARCHITECTURE.md](../ARCHITECTURE.md)，版本变化见 [CHANGELOG](../../CHANGELOG.md)，历史资料在对应的 Git 提交。
 
 | 主题 | 文档 | 何时读 |
 | --- | --- | --- |
@@ -19,4 +19,4 @@
 | 扩展方式 | [EXTENSION-GUIDE.md](EXTENSION-GUIDE.md) | 新增工具或能力，需要了解宿主契约和发货清单时。 |
 | 诊断口径 | [DIAGNOSTICS.md](DIAGNOSTICS.md) | 排查请求、召回、后台回执，避免把缺失当零或把注入当采用。 |
 
-协作入口在仓库根的 [CONTRIBUTING.md](../../CONTRIBUTING.md)、[CHANGELOG.md](../../CHANGELOG.md) 与 [.github/](../../.github/pull_request_template.md)。维护类文档的关系：[DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) 说明为什么这样分层和什么不能做；[HOST-MAINTENANCE.md](HOST-MAINTENANCE.md) 说明具体怎么改配对宿主和回退；根目录 [MAINTENANCE.md](../MAINTENANCE.md) 管日常工程取舍，[TROUBLESHOOTING.md](../TROUBLESHOOTING.md) 管从一条回复定位问题。历史版本、旧验收、旧 runbook 与旧审计不再保留在本目录，统一见 [archive/README.md](archive/README.md)。
+协作入口在仓库根的 [CONTRIBUTING.md](../../CONTRIBUTING.md)、[CHANGELOG.md](../../CHANGELOG.md) 与 [.github/](../../.github/pull_request_template.md)。维护类文档的关系：[DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) 说明为什么这样分层和什么不能做；[HOST-MAINTENANCE.md](HOST-MAINTENANCE.md) 说明具体怎么改配对宿主和回退；根目录 [MAINTENANCE.md](../MAINTENANCE.md) 管日常工程取舍，[TROUBLESHOOTING.md](../TROUBLESHOOTING.md) 管从一条回复定位问题。旧验收、旧手册与审计不在当前树单独存档；要复查时以对应 Git 提交为准。

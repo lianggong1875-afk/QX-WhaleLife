@@ -1,50 +1,50 @@
 # QX-WhaleLife · 千星生活
 
-[五阶段开发目标与验收条件](QX-WhaleLife/docs/ROADMAP.md)
+千星是一个在你自己的电脑上运行的 AI 桌面伴侣。你可以和她聊天，也可以让她在以后接着聊：上一次说过的话、哪些事已经取消、你们留过的信和生活记录，都可以留在本机，需要时再找回来。
 
-基于 [WhaleLife](https://github.com/iinukami/whalelife) 的个人桌面助手，包含自主宿主、生活记忆与档案、私聊增强、QQ 接入和 Windows 桌面壳。本公开仓按 2026-12-18 的可交付工作树整理；原工作区、私人资料、账号凭据和原仓提交历史未随附。
+**先试这件事：** 打开千星，聊一两句，关闭再打开同一会话，继续刚才的话题。要让事实长期记住、查回原话或撤回旧记录，可以在「记忆管理」中核对。日常聊天需要你配置的模型服务；默认不会把全部本机资料交给模型。
 
-[项目说明](QX-WhaleLife/README.md) · [项目地图](QX-WhaleLife/docs/PROJECT-MAP.md) · [编码规范](QX-WhaleLife/docs/CODING-STANDARDS.md) · [开发进度](QX-WhaleLife/docs/DEVELOPMENT-PROGRESS.md) · [贡献指南](CONTRIBUTING.md) · [开发指南](QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md) · [构建指南](QX-WhaleLife/docs/BUILDING.md) · [版本规范](QX-WhaleLife/docs/VERSIONING.md) · [变更记录](CHANGELOG.md) · [自主宿主维护](QX-WhaleLife/docs/HOST-MAINTENANCE.md) · [排障](QX-WhaleLife/TROUBLESHOOTING.md) · [归档索引](QX-WhaleLife/docs/archive/README.md)
+![千星生活的私人记录页面：愿望、信匣、日记和念头](QX-WhaleLife/docs/images/notebook-demo.png)
 
-## 当前状态
+*真实 Windows 界面，使用隔离环境和合成资料。*
 
-- **自主宿主零热替换**：[发布清单](QX-WhaleLife/desktop-release.json)是配对宿主提交和源码树的唯一来源；原生入口直接调用宿主源码，不再在启动时改写文件。
-- **新接手必读入口**：先读 [AGENTS.md](AGENTS.md) → [CODING-STANDARDS.md](QX-WhaleLife/docs/CODING-STANDARDS.md) → [ARCHITECTURE.md](QX-WhaleLife/ARCHITECTURE.md) → [DEVELOPMENT-PROGRESS.md](QX-WhaleLife/docs/DEVELOPMENT-PROGRESS.md)。
-- **独立插件扩展**：新增独立功能应作为 WhaleLife 隔离插件放于 `<data>/host/plugins/<plugin-id>/`（`plugin.yaml` + `index.ts`），与主控解耦、删除目录即可彻底卸载；不要继续往 `native-life/index.ts` 里硬塞新业务模块。
-- 宿主以可读的源码补丁交付。`host/prepare.mjs` 从公开基线重建，并核对源码树和配对提交。详细来源及许可见 [host/NOTICE.md](host/NOTICE.md)。
-- 公开自动化验收只使用合成资料、临时目录与本机回环；不包含真实 QQ 账号、付费模型或正式日用数据切换。正式切换与回退步骤见 [QQ 正式切换](QX-WhaleLife/docs/QQ-DEPLOYMENT-SWITCH.md)。
+## 你可以用它做什么
 
-## 独立检出与构建
+| 能力 | 怎么用 |
+| --- | --- |
+| **日常聊天和长期记忆** | 本机保存会话、日记与生活资料；支持文本附件、消息回退、换模型后继续会话，以及按需查原话、纠正或撤回记忆。 |
+| **生活与作品** | 写日记、读信，保留自己的念头、愿望和约定；相册、小屋与记忆星图不影响聊天主线。 |
+| **可选连接** | 按需启用 QQ 私聊、云端语义检索或 DSH 工程派遣。它们分别需要配置，不是独立验证或本机聊天的前提。 |
 
-在仓库根目录用 PowerShell。需要 Node.js 24、Git；Windows 桌面壳还兼容 .NET 10 SDK、WebView2 Runtime 与 PowerShell 7.4+。先把宿主检出到仓库同级目录：
+## 从哪里开始
 
-```powershell
-node .\host\prepare.mjs (Join-Path (Split-Path $PWD.Path -Parent) 'whalelife-qx')
-npm --prefix ..\whalelife-qx ci
-$env:WHALELIFE_ROOT = (Resolve-Path ..\whalelife-qx).Path
-node .\QX-WhaleLife\tools\host-anchors.mjs --host $env:WHALELIFE_ROOT --json
+### 只看源码、跑两组核心测试
+
+需要 Git 和 Node.js 24+；无需 Windows、PowerShell、.NET、WebView2、模型账号或私有资料。在仓库根目录运行：
+
+```sh
+node --test --test-concurrency=1 QX-WhaleLife/planner/scheduler.test.mjs QX-WhaleLife/continuity/tests/handoff.test.mjs
 ```
 
-需要本地改宿主或运行回归时，从配对提交建本地工作分支再提交；不要依赖不存在的远端分支名，也不要让 QX 指向另一份宿主。QX 的 TypeScript 检查与测试由宿主依赖和 Node 内置测试运行器提供：
+这两组验证任务调度和对话交接，不代替完整宿主回归。后者需要用 `host/prepare.mjs` 重建与本提交配对的 WhaleLife 宿主，再按 [构建指南](QX-WhaleLife/docs/BUILDING.md) 跑成对检查。
 
-```powershell
-Set-Location QX-WhaleLife
-$env:QX_BASE = (Resolve-Path .).Path
-node tools/check-docs.mjs --root ..
-npm test
+### 想打开完整的 Windows 桌面
+
+先看 [GitHub Releases](https://github.com/lianggong1875-afk/QX-WhaleLife/releases) 的版本说明。只有源码或尚未发布时，先按 [构建指南第 1 节](QX-WhaleLife/docs/BUILDING.md#1-取得配对宿主) 准备配对宿主，再按 [第 4 节](QX-WhaleLife/docs/BUILDING.md#4-构建-windows-桌面壳) 准备可运行的隔离候选与所需 NuGet 包。`dotnet publish` 只构建桌面壳，不等于安装。Windows 桌面构建需要 Node.js 24.20+ 和 .NET 10 SDK，运行需要 .NET 10 Desktop Runtime 与 WebView2；安装脚本使用 PowerShell 7.4+。首次测试使用独立数据目录。
+
+## 源码导航
+
+```text
+Windows 桌面壳 / 命令行
+  → QX-WhaleLife/native-runtime/start.mjs
+  → 配对 WhaleLife 宿主：聊天、模型、会话
+  → QX-WhaleLife/native-life/index.ts：千星生活插件
+      ├─ continuity / memory：上下文与记忆
+      └─ life / planner / assets：生活与作品
 ```
 
-Windows 桌面发布（输出不提交 Git；没有桌面运行环境的机器只能验证构建产物，不能声称完成图形实机验收）：
+[项目地图](QX-WhaleLife/docs/PROJECT-MAP.md) 区分现役生产入口、迁移工具和历史验收；`verify-v*` 目录不是另外几条产品线。[当前架构](QX-WhaleLife/ARCHITECTURE.md) 写已经在跑的代码，[路线图](QX-WhaleLife/docs/ROADMAP.md) 写计划和验收条件。
 
-```powershell
-Set-Location QX-WhaleLife
-dotnet publish .\desktop\QX.WhaleLife.Desktop.csproj -c Release -r win-x64 --self-contained false -o .\desktop\publish
-```
+[参与贡献](CONTRIBUTING.md) · [版本与发布](QX-WhaleLife/docs/VERSIONING.md) · [变更记录](CHANGELOG.md) · [排障](QX-WhaleLife/TROUBLESHOOTING.md)
 
-原生宿主独立启动、零热替换验证、受管插件和维护流程见 [自主宿主维护手册](QX-WhaleLife/docs/HOST-MAINTENANCE.md)；数据归属见 [宿主机接入](QX-WhaleLife/docs/HOST-INTEGRATION.md)。
-
-## 参与和边界
-
-`main` 是唯一产品主干。以最新 `origin/main` 为基线新建分支后提交 PR；审计和验收记录产品与宿主的完整 SHA，附问题、复现步骤、验证命令与结果；分支命名、Issue 表单与评审要求见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [.github](.github/pull_request_template.md)。请只提交合成夹具，不提交本机配置、聊天、密钥、账号凭据或私人附件。文档按主题放在 [QX-WhaleLife/docs](QX-WhaleLife/docs/README.md)；现役／兼容模块边界与版本目录改名步骤见 [模块生命周期](QX-WhaleLife/docs/MODULE-LIFECYCLE.md) 与 [迁移计划](QX-WhaleLife/docs/VERSION-DIRECTORY-MIGRATION.md)；历史版本只在 [docs/archive](QX-WhaleLife/docs/archive/README.md) 溯源，不代表当前行为。
-
-宿主沿用 [原作者声明](host/NOTICE.md)、[AGPL-3.0](host/LICENSE)、[附加条款](host/LICENSE-ADDITIONAL) 和 [第三方声明](host/THIRD_PARTY_NOTICES.md)。各组件保留其原有许可。
+公开仓只包含产品源码、配对宿主补丁和合成夹具。不会附个人记忆、聊天、凭据或原私人仓的历史。宿主基于 [WhaleLife](https://github.com/iinukami/whalelife)，保留[署名与来源声明](host/NOTICE.md)、[AGPL-3.0](host/LICENSE)及[附加条款](host/LICENSE-ADDITIONAL)。

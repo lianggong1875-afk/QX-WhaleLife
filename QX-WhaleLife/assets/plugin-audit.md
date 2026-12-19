@@ -37,4 +37,4 @@
 - QQ：独立 adapter 入口、消息段映射、私群区分、受信任账号绑定、引用与去重规则。DSH：正式宿主的版本清单、交接命令挂载条件和凭据传递约定。
 - 语音：TTS/ASR 方法签名、调用与取消、媒体流/播放中断、错误码、费用与授权模型，不需要声音样本、声纹、权重或 API Token。
 
-可复查公开来源：[MemeWiki 查询实现](https://github.com/thawline/dsh-memewiki/blob/main/lib/index.js#L527-L551)、[数据权属说明](https://github.com/thawline/dsh-memewiki/blob/main/NOTICE)、[固定命令包](https://registry.npmjs.org/@deepseek-ai/dsh-commands/0.3.0-rc.2) 中 src/index.ts 注册与 command/run、command/done 语义，以及本仓既有 [上游版本记录](../docs/archive/UPSTREAM-0.6.md)。这些公开材料不能证明本机版本和内容一致。
+可复查公开来源：[MemeWiki 查询实现](https://github.com/thawline/dsh-memewiki/blob/main/lib/index.js#L527-L551)、[数据权属说明](https://github.com/thawline/dsh-memewiki/blob/main/NOTICE)、[固定命令包](https://registry.npmjs.org/@deepseek-ai/dsh-commands/0.3.0-rc.2) 中 src/index.ts 注册与 command/run、command/done 语义，以及本仓既有 [上游版本记录的历史提交](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/7f014ef4237beeced90465b60e7b56b8ed6d6ab0/QX-WhaleLife/docs/archive/UPSTREAM-0.6.md)。这些公开材料不能证明本机版本和内容一致。

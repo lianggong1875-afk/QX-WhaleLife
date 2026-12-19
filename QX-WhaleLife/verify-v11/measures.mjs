@@ -2,7 +2,7 @@ import {LIFE,BLOCKED,CACHE_QA} from './stimuli.mjs';
 import {styleCounts} from '../tools/language-audit/audit.mjs';
 import {cacheMetrics} from '../continuity/cache.mjs';
 import {summarizeWire} from '../native-runtime/request-audit.mjs';
-import {guard} from './transport.mjs';
+import {guard} from '../continuity/cache-transport.mjs';
 
 const count=(s,r)=>Array.from(s.matchAll(r)).length;
 const mean=values=>values.length&&values.every(Number.isFinite)?values.reduce((a,b)=>a+b,0)/values.length:null;

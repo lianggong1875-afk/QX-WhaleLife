@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | 单元／模块 | 纯函数、账本、授权过滤、协议解析 | `memory/core/memory.test.mjs`、`services/novel/novel-art.test.mjs` |
 | 集成 / 回环 | 真实模块＋临时 SQLite／本机 HTTP／合成 provider | `continuity/tests/*.test.mjs`、`verify-v13/e2e-continuity-smoke.test.mjs` |
-| 部署与宿主 | 受管清单、真实暂存目录、配对宿主加载 | `plugin-deploy.test.mjs`、`native-runtime.test.mjs`、`verify-v10/test-native-private.mjs` |
+| 部署与宿主 | 受管清单、真实暂存目录、配对宿主加载 | `native-runtime/plugin-deploy.test.mjs`、`native-runtime.test.mjs`、`verify-v10/test-native-private.mjs` |
 | 浏览器／桌面 | 真实 Chromium 或 WebView2 界面链 | `*-edge.mjs`、`desktop/tests/GatewaySmoke.csproj`；缺环境时只记为未验证 |
 
 常用定向命令（在 QX 目录，先按构建指南设置 `WHALELIFE_ROOT` 与 `QX_BASE`）：
@@ -49,7 +49,7 @@
 ```powershell
 node --test --test-concurrency=1 .\memory\core\memory.test.mjs
 node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuity\tests\hippocampus.test.mjs
-node --test --test-concurrency=1 .\native-runtime.test.mjs .\plugin-deploy.test.mjs
+node --test --test-concurrency=1 .\native-runtime.test.mjs .\native-runtime\plugin-deploy.test.mjs
 node --test --test-concurrency=1 .\verify-v13\independent.test.mjs
 ```
 
@@ -57,7 +57,7 @@ node --test --test-concurrency=1 .\verify-v13\independent.test.mjs
 
 ## 文档约定
 
-- 活跃文档放 `QX-WhaleLife/` 根或 `docs/`，只写当前行为；旧版本、旧交接、旧审计移到 `docs/archive/` 并在索引登记。
+- 活跃文档放 `QX-WhaleLife/` 根或 `docs/`，只写当前行为；版本变化写 [CHANGELOG](../../CHANGELOG.md)；旧交接与旧审计只从 Git 历史追溯，不另建现行档案目录。
 - 对外示例路径用 `C:\path\to\...`、`<HOST_DIR>`、`<DATA_DIR>`；不要复制个人盘符、用户名、Token、Cookie 或真实会话。
 - 相对链接必须能解析。改完运行 `node QX-WhaleLife/tools/check-docs.mjs`（在仓库根）或 `node tools/check-docs.mjs --root ..`（在 QX 目录）。
 - 架构、宿主配对、受管清单、数据归属改变时同步更新 [HOST-INTEGRATION.md](HOST-INTEGRATION.md)、[DATA-OWNERSHIP.md](DATA-OWNERSHIP.md)、[PROJECT-MAP.md](PROJECT-MAP.md) 与 [STATUS.md](../STATUS.md)；版本说明写 [CHANGELOG.md](../../CHANGELOG.md)。

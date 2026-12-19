@@ -48,7 +48,7 @@
 | `install-v05/`、`install-v06/`（已移出当前工作树） | 旧安装器、迁移与验收记录 | 仅从 Git 历史追溯，不纳入当前发布。 |
 | `native-runtime/qx-life-v*-files.json` | 识别历史上部署过的受管文件指纹，支撑升级冲突检测与回退 | 视为历史基线，不跟随源码重命名批量改写；只新增当前版本的基线。 |
 | `memory-v05/README.md` 等版本目录说明与历史来源许可 | 解释来源、兼容契约与第三方许可证 | 随代码移动时保留；许可和署名不可删。 |
-| `docs/archive/` 与固定历史提交的证据 | 历史审计与旧版本验收溯源 | 只修链接/脱敏，不把旧数字当现状，不混入当前主路径。 |
+| Git 标签与固定提交 | 历史审计与旧版本验收溯源 | 变更摘要只留 [CHANGELOG](../../CHANGELOG.md)，不把历史材料再复制进现行树。 |
 | `services/verify-dsh*.mjs`、`services/dsh-adapter/` | 旧 DSH 验证适配、受控实验或历史对照 | 未接当前主链时仅为验证/兼容材料；不作为新产品依赖，待确认无入口后可归档。 |
 
 旧版架构审计的生成快照保留在固定 Git 提交中：[基线 JSON](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/0e6a16fdfb24ea40b9e4b13c8a21067a9041233c/QX-WhaleLife/audit/architecture-baseline.json) · [改造后 JSON](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/0e6a16fdfb24ea40b9e4b13c8a21067a9041233c/QX-WhaleLife/audit/architecture-after.json)。当前审计按需生成，不再提交这两个历史生成物。
