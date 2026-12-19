@@ -9,7 +9,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { EventEmitter } from 'node:events';
 
 import { deployManagedLife } from '../native-runtime/plugin-deploy.mjs';
-import { managedProgramFiles } from '../native-runtime/program-integrity.mjs';
 import { readAppointment, syncCancelledCommitments, cstMinute } from '../native-life/chat-appointments.mjs';
 import { classify } from '../continuity/hippocampus-model.mjs';
 import { openArbiter, bindOwnerLedger, admitOwnerTurn } from '../continuity/arbiter.mjs';
@@ -27,16 +26,21 @@ const cleanDir = dir => { try { rmSync(dir, { recursive: true, force: true, maxR
 
 test('P0-1: deployManagedLife upgrades cleanly from published main commits (including 2b5b63e) and still rejects unknown edits', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'qx-upgrade-main-'));
+  const revisions = ['dca3c91864eee1e3a7fb4334ce16e284865d8f85', '2b5b63e4c3a136c1ec32cce6e0c1216c11af3ba9',
+    'adc219aa1a613ffdd3e47d155d18a439180375e5'];
+  const publishedFile = (sha, path) => execFileSync('git', ['-C', repoRoot, 'show', `${sha}:QX-WhaleLife/${path}`], {
+    maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+  });
   try {
-    for (const sha of ['dca3c91864eee1e3a7fb4334ce16e284865d8f85', '2b5b63e4c3a136c1ec32cce6e0c1216c11af3ba9']) {
+    for (const sha of revisions) {
       const hostDir = join(dir, 'host-' + sha.slice(0, 7));
       const pluginDir = join(hostDir, 'plugins', 'qx-life');
-      for (const rel of managedProgramFiles) {
-        const gitPath = `QX-WhaleLife/${rel.includes('/') ? rel : 'native-life/' + rel}`;
-        let buf;
-        try {
-          buf = execFileSync('git', ['-C', repoRoot, 'show', `${sha}:${gitPath}`], { maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-        } catch { continue; }
+      // A renamed file still belongs to the old program. Read that commit's manifest as text.
+      const manifest = publishedFile(sha, 'native-runtime/program-integrity.mjs').toString('utf8');
+      const list = /export const managedProgramFiles=Object\.freeze\(\[([\s\S]*?)\]\);/u.exec(manifest)?.[1];
+      assert.match(list ?? '', /^\s*(?:'[a-z0-9._/+-]+',?\s*)+$/iu, sha);
+      for (const [, rel] of list.matchAll(/'([^']+)'/gu)) {
+        const buf = publishedFile(sha, rel.includes('/') ? rel : 'native-life/' + rel);
         const out = join(pluginDir, rel);
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(out, buf);

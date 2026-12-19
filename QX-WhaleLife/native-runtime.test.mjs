@@ -68,6 +68,10 @@ test("native host preserves stock layout and styles, provides QX memory navigati
     const response=await api(path,payload,{Cookie:cookie});
     return {status:response.status,value:await response.json()};
   };
+  const dispatch = await req(ep.url, "/plugins/qx-life/dispatch-ui.js", { headers: { Cookie: cookie } });
+  assert.equal(dispatch.status, 200, "the managed dispatch module must be served by the installed host");
+  assert.match(dispatch.headers.get("content-type"), /javascript/u);
+  assert.deepEqual(Buffer.from(await dispatch.arrayBuffer()), await readFile(new URL("./native-life/dispatch-ui.js", import.meta.url)));
   const {value:opened}=await call("/api/session/current",{});
   const prior=opened.id;
   const stars = new URL("./starmap/", import.meta.url);
@@ -76,6 +80,11 @@ test("native host preserves stock layout and styles, provides QX memory navigati
     assert.equal(actual.status, 200, file);
     assert.match(actual.headers.get("content-type"), /^text\/javascript\b/u, file);
     assert.deepEqual(Buffer.from(await actual.arrayBuffer()), await readFile(new URL(file, stars)), file);
+  }
+  for (const file of ["starmap/routes.ts", "starmap/LICENSE.txt", "native-runtime/program-integrity.mjs"]) {
+    const response = await req(ep.url, "/plugins/qx-life/" + file, { headers: { Cookie: cookie } });
+    assert.equal(response.status, 404, file);
+    await response.body?.cancel();
   }
   assert.equal((await call("/plugins/qx-life/world",{action:"read"})).status,200);
   assert.equal((await call("/plugins/qx-life/world",{action:"plan",title:"Synthetic task",dueAt:Date.now()+3600_000})).status,200);
@@ -93,6 +102,13 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   assert.equal((await reviewed({action:"read",session:prior})).value.notes[0].state,"approved");
   assert.equal((await reviewed({action:"forget",session:prior,id:first.id,rev:first.rev+1})).status,200);
   assert.equal((await reviewed({action:"read",session:prior})).value.notes[0].state,"forgotten");
+  if (process.env.QX_EDGE) {
+    const { withNativeEdge } = await import("./verify-v13/starmap-edge.mjs");
+    const { verifyDispatchPanel } = await import("./verify-v13/dispatch-edge.mjs");
+    const { WebSocket } = createRequire(join(root, "package.json"))("ws");
+    await withNativeEdge({ edge: process.env.QX_EDGE, profile: join(stage, "edge"), url: ep.url, cookie, WebSocket },
+      browser => verifyDispatchPanel({ ...browser, url: ep.url, cookie }));
+  }
   const second=launch(stage);
   t.after(()=>second.stop().catch(()=>{}));
   assert.equal((await second.wait())[0],4);

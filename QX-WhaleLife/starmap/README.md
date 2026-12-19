@@ -6,4 +6,6 @@
 - 旧 archive.sqlite 和 conversations/*.jsonl 经通用导入可能不保留世界专属家会话的证明；星图不会猜测，也不会直接读活跃旧库。遇到这类来源标为「部分来源未读到」。本页不捕获实时工具、不会调用模型；「返回千星对话」回原生入口，不将发送改接到旧世界的家。
 - 背景默认是原版渲染的星云。「选择视频背景」播放浏览器中本次点选的 WebM/MP4，循环静音，不上传、不持久化；可以选择 [上游随附视频](https://github.com/chenkezhen480/dsh-world/blob/4be0c3715fd6839ea2d55c3e602f1c3a1ae512e2/assets/memory-starmap/starmap-background.webm)。视频不会从网站自动下载。
 
+新增星图前端模块时，在[受管清单](../native-runtime/program-integrity.mjs)登记一次即可。星图目录直属的受管 HTML、CSS、JS 在原相对 URL 提供；服务端路由、许可证和未登记文件不对浏览器开放。
+
 复测：设置环境变量 QX_EDGE 为 Windows 的 Edge 可执行文件，运行 node verify-v10/test-native-private.mjs <QX-WhaleLife 绝对路径> <固定上游绝对路径>。验证同一批合成记忆在聊天请求和星图中都可读，也验证切层、原文和撤回。

@@ -380,7 +380,7 @@ try{
   if(report.stages.before.wikiListed<report.stages.before.wikiSources)
     defect('INHERIT-WIKI-PAGE','P1','导入 41 页认识资料，打开旧世界星图','全部可分页查阅，能打开每页原文',
       {archived:report.stages.before.wikiSources,shown:report.stages.before.wikiListed,truncated:report.stages.before.wikiTruncated},
-      ['native-life/starmap-native.ts:28,103,125,137-148']);
+      ['starmap/routes.ts#mountStarmap']);
   if(!report.stages.wholeLetters.every(Boolean))defect('INHERIT-LETTER-COMPLETE','P1','你自己去看看吧 / 第二封信最后写了什么',
     '连续从两封信各读两页并拼回原文',report.stages.wholeLetters,['native-life/private-tools.mjs:59-83','migration/letter-access.mjs:212-229']);
   if(wire.some(x=>JSON.stringify(x.messages).includes(m.engineering)))defect('INHERIT-ARCHIVE-ISOLATION','P1','导入包含单独旧工程提示的合成资料',
