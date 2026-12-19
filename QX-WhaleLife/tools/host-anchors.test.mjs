@@ -10,7 +10,7 @@ test('host inventory checks both exit modes, pin and retired overlays',t=>{
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const host=join(root,'host'), runtime=join(root,'native-runtime'), script=join(root,'tools','host-anchors.mjs');
   for(const dir of [join(root,'tools'),runtime,join(host,'core')])mkdirSync(dir,{recursive:true});
-  copyFileSync(new URL('./tools/host-anchors.mjs',import.meta.url),script);
+  copyFileSync(new URL('./host-anchors.mjs',import.meta.url),script);
   const git=(...args)=>execFileSync('git',['-C',host,...args],{encoding:'utf8'}).trim();
   git('init','-q');git('-c','user.name=fixture','-c','user.email=fixture@example.org','commit','--allow-empty','--no-gpg-sign','-qm','base');
   for(const name of ['index','session','qx-bridge','web'])writeFileSync(join(host,'core',name+'.ts'),'');

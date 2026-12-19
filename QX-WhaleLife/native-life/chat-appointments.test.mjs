@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLifeEngine} from './native-life/world-v06.mjs';
-import {applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './native-life/chat-appointments.mjs';
+import {createLifeEngine} from './world-v06.mjs';
+import {applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
 const envelope={type:'message',role:'user',session:'web_test_session',channel:'web',account:'local',persona_id:'qx',
  origin:{plugin:'core',channel:'web',platform:'控制台'},external_message_id:'web_fixture01'};
 test('only one-line native owner commands admit deterministic replay-safe appointments',()=>{

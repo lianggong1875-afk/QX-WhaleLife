@@ -40,7 +40,7 @@
 在 Node 24、固定且依赖齐全的可信上游 Git 检出目录下，从本项目执行：
 
 ```powershell
-node --test continuity/tests/cache.test.mjs request-audit.test.mjs
+node --test continuity/tests/cache.test.mjs native-runtime/request-audit.test.mjs
 node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
 .\verify-v11\Invoke-QX-Study.ps1 -Suite C -Upstream 'C:\path\to\test\whalelife-pinned' -Out 'C:\path\to\test\cache-new'
 ```
@@ -90,7 +90,7 @@ C1 为主干当前合成请求；C2 稳定序列化；C3 尝试把**组装器明
 ### 复验
 
 ```powershell
-node --test request-audit.test.mjs continuity/tests/cache.test.mjs continuity/tests/cache-dashboard.test.mjs
+node --test native-runtime/request-audit.test.mjs continuity/tests/cache.test.mjs continuity/tests/cache-dashboard.test.mjs
 node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
 ```
 

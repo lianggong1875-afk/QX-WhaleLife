@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {installRequestAudit,summarizeRequest} from "./native-runtime/request-audit.mjs";
+import {installRequestAudit,summarizeRequest} from "./request-audit.mjs";
 test("audit counts scoped material without retaining any request bodies or credentials",async()=>{
   const captured=[],calls=[];
   const host={async chat(...args){calls.push(args);return {text:"ok"};}};
