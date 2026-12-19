@@ -167,16 +167,16 @@ function Get-ReleaseManifest($L, [string]$Git, [string]$Commit, [string]$Label) 
     return $releaseJson | ConvertFrom-Json
 }
 
-function New-PreparedHost($Tools, [string]$ProjectRoot, [string]$Destination, [string]$ExpectedPin, [string]$SourceRepo = '') {
-    if ($ExpectedPin -cnotmatch '^[a-f0-9]{40}$') {
+function New-PreparedHost($Tools, [string]$Repo, [string]$Commit, [string]$Destination, [string]$ExpectedPin, [string]$SourceRepo = '') {
+    if ($Commit -cnotmatch '^[a-f0-9]{40}$' -or $ExpectedPin -cnotmatch '^[a-f0-9]{40}$') {
         throw 'Invalid expected host commit.'
     }
-    $projectRootPath = LocalPath $ProjectRoot
+    $repoPath = LocalPath $Repo
     $destinationPath = LocalPath $Destination
-    NoLinks $projectRootPath
+    NoLinks $repoPath
     NoLinks $destinationPath
-    if (!(Test-Path -LiteralPath $projectRootPath -PathType Container)) {
-        throw 'Host preparation project root does not exist.'
+    if (!(Test-Path -LiteralPath $repoPath -PathType Container)) {
+        throw 'Host preparation repository does not exist.'
     }
     if (Test-Path -LiteralPath $destinationPath) {
         throw 'Host staging directory already exists.'
@@ -185,36 +185,121 @@ function New-PreparedHost($Tools, [string]$ProjectRoot, [string]$Destination, [s
     if (!(Test-Path -LiteralPath $parentPath -PathType Container)) {
         throw 'Host staging parent directory is missing.'
     }
-    $candidateScripts = @(
-        (Join-Path $projectRootPath 'host\prepare.mjs'),
-        (Join-Path $projectRootPath 'installer\host\prepare.mjs'),
-        (Join-Path (Split-Path -Parent $PSScriptRoot) 'host\prepare.mjs')
-    )
-    $prepareScript = $null
-    foreach ($candidate in $candidateScripts) {
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            $prepareScript = LocalPath $candidate
-            break
-        }
+    $manifest = Get-ReleaseManifest @{ Repo = $repoPath } $Tools.Git $Commit 'host preparation'
+    if ($manifest.whaleLifeCommit -cne $ExpectedPin -or
+        $manifest.whaleLifeBase -cnotmatch '^[a-f0-9]{40}$' -or
+        $manifest.whaleLifeTree -cnotmatch '^[a-f0-9]{40}$') {
+        throw 'Host release manifest does not match the expected pin.'
     }
-    if (!$prepareScript) {
-        throw 'host/prepare.mjs was not found for the selected revision.'
-    }
-    NoLinks $prepareScript
-    $arguments = @($prepareScript, $destinationPath, $ExpectedPin)
+    $sourceRepoPath = ''
     if ($SourceRepo) {
         $sourceRepoPath = LocalPath $SourceRepo
         NoLinks $sourceRepoPath
-        $arguments += $sourceRepoPath
     }
-    Push-Location -LiteralPath $projectRootPath
+    $tempDir = Join-Path $parentPath ('.qx-host-prep-' + [Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $tempDir
+    $hostEnv = @{
+        GIT_AUTHOR_NAME = 'QX-WhaleLife'
+        GIT_AUTHOR_EMAIL = 'host@qx.invalid'
+        GIT_COMMITTER_NAME = 'QX-WhaleLife'
+        GIT_COMMITTER_EMAIL = 'host@qx.invalid'
+        GIT_AUTHOR_DATE = '2026-12-17T18:00:00Z'
+        GIT_COMMITTER_DATE = '2026-12-17T18:00:00Z'
+    }
+    $savedEnv = @{}
+    foreach ($key in $hostEnv.Keys) {
+        $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key)
+        [Environment]::SetEnvironmentVariable($key, $hostEnv[$key])
+    }
     try {
-        $null = Capture $Tools.Node $arguments 'Could not prepare the pinned WhaleLife host.'
+        $patchZip = Join-Path $tempDir 'patch.zip'
+        $null = Capture $Tools.Git @(
+            '-C', $repoPath, 'archive', '--format=zip', ("--output=" + $patchZip), $Commit, 'host/whalelife.patch'
+        ) 'Could not archive host patch for the selected revision.'
+        $patchTree = Join-Path $tempDir 'extracted'
+        [IO.Compression.ZipFile]::ExtractToDirectory($patchZip, $patchTree)
+        $patchFile = Join-Path $patchTree 'host\whalelife.patch'
+        if (!(Test-Path -LiteralPath $patchFile -PathType Leaf)) {
+            throw 'host/whalelife.patch was not found for the selected revision.'
+        }
+        $null = New-Item -ItemType Directory -Path $destinationPath
+        $null = Capture $Tools.Git @('-C', $destinationPath, 'init', '--quiet') 'Could not initialize staged host.'
+        $null = Capture $Tools.Git @('-C', $destinationPath, 'config', '--local', 'core.autocrlf', 'false') 'Could not configure staged host.'
+        $fetchedFromSource = $false
+        if ($sourceRepoPath) {
+            try {
+                $objType = (Capture $Tools.Git @('-C', $sourceRepoPath, 'cat-file', '-t', $manifest.whaleLifeBase) 'Missing base.').Trim()
+                if ($objType -ceq 'commit') {
+                    $null = Capture $Tools.Git @(
+                        '-C', $destinationPath, '-c', 'protocol.file.allow=always',
+                        'fetch', '--no-tags', $sourceRepoPath, $manifest.whaleLifeBase
+                    ) 'Could not fetch base from local host.'
+                    $fetchedFromSource = $true
+                }
+            } catch {
+                $fetchedFromSource = $false
+            }
+        }
+        if (!$fetchedFromSource) {
+            $null = Capture $Tools.Git @(
+                '-C', $destinationPath, 'fetch', '--no-tags', 'https://github.com/iinukami/whalelife.git', $manifest.whaleLifeBase
+            ) 'Could not fetch upstream host base.'
+        }
+        $fetched = (Capture $Tools.Git @('-C', $destinationPath, 'rev-parse', 'FETCH_HEAD') 'Missing FETCH_HEAD.').Trim()
+        if ($fetched -cne $manifest.whaleLifeBase) {
+            throw 'Unexpected upstream host base.'
+        }
+        $null = Capture $Tools.Git @('-C', $destinationPath, 'switch', '--quiet', '--detach', $manifest.whaleLifeBase) 'Could not checkout host base.'
+        if ((Get-Item -LiteralPath $patchFile).Length -gt 0) {
+            $null = Capture $Tools.Git @('-C', $destinationPath, 'apply', '--index', '--binary', $patchFile) 'Could not apply host patch.'
+        }
+        $tree = (Capture $Tools.Git @('-C', $destinationPath, 'write-tree') 'Could not write host tree.').Trim()
+        if ($tree -cne $manifest.whaleLifeTree) {
+            throw 'Host source patch does not match the reviewed tree.'
+        }
+        $builtCommit = (Capture $Tools.Git @(
+            '-C', $destinationPath, '-c', 'commit.gpgsign=false', 'commit-tree', $tree,
+            '-p', $manifest.whaleLifeBase, '-m', 'Assemble the QX-owned WhaleLife host'
+        ) 'Could not commit staged host.').Trim()
+        if ($builtCommit -cne $ExpectedPin) {
+            throw 'Prepared host commit does not match the expected pin.'
+        }
+        $null = Capture $Tools.Git @('-C', $destinationPath, 'switch', '--quiet', '--detach', $builtCommit) 'Could not switch to staged host.'
+        $copiedModules = $false
+        if ($sourceRepoPath) {
+            $sourceModules = Join-Path $sourceRepoPath 'node_modules'
+            $sourceLock = Join-Path $sourceRepoPath 'package-lock.json'
+            $destLock = Join-Path $destinationPath 'package-lock.json'
+            if ((Test-Path -LiteralPath $sourceModules -PathType Container) -and
+                (Test-Path -LiteralPath $sourceLock -PathType Leaf) -and
+                (Test-Path -LiteralPath $destLock -PathType Leaf) -and
+                (Get-FileHash -LiteralPath $sourceLock -Algorithm SHA256).Hash -ceq (Get-FileHash -LiteralPath $destLock -Algorithm SHA256).Hash) {
+                Assert-NoTreeLinks $sourceModules
+                Copy-Item -LiteralPath $sourceModules -Destination (Join-Path $destinationPath 'node_modules') -Recurse -Force
+                $copiedModules = $true
+            }
+        }
+        if (!$copiedModules) {
+            $npm = ProgramPath npm
+            Push-Location -LiteralPath $destinationPath
+            try {
+                $null = Capture $npm @('ci', '--ignore-scripts', '--no-audit', '--no-fund') 'Could not install host dependencies.'
+            } finally {
+                Pop-Location
+            }
+        }
+    } catch {
+        if (Test-Path -LiteralPath $destinationPath) {
+            Remove-Item -LiteralPath $destinationPath -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        throw
     } finally {
-        Pop-Location
-    }
-    if (!(Test-Path -LiteralPath $destinationPath -PathType Container)) {
-        throw 'Host preparation did not create the staged host directory.'
+        foreach ($key in $savedEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($key, $savedEnv[$key])
+        }
+        if (Test-Path -LiteralPath $tempDir) {
+            Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 

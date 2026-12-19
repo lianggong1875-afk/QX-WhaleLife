@@ -141,7 +141,7 @@ try {
             FixedUpstream @{ Upstream = $preparedHostPath } $tools.Git -ExpectedPin $meta.whaleLifeCommit
             Copy-HostTree $preparedHostPath $candidateHost
         } else {
-            New-PreparedHost $tools $trialLayout.Project $candidateHost $meta.whaleLifeCommit $L.Upstream
+            New-PreparedHost $tools $L.Repo $Commit $candidateHost $meta.whaleLifeCommit $L.Upstream
         }
     }
     FixedUpstream @{ Upstream = $candidateHost } $tools.Git -ExpectedPin $meta.whaleLifeCommit

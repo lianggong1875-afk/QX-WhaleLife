@@ -19,7 +19,7 @@ import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
 import { syncCancelledCommitments } from './chat-appointments.mjs';
 
-function isCommitmentTarget(item:any):boolean {
+function isCommitmentTarget(item: any): boolean {
   if (!item || typeof item !== 'object') {
     return false;
   }
@@ -32,11 +32,11 @@ function isCommitmentTarget(item:any):boolean {
   return false;
 }
 
-function enrichCommitmentTargets(targets:any[], source:any, originalIds:any):any[] {
+function enrichCommitmentTargets(targets: any[], source: any, originalIds: any): any[] {
   if (!Array.isArray(targets) || typeof originalIds !== 'function') {
     return targets;
   }
-  return targets.map((item:any) => {
+  return targets.map((item: any) => {
     if (!isCommitmentTarget(item)) {
       return item;
     }
@@ -52,7 +52,259 @@ function enrichCommitmentTargets(targets:any[], source:any, originalIds:any):any
   });
 }
 
-function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }) {
+function briefText(list: string[]): string[] {
+  return list
+    .filter((item) => typeof item === 'string' && item.trim())
+    .slice(-2)
+    .map((item) => [...item].slice(0, 150).join(''));
+}
+
+function buildMeaningFrame({
+  channel,
+  scope,
+  nativeId,
+  text,
+  recent = [],
+  captureMeaning,
+  openSource,
+  semanticTargets,
+  applySemantics,
+  originalIds,
+  world,
+  warn,
+  changed,
+}: any) {
+  if (!captureMeaning()) {
+    return null;
+  }
+  const source = openSource(channel, scope, nativeId, text);
+  if (!source) {
+    return null;
+  }
+  const prior = briefText(recent);
+  const targets = semanticTargets(source.text, prior, channel === 'qq');
+  let prompt = meaningFrame(source, targets, prior);
+  while (targets.length && [...prompt.content].length > 1000) {
+    targets.pop();
+    prompt = meaningFrame(source, targets, prior);
+  }
+  if ([...prompt.content].length > 1000) {
+    return null;
+  }
+  return {
+    source,
+    prompt,
+    tool: meaningFunction,
+    apply(args: any, signal?: AbortSignal) {
+      if (signal?.aborted || !captureMeaning()) {
+        return { status: 'pending', changed: false };
+      }
+      const result = applySemantics(source, targets, args);
+      if (result.changed) {
+        const enrichedTargets = enrichCommitmentTargets(targets, source, originalIds);
+        const worldSync = syncCancelledCommitments(world, source, enrichedTargets, args, warn);
+        changed();
+        if (worldSync.synced > 0 || worldSync.failed > 0) {
+          return { ...result, worldSync };
+        }
+      }
+      return result;
+    },
+  };
+}
+
+async function readMeaningSources({
+  session,
+  signal,
+  recheck,
+  excluded,
+  ctx,
+  captureMeaning,
+  semanticQueue,
+  isLegacySource,
+  stage,
+  openSource,
+}: any) {
+  if (!captureMeaning()) {
+    return [];
+  }
+  // Backfill only prior entries whose original ID once produced a claim.
+  // Unreviewed import batches or unrelated sessions are not new assertions.
+  if (!recheck && session && !semanticQueue('web', 1, excluded).length) {
+    for (const row of await ctx.memory.meaningSources(session)) {
+      const source = admitOwnerTurn(row, owner, Date.now());
+      if (source && isLegacySource(source.id)) {
+        stage(source);
+      }
+    }
+  }
+  const queue = recheck ?? semanticQueue('web', 12, excluded);
+  const scopes = new Map<string, string[]>();
+  for (const row of queue) {
+    let scopeIds = scopes.get(row.scope);
+    if (!scopeIds) {
+      scopeIds = [];
+      scopes.set(row.scope, scopeIds);
+    }
+    scopeIds.push(row.nativeId);
+  }
+  const ready = new Map<string, any>();
+  for (const [scope, scopeIds] of scopes) {
+    signal.throwIfAborted();
+    if (!captureMeaning()) {
+      return [];
+    }
+    const rows = await ctx.memory.meaningSources(scope, scopeIds);
+    const prior: string[] = [];
+    for (const row of rows) {
+      const source = admitOwnerTurn(row, owner, Date.now());
+      if (!source) {
+        continue;
+      }
+      if (scopeIds.includes(row.id)) {
+        const saved = openSource('web', scope, row.id, source.text);
+        if (saved) {
+          ready.set(saved.id, { ...saved, recent: briefText(prior) });
+        }
+      }
+      prior.push(source.text);
+    }
+  }
+  signal.throwIfAborted();
+  return queue.flatMap((row: any) => {
+    if (!ready.has(row.id)) {
+      return [];
+    }
+    return [ready.get(row.id)];
+  });
+}
+
+async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, session: any) {
+  const frame = liveMeaning.get(session.id);
+  let result = { status: 'pending', changed: false };
+  if (
+    frame?.source.nativeId === session.qxMemoryTurn &&
+    !session.contextScope &&
+    session.channel === 'web' &&
+    session.account === 'local' &&
+    session.personaId === 'qx'
+  ) {
+    try {
+      const rows = await ctx.memory.readSession(session.id, 100, undefined, { life: true });
+      const origin = rows.find((row: any) => row.id === frame.source.nativeId);
+      const current = admitOwnerTurn(origin, owner, Date.now());
+      const stillCurrent =
+        !session.signal?.aborted &&
+        liveMeaning.get(session.id) === frame &&
+        current?.signature === frame.source.signature;
+      if (
+        stillCurrent &&
+        (await ctx.memory.localFacts(session.id, { scopeOnly: true })).binding != null &&
+        !session.signal?.aborted &&
+        liveMeaning.get(session.id) === frame
+      ) {
+        result = frame.apply(args, session.signal);
+      }
+    } catch {
+      warn('记忆判断未生效，原始消息仍保留。');
+    }
+  }
+  return { content: result, receipt: { status: result.status } };
+}
+
+function createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn }: any) {
+  let removeMeaning: (() => void) | undefined;
+  return function refreshMeaningTool() {
+    if (!captureMeaning()) {
+      removeMeaning?.();
+      removeMeaning = undefined;
+      liveMeaning.clear();
+      return;
+    }
+    if (removeMeaning) {
+      return;
+    }
+    const toolDeps = { ctx, liveMeaning, warn };
+    removeMeaning = ctx.tools.registerTransient({
+      name: meaningTool,
+      description: meaningDescription,
+      schema: meaningFunction.parameters,
+      danger: 'safe',
+      async run(args: any, session: any) {
+        return runMeaningTool(toolDeps, args, session);
+      },
+    });
+  };
+}
+
+function createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }: any) {
+  return async function webPrompt(input: any) {
+    if (
+      input.channel !== 'web' ||
+      input.personaId !== 'qx' ||
+      input.contextScope ||
+      !input.qxMessageId
+    ) {
+      return null;
+    }
+    if (input.refresh === true) {
+      const turn = toolTurns.get(input.sessionId);
+      if (turn?.messageId !== input.qxMessageId || !turn.reproject) {
+        return null;
+      }
+      const route = await ctx.memory.localFacts(input.sessionId, { scopeOnly: true });
+      if (input.signal?.aborted || route.binding !== turn.binding || toolTurns.get(input.sessionId) !== turn) {
+        return null;
+      }
+      return turn.reproject();
+    }
+    const prior = (input.prior ?? []).flatMap((row: any) => {
+      const accepted = admitOwnerTurn(row, owner, Date.now());
+      if (!accepted || accepted.scope !== input.sessionId) {
+        return [];
+      }
+      return [accepted.text];
+    });
+    const frame = frameFor('web', input.sessionId, input.qxMessageId, input.text, prior);
+    if (!frame) {
+      return null;
+    }
+    liveMeaning.delete(input.sessionId);
+    liveMeaning.set(input.sessionId, frame);
+    if (liveMeaning.size > 32) {
+      liveMeaning.delete(liveMeaning.keys().next().value!);
+    }
+    return frame.prompt.content;
+  };
+}
+
+function stageQQMessage({ key, id, at, text, takeMeaning, stage }: any) {
+  if (
+    !takeMeaning() ||
+    typeof text !== 'string' ||
+    !text.trim() ||
+    text.length > 2400 ||
+    !Number.isSafeInteger(at) ||
+    at < 0 ||
+    at > Date.now()
+  ) {
+    return null;
+  }
+  const original = 'qq-' + digest([key, id]);
+  return stage({
+    id: original,
+    scope: key,
+    nativeId: id,
+    lineId: original,
+    channel: 'qq',
+    actor: 'owner',
+    at,
+    text: text.trim(),
+    signature: digest(text.trim()),
+  });
+}
+
+function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }: any) {
   const {
     stage,
     openSource,
@@ -69,217 +321,42 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
 
   const takeMeaning = () => cycle.shouldCapture() && !ctx.signal.aborted;
   const captureMeaning = () => takeMeaning() && !cycle.recallPaused() && hip.currentConfig().enabled;
-  const brief = (list:string[]) =>
-    list
-      .filter(item => typeof item === 'string' && item.trim())
-      .slice(-2)
-      .map(item => [...item].slice(0, 150).join(''));
 
-  function frameFor(channel:string, scope:string, nativeId:string, text:string, recent:string[]=[]) {
-    if (!captureMeaning()) {
-      return null;
-    }
-    const source = openSource(channel, scope, nativeId, text);
-    if (!source) {
-      return null;
-    }
-    const prior = brief(recent);
-    const targets = semanticTargets(source.text, prior, channel === 'qq');
-    let prompt = meaningFrame(source, targets, prior);
-    while (targets.length && [...prompt.content].length > 1000) {
-      targets.pop();
-      prompt = meaningFrame(source, targets, prior);
-    }
-    if ([...prompt.content].length > 1000) {
-      return null;
-    }
-    return {
-      source,
-      prompt,
-      tool: meaningFunction,
-      apply(args:any, signal?:AbortSignal) {
-        if (signal?.aborted || !captureMeaning()) {
-          return { status: 'pending', changed: false };
-        }
-        const result = applySemantics(source, targets, args);
-        if (result.changed) {
-          const enrichedTargets = enrichCommitmentTargets(targets, source, originalIds);
-          syncCancelledCommitments(world, source, enrichedTargets, args, warn);
-          changed();
-        }
-        return result;
-      },
-    };
-  }
-
-  async function readMeaning({ session, signal, recheck, excluded }:any) {
-    if (!captureMeaning()) {
-      return [];
-    }
-    // Backfill only prior entries whose original ID once produced a claim.
-    // Unreviewed import batches or unrelated sessions are not new assertions.
-    if (!recheck && session && !semanticQueue('web', 1, excluded).length) {
-      for (const row of await ctx.memory.meaningSources(session)) {
-        const source = admitOwnerTurn(row, owner, Date.now());
-        if (source && isLegacySource(source.id)) {
-          stage(source);
-        }
-      }
-    }
-    const queue = recheck ?? semanticQueue('web', 12, excluded);
-    const scopes = new Map<string, string[]>();
-    for (const row of queue) {
-      let scopeIds = scopes.get(row.scope);
-      if (!scopeIds) {
-        scopeIds = [];
-        scopes.set(row.scope, scopeIds);
-      }
-      scopeIds.push(row.nativeId);
-    }
-    const ready = new Map<string, any>();
-    for (const [scope, scopeIds] of scopes) {
-      signal.throwIfAborted();
-      if (!captureMeaning()) {
-        return [];
-      }
-      const rows = await ctx.memory.meaningSources(scope, scopeIds);
-      const prior:string[] = [];
-      for (const row of rows) {
-        const source = admitOwnerTurn(row, owner, Date.now());
-        if (!source) {
-          continue;
-        }
-        if (scopeIds.includes(row.id)) {
-          const saved = openSource('web', scope, row.id, source.text);
-          if (saved) {
-            ready.set(saved.id, { ...saved, recent: brief(prior) });
-          }
-        }
-        prior.push(source.text);
-      }
-    }
-    signal.throwIfAborted();
-    return queue.flatMap((row:any) => {
-      if (!ready.has(row.id)) {
-        return [];
-      }
-      return [ready.get(row.id)];
+  const frameFor = (channel: string, scope: string, nativeId: string, text: string, recent: string[] = []) =>
+    buildMeaningFrame({
+      channel,
+      scope,
+      nativeId,
+      text,
+      recent,
+      captureMeaning,
+      openSource,
+      semanticTargets,
+      applySemantics,
+      originalIds,
+      world,
+      warn,
+      changed,
     });
-  }
 
-  let removeMeaning:(()=>void)|undefined;
-  function refreshMeaningTool() {
-    if (!captureMeaning()) {
-      removeMeaning?.();
-      removeMeaning = undefined;
-      liveMeaning.clear();
-      return;
-    }
-    if (!removeMeaning) {
-      removeMeaning = ctx.tools.registerTransient({
-        name: meaningTool,
-        description: meaningDescription,
-        schema: meaningFunction.parameters,
-        danger: 'safe',
-        async run(args:any, session:any) {
-          const frame = liveMeaning.get(session.id);
-          let result = { status: 'pending', changed: false };
-          if (
-            frame?.source.nativeId === session.qxMemoryTurn &&
-            !session.contextScope &&
-            session.channel === 'web' &&
-            session.account === 'local' &&
-            session.personaId === 'qx'
-          ) {
-            try {
-              const rows = await ctx.memory.readSession(session.id, 100, undefined, { life: true });
-              const origin = rows.find((row:any) => row.id === frame.source.nativeId);
-              const current = admitOwnerTurn(origin, owner, Date.now());
-              const stillCurrent =
-                !session.signal?.aborted &&
-                liveMeaning.get(session.id) === frame &&
-                current?.signature === frame.source.signature;
-              if (
-                stillCurrent &&
-                (await ctx.memory.localFacts(session.id, { scopeOnly: true })).binding != null &&
-                !session.signal?.aborted &&
-                liveMeaning.get(session.id) === frame
-              ) {
-                result = frame.apply(args, session.signal);
-              }
-            } catch {
-              warn('记忆判断未生效，原始消息仍保留。');
-            }
-          }
-          return { content: result, receipt: { status: result.status } };
-        },
-      });
-    }
-  }
+  const readMeaning = (args: any) =>
+    readMeaningSources({
+      ...args,
+      ctx,
+      captureMeaning,
+      semanticQueue,
+      isLegacySource,
+      stage,
+      openSource,
+    });
+
+  const refreshMeaningTool = createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn });
 
   const semantic = {
-    async webPrompt(input:any) {
-      if (
-        input.channel !== 'web' ||
-        input.personaId !== 'qx' ||
-        input.contextScope ||
-        !input.qxMessageId
-      ) {
-        return null;
-      }
-      if (input.refresh === true) {
-        const turn = toolTurns.get(input.sessionId);
-        if (turn?.messageId !== input.qxMessageId || !turn.reproject) {
-          return null;
-        }
-        const route = await ctx.memory.localFacts(input.sessionId, { scopeOnly: true });
-        if (input.signal?.aborted || route.binding !== turn.binding || toolTurns.get(input.sessionId) !== turn) {
-          return null;
-        }
-        return turn.reproject();
-      }
-      const prior = (input.prior ?? []).flatMap((row:any) => {
-        const accepted = admitOwnerTurn(row, owner, Date.now());
-        return accepted && accepted.scope === input.sessionId ? [accepted.text] : [];
-      });
-      const frame = frameFor('web', input.sessionId, input.qxMessageId, input.text, prior);
-      if (!frame) {
-        return null;
-      }
-      liveMeaning.delete(input.sessionId);
-      liveMeaning.set(input.sessionId, frame);
-      if (liveMeaning.size > 32) {
-        liveMeaning.delete(liveMeaning.keys().next().value!);
-      }
-      return frame.prompt.content;
-    },
-    stageQQ({ key, id, at, text }:any) {
-      if (
-        !takeMeaning() ||
-        typeof text !== 'string' ||
-        !text.trim() ||
-        text.length > 2400 ||
-        !Number.isSafeInteger(at) ||
-        at < 0 ||
-        at > Date.now()
-      ) {
-        return null;
-      }
-      const original = 'qq-' + digest([key, id]);
-      return stage({
-        id: original,
-        scope: key,
-        nativeId: id,
-        lineId: original,
-        channel: 'qq',
-        actor: 'owner',
-        at,
-        text: text.trim(),
-        signature: digest(text.trim()),
-      });
-    },
-    qqFrame: ({ key, id, text, recent }:any) => frameFor('qq', key, id, text, recent),
-    retractQQ: ({ key, id }:any) => {
+    webPrompt: createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }),
+    stageQQ: (input: any) => stageQQMessage({ ...input, takeMeaning, stage }),
+    qqFrame: ({ key, id, text, recent }: any) => frameFor('qq', key, id, text, recent),
+    retractQQ: ({ key, id }: any) => {
       if (retract('qq', key, id)) {
         changed();
       }
@@ -289,7 +366,7 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
         changed();
       }
     },
-    evictQQ: ({ key, ids }:any) => {
+    evictQQ: ({ key, ids }: any) => {
       if (evictQQ(key, ids)) {
         changed();
       }
@@ -300,50 +377,21 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
   return { takeMeaning, readMeaning, refreshMeaningTool, semantic };
 }
 
-/** Same authenticated local console owner across private web sessions.
- * No imported text, caller-selected scope or plugin/QQ traffic can select the store.
- */
-export function mountPrivate(
-  ctx:any,
-  dataRoot:string,
-  world:any,
-  {
-    rankSessionNotes,
-    onIdleCycle = () => {},
-    assetSummary,
-    letterShelf,
-    readLetter,
-    notebookRead,
-    notebookSources,
-    galleryList,
-    galleryRead,
-    galleryOriginal,
-    selfModel,
-  }:any = {},
-) {
-  const memory = openArbiter(dataRoot, owner);
-  ctx.effect(() => () => memory.close());
-  const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
-  const warn = (message:string) => ctx.logger?.warn(message);
-  const record = (producer:string, id:string, kind:string) => {
-    try {
-      memory.contribute(producer, { id, kind });
-    } catch {
-      warn('原记录已保留，但未能关联到私人记忆。');
-    }
-  };
-  const trusted = async () => {
+function createTrustedSession(ctx: any) {
+  return async () => {
     const [persona, session] = await Promise.all([
       ctx.sessions.currentPersona(),
       ctx.sessions.current(),
     ]);
     return persona === 'qx' && webSession(session) ? session : null;
   };
+}
 
-  async function localArchivePreview(
-    session:string,
-    signal:AbortSignal,
-  ):Promise<{ file: { name:string; text:string } } | { status:number; error:string }> {
+function createArchivePreview({ ctx, trusted }: any) {
+  return async function localArchivePreview(
+    session: string,
+    signal: AbortSignal,
+  ): Promise<{ file: { name: string; text: string } } | { status: number; error: string }> {
     let file;
     try {
       const snapshot = await ctx.memory.localFacts(session);
@@ -351,7 +399,7 @@ export function mountPrivate(
         return { status: 409, error: '请在千星桌面程序的记忆管理中查看旧事实。' };
       }
       file = whaleLifeLocalFactFile(session, snapshot);
-    } catch (error:any) {
+    } catch (error: any) {
       signal.throwIfAborted();
       if (error?.message === 'qx-unverified-native-fact-source') {
         return { status: 403, error: '此会话包含其他渠道或已删除，不能作为私人旧事实来源。' };
@@ -364,7 +412,167 @@ export function mountPrivate(
       return { status: 409, error: '会话已切换，请重新查看。' };
     }
     return file ? { file } : { status: 404, error: '当前会话没有旧的独立事实。' };
+  };
+}
+
+function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
+  const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
+    models: () => ctx.models.list('chat'),
+    connection: (id: string) => ctx.models.connection(id),
+    chat: (input: any) => ctx.llm.chat({ ...input, privateTaskData: true, qxPromptChannel: 'diary' }),
+    events: () => world.recentEvents(),
+    memories: () => memory.records().filter((row: any) => String(row.batchId).startsWith('event-')),
+    onSaved: (day: string) => record('diary', 'private-diary-' + day, 'diary'),
+    active: (manual: boolean) => {
+      const state = world.state();
+      return state === 'available' || (manual && state === 'quiet');
+    },
+  });
+  ctx.effect(() => () => cycle.close());
+  return cycle;
+}
+
+function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, takeMeaning, warn }: any) {
+  ctx.on('channel/reply', (row: any) => {
+    if (row.role === 'assistant') {
+      toolTurns.delete(row.session);
+    }
+    if (liveMeaning.get(row.session)?.source.nativeId === row.qx_turn) {
+      liveMeaning.delete(row.session);
+    }
+  });
+
+  ctx.on('channel/message', (row: any) => {
+    toolTurns.delete(row.session);
+    if (!takeMeaning()) {
+      return;
+    }
+    try {
+      stage(admitOwnerTurn(row, owner, Date.now()));
+    } catch {
+      warn('原始消息已保留，未能排入记忆整理。');
+    }
+  });
+}
+
+function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn }: any) {
+  async function review() {
+    background();
+    await cycle.run({ signal: ctx.signal });
+    if (ctx.signal.aborted) {
+      return;
+    }
+    const snapshot = world.snapshot();
+    if (snapshot.state === 'available') {
+      await reviewPending(ctx.signal);
+      if (!ctx.signal.aborted) {
+        await hip.run({ manual: false, world: snapshot, diary: cycle.latestDiary() });
+      }
+    }
   }
+
+  let reviewing: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (ctx.signal.aborted) {
+      return;
+    }
+    try {
+      onIdleCycle(world.snapshot());
+    } catch {
+      warn('本次作息检查未完成。');
+    }
+    if (!reviewing) {
+      reviewing = review()
+        .catch(() => warn('本次日记或记忆整理未完成。'))
+        .finally(() => {
+          reviewing = null;
+        });
+    }
+  }, 60_000);
+  timer.unref?.();
+
+  return {
+    stop: async () => {
+      clearInterval(timer);
+      await reviewing;
+    },
+  };
+}
+
+function createPrivateFacade({
+  semantic,
+  memory,
+  selection,
+  cycle,
+  selfKnowledge,
+  qqRecall,
+  recallRefsValid,
+  ownerRead,
+  context,
+}: any) {
+  return {
+    semantic,
+    sessionNotes: memory.sessionNotes,
+    editSessionNote(session: string, archive: any[], version: any) {
+      memory.editSessionNote(session, archive, version);
+      selection.delete(session);
+    },
+    projectExperiences: { current: memory.current, search: memory.searchOwnerNotes },
+    memoryOverview() {
+      const { total, active, counts } = memory.status();
+      return { total, active, pending: counts.candidate, paused: cycle.recallPaused() };
+    },
+    starReview() {
+      return { memories: memory.records(), journal: cycle.journal() };
+    },
+    invalidateSelf() {
+      selfKnowledge.invalidate();
+    },
+    qqRecall,
+    recallRefsValid,
+    ownerRead,
+    registerWorldReceipt(id: string) {
+      return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
+    },
+    context,
+  };
+}
+
+/** Same authenticated local console owner across private web sessions.
+ * No imported text, caller-selected scope or plugin/QQ traffic can select the store.
+ */
+export function mountPrivate(
+  ctx: any,
+  dataRoot: string,
+  world: any,
+  {
+    rankSessionNotes,
+    onIdleCycle = () => {},
+    assetSummary,
+    letterShelf,
+    readLetter,
+    notebookRead,
+    notebookSources,
+    galleryList,
+    galleryRead,
+    galleryOriginal,
+    selfModel,
+  }: any = {},
+) {
+  const memory = openArbiter(dataRoot, owner);
+  ctx.effect(() => () => memory.close());
+
+  const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
+  const warn = (message: string) => ctx.logger?.warn(message);
+  const record = (producer: string, id: string, kind: string) => {
+    try {
+      memory.contribute(producer, { id, kind });
+    } catch {
+      warn('原记录已保留，但未能关联到私人记忆。');
+    }
+  };
+  const trusted = createTrustedSession(ctx);
+  const localArchivePreview = createArchivePreview({ ctx, trusted });
 
   const settings = openCloudMemory({
     dir: join(dataRoot, 'qx-cloud-memory'),
@@ -373,19 +581,7 @@ export function mountPrivate(
   });
   ctx.effect(() => () => settings.close());
 
-  const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
-    models: () => ctx.models.list('chat'),
-    connection: (id:string) => ctx.models.connection(id),
-    chat: (input:any) => ctx.llm.chat({ ...input, privateTaskData: true, qxPromptChannel: 'diary' }),
-    events: () => world.recentEvents(),
-    memories: () => memory.records().filter((row:any) => String(row.batchId).startsWith('event-')),
-    onSaved: (day:string) => record('diary', 'private-diary-' + day, 'diary'),
-    active: (manual:boolean) => {
-      const state = world.state();
-      return state === 'available' || (manual && state === 'quiet');
-    },
-  });
-  ctx.effect(() => () => cycle.close());
+  const cycle = openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record });
 
   const previews = new Map<string, any>();
   const selection = new Map<string, unknown>();
@@ -394,9 +590,7 @@ export function mountPrivate(
 
   const background = () => {
     if (!ctx.signal.aborted && settings.enabled(true) && settings.status({ verify: false }).due) {
-      void settings
-        .sync({ signal: ctx.signal })
-        .catch(() => warn('语义索引后台同步未完成。'));
+      void settings.sync({ signal: ctx.signal }).catch(() => warn('语义索引后台同步未完成。'));
     }
   };
   const changed = () => {
@@ -406,7 +600,8 @@ export function mountPrivate(
   };
 
   const ledger = bindOwnerLedger(memory, owner);
-  let readMeaningFn:any = async () => [];
+  let readMeaningFn: any = async () => [];
+
   const { hip, cachePolicy, reviewPending, modelIdentity, modelHistory } = mountContinuity(ctx, {
     dataRoot,
     memory,
@@ -414,8 +609,8 @@ export function mountPrivate(
     cycle,
     trusted,
     changed,
-    readMeaning: (arg:any) => readMeaningFn(arg),
-    onSemanticsApplied: ({ source, targets, args }:any) => {
+    readMeaning: (arg: any) => readMeaningFn(arg),
+    onSemanticsApplied: ({ source, targets, args }: any) => {
       const enrichedTargets = enrichCommitmentTargets(targets, source, ledger.originalIds);
       syncCancelledCommitments(world, source, enrichedTargets, args, warn);
     },
@@ -466,69 +661,25 @@ export function mountPrivate(
     modelHistory,
   });
 
-  ctx.on('channel/reply', (row:any) => {
-    if (row.role === 'assistant') {
-      toolTurns.delete(row.session);
-    }
-    if (liveMeaning.get(row.session)?.source.nativeId === row.qx_turn) {
-      liveMeaning.delete(row.session);
-    }
+  wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, takeMeaning, warn });
+
+  const reviewLoop = startPrivateReview({
+    ctx,
+    world,
+    cycle,
+    hip,
+    reviewPending,
+    onIdleCycle,
+    background,
+    warn,
   });
-
-  ctx.on('channel/message', (row:any) => {
-    toolTurns.delete(row.session);
-    if (!takeMeaning()) {
-      return;
-    }
-    try {
-      stage(admitOwnerTurn(row, owner, Date.now()));
-    } catch {
-      warn('原始消息已保留，未能排入记忆整理。');
-    }
-  });
-
-  async function review() {
-    background();
-    await cycle.run({ signal: ctx.signal });
-    if (ctx.signal.aborted) {
-      return;
-    }
-    const snapshot = world.snapshot();
-    if (snapshot.state === 'available') {
-      await reviewPending(ctx.signal);
-      if (!ctx.signal.aborted) {
-        await hip.run({ manual: false, world: snapshot, diary: cycle.latestDiary() });
-      }
-    }
-  }
-
-  let reviewing:Promise<void>|null = null;
-  const timer = setInterval(() => {
-    if (ctx.signal.aborted) {
-      return;
-    }
-    try {
-      onIdleCycle(world.snapshot());
-    } catch {
-      warn('本次作息检查未完成。');
-    }
-    if (!reviewing) {
-      reviewing = review()
-        .catch(() => warn('本次日记或记忆整理未完成。'))
-        .finally(() => {
-          reviewing = null;
-        });
-    }
-  }, 60_000);
-  timer.unref?.();
-
   ctx.effect(() => async () => {
-    clearInterval(timer);
+    const stopping = reviewLoop.stop();
     previews.clear();
     selection.clear();
     toolTurns.clear();
     liveMeaning.clear();
-    await reviewing;
+    await stopping;
   });
 
   registerPrivateApi({
@@ -574,31 +725,16 @@ export function mountPrivate(
     modelIdentity,
   });
 
-  return {
+  return createPrivateFacade({
     semantic,
-    sessionNotes: memory.sessionNotes,
-    editSessionNote(session:string, archive:any[], version:any) {
-      memory.editSessionNote(session, archive, version);
-      selection.delete(session);
-    },
-    projectExperiences: { current: memory.current, search: memory.searchOwnerNotes },
-    memoryOverview() {
-      const { total, active, counts } = memory.status();
-      return { total, active, pending: counts.candidate, paused: cycle.recallPaused() };
-    },
-    starReview() {
-      return { memories: memory.records(), journal: cycle.journal() };
-    },
-    invalidateSelf() {
-      selfKnowledge.invalidate();
-    },
+    memory,
+    selection,
+    cycle,
+    selfKnowledge,
     qqRecall,
     recallRefsValid,
     ownerRead,
-    registerWorldReceipt(id:string) {
-      return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
-    },
     context,
-  };
+  });
 }
 

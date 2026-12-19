@@ -19,6 +19,6 @@
 - python3 native-runtime/test-native.py --upstream <host> --chromium <binary>。加 --specialties-only 只复跑新增 UI；不计完整浏览器回归。
 - node verify-v08/Test-QX-DshBridge.mjs --project <absolute-project> --whalelife <absolute-host>。
 - node language-v08/cli.mjs --check。只比较合成配对输入；真实人格需人工盲评。
-- 见 [现行 Windows 安装入口](../../installer/README.md) 与 [DSH/Windows 具体缺口](../../verify-v08/WINDOWS-DSH-ACCEPTANCE.md)，隔离测试必须加 -NoShortcut。
+- 见 [现行 Windows 安装入口](../../installer/README.md) 与历史归档文档 `verify-v08/WINDOWS-DSH-ACCEPTANCE.md`（保留于 Git 历史），隔离测试必须加 -NoShortcut。
 
 交付压缩包只含报告、测试证据、合成 UI 截图及必要脚本说明。不包含旧工作区副本、用户数据、已签入的供应商账号或图像资产。

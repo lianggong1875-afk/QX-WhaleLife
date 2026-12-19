@@ -2,11 +2,11 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md)
 
-**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `11691643c4245ccbd449306a20c36e118c5aed28`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。架构收敛、长聊修复与 2026-12-19 公开仓复核全部根因修复已完成并合入唯一主干 `main`，所有历史开发/研究分支已清理。
+**当前公开快照**：自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `11691643c4245ccbd449306a20c36e118c5aed28`，公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 重建该提交。当前单一公开主干为 `main`，历史开发与研究分支已清理。
 
-## 主干收敛与分类待修清单
+## 主干进展与当前实证摘要
 
-本轮主干合入包含：P0 长聊阻断修复（300/300 七日宿主长测通过）、P1/P2 日用缺陷修复、安全与可靠性审计修复、SQLite 事务与 HTTP 路由统一、旧库退役、多轮减法重构、真实数据上下文预算保护及 OneBot 自动重连加固。详细验证证据与**主干已知待修问题分类清单**（P1 存储碎片化、P1 前端单文件巨石、P2 自然语言正则尾巴、P2 模块边界与历史目录包袱、P2 发版基线与更新渠道收口、P2 自动化 GUI 渲染验收缺口）见 [DEVELOPMENT-PROGRESS.md](docs/DEVELOPMENT-PROGRESS.md)，历史交接基线见 [Codex 独立复审交接](FINAL-REVIEW.md)。
+当前主干已包含：P0 长聊阻断修复（300/300 七日合成宿主长测通过）、宿主草稿迟到确认隔离（`11691643`，Edge 6 项矩阵通过）、World `life6_origin` 伴生来源绑定（主表 `life6_activity` 保持 9 列兼容旧版回退）、`changeById` 幂等取消与严格来源校验（移除同时间误取消兜底）、桌面/QQ 双渠道可溯源预约工具、生产代码零反向依赖 `verify-*`、全仓 `≥ 240` 行生产巨型函数清零（含 `starmap.js` 解除外层 IIFE），以及 `install-v05/v06`、`verify-v05/v08` 历史目录清理。详细进展与已知待修项见 [DEVELOPMENT-PROGRESS.md](docs/DEVELOPMENT-PROGRESS.md)，编码规范见 [CODING-STANDARDS.md](docs/CODING-STANDARDS.md)。
 
 ## 交接快照已完成
 
@@ -52,5 +52,5 @@ node verify-v13/real-host-failed-retry.mjs $env:WHALELIFE_ROOT
 
 ## 未验证与边界
 
-- 真实 QQ、真实模型/付费接口、日用数据库升级、正式切换与回退未执行；正式 QQ 切换仍需在维护窗口按手册人工操作。
-- Windows 安装器的在线更新渠道仍以 [installer/README.md](installer/README.md) 与 `installer/Common.ps1` 的既有配置为准；本轮未改安装器行为，也未验证从公开仓自动更新。独立检出与离线验收不需要运行安装器。
+- 公开仓离线单测、七日合成宿主长测与 Edge 浏览器矩阵均在隔离合成资料与本机回环下运行；真实 QQ 群聊、真实付费模型自然度与日用桌面正式切换均独立记录、不混入公开仓离线通过结论。
+- Windows 安装器（[installer/README.md](installer/README.md) 与 `installer/{Common,Install-QX,Recovery,ProfileBackup}.ps1`）已升级为 `main` 渠道并支持 `-ExpectedPin` 跨宿主识别及跨 pin 备份恢复；独立检出与离线验收仍无需运行安装器。

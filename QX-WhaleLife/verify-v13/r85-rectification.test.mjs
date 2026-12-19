@@ -71,8 +71,47 @@ test('R3a: legacy World SQLite without origin_ref migrates cleanly and syncCance
 
     const inspectDb = new DatabaseSync(legacyDbPath);
     const cols = inspectDb.prepare('PRAGMA table_info(life6_activity)').all();
+    const originTable = inspectDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='life6_origin'").get();
     inspectDb.close();
-    assert.ok(cols.some((col) => col.name === 'origin_ref'));
+    assert.equal(cols.length, 9, 'life6_activity must stay strictly 9 columns for backward rollback compatibility');
+    assert.ok(originTable, 'origin_ref must live in side table life6_origin');
+
+    // P0-RB: A DB previously altered to 10 columns (from 7914002) auto-downgrades cleanly back to 9 columns while keeping originRef,
+    // and an old 9-value positional INSERT (as used in 2b5b63e / 64929fe) succeeds on the resulting DB.
+    const tenColPath = join(dir, 'world-10col.sqlite');
+    const seed10 = new DatabaseSync(tenColPath);
+    seed10.exec(`
+      CREATE TABLE life6_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), paused INTEGER NOT NULL CHECK(paused IN(0,1)), quiet_start TEXT NOT NULL, quiet_end TEXT NOT NULL, zone TEXT NOT NULL, rev INTEGER NOT NULL) STRICT;
+      CREATE TABLE life6_activity (id TEXT PRIMARY KEY, title TEXT NOT NULL, due_at INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN('plan','appointment')), source TEXT NOT NULL CHECK(source IN('owner','local-policy')), state TEXT NOT NULL CHECK(state IN('scheduled','due','missed','cancelled','completed')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, origin_ref TEXT) STRICT;
+      CREATE INDEX life6_activity_origin ON life6_activity(origin_ref);
+      CREATE TABLE life6_event (id TEXT PRIMARY KEY, activity_id TEXT REFERENCES life6_activity(id), type TEXT NOT NULL, class TEXT NOT NULL CHECK(class IN('plan','observed','owner-reported','hypothetical','external')), source TEXT NOT NULL, at INTEGER NOT NULL, local_date TEXT NOT NULL) STRICT;
+      CREATE TABLE life6_diary (local_date TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL, receipt_ids TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN('active','withdrawn'))) STRICT;
+      CREATE TABLE life6_command (id TEXT PRIMARY KEY, signature TEXT NOT NULL, activity_id TEXT REFERENCES life6_activity(id)) STRICT;
+      CREATE TABLE life6_tick (singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_at INTEGER NOT NULL) STRICT;
+    `);
+    seed10.prepare("INSERT INTO life6_policy VALUES(1,0,'23:00','07:00','Asia/Shanghai',0)").run();
+    seed10.prepare("INSERT INTO life6_activity VALUES('old-a1','合成旧约定',?,'appointment','owner','scheduled',?,?,1,NULL)").run(legacyDue, baseAt, baseAt);
+    seed10.prepare("INSERT INTO life6_activity VALUES('new-a2','合成新约定',?,'appointment','owner','scheduled',?,?,1,'web-new-src')").run(legacyDue + 3600_000, baseAt, baseAt);
+    seed10.close();
+
+    const upgraded = createLifeEngine(tenColPath, { now: () => baseAt });
+    try {
+      assert.equal(upgraded.findByOrigin('web-new-src')?.id, 'new-a2');
+      assert.equal(upgraded.snapshot().activities.length, 2);
+    } finally {
+      upgraded.close();
+    }
+    const oldCompatDb = new DatabaseSync(tenColPath);
+    try {
+      assert.equal(oldCompatDb.prepare('PRAGMA table_info(life6_activity)').all().length, 9);
+      // Exact positional 9-value INSERT from 2b5b63e:world-v06.mjs:103 must prepare and run cleanly
+      oldCompatDb.prepare("INSERT INTO life6_activity VALUES(?,?,?,?,?,'scheduled',?,?,1)")
+        .run('rollback-a3', '回退后第三条约定', legacyDue + 7200_000, 'appointment', 'owner', baseAt, baseAt);
+      const count = oldCompatDb.prepare('SELECT COUNT(*) AS n FROM life6_activity').get().n;
+      assert.equal(count, 3);
+    } finally {
+      oldCompatDb.close();
+    }
 
     // Two same-title appointments on different dates with distinct originRef
     const world = createLifeEngine(':memory:', { now: () => baseAt });
@@ -564,4 +603,64 @@ test('R4: non-test production .mjs/.ts files contain zero imports of verify-*', 
     }
   }
   assert.deepEqual(offenders, [], 'Production code must not import verify-* modules');
+});
+
+test('P1-CANCEL: syncCancelledCommitments never cancels an unrelated appointment sharing the same dueAt (Variants A & B)', () => {
+  const baseAt = Date.parse('2026-12-18T04:00:00.000Z');
+  const dueAt = cstMinute('2026-12-19 15:00');
+  const world = createLifeEngine(':memory:', { now: () => baseAt });
+  try {
+    world.schedule({
+      id: 'cat-food-1',
+      title: '给猫买粮',
+      dueAt,
+      kind: 'appointment',
+      source: 'owner',
+      originRef: 'unrelated-source',
+    });
+
+    // Variant A: no origin/source on unrelated commitment sharing exact same timestamp
+    const warnsA = [];
+    const resA = syncCancelledCommitments(
+      world,
+      { id: 'sem-var-a', at: baseAt },
+      [{ slot: 0, kind: 'commitment', text: '明天下午三点去医院复诊', observedAt: baseAt }],
+      { operations: [{ action: 'cancel', target: 0 }] },
+      (msg) => warnsA.push(msg),
+    );
+    assert.equal(resA.synced, 0);
+    assert.equal(resA.failed, 1);
+    assert.equal(warnsA.length, 1);
+    assert.equal(world.snapshot().activities.find((a) => a.id === 'cat-food-1')?.state, 'scheduled');
+
+    // Variant B: explicit originRef that cannot be found must NOT fall back to title or time
+    const warnsB = [];
+    const resB = syncCancelledCommitments(
+      world,
+      { id: 'sem-var-b', at: baseAt },
+      [{ slot: 0, kind: 'commitment', text: '明天下午三点去医院复诊', originRef: 'gone-owner-source', observedAt: baseAt }],
+      { operations: [{ action: 'cancel', target: 0 }] },
+      (msg) => warnsB.push(msg),
+    );
+    assert.equal(resB.synced, 0);
+    assert.equal(resB.failed, 1);
+    assert.equal(warnsB.length, 1);
+    assert.equal(world.snapshot().activities.find((a) => a.id === 'cat-food-1')?.state, 'scheduled');
+
+    // Variant B2: even if title text happens to match, an explicit missing originRef must fail closed instead of guessing
+    const warnsB2 = [];
+    const resB2 = syncCancelledCommitments(
+      world,
+      { id: 'sem-var-b2', at: baseAt },
+      [{ slot: 0, kind: 'commitment', text: '明天下午三点给猫买粮', originRef: 'gone-owner-source', observedAt: baseAt }],
+      { operations: [{ action: 'cancel', target: 0 }] },
+      (msg) => warnsB2.push(msg),
+    );
+    assert.equal(resB2.synced, 0);
+    assert.equal(resB2.failed, 1);
+    assert.equal(warnsB2.length, 1);
+    assert.equal(world.snapshot().activities.find((a) => a.id === 'cat-food-1')?.state, 'scheduled');
+  } finally {
+    world.close();
+  }
 });

@@ -1,7 +1,4 @@
 
-(function () {
-'use strict';
-
 /* ===== 基础工具 ===== */
 var TAU = Math.PI * 2;
 function $(s) { return document.querySelector(s); }
@@ -1884,5 +1881,3 @@ window.StarMap = {
   setCharBg: function (on) { setCharBg(!!on); },
   debug: function () { return { nodes: nodes, links: links, shells: shells, view: view, S: S, tour: tour, levels: LEVELS, Q: Q, bg: { video: bgVideo, ready: videoReady, enabled: S.charBg }, sectors: sectors, iso: iso }; }
 };
-
-})();

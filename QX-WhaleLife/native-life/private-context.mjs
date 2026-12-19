@@ -113,7 +113,8 @@ function projectLetterInventory({ letterShelf, letterAccess }) {
     类别: '私人信匣状态',
     已保存封数: count,
     ...(items.length ? { 目录: items } : {}),
-    说明: '没有读取正文。需要读信时可自行用 qx_read_local_memory（view=letter、ordinal=序号、page=页码）按需翻阅。',
+    说明: '没有读取正文。需要读信时可自行用 qx_read_local_memory（view=letter、' +
+      'ordinal=序号、page=页码）按需翻阅。',
   };
   return { id: 'local-letter-inventory', kind: 'count', source: '私人信匣', path: 'summary', value };
 }
@@ -456,7 +457,9 @@ function makeReprojector(
       encoded = fitsHostReference(projected);
     }
 
-    const proofs = projected.filter(item => item !== directory).map(({ value, ...proof }) => proof);
+    const proofs = projected
+      .filter(item => item !== directory)
+      .map(({ value, ...proof }) => proof);
 
     // appendRecallItems splits candidate rows into added (injected), trimmed (token/char budget),
     // and duplicate (same id already projected). Keep budgetTrimmed separate from filtered so
@@ -571,407 +574,454 @@ function evaluateTurnSignals(deps, input, paused) {
   };
 }
 
-export function createPrivateContext(deps) {
-  const {
-    ctx,
-    dataRoot,
-    world,
-    memory,
-    settings,
-    rankSessionNotes,
-    cycle,
-    hip,
-    selfKnowledge,
-    selection,
-    toolTurns,
-    recallLimit,
-    pendingTargets,
-    trusted,
-    webSession,
-    warn,
-    assetSummary,
-    letterShelf,
-    readLetter,
-    notebookRead,
-    galleryList,
-    galleryRead,
-    galleryOriginal,
-    modelIdentity,
-  } = deps;
-
-  const source = ({ id, status }) => {
-    if (status === 'current') {
-      return memory.current(id);
-    }
-    return memory.history(id)?.record;
+function createRecallSeen() {
+  return {
+    executed: false,
+    hits: null,
+    filtered: null,
+    budgetTrimmed: null,
+    injected: null,
+    sources: [],
+    policyOutcome: null,
+    timedOut: false,
+    semanticStatus: 'disabled',
+    rerankStatus: 'disabled',
   };
-
-  function recallOwner(query, options) {
-    return hip.recall(query, options).flatMap(item => {
-      const row = source(item);
-      if (!row) {
-        return [];
-      }
-      return row.status === item.status && row.text === item.text ? [row] : [];
-    });
-  }
-
-  async function qqRecall(query, criteria, turn, explicit = false, signal) {
-    if (cycle.recallPaused()) {
-      return null;
-    }
-    if (await lifePermission(dataRoot, signal) === 'workspace') {
-      return null;
-    }
-    let gate;
-    if (explicit) {
-      gate = { enabled: true, query };
-    } else {
-      gate = evaluateAutoRecall({
-        input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: query },
-        scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
-        options: { webChannel: 'qq' },
-      });
-    }
-    if (!gate.enabled) {
-      return null;
-    }
-
-    const precise = explicit || !!criteria;
-    const picks = recallOwner(gate.query, {
-      ...criteria,
-      explicitTopic: explicit,
-      limit: explicit ? 6 : (precise ? 3 : 2),
-    });
-    const selected = appendRecallItems([], picks, {
-      mode: precise ? 'explicit' : 'ambient',
-      max: precise ? 480 : 230,
-      pendingTargets: pendingTargets(turn && { ...turn, channel: 'qq' }),
-    });
-    const items = selected.map(item => item.value);
-    const delivered = new Set(selected.map(item => item.id));
-    const refs = picks
-      .filter(row => delivered.has(row.id))
-      .map(row => ({
-        id: row.id,
-        version: row.version,
-        status: row.status,
-        sourceEvicted: row.sourceEvicted ?? null,
-      }));
-    return {
-      texts: items.map(item => JSON.stringify(item)),
-      items,
-      refs,
-      stillActive: () => !cycle.recallPaused() && recallRefsValid(refs),
-    };
-  }
-
-  function recallRefsValid(refs) {
-    if (!Array.isArray(refs) || !refs.length) {
-      return true;
-    }
-    return refs.every(ref => {
-      if (!ref || typeof ref.id !== 'string' || typeof ref.status !== 'string') {
-        return false;
-      }
-      const fresh = source(ref);
-      return (
-        fresh?.version === ref.version &&
-        fresh?.status === ref.status &&
-        (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null)
-      );
-    });
-  }
-
-  // Channel adapter for QQ owner life reads; delegates shared resource views
-  // (letters, workspace, gallery/artwork, notebook) to private-tools.mjs.
-  async function ownerRead(input = {}, signal, turn) {
-    let rawKind = 'auto';
-    if (typeof input.view === 'string') {
-      rawKind = input.view;
-    } else if (typeof input.kind === 'string') {
-      rawKind = input.kind;
-    }
-
-    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 400) : '';
-    const offset = Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0;
-    const limitArg = Number.isSafeInteger(input.limit) && input.limit > 0
-      ? Math.min(50, input.limit)
-      : 12;
-    const id = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : undefined;
-
-    signal?.throwIfAborted();
-    const refFromQuery = parseLetterRef(query);
-    const mentionsLetterShelf = /信匣|目录|几封|有哪些信|全部信|所有信/u.test(query);
-    const wantsLetter =
-      rawKind === 'letter' ||
-      rawKind === 'letters' ||
-      (rawKind === 'auto' &&
-        (!!refFromQuery || /(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query)));
-    const workspace = workspaceQuery(query);
-    const wantsWorkspace = !wantsLetter && (rawKind === 'workspace' || !!workspace);
-
-    if (await lifePermission(dataRoot, signal) === 'workspace' && !wantsWorkspace) {
-      return { ok: false, kind: rawKind, error: '当前只开放已指定的生活工作区。' };
-    }
-
-    const turnText = typeof turn?.text === 'string' ? turn.text : '';
-    const letterAccess = wantsLetter ? letterTurnAccess(turnText) : null;
-    const recallView =
-      wantsLetter || ['auto', 'memory', 'history', 'diary', 'notebook'].includes(rawKind);
-    if (recallView && cycle.recallPaused()) {
-      return {
-        ok: false,
-        kind: rawKind,
-        error: '记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。',
-      };
-    }
-    if (
-      recallView &&
-      !letterAccess?.stop &&
-      !letterAccess?.inventoryOnly &&
-      !letterAccess?.blocked?.size &&
-      isNoRecallTurn(turnText)
-    ) {
-      return { ok: false, kind: rawKind, error: '本轮不查看旧事。' };
-    }
-    if (wantsLetter) {
-      return readOwnerLetter(deps, {
-        rawKind,
-        input,
-        offset,
-        limitArg,
-        refFromQuery,
-        mentionsLetterShelf,
-        letterAccess,
-        signal,
-      });
-    }
-    if (wantsWorkspace) {
-      if (!workspacePermission(turnText).allowed) {
-        return { ok: false, kind: 'workspace', error: '本轮不查工作区。' };
-      }
-      try {
-        const result = await readWorkspaceView(
-          { dataRoot },
-          { lookup: { id }, query: workspace ?? query, signal, mode: 'local' },
-        );
-        return toOwnerResult('workspace', result);
-      } catch (error) {
-        if (signal?.aborted) {
-          throw error;
-        }
-        return { ok: false, kind: 'workspace', error: '工作区暂时不可读' };
-      }
-    }
-
-    const resource = readOwnerResource(deps, { rawKind, input, query, offset, limitArg, id });
-    if (resource) {
-      return resource;
-    }
-
-    const mergedCriteria = {
-      ...(input.criteria && typeof input.criteria === 'object' && !Array.isArray(input.criteria)
-        ? input.criteria
-        : {}),
-      ...(input.period ? { period: input.period } : {}),
-      ...(input.subject ? { subject: input.subject } : {}),
-      ...(input.world ? { world: input.world } : {}),
-      ...(input.certainty ? { certainty: input.certainty } : {}),
-      ...(rawKind === 'history' ? { period: 'history' } : {}),
-    };
-    const effectiveQuery = query || (rawKind === 'history' ? '以前都发生了什么？' : '');
-    if (!effectiveQuery) {
-      return { ok: false, kind: 'memory', error: '请带上想查的主题、人物或时间段' };
-    }
-    const found = await qqRecall(
-      effectiveQuery,
-      Object.keys(mergedCriteria).length ? mergedCriteria : undefined,
-      turn,
-      true,
-      signal,
-    );
-    if (!found) {
-      return { ok: false, kind: 'memory', error: '回忆已暂停' };
-    }
-    return {
-      ok: true,
-      kind: rawKind === 'history' ? 'history' : 'memory',
-      items: found.items,
-      refs: found.refs,
-      stillActive: found.stillActive,
-    };
-  }
-
-  async function context(input) {
-    if (
-      input.channel !== 'web' ||
-      input.personaId !== 'qx' ||
-      !webSession(input.sessionId) ||
-      input.contextScope ||
-      (input.account && input.account !== 'local') ||
-      (input.origin && input.origin.channel !== 'web')
-    ) {
-      return null;
-    }
-    input.signal?.throwIfAborted();
-
-    const recallSeen = {
-      executed: false,
-      hits: null,
-      filtered: null,
-      budgetTrimmed: null,
-      injected: null,
-      sources: [],
-      policyOutcome: null,
-      timedOut: false,
-      semanticStatus: 'disabled',
-      rerankStatus: 'disabled',
-    };
-    noteTurnEvidence({ recall: { ...recallSeen } });
-    selection.delete(input.sessionId);
-    toolTurns.delete(input.sessionId);
-
-    const paused = cycle.recallPaused();
-    const sig = evaluateTurnSignals(deps, input, paused);
-    if (!sig.gate.enabled) {
-      noteTurnEvidence({ recall: { ...recallSeen, policyOutcome: 'skipped' } });
-    }
-
-    const selfBrief = selfKnowledge.brief();
-    const route = await ctx.memory.localFacts(input.sessionId, { scopeOnly: true });
-    input.signal?.throwIfAborted();
-    if (route.binding == null) {
-      noteTurnEvidence({ recall: { ...recallSeen, policyOutcome: 'selection-unavailable' } });
-      return null;
-    }
-
-    const permission = await lifePermission(dataRoot, input.signal);
-    input.signal?.throwIfAborted();
-
-    const turn = {
-      workspace: sig.permitted.allowed,
-      explicitWorkspace: !!sig.workspaceTerm,
-      topic: sig.topic,
-      letters: new Map(),
-      selfRead: !!readLetter && !paused && !sig.noRecall && !sig.letterAccess.inventoryOnly,
-      letterAccess: sig.letterAccess,
-      messageId: input.qxMessageId,
-      userText: input.text,
-      binding: route.binding,
-      noRecall: sig.noRecall,
-      refuseAll: sig.refuseAll,
-      paused,
-      permission,
-    };
-    toolTurns.set(input.sessionId, turn);
-    if (toolTurns.size > 32) {
-      toolTurns.delete(toolTurns.keys().next().value);
-    }
-
-    if (sig.refuseAll) {
-      return null;
-    }
-
-    let workspace = null;
-    if (sig.workspaceTerm || sig.topic) {
-      const term = sig.workspaceTerm || sig.topic;
-      const mode = sig.workspaceTerm ? 'local' : 'topic';
-      workspace = await readWorkspaceNotes(dataRoot, term, input.signal, mode);
-    }
-
-    if (permission === 'workspace') {
-      if (!workspace || input.sessionId !== await trusted() || turn !== toolTurns.get(input.sessionId)) {
-        return null;
-      }
-      input.signal?.throwIfAborted();
-      return JSON.stringify([workspaceNoteValue(workspace)]);
-    }
-
-    if (
-      (workspace || sig.letters) &&
-      (input.sessionId !== await trusted() || turn !== toolTurns.get(input.sessionId))
-    ) {
-      return null;
-    }
-    input.signal?.throwIfAborted();
-
-    let limit = sig.limit;
-    let diary = sig.eligible ? cycle.lookupDiary(input.text) : null;
-    let appointments = sig.eligible ? appointmentContext(input.text, world.snapshot) : null;
-    const search =
-      limit > 0 &&
-      !sig.overview &&
-      !workspace &&
-      !sig.inventory.memory &&
-      !sig.inventory.assets &&
-      !sig.letters &&
-      !diary &&
-      !appointments;
-
-    const semanticHits = new Map();
-    if (search) {
-      const [cloudHits, noteIds] = await Promise.all([
-        settings.enabled()
-          ? runCloudSearch(settings, sig.gate.query, limit, input.signal, recallSeen, warn)
-          : new Map(),
-        rankSessionNotes
-          ? rankSessionNotes(input.sessionId, sig.gate.query, limit, input.signal)
-          : [],
-      ]);
-      for (const [key, value] of cloudHits) {
-        semanticHits.set(key, value);
-      }
-      for (const noteId of noteIds) {
-        semanticHits.set(noteId, null);
-      }
-      if (noteIds.length && recallSeen.semanticStatus === 'disabled') {
-        recallSeen.semanticStatus = 'used';
-      }
-      input.signal?.throwIfAborted();
-    }
-
-    if (cycle.recallPaused()) {
-      limit = 0;
-      diary = null;
-      appointments = null;
-    } else if (search || workspace) {
-      limit = Math.min(limit, recallLimit());
-      if (search) {
-        diary = cycle.lookupDiary(input.text);
-        appointments = appointmentContext(input.text, world.snapshot);
-      }
-    }
-
-    const items = buildContextItems(deps, {
-      input,
-      selfBrief,
-      diary,
-      appointments,
-      inventory: sig.inventory,
-      letters: sig.letters,
-      letterAccess: sig.letterAccess,
-      workspace,
-      limit,
-    });
-    turn.reproject = makeReprojector(deps, {
-      input,
-      limit,
-      follow: sig.follow,
-      overview: sig.overview,
-      gate: sig.gate,
-      semanticHits,
-      items,
-      diary,
-      appointments,
-      inventory: sig.inventory,
-      letters: sig.letters,
-      workspace,
-      recallSeen,
-    });
-    return turn.reproject();
-  }
-
-  return { qqRecall, recallRefsValid, ownerRead, context };
 }
 
+function resolveRecallSource(memory, { id, status }) {
+  if (status === 'current') {
+    return memory.current(id);
+  }
+  return memory.history(id)?.record;
+}
+
+function recallOwner(memory, hip, query, options) {
+  return hip.recall(query, options).flatMap(item => {
+    const row = resolveRecallSource(memory, item);
+    if (!row) {
+      return [];
+    }
+    return row.status === item.status && row.text === item.text ? [row] : [];
+  });
+}
+
+function recallRefsValid(memory, refs) {
+  if (!Array.isArray(refs) || !refs.length) {
+    return true;
+  }
+  return refs.every(ref => {
+    if (!ref || typeof ref.id !== 'string' || typeof ref.status !== 'string') {
+      return false;
+    }
+    const fresh = resolveRecallSource(memory, ref);
+    return (
+      fresh?.version === ref.version &&
+      fresh?.status === ref.status &&
+      (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null)
+    );
+  });
+}
+
+async function qqRecallOwner(deps, query, criteria, turn, explicit = false, signal) {
+  const { cycle, dataRoot, memory, hip, pendingTargets } = deps;
+  if (cycle.recallPaused()) {
+    return null;
+  }
+  if (await lifePermission(dataRoot, signal) === 'workspace') {
+    return null;
+  }
+  let gate;
+  if (explicit) {
+    gate = { enabled: true, query };
+  } else {
+    gate = evaluateAutoRecall({
+      input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: query },
+      scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
+      options: { webChannel: 'qq' },
+    });
+  }
+  if (!gate.enabled) {
+    return null;
+  }
+
+  const precise = explicit || !!criteria;
+  const picks = recallOwner(memory, hip, gate.query, {
+    ...criteria,
+    explicitTopic: explicit,
+    limit: explicit ? 6 : (precise ? 3 : 2),
+  });
+  const selected = appendRecallItems([], picks, {
+    mode: precise ? 'explicit' : 'ambient',
+    max: precise ? 480 : 230,
+    pendingTargets: pendingTargets(turn && { ...turn, channel: 'qq' }),
+  });
+  const items = selected.map(item => item.value);
+  const delivered = new Set(selected.map(item => item.id));
+  const refs = picks
+    .filter(row => delivered.has(row.id))
+    .map(row => ({
+      id: row.id,
+      version: row.version,
+      status: row.status,
+      sourceEvicted: row.sourceEvicted ?? null,
+    }));
+  return {
+    texts: items.map(item => JSON.stringify(item)),
+    items,
+    refs,
+    stillActive: () => !cycle.recallPaused() && recallRefsValid(memory, refs),
+  };
+}
+
+function normalizeOwnerReadInput(input) {
+  let rawKind = 'auto';
+  if (typeof input.view === 'string') {
+    rawKind = input.view;
+  } else if (typeof input.kind === 'string') {
+    rawKind = input.kind;
+  }
+
+  const query = typeof input.query === 'string' ? input.query.trim().slice(0, 400) : '';
+  const offset = Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0;
+  const limitArg = Number.isSafeInteger(input.limit) && input.limit > 0
+    ? Math.min(50, input.limit)
+    : 12;
+  const id = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : undefined;
+  return { rawKind, query, offset, limitArg, id };
+}
+
+async function readOwnerWorkspace(deps, { id, query, signal, turnText }) {
+  if (!workspacePermission(turnText).allowed) {
+    return { ok: false, kind: 'workspace', error: '本轮不查工作区。' };
+  }
+  try {
+    const result = await readWorkspaceView(
+      { dataRoot: deps.dataRoot },
+      { lookup: { id }, query, signal, mode: 'local' },
+    );
+    return toOwnerResult('workspace', result);
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
+    return { ok: false, kind: 'workspace', error: '工作区暂时不可读' };
+  }
+}
+
+async function readOwnerMemory(deps, { rawKind, input, query, turn, signal }) {
+  const mergedCriteria = {
+    ...(input.criteria && typeof input.criteria === 'object' && !Array.isArray(input.criteria)
+      ? input.criteria
+      : {}),
+    ...(input.period ? { period: input.period } : {}),
+    ...(input.subject ? { subject: input.subject } : {}),
+    ...(input.world ? { world: input.world } : {}),
+    ...(input.certainty ? { certainty: input.certainty } : {}),
+    ...(rawKind === 'history' ? { period: 'history' } : {}),
+  };
+  const effectiveQuery = query || (rawKind === 'history' ? '以前都发生了什么？' : '');
+  if (!effectiveQuery) {
+    return { ok: false, kind: 'memory', error: '请带上想查的主题、人物或时间段' };
+  }
+  const found = await qqRecallOwner(
+    deps,
+    effectiveQuery,
+    Object.keys(mergedCriteria).length ? mergedCriteria : undefined,
+    turn,
+    true,
+    signal,
+  );
+  if (!found) {
+    return { ok: false, kind: 'memory', error: '回忆已暂停' };
+  }
+  return {
+    ok: true,
+    kind: rawKind === 'history' ? 'history' : 'memory',
+    items: found.items,
+    refs: found.refs,
+    stillActive: found.stillActive,
+  };
+}
+
+// Channel adapter for QQ owner life reads; delegates shared resource views
+// (letters, workspace, gallery/artwork, notebook) to private-tools.mjs.
+async function ownerReadLife(deps, input = {}, signal, turn) {
+  const { cycle, dataRoot } = deps;
+  const { rawKind, query, offset, limitArg, id } = normalizeOwnerReadInput(input);
+  signal?.throwIfAborted();
+
+  const refFromQuery = parseLetterRef(query);
+  const mentionsLetterShelf = /信匣|目录|几封|有哪些信|全部信|所有信/u.test(query);
+  const wantsLetter =
+    rawKind === 'letter' ||
+    rawKind === 'letters' ||
+    (rawKind === 'auto' &&
+      (!!refFromQuery || /(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query)));
+  const workspace = workspaceQuery(query);
+  const wantsWorkspace = !wantsLetter && (rawKind === 'workspace' || !!workspace);
+
+  if (await lifePermission(dataRoot, signal) === 'workspace' && !wantsWorkspace) {
+    return { ok: false, kind: rawKind, error: '当前只开放已指定的生活工作区。' };
+  }
+
+  const turnText = typeof turn?.text === 'string' ? turn.text : '';
+  const letterAccess = wantsLetter ? letterTurnAccess(turnText) : null;
+  const recallView =
+    wantsLetter || ['auto', 'memory', 'history', 'diary', 'notebook'].includes(rawKind);
+  if (recallView && cycle.recallPaused()) {
+    return {
+      ok: false,
+      kind: rawKind,
+      error: '记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。',
+    };
+  }
+  if (
+    recallView &&
+    !letterAccess?.stop &&
+    !letterAccess?.inventoryOnly &&
+    !letterAccess?.blocked?.size &&
+    isNoRecallTurn(turnText)
+  ) {
+    return { ok: false, kind: rawKind, error: '本轮不查看旧事。' };
+  }
+  if (wantsLetter) {
+    return readOwnerLetter(deps, {
+      rawKind,
+      input,
+      offset,
+      limitArg,
+      refFromQuery,
+      mentionsLetterShelf,
+      letterAccess,
+      signal,
+    });
+  }
+  if (wantsWorkspace) {
+    return readOwnerWorkspace(deps, {
+      id,
+      query: workspace ?? query,
+      signal,
+      turnText,
+    });
+  }
+
+  const resource = readOwnerResource(deps, { rawKind, input, query, offset, limitArg, id });
+  if (resource) {
+    return resource;
+  }
+  return readOwnerMemory(deps, { rawKind, input, query, turn, signal });
+}
+
+function isPrivateContextInput(input, webSession) {
+  return (
+    input.channel === 'web' &&
+    input.personaId === 'qx' &&
+    webSession(input.sessionId) &&
+    !input.contextScope &&
+    (!input.account || input.account === 'local') &&
+    (!input.origin || input.origin.channel === 'web')
+  );
+}
+
+function storePrivateTurn(deps, { input, sig, permission, route, paused }) {
+  const turn = {
+    workspace: sig.permitted.allowed,
+    explicitWorkspace: !!sig.workspaceTerm,
+    topic: sig.topic,
+    letters: new Map(),
+    selfRead: !!deps.readLetter && !paused && !sig.noRecall &&
+      !sig.letterAccess.inventoryOnly,
+    letterAccess: sig.letterAccess,
+    messageId: input.qxMessageId,
+    userText: input.text,
+    binding: route.binding,
+    noRecall: sig.noRecall,
+    refuseAll: sig.refuseAll,
+    paused,
+    permission,
+  };
+  deps.toolTurns.set(input.sessionId, turn);
+  if (deps.toolTurns.size > 32) {
+    deps.toolTurns.delete(deps.toolTurns.keys().next().value);
+  }
+  return turn;
+}
+
+async function loadTurnWorkspace(dataRoot, input, sig) {
+  if (!sig.workspaceTerm && !sig.topic) {
+    return null;
+  }
+  const term = sig.workspaceTerm || sig.topic;
+  const mode = sig.workspaceTerm ? 'local' : 'topic';
+  return await readWorkspaceNotes(dataRoot, term, input.signal, mode);
+}
+
+async function isCurrentPrivateTurn(deps, input, turn) {
+  const currentSessionId = await deps.trusted();
+  return input.sessionId === currentSessionId &&
+    turn === deps.toolTurns.get(input.sessionId);
+}
+
+async function collectSemanticHits(deps, { input, query, limit, recallSeen, search }) {
+  const semanticHits = new Map();
+  if (!search) {
+    return semanticHits;
+  }
+  const { settings, rankSessionNotes, warn } = deps;
+  const [cloudHits, noteIds] = await Promise.all([
+    settings.enabled()
+      ? runCloudSearch(settings, query, limit, input.signal, recallSeen, warn)
+      : new Map(),
+    rankSessionNotes
+      ? rankSessionNotes(input.sessionId, query, limit, input.signal)
+      : [],
+  ]);
+  for (const [key, value] of cloudHits) {
+    semanticHits.set(key, value);
+  }
+  for (const noteId of noteIds) {
+    semanticHits.set(noteId, null);
+  }
+  if (noteIds.length && recallSeen.semanticStatus === 'disabled') {
+    recallSeen.semanticStatus = 'used';
+  }
+  input.signal?.throwIfAborted();
+  return semanticHits;
+}
+
+function planTurnRecall(deps, { input, sig, workspace }) {
+  const { cycle, world } = deps;
+  const limit = sig.limit;
+  const diary = sig.eligible ? cycle.lookupDiary(input.text) : null;
+  const appointments = sig.eligible ? appointmentContext(input.text, world.snapshot) : null;
+  const search =
+    limit > 0 &&
+    !sig.overview &&
+    !workspace &&
+    !sig.inventory.memory &&
+    !sig.inventory.assets &&
+    !sig.letters &&
+    !diary &&
+    !appointments;
+  return { limit, diary, appointments, search };
+}
+
+function adjustRecallAfterSearch(deps, { input, search, workspace, planned }) {
+  const { cycle, world, recallLimit } = deps;
+  let { limit, diary, appointments } = planned;
+  if (cycle.recallPaused()) {
+    limit = 0;
+    diary = null;
+    appointments = null;
+  } else if (search || workspace) {
+    limit = Math.min(limit, recallLimit());
+    if (search) {
+      diary = cycle.lookupDiary(input.text);
+      appointments = appointmentContext(input.text, world.snapshot);
+    }
+  }
+  return { limit, diary, appointments };
+}
+
+async function buildPrivateContext(deps, input) {
+  const { ctx, dataRoot, cycle, selfKnowledge, selection, toolTurns, webSession } = deps;
+  if (!isPrivateContextInput(input, webSession)) {
+    return null;
+  }
+  input.signal?.throwIfAborted();
+
+  const recallSeen = createRecallSeen();
+  noteTurnEvidence({ recall: { ...recallSeen } });
+  selection.delete(input.sessionId);
+  toolTurns.delete(input.sessionId);
+
+  const paused = cycle.recallPaused();
+  const sig = evaluateTurnSignals(deps, input, paused);
+  if (!sig.gate.enabled) {
+    noteTurnEvidence({ recall: { ...recallSeen, policyOutcome: 'skipped' } });
+  }
+
+  const selfBrief = selfKnowledge.brief();
+  const route = await ctx.memory.localFacts(input.sessionId, { scopeOnly: true });
+  input.signal?.throwIfAborted();
+  if (route.binding == null) {
+    noteTurnEvidence({ recall: { ...recallSeen, policyOutcome: 'selection-unavailable' } });
+    return null;
+  }
+
+  const permission = await lifePermission(dataRoot, input.signal);
+  input.signal?.throwIfAborted();
+
+  const turn = storePrivateTurn(deps, { input, sig, permission, route, paused });
+  if (sig.refuseAll) {
+    return null;
+  }
+
+  const workspace = await loadTurnWorkspace(dataRoot, input, sig);
+  if (permission === 'workspace') {
+    if (!workspace || !(await isCurrentPrivateTurn(deps, input, turn))) {
+      return null;
+    }
+    input.signal?.throwIfAborted();
+    return JSON.stringify([workspaceNoteValue(workspace)]);
+  }
+
+  if ((workspace || sig.letters) && !(await isCurrentPrivateTurn(deps, input, turn))) {
+    return null;
+  }
+  input.signal?.throwIfAborted();
+
+  const planned = planTurnRecall(deps, { input, sig, workspace });
+  const semanticHits = await collectSemanticHits(deps, {
+    input,
+    query: sig.gate.query,
+    limit: planned.limit,
+    recallSeen,
+    search: planned.search,
+  });
+  const adjusted = adjustRecallAfterSearch(deps, {
+    input,
+    search: planned.search,
+    workspace,
+    planned,
+  });
+
+  const items = buildContextItems(deps, {
+    input,
+    selfBrief,
+    diary: adjusted.diary,
+    appointments: adjusted.appointments,
+    inventory: sig.inventory,
+    letters: sig.letters,
+    letterAccess: sig.letterAccess,
+    workspace,
+    limit: adjusted.limit,
+  });
+  turn.reproject = makeReprojector(deps, {
+    input,
+    limit: adjusted.limit,
+    follow: sig.follow,
+    overview: sig.overview,
+    gate: sig.gate,
+    semanticHits,
+    items,
+    diary: adjusted.diary,
+    appointments: adjusted.appointments,
+    inventory: sig.inventory,
+    letters: sig.letters,
+    workspace,
+    recallSeen,
+  });
+  return turn.reproject();
+}
+
+export function createPrivateContext(deps) {
+  return {
+    qqRecall: (query, criteria, turn, explicit, signal) =>
+      qqRecallOwner(deps, query, criteria, turn, explicit, signal),
+    recallRefsValid: refs => recallRefsValid(deps.memory, refs),
+    ownerRead: (input, signal, turn) => ownerReadLife(deps, input, signal, turn),
+    context: input => buildPrivateContext(deps, input),
+  };
+}

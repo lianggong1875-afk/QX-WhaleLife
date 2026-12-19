@@ -9,7 +9,7 @@
     "test:host":"node --test --test-concurrency=1 verify-v13/real-host-memory-flow.mjs verify-v13/real-host-letter-flow.mjs verify-v13/real-host-failed-retry.mjs",
     "start":"node native-runtime/start.mjs",
     "diagnostics":"node gateway.mjs",
-    "resources":"node verify-v05/resources.mjs",
+    "resources":"node tools/resources.mjs",
     "audit:arch":"node tools/arch-audit.mjs",
     "test:bookmarks":"node --test capabilities/bookmarks/bookmarks.test.mjs",
     "test:diagnostics":"node --test diagnostics/memory-evidence.test.mjs"

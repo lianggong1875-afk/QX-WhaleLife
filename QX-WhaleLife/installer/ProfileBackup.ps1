@@ -681,7 +681,7 @@ function Restore-PreviousDesktop($L, [string]$Commit, [string]$Destination, [str
         $null = Capture $tools.Node @($tideSource, $Commit, $PreviousTideCheckout, $copy.Project) `
             '旧版潮汐源码已变化，未启动恢复副本；新版与冷备份已保留。'
     }
-    New-PreparedHost $tools $copy.Project $copy.Upstream $old.whaleLifeCommit $L.Upstream
+    New-PreparedHost $tools $L.Repo $Commit $copy.Upstream $old.whaleLifeCommit $L.Upstream
     FixedUpstream $copy $tools.Git -ExpectedPin $old.whaleLifeCommit
     $restored = Invoke-ProfileRecovery $L $backup.archive $copy.Native $backup.sha256
     $withdrawals = Capture $tools.Node @(

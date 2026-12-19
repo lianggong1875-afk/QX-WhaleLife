@@ -103,7 +103,9 @@ async function readChat(ctx, sessionId, query, before, messageId, limit, signal)
     .filter(row => !row.被撤回);
 
   const keyword = query.trim();
-  const matched = keyword ? cleanItems.filter(row => row.内容.includes(keyword)) : cleanItems;
+  const matched = keyword
+    ? cleanItems.filter(row => row.内容.includes(keyword))
+    : cleanItems;
   return {
     状态: matched.length
       ? '已读取当前私人会话记录'
@@ -309,7 +311,8 @@ export function readArtworkView(
         if (bytes.length <= 256 * 1024) {
           content.原件.base64 = bytes.toString('base64');
         } else {
-          content.原件.说明 = '原件大于 256 KiB，未塞进文字工具结果；可在这件作品所属的生活页面打开。';
+          content.原件.说明 =
+            '原件大于 256 KiB，未塞进文字工具结果；可在这件作品所属的生活页面打开。';
         }
       }
     } catch {
@@ -532,253 +535,293 @@ async function dispatchLifeView(deps, { lookup, turn, session, signal }) {
   });
 }
 
-export function registerPrivateTools(deps) {
-  const { ctx, dataRoot, world, cycle, toolTurns, trusted, webSession, warn } = deps;
+function outOfScopeRead() {
+  return noRead('out-of-scope', '只允许千星在桌面私人会话使用自己的生活资料。');
+}
 
-  async function lifeRead(args, turn, session, permission) {
-    const signal = session.signal ?? new AbortController().signal;
-    const lookup = recallQuery(args);
-    if (!lookup) {
+function supersededRead() {
+  return noRead('superseded', '本轮已经结束、会话已切换或被中断。');
+}
+
+async function readLifeResource(deps, args, turn, session, permission) {
+  const { cycle, warn } = deps;
+  const signal = session.signal ?? new AbortController().signal;
+  const lookup = recallQuery(args);
+  if (!lookup) {
+    return {
+      content: { 状态: '未查询', 说明: '请给出有效的资料类型或 1 至 160 字的检索词。' },
+      receipt: { status: 'invalid-query' },
+    };
+  }
+
+  const { view, query } = lookup;
+  if (permission === 'workspace' && view !== 'workspace') {
+    return noRead(
+      'workspace-mode',
+      '当前生活桌面设置为「工作区」模式，只开放已指定的工作区资料；要读记忆、信匣、日记、作品等请在主人设置中切到「完全权限」。',
+    );
+  }
+  if (!turn.workspace && view === 'workspace') {
+    return noRead('owner-opt-out', '主人这一轮明确不读工作区资料；这条限制只对这一轮有效。');
+  }
+
+  const recallView =
+    ['memory', 'letters', 'letter', 'diary', 'notebook', 'chat'].includes(view);
+  const letterView = view === 'letters' || view === 'letter';
+  const letterTalk = letterView || /第\d+封信|信匣|读信|翻信|信件?/u.test(query);
+  if (recallView && (turn.paused || cycle.recallPaused())) {
+    return noRead(
+      'recall-paused',
+      (letterTalk ? '本轮不展开这封信：' : '') +
+        '记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。',
+    );
+  }
+  if (recallView && turn.refuseAll) {
+    return noRead(
+      'owner-opt-out',
+      (letterTalk ? '本轮不展开这封信：' : '') +
+        '主人这一轮明确不想回忆旧事；这条限制只对这一轮有效，不是永远关闭。',
+    );
+  }
+  if (letterView && turn.letterAccess?.stop) {
+    return noRead('owner-opt-out', '本轮不展开这封信：主人明确拒绝了当轮读信。');
+  }
+  const wantsLetterBody =
+    view === 'letter' ||
+    (view === 'letters' && (lookup.ordinal !== undefined || !!parseLetterRef(query)));
+  if (wantsLetterBody && turn.letterAccess?.inventoryOnly) {
+    return noRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
+  }
+
+  try {
+    return await dispatchLifeView(deps, { lookup, turn, session, signal });
+  } catch {
+    if (signal?.aborted) {
+      return noRead('superseded', '这一轮已经结束或被中断。');
+    }
+    warn('生活资料读取失败，未返回正文。');
+    return noRead('failed', '读取过程失败，不能据此判断资料不存在。');
+  }
+}
+
+async function runReadLocalMemory(deps, args, session) {
+  const { ctx, dataRoot, toolTurns, trusted, webSession, warn } = deps;
+  try {
+    if (!await isTrustedPrivateSession(session, webSession, trusted)) {
+      return outOfScopeRead();
+    }
+    if (session.signal?.aborted) {
+      return supersededRead();
+    }
+    const [route, persona, permission] = await Promise.all([
+      ctx.memory.localFacts(session.id, { scopeOnly: true }),
+      ctx.sessions.currentPersona(),
+      lifePermission(dataRoot, session.signal),
+    ]);
+    if (persona !== 'qx' || !route.current || route.binding == null) {
+      return outOfScopeRead();
+    }
+    const stored = toolTurns.get(session.id);
+    if (stored && stored.binding !== route.binding) {
+      return supersededRead();
+    }
+    // 不在本轮上下文就绪时也允许主人私聊里的模型主动取自己的资料；未提供
+    // 模型自读信号时只在受信私人会话里按长期授权处理，不伪造不存在的记录。
+    const turn = stored ?? {
+      workspace: true,
+      explicitWorkspace: false,
+      topic: null,
+      letters: new Map(),
+      selfRead: true,
+      messageId: session.qxMemoryTurn,
+      binding: route.binding,
+      noRecall: false,
+      permission,
+    };
+    if (session.signal?.aborted || (stored && stored !== toolTurns.get(session.id))) {
+      return supersededRead();
+    }
+    return await readLifeResource(deps, args, turn, session, permission);
+  } catch {
+    if (session.signal?.aborted) {
+      return supersededRead();
+    }
+    warn('本轮生活资料读取失败，未返回资料。');
+    return noRead('failed', '读取过程失败，不能据此判断没有记录。');
+  }
+}
+
+function recordOwnPlan(world, args) {
+  if (
+    typeof args.title !== 'string' ||
+    !args.title.trim() ||
+    !Number.isSafeInteger(args.dueAt)
+  ) {
+    return noChange('invalid', '新建计划需要标题和毫秒时间戳。');
+  }
+  const saved = world.schedule({
+    title: args.title.trim(),
+    dueAt: args.dueAt,
+    kind: 'plan',
+    source: 'local-policy',
+  });
+  world.tick();
+  return {
+    content: { 状态: '已记入千星自己的计划', 计划: saved, 当前: lifeWorld(world) },
+    receipt: { changed: true, id: saved.id },
+  };
+}
+
+function recordOwnerAppointment(world, toolTurns, session, args) {
+  const turn = toolTurns.get(session.id);
+  const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
+  if (!turn || typeof turn.userText !== 'string' || !quote || !turn.userText.includes(quote)) {
+    return noChange('missing-quote', '记入主人约定必须引用本轮主人原话中的有效依据 quote。');
+  }
+  const title = typeof args.title === 'string' ? args.title.trim() : '';
+  const resolved = resolveAppointmentTime(args, world);
+  if (!title || !Number.isSafeInteger(resolved)) {
+    return noChange('invalid', '记入主人约定需要标题和明确时间（when 或 dueAt）。');
+  }
+  const id =
+    'web-appt-' +
+    createHash('sha256')
+      .update(JSON.stringify([session.id, turn.messageId ?? '', title, resolved]))
+      .digest('hex')
+      .slice(0, 40);
+  const originRef =
+    'web-' +
+    createHash('sha256')
+      .update(JSON.stringify([session.id, turn.messageId ?? '']))
+      .digest('hex')
+      .slice(0, 48);
+  const saved = world.schedule({
+    id,
+    title,
+    dueAt: resolved,
+    kind: 'appointment',
+    source: 'owner',
+    originRef,
+  });
+  world.tick();
+  return {
+    content: { 状态: '已记入主人约定', 约定: saved, 当前: lifeWorld(world) },
+    receipt: { changed: true, id: saved.id },
+  };
+}
+
+function mutateOwnPlan(world, action, args) {
+  const mutate = Object.hasOwn(PLAN_MUTATORS, action) ? PLAN_MUTATORS[action] : null;
+  if (!mutate) {
+    return noChange('invalid', '计划动作无效。');
+  }
+  const row = (world.snapshot().activities ?? []).find(item => item.id === args.id);
+  if (!row) {
+    return noChange('not-found', '当前找不到这项计划；可能已被整理或撤回。');
+  }
+  if (row.kind !== 'plan' || row.source !== 'local-policy') {
+    return noChange('owner-agreement', '这是主人发起的约定或计划，千星不能自行改写或代办完成。');
+  }
+  if (!Number.isSafeInteger(args.rev)) {
+    return noChange('invalid', '调整计划需要带上当前修订号 rev。');
+  }
+  const changedRow = mutate(world, args);
+  if (!changedRow) {
+    return noChange('invalid', '调整计划需要新的时间。');
+  }
+  return {
+    content: { 状态: '已调整千星自己的计划', 计划: changedRow, 当前: lifeWorld(world) },
+    receipt: { changed: true, id: changedRow.id },
+  };
+}
+
+async function runLifePlan(deps, args, session) {
+  const { dataRoot, world, toolTurns, trusted, webSession } = deps;
+  try {
+    if (!await isTrustedPrivateSession(session, webSession, trusted)) {
+      return noChange('out-of-scope', '只允许千星在桌面私人会话操作自己的生活计划。');
+    }
+    if (await lifePermission(dataRoot, session.signal) !== 'full') {
+      return noChange(
+        'workspace-mode',
+        '当前是工作区模式，只开放已指定的工作区资料；生活方式能力要在完全权限下使用。',
+      );
+    }
+
+    const action = args?.action;
+    if (action === 'read') {
       return {
-        content: { 状态: '未查询', 说明: '请给出有效的资料类型或 1 至 160 字的检索词。' },
-        receipt: { status: 'invalid-query' },
+        content: { 类别: '千星当前生活状态与自己的计划', ...lifeWorld(world) },
+        receipt: { world: true },
       };
     }
-
-    const { view, query } = lookup;
-    if (permission === 'workspace' && view !== 'workspace') {
-      return noRead(
-        'workspace-mode',
-        '当前生活桌面设置为「工作区」模式，只开放已指定的工作区资料；要读记忆、信匣、日记、作品等请在主人设置中切到「完全权限」。',
-      );
+    if (action === 'plan') {
+      return recordOwnPlan(world, args);
     }
-    if (!turn.workspace && view === 'workspace') {
-      return noRead('owner-opt-out', '主人这一轮明确不读工作区资料；这条限制只对这一轮有效。');
+    if (action === 'appointment') {
+      return recordOwnerAppointment(world, toolTurns, session, args);
     }
-
-    const recallView = ['memory', 'letters', 'letter', 'diary', 'notebook', 'chat'].includes(view);
-    const letterView = view === 'letters' || view === 'letter';
-    const letterTalk = letterView || /第\d+封信|信匣|读信|翻信|信件?/u.test(query);
-    if (recallView && (turn.paused || cycle.recallPaused())) {
-      return noRead(
-        'recall-paused',
-        (letterTalk ? '本轮不展开这封信：' : '') +
-          '记忆召回当前已暂停；暂停期间不查旧事，其他生活能力仍可用。',
-      );
+    return mutateOwnPlan(world, action, args);
+  } catch {
+    if (session.signal?.aborted) {
+      return noChange('superseded', '本轮已结束或被中断。');
     }
-    if (recallView && turn.refuseAll) {
-      return noRead(
-        'owner-opt-out',
-        (letterTalk ? '本轮不展开这封信：' : '') +
-          '主人这一轮明确不想回忆旧事；这条限制只对这一轮有效，不是永远关闭。',
-      );
-    }
-    if (letterView && turn.letterAccess?.stop) {
-      return noRead('owner-opt-out', '本轮不展开这封信：主人明确拒绝了当轮读信。');
-    }
-    const wantsLetterBody =
-      view === 'letter' ||
-      (view === 'letters' && (lookup.ordinal !== undefined || !!parseLetterRef(query)));
-    if (wantsLetterBody && turn.letterAccess?.inventoryOnly) {
-      return noRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
-    }
-
-    try {
-      return await dispatchLifeView(deps, { lookup, turn, session, signal });
-    } catch {
-      if (signal?.aborted) {
-        return noRead('superseded', '这一轮已经结束或被中断。');
-      }
-      warn('生活资料读取失败，未返回正文。');
-      return noRead('failed', '读取过程失败，不能据此判断资料不存在。');
-    }
+    return noChange('failed', '计划没有改动；请检查时间范围、修订号或当前状态后重试。');
   }
+}
+
+const readLocalMemoryDescription =
+  '千星自己的生活资料只读入口，主人已在完全权限模式下长期授权：可自行查阅记忆、旧聊天、私人信匣、' +
+  '生活的私人日记、已指定工作区（列目录并打开原文）、手记愿望、相册画作、当前生活与计划、自我认识、' +
+  '当前及历史模型。无需千夏每轮点名，也不因“嗯”“哈哈”等短回复关闭。按需传 view；' +
+  '读信传 view=letter、ordinal、page，看整份工作区笔记传 view=workspace、id=文件名。' +
+  '明确拒绝或暂停只影响对应范围及当轮。';
+
+const lifePlanDescription =
+  '千星管理生活计划与主人约定。完全权限下可 action=read 看现状；action=plan 新建千星自己的计划；' +
+  'action=appointment 在主人本轮确实提出日程/提醒请求时记入主人约定（必须传 title、' +
+  'when 如“2026-12-20 15:00”或“明天下午三点”或 dueAt，以及来自主人本轮原话的 quote，' +
+  '小说台词/假设/转述不可调用）；或按 id+rev 用 reschedule/cancel/complete 调整千星自己创建的计划。' +
+  '主人约定仍受保护不可自行改删。工作区模式下不开放。';
+
+const lifePlanSchema = {
+  type: 'object',
+  required: ['action'],
+  additionalProperties: false,
+  properties: {
+    action: {
+      type: 'string',
+      enum: ['read', 'plan', 'appointment', 'reschedule', 'cancel', 'complete'],
+    },
+    id: { type: 'string', maxLength: 160 },
+    title: { type: 'string', maxLength: 160 },
+    when: { type: 'string', maxLength: 80 },
+    quote: { type: 'string', maxLength: 200 },
+    dueAt: { type: 'integer', minimum: 0 },
+    rev: { type: 'integer', minimum: 0 },
+  },
+};
+
+export function registerPrivateTools(deps) {
+  const { ctx } = deps;
 
   ctx.tools.registerTransient({
     name: 'qx_read_local_memory',
-    description:
-      '千星自己的生活资料只读入口，主人已在完全权限模式下长期授权：可自行查阅记忆、旧聊天、私人信匣、生活的私人日记、已指定工作区（列目录并打开原文）、手记愿望、相册画作、当前生活与计划、自我认识、当前及历史模型。无需千夏每轮点名，也不因“嗯”“哈哈”等短回复关闭。按需传 view；读信传 view=letter、ordinal、page，看整份工作区笔记传 view=workspace、id=文件名。明确拒绝或暂停只影响对应范围及当轮。',
+    description: readLocalMemoryDescription,
     schema: recallSchema,
     danger: 'safe',
     async run(args, session) {
-      const outOfScope = () =>
-        noRead('out-of-scope', '只允许千星在桌面私人会话使用自己的生活资料。');
-      const superseded = () => noRead('superseded', '本轮已经结束、会话已切换或被中断。');
-
-      try {
-        if (!await isTrustedPrivateSession(session, webSession, trusted)) {
-          return outOfScope();
-        }
-        if (session.signal?.aborted) {
-          return superseded();
-        }
-        const [route, persona, permission] = await Promise.all([
-          ctx.memory.localFacts(session.id, { scopeOnly: true }),
-          ctx.sessions.currentPersona(),
-          lifePermission(dataRoot, session.signal),
-        ]);
-        if (persona !== 'qx' || !route.current || route.binding == null) {
-          return outOfScope();
-        }
-        const stored = toolTurns.get(session.id);
-        if (stored && stored.binding !== route.binding) {
-          return superseded();
-        }
-        // 不在本轮上下文就绪时也允许主人私聊里的模型主动取自己的资料；未提供
-        // 模型自读信号时只在受信私人会话里按长期授权处理，不伪造不存在的记录。
-        const turn = stored ?? {
-          workspace: true,
-          explicitWorkspace: false,
-          topic: null,
-          letters: new Map(),
-          selfRead: true,
-          messageId: session.qxMemoryTurn,
-          binding: route.binding,
-          noRecall: false,
-          permission,
-        };
-        if (session.signal?.aborted || (stored && stored !== toolTurns.get(session.id))) {
-          return superseded();
-        }
-        return await lifeRead(args, turn, session, permission);
-      } catch {
-        if (session.signal?.aborted) {
-          return superseded();
-        }
-        warn('本轮生活资料读取失败，未返回资料。');
-        return noRead('failed', '读取过程失败，不能据此判断没有记录。');
-      }
+      return await runReadLocalMemory(deps, args, session);
     },
   });
 
   ctx.tools.registerTransient({
     name: 'qx_life_plan',
-    description:
-      '千星管理生活计划与主人约定。完全权限下可 action=read 看现状；action=plan 新建千星自己的计划；action=appointment 在主人本轮确实提出日程/提醒请求时记入主人约定（必须传 title、when 如“2026-12-20 15:00”或“明天下午三点”或 dueAt，以及来自主人本轮原话的 quote，小说台词/假设/转述不可调用）；或按 id+rev 用 reschedule/cancel/complete 调整千星自己创建的计划。主人约定仍受保护不可自行改删。工作区模式下不开放。',
-    schema: {
-      type: 'object',
-      required: ['action'],
-      additionalProperties: false,
-      properties: {
-        action: {
-          type: 'string',
-          enum: ['read', 'plan', 'appointment', 'reschedule', 'cancel', 'complete'],
-        },
-        id: { type: 'string', maxLength: 160 },
-        title: { type: 'string', maxLength: 160 },
-        when: { type: 'string', maxLength: 80 },
-        quote: { type: 'string', maxLength: 200 },
-        dueAt: { type: 'integer', minimum: 0 },
-        rev: { type: 'integer', minimum: 0 },
-      },
-    },
+    description: lifePlanDescription,
+    schema: lifePlanSchema,
     danger: 'safe',
     async run(args, session) {
-      try {
-        if (!await isTrustedPrivateSession(session, webSession, trusted)) {
-          return noChange('out-of-scope', '只允许千星在桌面私人会话操作自己的生活计划。');
-        }
-        if (await lifePermission(dataRoot, session.signal) !== 'full') {
-          return noChange(
-            'workspace-mode',
-            '当前是工作区模式，只开放已指定的工作区资料；生活方式能力要在完全权限下使用。',
-          );
-        }
-
-        const action = args?.action;
-        if (action === 'read') {
-          return {
-            content: { 类别: '千星当前生活状态与自己的计划', ...lifeWorld(world) },
-            receipt: { world: true },
-          };
-        }
-        if (action === 'plan') {
-          if (
-            typeof args.title !== 'string' ||
-            !args.title.trim() ||
-            !Number.isSafeInteger(args.dueAt)
-          ) {
-            return noChange('invalid', '新建计划需要标题和毫秒时间戳。');
-          }
-          const saved = world.schedule({
-            title: args.title.trim(),
-            dueAt: args.dueAt,
-            kind: 'plan',
-            source: 'local-policy',
-          });
-          world.tick();
-          return {
-            content: { 状态: '已记入千星自己的计划', 计划: saved, 当前: lifeWorld(world) },
-            receipt: { changed: true, id: saved.id },
-          };
-        }
-        if (action === 'appointment') {
-          const turn = toolTurns.get(session.id);
-          const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
-          if (!turn || typeof turn.userText !== 'string' || !quote || !turn.userText.includes(quote)) {
-            return noChange('missing-quote', '记入主人约定必须引用本轮主人原话中的有效依据 quote。');
-          }
-          const title = typeof args.title === 'string' ? args.title.trim() : '';
-          const resolved = resolveAppointmentTime(args, world);
-          if (!title || !Number.isSafeInteger(resolved)) {
-            return noChange('invalid', '记入主人约定需要标题和明确时间（when 或 dueAt）。');
-          }
-          const id =
-            'web-appt-' +
-            createHash('sha256')
-              .update(JSON.stringify([session.id, turn.messageId ?? '', title, resolved]))
-              .digest('hex')
-              .slice(0, 40);
-          const originRef =
-            'web-' +
-            createHash('sha256')
-              .update(JSON.stringify([session.id, turn.messageId ?? '']))
-              .digest('hex')
-              .slice(0, 48);
-          const saved = world.schedule({
-            id,
-            title,
-            dueAt: resolved,
-            kind: 'appointment',
-            source: 'owner',
-            originRef,
-          });
-          world.tick();
-          return {
-            content: { 状态: '已记入主人约定', 约定: saved, 当前: lifeWorld(world) },
-            receipt: { changed: true, id: saved.id },
-          };
-        }
-
-        const mutate = Object.hasOwn(PLAN_MUTATORS, action) ? PLAN_MUTATORS[action] : null;
-        if (!mutate) {
-          return noChange('invalid', '计划动作无效。');
-        }
-        const row = (world.snapshot().activities ?? []).find(item => item.id === args.id);
-        if (!row) {
-          return noChange('not-found', '当前找不到这项计划；可能已被整理或撤回。');
-        }
-        if (row.kind !== 'plan' || row.source !== 'local-policy') {
-          return noChange('owner-agreement', '这是主人发起的约定或计划，千星不能自行改写或代办完成。');
-        }
-        if (!Number.isSafeInteger(args.rev)) {
-          return noChange('invalid', '调整计划需要带上当前修订号 rev。');
-        }
-        const changedRow = mutate(world, args);
-        if (!changedRow) {
-          return noChange('invalid', '调整计划需要新的时间。');
-        }
-        return {
-          content: { 状态: '已调整千星自己的计划', 计划: changedRow, 当前: lifeWorld(world) },
-          receipt: { changed: true, id: changedRow.id },
-        };
-      } catch {
-        if (session.signal?.aborted) {
-          return noChange('superseded', '本轮已结束或被中断。');
-        }
-        return noChange('failed', '计划没有改动；请检查时间范围、修订号或当前状态后重试。');
-      }
+      return await runLifePlan(deps, args, session);
     },
   });
 }
-

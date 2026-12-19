@@ -245,9 +245,7 @@ function matchLegacyCommitment(pool, item, source) {
   let matches = [];
   if (parsed?.title) matches = pool.filter(record => record.title === parsed.title);
   if (!matches.length) matches = pool.filter(record => record.title && item.text.includes(record.title));
-  if (!matches.length && cue.dueAt !== null) {
-    matches = pool.filter(record => record.dueAt === cue.dueAt);
-  }
+  // Time cues may narrow same-title candidates, but NEVER authorize cancelling an unrelated title.
   if (matches.length > 1 && cue.dueAt !== null) {
     const exact = matches.filter(record => record.dueAt === cue.dueAt);
     if (exact.length) matches = exact;
@@ -281,12 +279,13 @@ export function syncCancelledCommitments(world, source, targets, args, warn) {
 
     const pool = active.filter(record => !cancelledIds.has(record.id));
     const directId = item.claim?.activityId ?? item.activityId;
+    const explicitOriginRef = item.originRef ?? item.claim?.originRef ?? null;
     let matches = directId ? pool.filter(record => record.id === directId) : [];
     const originRefs = collectOriginRefs(item);
     if (!matches.length && originRefs.length) {
       matches = matchByOrigin(world, pool, item);
     }
-    if (!matches.length && !directId) {
+    if (!matches.length && !directId && !explicitOriginRef) {
       matches = matchLegacyCommitment(pool, item, source);
     }
     if (matches.length !== 1) {
