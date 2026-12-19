@@ -268,6 +268,7 @@ async function syntheticHost(run,corrupt){
     };
     await run({
       host,
+      ctx,
       apply: () => apply(ctx),
       setFailure: (v) => { failSession = v; },
       call: (body) => callRoute('/plugins/qx-life/world', body),
@@ -292,6 +293,42 @@ test('independent: a session lookup failure cannot leave an appointment written 
     const retry=await api.call(appointment);
     assert.equal(retry.code,200);
     assert.equal(retry.body.world.activities.filter(a=>a.title==='日程回归').length,1);
+  });
+});
+
+test('independent: each simultaneous local semantic configuration replies with its own settings', async () => {
+  await syntheticHost(async ({ ctx, apply, callRoute }) => {
+    const route = '/plugins/qx-life/semantic';
+    ctx.models.connection = id => ({
+      type: 'embedding', protocol: 'openai-compatible', model: id,
+      provider_id: 'fixture', base_url: 'http://127.0.0.1:1/v1', dimensions: 3,
+    });
+    apply();
+    const session = (await callRoute(route, { action: 'locate' })).body.session;
+    const release = Promise.withResolvers();
+    const firstReady = Promise.withResolvers();
+    const secondReady = Promise.withResolvers();
+    const arrivals = [firstReady, secondReady];
+    ctx.memory.localFacts = () => {
+      arrivals.shift()?.resolve();
+      return release.promise;
+    };
+    const configure = (embedding, ambient) => callRoute(route, {
+      action: 'configure', session, enabled: true, confirmLocal: true, embedding, ambient,
+    });
+
+    const first = configure('fixture-a', false);
+    await Promise.race([firstReady.promise, first]);
+    const second = configure('fixture-b', true);
+    await Promise.race([secondReady.promise, second]);
+    release.resolve({ current: true, binding: 'fixture' });
+
+    const responses = await Promise.all([first, second]);
+    assert.deepEqual(responses.map(({ code, body }) => [code, body.settings]), [
+      [200, { embedding: 'fixture-a', rerank: null, ambient: false }],
+      [200, { embedding: 'fixture-b', rerank: null, ambient: true }],
+    ]);
+    assert.deepEqual((await callRoute(route, { action: 'read', session })).body.settings, responses[1].body.settings);
   });
 });
 

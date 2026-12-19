@@ -98,3 +98,25 @@ test('malformed delta measurement warns but forwards the original delta', async 
     console.warn = warn;
   }
 });
+
+test('audit inspection failure leaves the provider request and reply untouched', async t => {
+  const fetch = globalThis.fetch;
+  const warnings = t.mock.method(console, 'warn', () => {});
+  let calls = 0;
+  const request = {
+    method: 'POST',
+    get body() { throw Error('PRIVATE_FIXTURE'); },
+  };
+  globalThis.fetch = async (_url, options) => {
+    assert.equal(options, request);
+    calls++;
+    return new Response('ok');
+  };
+  const host = { chat: () => globalThis.fetch('https://example.invalid', request) };
+  const restore = installRequestAudit(host, () => {}, { wire: true });
+  t.after(() => { restore(); globalThis.fetch = fetch; });
+
+  assert.equal(await (await host.chat({ provider: { model: 'fixture' }, messages: [] })).text(), 'ok');
+  assert.equal(calls, 1);
+  assert.deepEqual(warnings.mock.calls.map(call => call.arguments), [['[request-audit] wire measurement failed']]);
+});

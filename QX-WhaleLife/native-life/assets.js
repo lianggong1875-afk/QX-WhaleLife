@@ -4,6 +4,7 @@
  */
 import { mountGalleryPanel } from './gallery-ui.js';
 import { portraitChanged } from './portrait-ui.js';
+import { mountNotebook } from './notebook-ui.js';
 
 const $ = id => document.getElementById(id);
 
@@ -54,10 +55,6 @@ function status(text, brief = false) {
 let session = null;
 let space = null;
 let tab = 'today';
-let book = 'thought';
-let draft = null;
-let next = null;
-let epoch = 0;
 
 const room = document.querySelector('[data-panel=room]');
 const rhythm = $('rhythm-plan').closest('section');
@@ -88,6 +85,7 @@ async function response(res) {
 
 const op = (action, rest = {}) => api('assets-state', { action, ...rest });
 const gallery = mountGalleryPanel(api);
+const notebook = mountNotebook({ $, node, button, run, op, status, nice, bytes, sessionReady: () => !!session });
 
 function replaceList(target, items, empty, render = item => node('li', item)) {
   target.replaceChildren(...(items.length ? items.map(render) : [node('li', empty)]));
@@ -735,305 +733,6 @@ document.querySelectorAll('[data-world]').forEach(control => {
   });
 });
 
-const bookTitles = {
-  thought: '记一个念头',
-  wish: '记一项愿望',
-  letter: '写一封私人草稿',
-  diary: '写一篇私人日记',
-};
-const bookTips = {
-  thought: '想法可以先留着，三十天没碰会淡出，不会自动变成任务。',
-  wish: '采纳只是记录一项决定，不会创建开发任务或发消息。',
-  letter: '只保存你明确写下的作品。继续编辑归档信件后，会回到草稿。',
-  diary: '只有本机的私人日记，不会自动提供给聊天或模型日记。',
-};
-const bookLabels = {
-  open: '留着', deferred: '暂缓', abandoned: '已放弃', completed: '已完成', faded: '已淡出',
-  discussing: '讨论中', adopted: '已采纳', draft: '草稿', archived: '已归档',
-  reference: '只读引用', unavailable: '原档暂不可读', saved: '已保存',
-};
-
-let bookReads = 0;
-let sourceReads = 0;
-let bookPane = 'write';
-
-function setBookPane(nextPane, { load = true } = {}) {
-  bookPane = nextPane;
-  sourceReads++;
-  const archive = bookPane === 'archive';
-  $('book-form').hidden = archive;
-  $('book-archive').hidden = !archive;
-  for (const control of document.querySelectorAll('[data-book-pane]')) {
-    control.setAttribute('aria-pressed', String(control.dataset.bookPane === bookPane));
-  }
-  $('inherit-submit').disabled = true;
-  if (archive && load) run(() => readSources());
-  else $('inherit-id').replaceChildren();
-}
-
-for (const control of document.querySelectorAll('[data-book-pane]')) {
-  control.onclick = () => setBookPane(control.dataset.bookPane);
-}
-
-function resetBook() {
-  draft = null;
-  $('book-form').reset();
-  $('book-reset').hidden = true;
-  $('book-mode').textContent = bookTitles[book];
-  $('book-tip').textContent = bookTips[book];
-  $('book-source-row').hidden = book !== 'wish';
-  $('book-body').required = ['letter', 'diary'].includes(book);
-  $('book-body').maxLength = $('book-body').required ? 32768 : 12000;
-  setBookPane('write', { load: false });
-  $('inherit-submit').disabled = true;
-  if ($('book-dialog').open) $('book-dialog').close();
-}
-
-function bookStamps(item) {
-  const stamps = [
-    item.source ?? '本机',
-    item.readOnly
-      ? '关联于 ' + nice(item.linkedAt ?? item.createdAt)
-      : '创建于 ' + nice(item.createdAt),
-  ];
-  if (nice(item.updatedAt) !== nice(item.createdAt)) {
-    stamps.push('更新于 ' + nice(item.updatedAt));
-  }
-  return stamps.join(' · ');
-}
-
-function appendBookBody(article, body) {
-  if (body.length > 600) {
-    const details = node('details');
-    details.append(node('summary', '展开正文'), node('pre', body));
-    article.append(details);
-  } else if (body) {
-    article.append(node('pre', body));
-  }
-}
-
-function appendBookDiscussion(article, discussion) {
-  if (!discussion?.length) return;
-  const notes = node('ol');
-  for (const reply of discussion) {
-    const li = node('li');
-    li.append(node('small', nice(reply.at)), node('pre', reply.note));
-    notes.append(li);
-  }
-  article.append(node('strong', '讨论记录'), notes);
-}
-
-function startEditBookItem(item, body) {
-  setBookPane('write', { load: false });
-  draft = item;
-  $('book-title').value = item.title;
-  $('book-body').value = body;
-  $('book-source-row').hidden = true;
-  $('book-reset').hidden = false;
-  $('book-mode').textContent = '编辑当前记录';
-  $('book-title').focus();
-}
-
-function appendWishDiscussion(actions, item) {
-  actions.append(button('记一条讨论', async () => {
-    const note = window.prompt('简短的讨论记录');
-    if (!note?.trim()) return;
-    if (Array.from(note).length > 1000) throw Error('请将讨论记录控制在 1000 字以内。');
-    const at = epoch;
-    await op('notebookWrite', { change: { action: 'discuss', id: item.id, rev: item.rev, note } });
-    if (tab === 'notebook' && at === epoch) await readBook();
-  }));
-}
-
-function appendBookItemActions(item, body, actions, allow) {
-  if (!item.readOnly) {
-    actions.append(button('继续编辑', () => startEditBookItem(item, body)));
-  }
-  if (item.kind === 'thought' && !item.readOnly) {
-    if (['deferred', 'faded', 'abandoned', 'completed'].includes(item.status)) allow('recall', '重新想起');
-    if (item.status === 'open') allow('defer', '先搁置');
-    if (['open', 'deferred', 'faded'].includes(item.status)) {
-      allow('complete', '已完成');
-      allow('abandon', '放弃');
-    }
-  }
-  if (item.kind === 'wish' && !item.readOnly) {
-    if (item.status !== 'deferred') allow('defer', '暂缓');
-    if (item.status === 'deferred') allow('recall', '恢复讨论');
-    appendWishDiscussion(actions, item);
-    if (item.status !== 'adopted') allow('adopt', '采纳（不创建任务）');
-  }
-  if (item.kind === 'letter' && item.status !== 'unavailable') {
-    if (!item.readOnly && item.status === 'draft') allow('archive', '归档');
-    if (!item.readOnly && item.status === 'archived') allow('recall', '还原为草稿');
-    allow('share', '本机分享预览', { confirm: true }, '打开一份本机预览，不会发送给任何人。');
-    if (!item.readOnly) {
-      const diaryPrompt = '移到私人日记？会从信匣移出，不会自动发送。';
-      allow('diary', '转为私人日记', { confirm: true }, diaryPrompt);
-    }
-  }
-  const deleteLabel = item.readOnly ? '取消档案引用' : '删除私人记录';
-  const deletePrompt = item.readOnly ? '取消这个引用，原档不受影响。' : '删除这份本机记录？';
-  allow('delete', deleteLabel, { confirm: true }, deletePrompt);
-}
-
-function showBookItem(item) {
-  const article = node('article');
-  const header = node('div');
-  const badge = node('small', bookLabels[item.status] ?? '私人记录');
-  header.className = 'section-line';
-  badge.className = 'badge';
-  header.append(node('h3', item.title), badge);
-  article.append(header, node('small', bookStamps(item)));
-  if (item.issue) article.append(node('p', item.issue.message));
-  if (item.readOnly) {
-    article.append(node('p', '这里只关联原档，不能修改。取消引用不影响原文件。'));
-  }
-  const body = item.body ?? '';
-  appendBookBody(article, body);
-  appendBookDiscussion(article, item.discussion);
-  const actions = node('div');
-  actions.className = 'actions';
-  article.append(actions);
-  const allow = (action, label, options = {}, prompt) => {
-    actions.append(button(label, async () => {
-      if (prompt && !window.confirm(prompt)) return;
-      const at = epoch;
-      const result = await op('notebookWrite', {
-        change: { action, id: item.id, rev: item.rev, ...options },
-      });
-      if (tab !== 'notebook' || at !== epoch) return;
-      if (result.preview) {
-        $('book-preview').textContent = result.preview.title + '\n\n' + result.preview.body;
-        $('book-dialog').showModal();
-      } else {
-        if (draft?.id === item.id) resetBook();
-        await readBook();
-        if (action === 'diary') status('已移到私人日记，信匣中不保留副本。', true);
-      }
-    }));
-  };
-  appendBookItemActions(item, body, actions, allow);
-  return article;
-}
-
-async function readBook(offset = 0) {
-  if (tab !== 'notebook') return;
-  const at = epoch;
-  const kind = book;
-  const request = ++bookReads;
-  const v = await op('notebook', { query: { kind, offset, limit: 20 } });
-  if (tab !== 'notebook' || epoch !== at || book !== kind || request !== bookReads) return;
-  if (!offset) $('book-items').replaceChildren();
-  $('book-items').append(...(v.items ?? []).map(showBookItem));
-  if (!offset && !v.items?.length) $('book-items').append(node('p', '这里还没有记录。'));
-  next = v.nextOffset ?? null;
-  $('book-more').hidden = next === null;
-}
-
-function chooseBook(kind) {
-  epoch++;
-  book = kind;
-  document.querySelectorAll('[data-book]').forEach(control => {
-    control.setAttribute('aria-pressed', String(control.dataset.book === kind));
-  });
-  resetBook();
-  $('book-items').replaceChildren();
-  $('book-more').hidden = true;
-}
-
-document.querySelectorAll('[data-book]').forEach(control => {
-  control.onclick = () => {
-    chooseBook(control.dataset.book);
-    run(() => readBook());
-  };
-});
-
-$('book-form').onsubmit = e => {
-  e.preventDefault();
-  run(async () => {
-    if ($('book-save').disabled) return;
-    const at = epoch;
-    const fields = { title: $('book-title').value, body: $('book-body').value };
-    if (!draft && book === 'wish') fields.source = $('book-source').value.trim();
-    $('book-save').disabled = true;
-    $('book-form').inert = $('book-items').inert = true;
-    try {
-      const change = draft
-        ? { action: 'edit', id: draft.id, rev: draft.rev, ...fields }
-        : { action: 'create', kind: book, ...fields };
-      await op('notebookWrite', { change });
-      if (tab !== 'notebook' || at !== epoch) return;
-      resetBook();
-      await readBook();
-      status('已在本机保存。', true);
-    } finally {
-      $('book-save').disabled = false;
-      $('book-form').inert = $('book-items').inert = false;
-    }
-  });
-};
-
-$('book-reset').onclick = resetBook;
-$('book-more').onclick = () => {
-  if (next !== null) run(() => readBook(next));
-};
-$('book-dialog-close').onclick = () => $('book-dialog').close();
-$('book-dialog').addEventListener('close', () => {
-  $('book-preview').replaceChildren();
-});
-$('book-select').onclick = () => {
-  const range = document.createRange();
-  const selection = window.getSelection();
-  range.selectNodeContents($('book-preview'));
-  selection.removeAllRanges();
-  selection.addRange(range);
-};
-
-async function readSources(offset = 0) {
-  if (!session || tab !== 'notebook' || bookPane !== 'archive') return;
-  const at = epoch;
-  const request = ++sourceReads;
-  const select = $('inherit-id');
-  select.replaceChildren();
-  $('inherit-submit').disabled = true;
-  const page = await op('notebookSources', { query: { offset, limit: 40 } });
-  if (at !== epoch || request !== sourceReads || tab !== 'notebook' || bookPane !== 'archive') return;
-  const blank = node('option', page.items.length ? '选择一份原档' : '尚未继承适用的文本');
-  blank.value = '';
-  select.append(blank);
-  for (const item of page.items) {
-    const option = node('option', item.sourceId + ' · ' + item.name + '（' + bytes(item.size) + '）');
-    option.value = item.id;
-    option.dataset.batchId = item.batchId;
-    select.append(option);
-  }
-  $('inherit-prev').hidden = offset === 0;
-  $('inherit-prev').onclick = () => run(() => readSources(Math.max(0, offset - 40)));
-  $('inherit-next').hidden = page.nextOffset == null;
-  $('inherit-next').onclick = () => run(() => readSources(page.nextOffset));
-}
-
-$('inherit-id').onchange = () => {
-  $('inherit-submit').disabled = !$('inherit-id').value;
-};
-$('book-inherit').onsubmit = e => {
-  e.preventDefault();
-  run(async () => {
-    const at = epoch;
-    const choice = $('inherit-id').selectedOptions[0];
-    if (!choice?.value) return;
-    await op('inherit', {
-      change: { id: choice.value, batchId: choice.dataset.batchId, kind: book, confirm: true },
-    });
-    if (tab !== 'notebook' || at !== epoch) return;
-    $('inherit-id').value = '';
-    $('inherit-submit').disabled = true;
-    await readBook();
-    status('已保留本机档案引用。', true);
-  });
-};
-
 let resumeId = null;
 let upload = null;
 let preview = null;
@@ -1344,6 +1043,7 @@ $('asset-cancel').onclick = () => run(() => batchAction(() => preview && cancelB
 
 async function activate(nextTab, artwork) {
   const change = nextTab !== tab;
+  if (change && tab === 'notebook') notebook.close();
   tab = nextTab;
   document.body.dataset.tab = tab;
   if (change) {
@@ -1358,15 +1058,7 @@ async function activate(nextTab, artwork) {
     if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (change) {
-    epoch++;
-    if (tab !== 'gallery') gallery.reset();
-    if (tab !== 'notebook') {
-      resetBook();
-      $('book-items').replaceChildren();
-      $('book-preview').replaceChildren();
-    }
-  }
+  if (change && tab !== 'gallery') gallery.reset();
   if (artwork) {
     await gallery.open(artwork);
     return;
@@ -1376,10 +1068,7 @@ async function activate(nextTab, artwork) {
     await updateWorld({ worldId: space.worldId, offset: 0 });
   }
   if (tab === 'gallery') await gallery.open();
-  if (tab === 'notebook') {
-    await readBook();
-    if (bookPane === 'archive') await readSources();
-  }
+  if (tab === 'notebook') await notebook.open();
 }
 
 document.querySelectorAll('[data-tab]').forEach(control => {
@@ -1422,7 +1111,7 @@ const openHomeHash = () => {
     return true;
   }
   if (target === 'letters') {
-    chooseBook('letter');
+    notebook.select('letter');
     run(() => activate('notebook'));
     return true;
   }

@@ -191,7 +191,12 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
     if(!await trusted())return respond(res,403,{error:'请选择千星的本机私聊。'});
     res.writeHead(302,{...headers,Location:PREFIX+'assets.html#gallery'}).end();
   },{title:'从相册选择头像'});
-  for(const [name,mime] of [['assets.html','text/html'],['assets.js','text/javascript'],['assets.css','text/css'],['gallery-ui.js','text/javascript'],['portrait-ui.js','text/javascript'],['wallpaper-ui.js','text/javascript'],['cottage-persona.png','image/png'],['cottage-walk.png','image/png'],['cottage-poses.png','image/png']]){
+  for (const [name, mime] of [
+    ['assets.html', 'text/html'], ['assets.js', 'text/javascript'], ['assets.css', 'text/css'],
+    ['gallery-ui.js', 'text/javascript'], ['portrait-ui.js', 'text/javascript'],
+    ['wallpaper-ui.js', 'text/javascript'], ['notebook-ui.js', 'text/javascript'],
+    ['cottage-persona.png', 'image/png'], ['cottage-walk.png', 'image/png'], ['cottage-poses.png', 'image/png'],
+  ]) {
     ctx.web.page(PREFIX+name,async(_req:any,res:any)=>{
       if(!await trusted()){res.writeHead(403,headers);return res.end('请选择千星的私人会话。');}
       const content=await readFile(new URL(name,import.meta.url));
@@ -204,13 +209,17 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
   function chatSummary(){
       const counts=Object.fromEntries(activeKinds.all(owner).map(({kind,n}:any)=>[kind,n]));
       let letters: number | string;
-      let cottageAvailable=false;
+      let cottageAvailable: boolean | string;
       try {
         letters = notebook.letterShelf().count;
       } catch {
         letters = '暂不可读';
       }
-      try{cottageAvailable=!!cottageSnapshot();}catch{}
+      try {
+        cottageAvailable = Boolean(cottageSnapshot());
+      } catch {
+        cottageAvailable = '暂不可读';
+      }
       return {类别:'本机生活资产（可用条目统计，不是读过原文）',
         条目:Object.values(counts).reduce((sum:number,n:any)=>sum+n,0),
         图片:counts.image??0,声音:counts.audio??0,文本与结构化资料:(counts.markdown??0)+(counts.json??0)+(counts.jsonl??0),

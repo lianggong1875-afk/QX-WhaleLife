@@ -131,7 +131,9 @@ export function installRequestAudit(llm,publish=()=>{}, {wire=false,dashboard,ac
           record(publish,{...statement.identity,schema:1,...row,...prefix});
         }
       }
-    }catch{} // No retry or modification of the real provider call.
+    } catch {
+      console.warn('[request-audit] wire measurement failed');
+    }
     const pending=originalFetch.call(this,input,init);
     if(receipt)void pending.then(response=>receipt(response.status),()=>{});
     return pending;
@@ -175,7 +177,9 @@ export function installRequestAudit(llm,publish=()=>{}, {wire=false,dashboard,ac
           marker.pluginSet=createHash('sha256').update(JSON.stringify([...new Set(plugins)].sort())).digest('hex');
         }
       }
-    } catch { /* Audit failure never changes the turn or retries a model request. */ }
+    } catch {
+      console.warn('[request-audit] request measurement failed');
+    }
     const markRequest=completed=>{
       if(trusted&&currentPrivateTurn()?.sessionId===trusted.sessionId)
         noteTurnEvidence({request:{completed:completed===true}});
@@ -222,9 +226,12 @@ export function installRequestAudit(llm,publish=()=>{}, {wire=false,dashboard,ac
         record(publish,event);
         if(marker&&currentPrivateDispatch()===trusted&&currentPrivateTurn()?.telemetryAllowed!==false){
           const publicResponse=publicCacheModel({...req.provider,model:reply?.reported_model});
-          void Promise.resolve(dashboard.record(event,{...marker,at,publicResponse})).catch(()=>{});
+          void Promise.resolve(dashboard.record(event,{...marker,at,publicResponse}))
+          .catch(() => console.warn('[request-audit] dashboard record failed'));
         }
-      }catch{} // A malformed vendor response does not change the user-visible result.
+      } catch {
+        console.warn('[request-audit] usage measurement failed');
+      }
     }
   };
   llm.chat=auditedChat;

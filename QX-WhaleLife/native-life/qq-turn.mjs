@@ -267,18 +267,21 @@ function buildTurnMessages({ voice, evidence, privateChat, history, selected, ms
   return { messages, recalled, earlier, mood, canNote, semantic };
 }
 
+async function readOwnerLifeTool(normal, call, signal, recallTurn) {
+  const args = parseArgs(call.arguments);
+  if (!args) return { ok: false, error: '生活资料查询参数无效。' };
+  try {
+    return await normal.ownerRead(args, signal, recallTurn);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return { ok: false, error: '暂时无法读取，原件未改动' };
+  }
+}
+
 async function dispatchLifeTool(result, t, env) {
   const { call, same, recall, recallTurn, signal, messages, afterTool } = t;
   if (!toolGuard(result, t, env.canSpend)) return done();
-  const args = parseArgs(call.arguments);
-  if (!args) return done();
-  let found;
-  try {
-    found = await env.normal.ownerRead(args, signal, recallTurn);
-  } catch (error) {
-    if (signal.aborted) throw error;
-    found = { ok: false, error: '暂时无法读取，原件未改动' };
-  }
+  const found = await readOwnerLifeTool(env.normal, call, signal, recallTurn);
   signal.throwIfAborted();
   const { stillActive, refs: toolRefs, ...content } = found;
   const current = () => same() && (!recall?.stillActive || recall.stillActive()) && (!stillActive || stillActive());
@@ -427,19 +430,11 @@ async function handleParallelToolCalls(result, t, env) {
         payload = { status: 'pending' };
       }
     } else if (lifeTool && call.name === lifeTool.function.name) {
-      const args = parseArgs(call.arguments);
-      if (args) {
-        try {
-          const found = await env.normal.ownerRead(args, signal, recallTurn);
-          const { stillActive, refs: toolRefs, ...content } = found;
-          if (Array.isArray(toolRefs)) collectedRefs.push(...toolRefs);
-          if (typeof stillActive === 'function') activeChecks.push(stillActive);
-          payload = content;
-        } catch (err) {
-          if (signal.aborted) throw err;
-          payload = { ok: false, error: '暂时无法读取，原件未改动' };
-        }
-      }
+      const found = await readOwnerLifeTool(env.normal, call, signal, recallTurn);
+      const { stillActive, refs: toolRefs, ...content } = found;
+      if (Array.isArray(toolRefs)) collectedRefs.push(...toolRefs);
+      if (typeof stillActive === 'function') activeChecks.push(stillActive);
+      payload = content;
     } else if (readTool && call.name === readTool.function.name && (!recall?.stillActive || recall.stillActive())) {
       const parsed = parseArgs(call.arguments);
       const req = parsed ? recallQuery(parsed) : null;

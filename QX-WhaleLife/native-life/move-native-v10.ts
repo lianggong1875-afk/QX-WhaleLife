@@ -12,8 +12,12 @@ export function mountMovePage(ctx:any,{dataRoot,isolatedMove}:any){
       const session=await ownerSession(ctx);
       if(!session)return send(res,403,{error:"请先进入千星本机试迁私聊。"});
       signal.throwIfAborted();
-      let binding:any=null;
-      try{binding=readTrialBinding(dataRoot);}catch{}
+      let binding: ReturnType<typeof readTrialBinding> | null = null;
+      try {
+        binding = readTrialBinding(dataRoot);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
       if(op.action==="locate"){
         return send(res,200,{trial:true,session,linked:binding?.sessionId===session});
       }

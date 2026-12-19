@@ -295,7 +295,11 @@ function decorateNativeDiary(sessions,turn,policy,{read,record,recordDiary,inspe
       const result=await engine.commitDiary(id,entry,signal,bodyTokens);
       changed=true;
       let receipt=false;
-      try{receipt=recordDiary?.(entry,active.refs,latest.mode,active.projection)?.status==='active';}catch{}
+      try {
+        receipt = recordDiary?.(entry, active.refs, latest.mode, active.projection)?.status === 'active';
+      } catch {
+        console.warn('[continuity] diary saved; handoff receipt unavailable');
+      }
       publish(record,{mode:latest.mode,nativeDiary:true,compressed:true,changed,
         selected:active.ids.length,approved:active.refs.length,receipt});
       return result;

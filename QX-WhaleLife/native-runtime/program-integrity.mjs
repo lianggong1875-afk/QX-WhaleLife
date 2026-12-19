@@ -48,6 +48,7 @@ export const managedProgramFiles=Object.freeze([
   'starmap/LICENSE.txt',
   'assets.html',
   'assets.js',
+  'notebook-ui.js',
   'assets.css',
   'cottage-persona.png',
   'cottage-walk.png',
