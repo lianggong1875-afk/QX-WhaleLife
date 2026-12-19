@@ -2,7 +2,7 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md) · [编码规范](docs/CODING-STANDARDS.md) · [开发进度](docs/DEVELOPMENT-PROGRESS.md)
 
-**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `87bb70bd38fae55991f2c57177ac2293dbcc8f8d`（源码树 `639a864419dd2d4c8296125643b457a1951ef66c`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 从上游基线 `1e68207` 重建。历史临时与研究分支已全部清理。
+**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `7399f14c393efe59396f3685b8290302aea761cd`（源码树 `42c65f9671b552454d5bbd3baa18bec3f685381c`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 从上游基线 `1e68207` 重建。历史临时与研究分支已全部清理。
 
 ## 主干进展与实证摘要（2026-12-19）
 

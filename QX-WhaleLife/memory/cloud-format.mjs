@@ -165,10 +165,10 @@ export function recallValue(row,{overview=false,hit,max=230,originals=false,orig
     状态:status==='current'||status===undefined
       ?row.kind==='commitment'?'截至这条记录仍是计划或约定，非完成事实':'截至这条记录仍保留'
       :row.reason==='对话中取消'?'已取消':historicalStates[status]??'非当前',
-    ...(claim?{主体:subjects[claim.subject],环境:worlds[claim.world],依据:row.sourceEvicted?'原文按留存规则移除':claim.certainty==='uncertain'?'有原话但未确定':'有原始依据'}:
-      {依据:'旧档或手记，未结构化主体'}),
-    ...(claim&&{源号:claim.evidenceIds.map(id=>id.slice(-12)),...(originals&&originalIds?.length&&{原话引用:originalIds})}),
-    ...(Number.isFinite(row.observedAt)?{记录时间:new Date(row.observedAt).toISOString()}:{}),
+    ...(claim?{主体:subjects[claim.subject],环境:worlds[claim.world],...(row.sourceEvicted?{依据:'原文按留存规则移除'}:claim.certainty==='uncertain'?{依据:'有原话但未确定'}:{})}:
+      {}),
+    ...(claim&&originals&&originalIds?.length?{原话引用:originalIds}:{}),
+    ...(Number.isFinite(row.observedAt)?{日期:new Date(row.observedAt).toISOString().slice(0,10)}:{}),
     ...(status==='current'&&pendingAt>(row.observedAt??row.createdAt)?{待核:'后来同题的原话尚待核对'}:{}),
     ...(long?{条目:row.id,记忆:'全文较长；用本条编号查正文。'}:{记忆:semanticExcerpt(row.text,hit,max)}),
   };

@@ -51,7 +51,7 @@ test('context quotes preserve state and a queryable locator, not a misleading he
   const items=appendRecallItems([], [old,long], {mode:'contextual',semanticHits:new Map([['mem-long',{part:0}]])});
   assert.equal(items[0].value.状态,'已取消');
   assert.equal(items[0].value.主体,'千夏与千星');
-  assert.equal(items[0].value.记录时间,'2026-12-17T08:00:00.000Z');
+  assert.equal(items[0].value.日期,'2026-12-17');
   assert.equal(items[1].value.条目,'mem-long');
   assert.doesNotMatch(items[1].value.记忆,/草木|相反/u);
   assert.deepEqual(choose([old,long],items[1].value.条目),[long]);

@@ -70,7 +70,7 @@ test('生活日记按总量取整句，不把句末否定切掉或把游戏当�
   v.onChat=req=>{messages=req.messages;};
   assert.equal((await cycle.run()).status,'saved');
   assert.deepEqual(JSON.parse(messages[1].content).已记录的日常事实,[{类别:'event',状态:'截至这条记录仍保留',主体:'千夏',
-    环境:'虚拟生活或游戏',依据:'有原话但未确定',源号:['xture-game-a'],记录时间:new Date(v.time-1000).toISOString(),记忆:text}]);
+    环境:'虚拟生活或游戏',依据:'有原话但未确定',日期:new Date(v.time-1000).toISOString().slice(0,10),记忆:text}]);
   assert.match(messages[0].content,/第一人称.*游戏/);
 });
 test('旧日记表结构不匹配时保留原始错误并释放文件',t=>{

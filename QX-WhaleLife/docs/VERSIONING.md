@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | QX 包版本 | `QX-WhaleLife/package.json` 的 `version` | 本快照为 `0.13.10`。 |
 | 发布元数据 | `QX-WhaleLife/desktop-release.json` | 含 `version`、`whaleLifeCommit`、两种数据格式标记、更新渠道；`version` 必须与包版本一致。 |
-| 宿主配对 | `desktop-release.json` 的 `whaleLifeCommit` 与 `host/whalelife.patch` | 独立完整 SHA；当前 `87bb70bd38fae55991f2c57177ac2293dbcc8f8d`。 |
+| 宿主配对 | `desktop-release.json` 的 `whaleLifeCommit` 与 `host/whalelife.patch` | 独立完整 SHA；当前 `7399f14c393efe59396f3685b8290302aea761cd`。 |
 | 原生数据格式 | `nativeDataFormat` | 当前 `QX_WHALELIFE_NATIVE_HOST_V1`；只在实际存储契约改变时升版。 |
 | 试验数据格式 | `trialDataFormat` | 当前 `QX_WHALELIFE_TRIAL_V2`；与包版本无固定对应。 |
 

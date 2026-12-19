@@ -42,16 +42,29 @@ function formatLocalClock(ms, timeZone = 'Asia/Shanghai') {
     return new Date(ms).toISOString();
   }
 }
+const WORLD_STATE_TEXT = {
+  available: '运行中（记进去的提醒和约定到点会自动触发）',
+  quiet: '勿扰时段（提醒暂缓）',
+  paused: '已暂停',
+};
+const ITEM_STATE_TEXT = {
+  scheduled: '已排期（到点提醒）',
+  due: '已到时间',
+  missed: '已过期',
+  completed: '已完成',
+  cancelled: '已取消',
+};
 function lifeWorld(world) {
   const snapshot = world.snapshot();
   const tz = snapshot.timeZone || 'Asia/Shanghai';
   return {
-    时间: snapshot.now, 当前时间: formatLocalClock(snapshot.now, tz), 时区: tz, 状态: snapshot.state,
-    下次唤醒: snapshot.nextAt, 暂停: !!snapshot.policy?.paused,
-    待处理: snapshot.pending, 最近运行: snapshot.lastRunAt,
+    当前时间: formatLocalClock(snapshot.now, tz),
+    提醒状态: WORLD_STATE_TEXT[snapshot.state] ?? snapshot.state,
+    下一次提醒: snapshot.nextAt ? formatLocalClock(snapshot.nextAt, tz) : '目前没有待提醒的安排',
     计划: (snapshot.activities ?? []).slice(0, 80).map(row => ({
-      id: row.id, 标题: row.title, 时间: row.dueAt, 时间文本: formatLocalClock(row.dueAt, tz),
-      状态: row.state, 类型: row.kind, 来源: row.source, 修订: row.rev,
+      id: row.id, 标题: row.title, 时间文本: formatLocalClock(row.dueAt, tz),
+      状态: ITEM_STATE_TEXT[row.state] ?? row.state,
+      来源: row.source === 'owner' ? '千夏的约定' : '千星自己的计划', rev: row.rev,
       ...(row.nextAction ? { 下一动作: row.nextAction } : {}),
     })),
   };
@@ -551,18 +564,13 @@ async function runLifePlan(deps, args, session) {
   }
 }
 const readLocalMemoryDescription =
-  '千星自己的生活资料只读入口，主人已在完全权限模式下长期授权：可自行查阅记忆、旧聊天、私人信匣、' +
-  '生活的私人日记、已指定工作区（列目录并打开原文）、手记愿望、相册画作、当前生活与计划、自我认识、' +
-  '当前及历史模型。无需千夏每轮点名，也不因“嗯”“哈哈”等短回复关闭。按需传 view；' +
-  '读信传 view=letter、ordinal、page，看整份工作区笔记传 view=workspace、id=文件名。' +
-  '明确拒绝或暂停只影响对应范围及当轮。';
+  '按需查阅自己的记忆、旧聊天、私人信匣、日记、工作区笔记、手记愿望、相册画作、生活安排与自我目录。' +
+  '按需传 view（读信传 view=letter + ordinal + page；看笔记传 view=workspace + id）。';
 const lifePlanDescription =
-  '千星管理生活计划与主人约定。完全权限下可 action=read 看现状（返回含当前时间与每项的时间文本）；' +
-  'action=plan 新建千星自己的计划；action=appointment 在主人本轮确实提出日程/提醒请求时记入主人约定' +
-  '（必须传 title、when 如“2026-12-20 15:00”或“明天下午三点”或 dueAt，以及来自主人本轮原话的 quote，' +
-  '小说台词/假设/转述不可调用）；action=reschedule/cancel/complete 可按 id+rev 调整千星自己创建的计划；' +
-  '若主人本轮明确要求取消或改期某项主人约定，也可传 action=cancel/reschedule + id + rev + 来自主人本轮原话的 quote 执行。' +
-  '工作区模式下不开放。';
+  '查看或管理本机生活日程与定时提醒（写入后到点会自动触发提醒）。' +
+  'action=read 看当前时间与日程；plan 记自己的计划；appointment 记千夏本轮明确提出的提醒或约定' +
+  '（传 title、when 如“明天下午三点”或 dueAt、以及千夏原话 quote，仅限真实请求）；' +
+  'reschedule/cancel/complete 调整已有安排（需 id、rev；改/取消千夏的约定需附 quote）。';
 const lifePlanSchema = {
   type: 'object', required: ['action'], additionalProperties: false,
   properties: {

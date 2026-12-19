@@ -30,7 +30,14 @@ export function openSelfCognition({ memory, assets = () => null, now = Date.now,
     for (const row of active) counts[row.kind] = (counts[row.kind] ?? 0) + 1;
     // Only one concise identity and relationship fact stay resident. Events,
     // preferences, commitments and histories remain behind on-demand recall.
-    const residentFact=kind=>active.filter(row=>row.kind===kind).slice(0,1).map(row=>textLimit(row.text))[0];
+    const residentFact = (kind) => {
+      const rowsOfKind = active.filter(row => row.kind === kind);
+      if (kind === 'relationship') {
+        const pair = rowsOfKind.find(row => /千夏/.test(row.text) && !/^星歌/u.test(String(row.text).trim())) ?? rowsOfKind[0];
+        return pair ? textLimit(pair.text) : undefined;
+      }
+      return rowsOfKind.slice(0, 1).map(row => textLimit(row.text))[0];
+    };
     const inventory = readAssets();
     const accessible = inventory?.available === false ? null : inventory ?? null;
     let currentModel = null;
@@ -65,8 +72,8 @@ export function openSelfCognition({ memory, assets = () => null, now = Date.now,
       const value=b.assets?.[key];
       if(value!==undefined&&value!==false&&value!==0)counts[key]=value;
     }
-    return {类别:'千星自我认识与资料目录（派生只读）',身份:b.identity,关系:b.relationship,
-      经历条数:b.experiences.total,资产计数:counts,边界:b.boundary};
+    return {类别:'千星自我认识与资料目录',身份:b.identity,关系:b.relationship,
+      经历条数:b.experiences.total,资产计数:counts};
   }
   return Object.freeze({ brief, contextValue, invalidate() { cached = null; readAt = -Infinity; } });
 }

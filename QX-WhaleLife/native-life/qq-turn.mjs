@@ -237,10 +237,10 @@ function buildTurnMessages({ voice, evidence, privateChat, history, selected, ms
     }).format(new Date());
     messages.push({
       role: 'system',
-      content: `当前北京时间：${nowText}。QQ 只是说话的渠道。你仍是同一个千星：这里的长期记忆、生活档案和念头与桌面共用。` +
-        '需要读自己的信、日记、作品、历史或生活资料时，按需调用 qx_read_owner_life；' +
-        '主人在 QQ 私聊明确要求记下提醒或日程时，可直接调用 qx_owner_appointment（带 title、when 和主人原话 quote）写入生活日程；' +
-        '不要把工具回执或整份档案当成新消息。',
+      content: `现在是 ${nowText}（QQ 私聊）。你和桌面是同一个千星，记忆、信件、日记和生活日程都互通。` +
+        '需要查往事、信、日记或生活资料时按需调用 qx_read_owner_life；' +
+        '千夏让你记提醒或约定时调用 qx_owner_appointment（带 title、when 和千夏原话 quote）。' +
+        '直接像发 QQ 一样自然聊，少用报告腔和列表，别念系统字段名或工具参数。',
     });
   }
   const earlier = [];
@@ -377,7 +377,8 @@ function executeAppointmentCall(call, msg, env) {
   const snapshot = env.normal.world.snapshot?.();
   const worldNow = Number.isSafeInteger(snapshot?.now) ? snapshot.now : Date.now();
   const parsed = when ? readWhen(when, worldNow) : null;
-  const absoluteDueAt = when ? cstMinute(when) : null;
+  const isoTrimmed = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::00)?(?:\+08:00)?$/u.test(when) ? when.slice(0, 16) : when;
+  const absoluteDueAt = isoTrimmed ? cstMinute(isoTrimmed) : null;
   const parsedDueAt = parsed && !parsed.rest ? parsed.dueAt : null;
   const dueAt = Number.isSafeInteger(args.dueAt) && args.dueAt >= 0 ? args.dueAt : (absoluteDueAt ?? parsedDueAt);
   if (!Number.isSafeInteger(dueAt) || dueAt < 0) {
@@ -397,7 +398,6 @@ async function dispatchAppointmentTool(result, t, env) {
   const { call, same, recall, msg, messages, afterTool } = t;
   if (!toolGuard(result, t, env.canSpend)) return done();
   const outcome = executeAppointmentCall(call, msg, env);
-  if (!outcome.ok) return done();
   const current = () => same() && (!recall?.stillActive || recall.stillActive());
   if (!current()) return done();
   const next = await afterTool(result, call, outcome, [], messages);
@@ -527,9 +527,10 @@ async function runTurn(msg, env) {
     !s.paused && !row.recalled && currentModel(privateChat)?.version === modelVersion;
 
   const isThinkingModel = !!(provider?.parameters?.reasoning_effort || provider?.parameters?.thinking ||
-    /^deepseek/i.test(provider?.model ?? ''));
+    /^deepseek|glm-5/i.test(provider?.model ?? ''));
+  // Don't choke thinking models on large windows; keep 480 cap only for narrow <=10k windows.
   const qqMaxTokens = (isThinkingModel && contextWindow > 10000)
-    ? Math.min(2048, Math.max(480, Math.floor(contextWindow * 0.2)))
+    ? (contextWindow >= 32768 ? undefined : Math.min(8192, Math.max(2048, Math.floor(contextWindow * 0.25))))
     : 480;
 
   async function ask(input, callTools) {
@@ -545,7 +546,7 @@ async function runTurn(msg, env) {
       qxPromptChannel: privateChat ? 'qq-owner' : 'qq-group',
       privateTaskData: true,
       signal,
-      max_tokens: qqMaxTokens,
+      ...(qqMaxTokens !== undefined ? { max_tokens: qqMaxTokens } : {}),
     });
     signal.throwIfAborted();
     return result;

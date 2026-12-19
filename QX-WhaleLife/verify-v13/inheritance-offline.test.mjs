@@ -258,15 +258,15 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   report.questions.coldRead=summarize(await ask('读一下'));
   report.questions.coldFuture=summarize(await ask('给未来的我还在吗'));
   report.questions.acknowledgement=summarize(await ask('哈哈哈'));
-  assert.deepEqual(report.questions.acknowledgement.kinds,['千星自我认识与资料目录（派生只读）'],'laughter skips recall, not identity');
+  assert.deepEqual(report.questions.acknowledgement.kinds,['千星自我认识与资料目录'],'laughter skips recall, not identity');
   assert.deepEqual(report.questions.acknowledgement.canaries.sort(),['ID_CANARY','REL_CANARY']);
   assert.equal((await ask('不要使用记忆')).ref,null,'explicit memory opt-out remains effective');
   // Even without a previous letter pin, the resident self-knowledge says what
   // is present and how to ask; it does not attach a private letter body.
-  assert.ok(report.questions.coldRead.kinds.includes('千星自我认识与资料目录（派生只读）'));
+  assert.ok(report.questions.coldRead.kinds.includes('千星自我认识与资料目录'));
   assert.ok(!report.questions.coldRead.kinds.includes('私人信匣状态'));
   for(const r of [report.questions.coldRead,report.questions.coldFuture]){
-    assert.ok(r.kinds.includes('千星自我认识与资料目录（派生只读）'));
+    assert.ok(r.kinds.includes('千星自我认识与资料目录'));
     assert.ok(!r.canaries.some(c=>c.startsWith('LETTER')),'existence/ability never leaks a letter excerpt');
   }
   // The explicit future-self alias may confirm the real shelf count. That is
@@ -314,7 +314,7 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
       assert.ok(!(report.questions[k]?.canaries??[]).includes(c),k+' must not carry UI-only '+c);
   for(const k of ['drewWhat','cottageThere']){
     assert.equal(report.questions[k].empty,false);
-    assert.ok(report.questions[k].kinds.includes('千星自我认识与资料目录（派生只读）'));
+    assert.ok(report.questions[k].kinds.includes('千星自我认识与资料目录'));
     assert.ok(!report.questions[k].kinds.includes('本机生活资产（可用条目统计，不是读过原文）'));
   }
   // 5) authorization / scope

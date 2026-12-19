@@ -171,7 +171,7 @@ const server=createServer(async(req,res)=>{
     const identityRows=reference.map(m=>m.content.slice(m.content.indexOf('\n')+1))
       .filter(data=>data.startsWith('[')).flatMap(data=>JSON.parse(data))
       .filter(r=>r.plugin==='qx-life'&&r.text.startsWith('[')).flatMap(r=>JSON.parse(r.text));
-    const identityRecall=identityRows.some(r=>r.类别!=='千星自我认识与资料目录（派生只读）'&&JSON.stringify(r).includes('QX_FORMAL_IDENTITY'));
+    const identityRecall=identityRows.some(r=>r.类别!=='千星自我认识与资料目录'&&JSON.stringify(r).includes('QX_FORMAL_IDENTITY'));
     last={formal:value.includes(canary),semantic:value.includes(semanticCanary),identity:value.includes('QX_FORMAL_IDENTITY'),identityRecall,
       appointment:value.includes('取合成快递'),unsafe:/NO_CURRENT|GROUP_ONLY|CODE_ONLY/.test(value),model:body.model,tools:body.tools?.length??0,bytes:Buffer.byteLength(JSON.stringify(body))};
     const raw=messages.at(-1)?.content;

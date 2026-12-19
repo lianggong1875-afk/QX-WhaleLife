@@ -25,8 +25,10 @@ export async function promptDefaults(root){
 }
 
 const compact={
-  main:'',boost:'',environment:'按原记录的时间理解旧事，时间不明就留空。',
-  protocol:'复用已有结果；外部动作结果不明时不重复执行。',plugins:false,directory:false,
+  main:'',
+  boost:'你现在在电脑小屋里和千夏私聊。平时就像给最熟的人发微信那样自然聊，少用报告腔、加粗小标题和编号清单；工具只在真需要时按需用，别念系统字段名、内部状态词或工具参数。',
+  environment:'',
+  protocol:'',plugins:false,directory:false,
 };
 function layers(mode,channel,host,custom){
   if(mode==='original')return channel==='desktop'
@@ -45,11 +47,12 @@ function layers(mode,channel,host,custom){
 }
 
 function select(policy,channel,model,session){
+  const defaultGlobal=channel==='desktop'?'life':'original';
   const choices=[
     ['session',channel==='desktop'&&policy.sessions?.[session]],
     ['channel',policy.channels?.[channel]],
     ['model',model&&Object.hasOwn(policy.models??{},model)&&policy.models[model]],
-    ['global',policy.global??'original'],
+    ['global',policy.global??defaultGlobal],
   ].filter(([,mode])=>mode);
   const [source,preset]=choices[0],excluded=preset==='off'||policy.excluded?.includes(preset)===true;
   return {mode:excluded?'original':preset,source,excluded,choices};
@@ -60,14 +63,16 @@ export function compilePrompt(host,policy,channel,model,session,voice,oldLean=fa
   const selection=select(policy,channel,model,session);
   const desktop=channel==='desktop';
   // Until an explicit preset applies, keep the old preference without narrowing capabilities.
-  const legacy=oldLean&&desktop&&selection.source==='global'&&policy.global===undefined;
+  const legacy=oldLean&&desktop&&selection.source==='global'&&policy.global===undefined&&selection.mode==='original';
   const legacyProtocol=legacy&&short?LEGACY_TOOL_GUIDANCE:undefined;
   const parts=layers(selection.mode,channel,host,policy.custom?.[channel]);
   const {main,boost,environment,protocol}=parts;
-  const blocks={main,persona:desktop?stack([host.start,voice,host.end]):voice,boost,
-    source:desktop?host.source:'',environment,protocol};
+  const isLife=desktop&&selection.mode==='life';
+  const blocks={main,persona:desktop&&!isLife?stack([host.start,voice,host.end]):voice,boost,
+    source:desktop&&!isLife?host.source:'',environment,protocol};
   const rules=selection.mode==='original'?undefined:stack(Object.values(blocks));
   return {...selection,channel,model,session,parts,blocks,rules,legacy,legacyProtocol,
+    compactContext:isLife,
     offers:name=>parts.directory||name!=='inspect_execution',
     contributions:values=>parts.plugins?values:values.filter(v=>v.plugin==='qx-life')};
 }

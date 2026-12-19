@@ -13,35 +13,31 @@ function fixture(t,read){
   return {db,studio:openPromptStudio({db,read},host)};
 }
 
-test('old light preference only shortens original guidance until an applicable preset is chosen',t=>{
+test('desktop defaults to clean life mode while explicit original/reset preserves host guidance',t=>{
   let lean=true;
   const read=()=>({lean});
   const {db,studio}=fixture(t,read);
   const diagnostic=openPromptStudio({db,read},host,{readOnly:true});
   const p={id:'qx',provider:{model_id:'local'},prompt:'voice'};
   const inspect=(action='read',values={})=>studio.inspect({action,...values},user)[1];
-  const old=diagnostic.desktop(p,user.session,{},'晚安');
-  assert.equal(old.mode,'original');
-  assert.equal(old.rules,undefined);
-  assert.match(old.legacyProtocol,/只在有需要且获准时使用/u);
-  assert.equal(old.offers('inspect_execution'),true);
-  const references=[{plugin:'qx-life'},{plugin:'optional-fixture'}];
-  assert.equal(old.contributions(references),references);
-  for(const text of ['修这个插件','甲'.repeat(301)]){
-    assert.equal(diagnostic.desktop(p,user.session,{},text).legacyProtocol,undefined);
-  }
+  const initial=diagnostic.desktop(p,user.session,{},'晚安');
+  assert.equal(initial.mode,'life');
+  assert.equal(initial.compactContext,true);
+  assert.ok(initial.rules.includes('voice'));
+  assert.equal(initial.offers('inspect_execution'),false);
+  assert.deepEqual(initial.contributions([{plugin:'qx-life'},{plugin:'optional-fixture'}]),[{plugin:'qx-life'}]);
   assert.equal(diagnostic.desktop({...p,id:'other'},user.session,{},'晚安'),undefined);
   assert.equal(studio.direct({qxPromptChannel:'qq-owner',provider:{id:'local'},
     messages:[{role:'system',content:'voice'},{role:'user',content:'晚安'}]}).qxPrompt.legacy,false);
   assert.equal(inspect('apply',{revision:0,scope:'channel',channel:'qq-owner',mode:'custom'}).mode,'custom');
-  assert.equal(diagnostic.desktop(p,user.session,{},'晚安').legacyProtocol,old.legacyProtocol);
-  assert.equal(inspect('preview',{revision:1,scope:'global',mode:'original'}).before.protocol.text,old.legacyProtocol);
-  lean=false;
-  assert.equal(inspect().legacy,false);
-  lean=true;
-  assert.equal(inspect().legacy,true);
-  assert.equal(inspect('reset',{revision:1}).legacy,false);
-  assert.equal(diagnostic.desktop(p,user.session,{},'晚安').legacyProtocol,undefined);
+  assert.equal(inspect('reset',{revision:1}).mode,'original');
+  const orig=diagnostic.desktop(p,user.session,{},'晚安');
+  assert.equal(orig.mode,'original');
+  assert.equal(orig.rules,undefined);
+  assert.equal(orig.offers('inspect_execution'),true);
+  const references=[{plugin:'qx-life'},{plugin:'optional-fixture'}];
+  assert.equal(orig.contributions(references),references);
+  assert.equal(orig.legacyProtocol,undefined);
 });
 
 test('temporary layer exclusions preserve text but never change actual authorization',t=>{

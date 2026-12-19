@@ -4,7 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 export const webThoughtScope=(id,binding)=>'web:'+createHash('sha256').update(JSON.stringify([id,binding])).digest('hex');
 export const thoughtTool={
   name:'qx_thought',
-  description:'写、查、改自己的念头，不是事实、日程或提醒。add 保存后返回 id 与 trigger；get 按 id 查已保存原件（含私藏、未到条件和已关闭）；list 查本会话已保存的念头，不等同于现在适合说；ready 只列此刻可考虑主动表达的。when 只填同一真实事件的标题；已排期或记录过的事件可作条件，先想到但还没入记录的安排最多暂挂一天，期间出现同名事件才继续等它被确认，否则自动转为普通念头，不会定时触发。相对时间、见面、无确定日期的计划、愿望或提醒不要填 when，直接存成普通念头。minutes 是延迟，ttlMinutes 是过期。',
+  description:'记下或查看自己的随手念头（不是日程或提醒）。action=add/get/list/ready/edit/keep/later/drop/covered/merge；visibility 可选 self/next/share；minutes 设延迟，ttlMinutes 设过期；when 仅填已排期的真实事件标题。',
   parameters:{type:'object',additionalProperties:false,required:['action'],properties:{
     action:{type:'string',enum:['add','get','list','ready','edit','keep','later','drop','covered','merge']},
     id:{type:'string'},mergeId:{type:'string'},text:{type:'string',maxLength:180},

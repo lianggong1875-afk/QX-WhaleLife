@@ -298,10 +298,10 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       }],
     );
     assert.equal(llmCalls[0].tools.includes('qx_owner_appointment'), true);
-    assert.equal(missingQuoteOut, null);
+    assert.equal(missingQuoteOut?.status, 'generated');
     assert.equal(world.snapshot().activities.length, 0);
 
-    // 4. Rejects unmatched quote not present in msg.text
+    // 4. Rejects unmatched quote not present in msg.text without ghosting the user
     const unmatchedQuoteOut = await run(
       { kind: 'private', peer: owner, sender: owner, message: 'p-bad-2', text: '明天记得交电费', at: baseAt },
       [{
@@ -317,7 +317,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
         }],
       }],
     );
-    assert.equal(unmatchedQuoteOut, null);
+    assert.equal(unmatchedQuoteOut?.status, 'generated');
     assert.equal(world.snapshot().activities.length, 0);
 
     // 5. Valid quote writes traceable owner appointment to world
