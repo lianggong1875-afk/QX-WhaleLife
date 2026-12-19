@@ -97,7 +97,7 @@ function packetFrom(messages,binding,now){
    !Number.isSafeInteger(p.at)||p.at>now+2500||now-p.at>120_000)invalid();
  return p;
 }
-export function createTrialOutbound({data,snapshot,publish=()=>{},now=Date.now}){
+export function createTrialOutbound({data,snapshot,publish=()=>{},warn=(message)=>console.warn(message),now=Date.now}){
  if(!isMoveDataRoot(data)||typeof snapshot!=="function")invalid();
  const used=new Map(),sourceSlots=new Map();
  return req=>{
@@ -121,7 +121,11 @@ export function createTrialOutbound({data,snapshot,publish=()=>{},now=Date.now})
       if(!sourceSlots.has(x.source)&&sourceSlots.size<256)sourceSlots.set(x.source,"source-"+(sourceSlots.size+1));
       return sourceSlots.get(x.source)??"source-overflow";
     })??[])]};
-  try{publish(receipt);}catch{}
+  const reportPublishError=()=>warn('[trial-gate] receipt publisher failed');
+  try{
+    const result=publish(receipt);
+    if(result&&typeof result.then==='function')Promise.resolve(result).catch(reportPublishError);
+  }catch{reportPublishError();}
   return {...req,messages,tools:[],privateTaskData:true,onReasoning:undefined};
  };
 }
