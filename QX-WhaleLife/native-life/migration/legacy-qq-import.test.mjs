@@ -107,3 +107,25 @@ test('撤回后的旧分支不进入最近续聊；验证能发现附件被篡�
   const recent=recentMessages({out:f.archive,limit:20});assert.ok(recent.messages.some(x=>x.text==='重放后的新回复'));assert.ok(!recent.messages.some(x=>x.text==='旧分支回复'));assert.ok(!recent.messages.some(x=>x.origin_kind.includes('group')));
   const imgPath=path.join(f.data,'worlds','default','room','art.png');fs.writeFileSync(imgPath,'tampered');const v=verifyArchive({out:f.archive});assert.equal(v.ok,false);assert.ok(v.errors.some(x=>x.includes('content hash mismatch')));
 });
+
+test('旧 QQ 预检区分附件不存在与实际读取失败', (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  const image = path.join(f.room, 'art.png');
+  const readFile = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    if (file === image) throw Object.assign(new Error('fixture denied access'), { code: 'EACCES' });
+    return readFile(file, ...args);
+  });
+
+  assert.throws(() => preflight({ dataRoot: f.data }), {
+    code: 'EACCES',
+    message: '旧 QQ 附件无法读取（EACCES）',
+  });
+  assert.equal(fs.existsSync(f.archive), false);
+
+  fs.unlinkSync(image);
+  const report = preflight({ dataRoot: f.data });
+  assert.equal(report.mediaSummary.outboundPresent, 0);
+  assert.equal(report.mediaSummary.outboundMissing, 1);
+});
