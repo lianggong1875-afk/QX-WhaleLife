@@ -75,22 +75,50 @@ function extractImages(content){
   if(!Array.isArray(content))return [];return content.filter(x=>x?.type==='image'&&x.attachment).map(x=>({...x.attachment}));
 }
 function parseCallArgs(raw){try{return typeof raw==='string'?JSON.parse(raw):raw??{};}catch{return {};}}
-function attachmentRow(dataRoot,info,direction){
-  const hex=normalizeAttachmentId(info.attachmentId??info.sha256??info.id);
-  if(!hex||!/^[0-9a-f]{64}$/iu.test(hex))return null;
-  const sourcePath=info.sourcePath??path.join(dataRoot,'attachments','v1','objects',hex.slice(0,2),hex);
-  let exists=false,bytes=0,actual=null;
-  try{const b=fs.statSync(sourcePath);exists=b.isFile();bytes=b.size;if(exists)actual=sha256(fs.readFileSync(sourcePath));}catch{}
-  return {sha256:hex.toLowerCase(),direction,path:sourcePath,bytes:bytes||Number(info.bytes)||0,expectedBytes:Number(info.bytes)||null,mediaType:info.mediaType??null,width:info.width??null,height:info.height??null,status:exists&&actual===hex.toLowerCase()?'present':'missing',actualSha256:actual};
+function readAttachment(sourcePath) {
+  try {
+    const stat = fs.statSync(sourcePath);
+    if (!stat.isFile()) return null;
+    return { bytes: stat.size, actual: sha256(fs.readFileSync(sourcePath)) };
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw Object.assign(new Error(`旧 QQ 附件无法读取（${error.code ?? '未知错误'}）`), { code: error.code });
+  }
 }
-function outboundRow(dataRoot,image,direction,to){
-  const rawCandidates=path.isAbsolute(image)?[image]:[path.join(dataRoot,'worlds','default','room',image),path.join(dataRoot,'worlds','default','room','表情',image),path.join(dataRoot,'room',image),path.join(path.dirname(dataRoot),'room',image)];
+function attachmentRow(dataRoot, info, direction) {
+  const hex = normalizeAttachmentId(info.attachmentId ?? info.sha256 ?? info.id);
+  if (!hex || !/^[0-9a-f]{64}$/iu.test(hex)) return null;
+  const sourcePath = info.sourcePath ?? path.join(dataRoot, 'attachments', 'v1', 'objects', hex.slice(0, 2), hex);
+  const file = readAttachment(sourcePath);
+  return {
+    sha256: hex.toLowerCase(), direction, path: sourcePath, bytes: file?.bytes || Number(info.bytes) || 0,
+    expectedBytes: Number(info.bytes) || null, mediaType: info.mediaType ?? null, width: info.width ?? null,
+    height: info.height ?? null, status: file?.actual === hex.toLowerCase() ? 'present' : 'missing',
+    actualSha256: file?.actual ?? null,
+  };
+}
+function outboundRow(dataRoot, image, direction, to) {
+  const room = path.join(dataRoot, 'worlds', 'default', 'room');
+  const stems = path.isAbsolute(image) ? [image] : [
+    path.join(room, image), path.join(room, '表情', image), path.join(dataRoot, 'room', image),
+    path.join(path.dirname(dataRoot), 'room', image),
+  ];
   // The legacy image tool accepted a stem such as 表情/开心 and selected its image extension.
-  const candidates=rawCandidates.flatMap(p=>[p,...['.png','.gif','.jpg','.jpeg','.webp'].map(ext=>p+ext)]);
-  const sourcePath=candidates.find(p=>{try{return fs.statSync(p).isFile();}catch{return false;}})??rawCandidates[0];
-  let exists=false,bytes=0,actual=null;
-  try{const st=fs.statSync(sourcePath);exists=st.isFile();bytes=st.size;if(exists)actual=sha256(fs.readFileSync(sourcePath));}catch{}
-  return {sha256:actual??uid(['missing-outbound',sourcePath]),direction,path:sourcePath,bytes,expectedBytes:null,mediaType:path.extname(sourcePath).slice(1).toLowerCase()||null,width:null,height:null,status:exists?'present':'missing',actualSha256:actual,legacyTarget:to??null};
+  let sourcePath = stems[0];
+  let file = null;
+  for (const candidate of stems.flatMap(stem => ['', '.png', '.gif', '.jpg', '.jpeg', '.webp'].map(ext => stem + ext))) {
+    file = readAttachment(candidate);
+    if (file) {
+      sourcePath = candidate;
+      break;
+    }
+  }
+  return {
+    sha256: file?.actual ?? uid(['missing-outbound', sourcePath]), direction, path: sourcePath,
+    bytes: file?.bytes ?? 0, expectedBytes: null, mediaType: path.extname(sourcePath).slice(1).toLowerCase() || null,
+    width: null, height: null, status: file ? 'present' : 'missing', actualSha256: file?.actual ?? null,
+    legacyTarget: to ?? null,
+  };
 }
 
 function analyzeSession(file,dataRoot){

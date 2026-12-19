@@ -371,23 +371,27 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   assert.equal((await readStar(worldMap.body.wiki[0],'local')).status,404);
   const pageVault=openAssetVault(dataRoot,OWNER);
   const pageBook=openNotebook({vault:pageVault});
-  t.after(()=>{pageBook.close();pageVault.close();});
-  const word='临时分页原文';
-  for(let i=0;i<63;i++)pageBook.write({action:'create',kind:'diary',title:word+i,body:word+i});
-  const url='/plugins/qx-life/starmap/data.json', diaryPages=await Promise.all([0,50,60,90].map(offset=>
-    getPage(url,url+'?kind=diary&limit=50&q='+encodeURIComponent(word)+'&offset='+offset)));
-  assert.deepEqual(diaryPages.map(p=>[p.status,p.body.diary.length,p.body.pagination.nextOffsets.diary]),
-    [[200,50,50],[200,13,null],[200,3,null],[200,0,null]]);
-  const last=diaryPages[1].body.diary.at(-1);
-  assert.equal((await readStar(last)).body.content,last.text);
-  assert.equal((await readStar(last,'local','&offset=999')).body.content,'');
-  const tampered={ref:last.ref.slice(0,-1)+(last.ref.endsWith('0')?'1':'0')};
-  assert.equal((await readStar(tampered)).status,404);
-  assert.equal((await readStar({ref:'not-a-reference'})).status,400);
-  const deleted=pageBook.view({kind:'diary',offset:0,limit:50}).items.find(item=>item.body===last.text)
-    ??pageBook.view({kind:'diary',offset:50,limit:50}).items.find(item=>item.body===last.text);
-  pageBook.write({action:'delete',id:deleted.id,rev:deleted.rev,confirm:true});
-  assert.equal((await readStar(last)).status,404);
+  try{
+    const word='临时分页原文';
+    const added=new Map();
+    for(let i=0;i<63;i++){
+      const {item}=pageBook.write({action:'create',kind:'diary',title:word+i,body:word+i});
+      added.set(item.title,item);
+    }
+    const url='/plugins/qx-life/starmap/data.json', diaryPages=await Promise.all([0,50,60,90].map(offset=>
+      getPage(url,url+'?kind=diary&limit=50&q='+encodeURIComponent(word)+'&offset='+offset)));
+    assert.deepEqual(diaryPages.map(p=>[p.status,p.body.diary.length,p.body.pagination.nextOffsets.diary]),
+      [[200,50,50],[200,13,null],[200,3,null],[200,0,null]]);
+    const last=diaryPages[1].body.diary.at(-1);
+    assert.equal((await readStar(last)).body.content,last.text);
+    assert.equal((await readStar(last,'local','&offset=999')).body.content,'');
+    const tampered={ref:last.ref.slice(0,-1)+(last.ref.endsWith('0')?'1':'0')};
+    assert.equal((await readStar(tampered)).status,404);
+    assert.equal((await readStar({ref:'not-a-reference'})).status,400);
+    const deleted=added.get(last.title);
+    pageBook.write({action:'delete',id:deleted.id,rev:deleted.rev,confirm:true});
+    assert.equal((await readStar(last)).status,404);
+  }finally{pageBook.close();pageVault.close();}
   const ownerPersona=ctx.sessions.currentPersona;
   ctx.sessions.currentPersona=async()=>'other';
   try{assert.equal((await readStar(worldMap.body.wiki[0],worldId)).status,403);}
