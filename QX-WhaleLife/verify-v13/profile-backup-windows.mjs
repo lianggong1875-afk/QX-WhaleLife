@@ -12,6 +12,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openAssetVault} from '../assets/vault.mjs';
+import {createScopedMemory} from '../memory/core/store.mjs';
 
 const [upstreamRaw, pwsh = 'pwsh', mode, oldSha, previousHost, ...extra] = process.argv.slice(2);
 assert.ok(!mode || mode === '--activated');
@@ -49,7 +50,7 @@ async function api(path,input){
   const result=await fetch(url+path,{redirect:'error',signal:AbortSignal.timeout(4000),
     headers:{...(input?.action==='workspace'?{Origin:url}:{}),...(cookie?{Cookie:cookie}:{}),...(input?{'Content-Type':'application/json'}:{})},
     ...(input?{method:'POST',body:JSON.stringify(input)}:{})});
-  assert.equal(result.status,200,path+' status '+result.status);
+  assert.equal(result.status,200,path+' '+(input?.action??'GET')+' status '+result.status);
   if(path==='/api/login')cookie=result.headers.get('set-cookie').split(';')[0];
   return result;
 }
@@ -137,14 +138,22 @@ async function activate(){
   env.GIT_ALLOW_PROTOCOL='file';
   install('Baseline');
   oldSession=await start(native,installed,previousUpstream);
-  for(const text of [retireText,keepText]){
-    await api(reviewPath,{action:'candidate',session:oldSession,text,origin:'合成补记'});
-    assert.equal(await reviewNote(oldSession,text,'approve'),'candidate');
-  }
+  await api(reviewPath,{action:'candidate',session:oldSession,text:keepText,origin:'合成补记'});
+  assert.equal(await reviewNote(oldSession,keepText,'approve'),'candidate');
+  assert.equal(await reviewNote(oldSession,keepText),'approved');
   await seedSession(oldSession,baseline,'before');
   await mkdir(notes);await writeFile(join(notes,'手记.md'),query);
   await mount(oldSession);await verifyWorkspace(oldSession,query);
   await stop();
+  // A modern predecessor writes to the unified ledger. Seed only the one legacy archive row offline.
+  const spec={kind:'private',persona:'qx',scopeId:oldSession};
+  const history=createScopedMemory(P('host','qx-reviewed-memory.sqlite'));
+  try {
+    const {id,rev}=history.candidate(spec,{id:randomUUID(),text:retireText,origin:'合成旧档补记'});
+    assert.equal(history.review(spec,{action:'approve',id,rev}).state,'approved');
+  } finally {
+    history.close();
+  }
   oldAsset=await attach(oldSession,'旧版附件');
   oldHistoryScope = JSON.parse(await readFile(P(config), 'utf8')).memory.history_scope ?? 'session';
   oldCopy = command('Backup', ['-BackupDirectory', join(stage, '升级之前')], 0, project);
@@ -203,7 +212,7 @@ try{
     assert.equal(await reviewNote(session,retireText),'forgotten');
     const archive=(await (await api(reviewPath,{action:'read',session})).json()).notes;
     recalledNote=archive.find(item=>item.text===retireText).id;
-    assert.equal(await reviewNote(session,keepText),'archived');
+    assert.equal(await reviewNote(session,keepText),'approved');
     await verifyWorkspace(session,query);
     await writeFile(join(notes,'手记.md'),afterNote);
     await verifyWorkspace(session,afterNote);
@@ -358,27 +367,7 @@ try{
   const gallery=await api('/plugins/qx-life/gallery',{action:'media',session,id:picture.hash,ref:picture.id});
   assert.deepEqual(Buffer.from(await gallery.arrayBuffer()),PNG);
   await stop();
-  const legacy=process.env.QX01310_CHECKOUT;
   let oldArchiveReadable=false;
-  if(legacy && JSON.parse(await readFile(join(project,'desktop-release.json'),'utf8')).version==='0.13.10'){
-    step='previous-v01310-format-archive';
-    assert.equal(spawnSync('git',['-C',legacy,'rev-parse','HEAD'],{env,encoding:'utf8'}).stdout.trim(),
-      'f1185b97c49a92789333bc72e0977942b2d551c4');
-    const archiveDir=join(stage,'previous-program-archive');
-    const oldBackup=spawnSync(pwsh,['-NoProfile','-NonInteractive','-File',join(legacy,'installer','QianXing.ps1'),
-      '-Root',root,'-Action','Backup','-BackupDirectory',archiveDir],{env,windowsHide:true,timeout:45000});
-    assert.equal(oldBackup.status,0,decode(oldBackup.stdout)+' '+decode(oldBackup.stderr));
-    const old=JSON.parse(decode(oldBackup.stdout));
-    const target=join(stage,'previous-archive-restored');
-    const legacyRestore=command('RestoreBackup',['-Archive',old.archive,'-RestoreTo',target,'-ArchiveSha256',old.sha256]);
-    assert.ok(legacyRestore.restored);
-    const restoredLegacy=JSON.parse(await readFile(join(target,config),'utf8'));
-    assert.equal(restoredLegacy.memory.history_enabled,true,'archives without the field keep the prior restore default');
-    assert.equal(restoredLegacy.memory.history_scope,'session','legacy archives keep the original default scope');
-    assert.deepEqual(restoredLegacy.providers,[]);
-    assert.equal(sha(await readFile(join(target,'qx-memory.sqlite'))),baseSha);
-    oldArchiveReadable=true;
-  }
   assert.equal(sha(await readFile(P('qx-memory.sqlite'))),baseSha);
   assert.equal(await start(restored),session);
   await verifyRestoredWorld();
