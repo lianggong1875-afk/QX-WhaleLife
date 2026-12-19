@@ -1,6 +1,6 @@
-/** 挂载本机生活资产、小屋存档、笔记、节律与相册/壁纸/星图 HTTP 路由；不处理聊天编排，底层存储委托 assets/* 与 starmap-native。 */
+/** 挂载本机生活资产、小屋存档、笔记、节律与相册/壁纸/星图 HTTP 路由；不处理聊天编排，底层存储委托 assets/* 与 starmap/routes。 */
 import {createHash} from 'node:crypto';
-import {mountStarmap} from './starmap-native.ts';
+import { mountStarmap } from './starmap/routes.ts';
 import {readFile} from 'node:fs/promises';
 import {openAssetVault,rescanHint} from './assets/vault.mjs';
 import {IntakeError,risky} from './assets/asset-format.mjs';

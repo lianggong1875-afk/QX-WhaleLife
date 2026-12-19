@@ -1,10 +1,13 @@
 /** 挂载只读星图页面与归档投影 API，汇总记忆、日记、认识与纪要节点；不修改任何源数据，依赖 assets/vault 与 notebook。 */
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {listWorldArchives} from './assets/world-import.mjs';
-import {beijing} from './assets/world-schema.mjs';
+import { posix } from 'node:path';
+import { listWorldArchives } from '../assets/world-import.mjs';
+import { beijing } from '../assets/world-schema.mjs';
+import { managedProgramFiles } from '../native-runtime/program-integrity.mjs';
 
-const base='/plugins/qx-life/starmap/';
+const base = '/plugins/qx-life/starmap/';
+const browserTypes = new Map([['.html', 'text/html'], ['.css', 'text/css'], ['.js', 'text/javascript']]);
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 // 严格 CSP 禁止外链与内联脚本，防历史归档文本在星图页触发 XSS。
 const security="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; media-src blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
@@ -180,17 +183,20 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
     return {worlds,world:which,persona,...rows,tools:[],truncated,pagination:{offset,totals:{...seen},nextOffsets},coverage:partial?'partial':'ready'};
   }
 
-  for (const [name, mime] of [
-    ['starmap.html', 'text/html'], ['starmap.css', 'text/css'],
-    ['starmap.js', 'text/javascript'], ['memory-graph.js', 'text/javascript'], ['background.js', 'text/javascript'],
-  ]) {
-    const path=new URL('starmap/'+name,import.meta.url);
-    ctx.web.page(base+name,async(_req:any,res:any)=>{
-      if(!await trusted())return reply(res,403,{error:'请先选择千星的桌面私聊。'});
-      const body=await readFile(path);
-      res.writeHead(200,{...headers,'Content-Type':mime+'; charset=utf-8','Content-Security-Policy':security});
+  for (const file of managedProgramFiles) {
+    if (posix.dirname(file) !== 'starmap') continue;
+    const mime = browserTypes.get(posix.extname(file));
+    if (!mime) continue;
+
+    const name = posix.basename(file);
+    const resource = new URL(name, import.meta.url);
+    const menu = name === 'starmap.html' ? { navigation: true, title: '千星·记忆星图' } : undefined;
+    ctx.web.page(base + name, async (_req: any, res: any) => {
+      if (!await trusted()) return reply(res, 403, { error: '请先选择千星的桌面私聊。' });
+      const body = await readFile(resource);
+      res.writeHead(200, { ...headers, 'Content-Type': mime + '; charset=utf-8', 'Content-Security-Policy': security });
       res.end(body);
-    },name==='starmap.html'?{navigation:true,title:'千星·记忆星图'}:undefined);
+    }, menu);
   }
   for(const action of ['data.json','read.json']){
     ctx.web.page(base+action,async(req:any,res:any)=>{
