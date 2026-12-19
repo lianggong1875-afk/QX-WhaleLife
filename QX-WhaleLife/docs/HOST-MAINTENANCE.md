@@ -3,7 +3,7 @@
 ## 当前状态
 
 - **架构**：自主宿主、零热替换。`native-runtime/start.mjs` 直接调用宿主 `core/index.ts:boot`，不安装 `registerHooks`，不在启动时改写宿主源码。
-- **配对**：唯一来源是 [desktop-release.json](../desktop-release.json) 的 `whaleLifeCommit`。本快照锁定 `11691643c4245ccbd449306a20c36e118c5aed28`；宿主基线记录在同一清单，公开仓通过 [host/whalelife.patch](../../host/whalelife.patch) 交付到该提交。
+- **配对**：唯一来源是 [desktop-release.json](../desktop-release.json) 的 `whaleLifeCommit`。本快照锁定 `87bb70bd38fae55991f2c57177ac2293dbcc8f8d`；宿主基线记录在同一清单，公开仓通过 [host/whalelife.patch](../../host/whalelife.patch) 交付到该提交。
 - **盘点工具**：[tools/host-anchors.mjs](../tools/host-anchors.mjs) 核对 pin 与 `HEAD`，确认八个旧覆盖模块不存在、`start.mjs` 无旧改写标记；2026-12-18 在独立检出宿主上报告 `pinMatchesHost: true`、`ok: true`。结果定义见 [HOST-INTEGRATION.md](HOST-INTEGRATION.md)。
 - **宿主更新**：已禁用宿主原地自动更新；人工通过 Git 对比、选择性移植、测试后更新 pin。工程取舍见 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md)。
 

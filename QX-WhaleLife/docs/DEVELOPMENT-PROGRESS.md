@@ -9,8 +9,8 @@ Consolidated into `main` (single active branch). Long-running continuous chat st
 - Public product branch (single branch retained): `main`
 - Previous baseline SHA: `34c5d60768e63e1d24e7c87ab9f2f99e35e86cd6`
 - Paired WhaleLife host upstream base: `1e68207c3e7322013bb1d575ffbcf9e8471091aa`
-- Previous paired host SHA / tree: `3890f66f76cb9a0f76ccecf00fef7288cfbf6ad4` / `5f314672c1e17ea0334c94aa35041ca9e746a9b1`
-- Current paired host SHA / tree: `11691643c4245ccbd449306a20c36e118c5aed28` / `60a7ccfae8d0cd01670b4344277965c0481b6b56`
+- Previous paired host SHA / tree: `11691643c4245ccbd449306a20c36e118c5aed28` / `60a7ccfae8d0cd01670b4344277965c0481b6b56`
+- Current paired host SHA / tree: `87bb70bd38fae55991f2c57177ac2293dbcc8f8d` / `639a864419dd2d4c8296125643b457a1951ef66c`
 
 ## Completed Milestones
 
@@ -58,35 +58,30 @@ Consolidated into `main` (single active branch). Long-running continuous chat st
 9. **Real-data context ceiling & OneBot QQ auto-connect hardening (`a56f433`, `6152ebd`)**:
    - Caught and fixed real-data host warning `超出本轮插件资料总量` by adding `fitsHostReference` (1024-char & `estimatedReferenceTokens <= 1024` tail-trimming) in `native-life/private-context.mjs:makeReprojector`.
    - Hardened `native-life/onebot.mjs` auto-reconnect (`5s` backoff cap; cold-boot empty `get_login_info` treated as retryable `"status-unverified"` while preserving immediate `"account-mismatch"` revocation on genuine mismatched accounts).
-
-## Verification Evidence
-
-- **Independent isolated clone verification on `f0fea07` (Node 24.20.0, host `7e7f11a3`)**:
-  - Product unit suites (102 `*.test.mjs`, serial `gateway` + `idle-worker`): `662/662` passed (`0` failures, `24` skipped optional baseline tests).
-  - Docs link check (`tools/check-docs.mjs`): `380` relative links across `111` files, `0` broken; `tools/host-anchors.mjs`: `pinMatchesHost: true`, `missing: []`.
-  - Integrated 7-suite real-host runner (`verify-v13/daily-life/run.mjs`): **7/7 `expectations-met`**, exit `0` — including `seven-day` **300/300** completed replies (`0` empty, `0` errors, `324` requests: `300` chat + `12` tool + `12` compression, p50 `797ms`), `desktop` (`25` reqs), `inheritance` (`33` turns, `0` defects), `channels` (`13/13`), `existing-memory`, `existing-letters`, `existing-retry`.
-  - Maintainability audit (`34c5d60..f0fea07`): product cyclomatic sum `21086 → 21009 (-77)`, duplicate evidence groups `79 → 69 (-10)`, `>120`-line functions `51 → 50 (-1)`, `>240`-line functions `12 → 11 (-1)`, unreferenced exports `49 → 30 (-19)`, static cycles `0`.
-- **Host full suite (`npm test` with `NO_PROXY=127.0.0.1,localhost`, SHA `7e7f11a3`)**: `1387/1387` passed (`0` failures, `0` skipped); `tsc --noEmit` exit `0`.
-- **Targeted regression after `b66b17c`, `a56f433`, `6152ebd`**: QQ/native/deploy/private-context suites all passed (`0` failures).
-- **Owner-authorized live E2E & real QQ verification (`a56f433`, `6152ebd`)**:
-  - Real data snapshot + real cloud chat/embedding/reranker models (8 turns + real host restart): `8/8` natural replies, `0` plugin-context drops (`SKIPPED_CONTEXT_WARNINGS: 0`), real SQLite preference revision persisted across restart, explicit letter refusal respected, novel quote produced `0` false appointments.
-  - Real OneBot auto-connect & private messaging: zero-click auto-reconnect across host restart (`state: ready`), verified bidirectional owner private message delivery.
+10. **85-Point Rectification, P0-RB / P1-CANCEL, Giant-Function Zeroing & Real Slimming (`7914002`, `613f7c6`, `b175e97`)**:
+    - **P0-RB**: Moved `origin_ref` into dedicated side table `life6_origin (activity_id TEXT PRIMARY KEY, origin_ref TEXT NOT NULL) STRICT`, keeping `life6_activity` strictly 9 columns so upgrades and rollbacks across `2b5b63e ↔ current` work natively (verified via Windows dual-host upgrade + rollback E2E).
+    - **P1-CANCEL**: Deleted dangerous time-only `record.dueAt === cue.dueAt` cancellation fallback in `chat-appointments.mjs`; strict fail-closed when explicit `activityId`/`originRef` is missing.
+    - **Zero `>= 240`-line production functions (`17 → 0`)**: Unwrapped `starmap/starmap.js` ES5 IIFE via `<script type="module">` and decomposed all remaining giant production functions; slimmed core modules net `-3,359` lines JS/TS (`> 120`-line functions `51 → 34`, unreferenced exports `49 → 12`, `staticCycles: 0`, zero production `verify-*` imports); retired `install-v05/v06` and `verify-v05/v08`; fixed `Recovery.ps1` `upstream-previous\node_modules` junction cleanup and `Common.ps1` UTF-8 console output.
+11. **Real Paid-Model 7-Day Chaos Trial + 6 Production Bugfixes + Plugin Decoupling Proof (`7af2946`, host `87bb70b`)**:
+    - Ran 4 rounds of isolated real-data snapshot + real `deepseek-v4.1-flash` + real `glm-5.3-flash` cross-model switching + real Desktop WS + real QQ OneBot WS chaos trials.
+    - Fixed 6 real-LLM production bugs missed by synthetic loopback suites: (1) host `core/session.ts:fitRequest()` trimming prior history & capping oversized string/array tool results and stripping earlier-round `reasoning_content`; (2) host `core/session.ts` tolerating omitted `reasoning_content` under `reasoning_effort` on non-explicit-thinking proxies; (3) `private-tools.mjs` permitting owner-quoted `cancel`/`reschedule` on `source='owner'` appointments; (4) `private-tools.mjs:lifeWorld()` formatting local `当前时间` and `时间文本`; (5) `qq-turn.mjs` raising thinking-model `max_tokens` (2048 on large windows, 480 on 8K narrow windows) and stripping leaked DSML/tool protocol XML; (6) `qq-turn.mjs` executing 2–4 parallel tool calls cleanly and injecting current Beijing time + `qx_owner_appointment` guidance.
+    - Verified real isolated WhaleLife plugin hot-drop (`host/plugins/qx-test-dice/`), real-LLM tool invocation, and zero-residue removal by deleting the plugin folder and restarting.
 
 ## 主干已知待修问题分类清单（Classified Remaining Issues in `main`）
 
-以下问题已明确分类记录，便于后续按优先级分批收敛（不阻塞当前主干合并与搬家）：
+以下问题已诚实分类记录，供后续接手者按优先级推进：
 
 ### 1. 存储碎片化（P1 · 架构债）
-- **现状**：已退役 `qx-life.sqlite` 并改为懒加载 `qx-reviewed-memory.sqlite`，但普通桌面启动仍挂载 11+ 个历史版本化 SQLite 库（含 `v06` / `v07` / `v10` 遗留命名）。
-- **后续方向**：在全量搬家稳定运行后，按业务域逐步收敛为 3–4 个清晰域库（记忆账本 / 生活资产 / 渠道与运行态），保留无损迁移脚本。
+- **现状**：核心运行已围绕 4+1 主库（`qx-memory` / `qx-assets` / `qx-world-v06` / `qx-qq-receipts` / `qx-semantic`），但老数据目录中仍存在 11 个历史版本化遗留小 SQLite 库（`v06`/`v07`/`v10` 命名）。
+- **后续方向**：确认迁移归档完备后，按域合并或退役历史小库并保留回退备份。
 
-### 2. 前端单文件巨石（P1 · 维护债）
-- **现状**：前端视图仍以超大单闭包脚本为主：`starmap/starmap.js`（~1885 行）、`native-life/life.js`（~910 行）、`assets/ui/assets.js`（~665 行）、`native-life/private-ui.js`（~585 行）、`assets/ui/gallery-ui.js`（~505 行）、`native-life/qq.js`（~473 行）。
-- **后续方向**：按面板视图与数据请求层做模块化拆分，不引入重型前端构建依赖。
+### 2. 遗留前端压行风格与模块头注释覆盖率（P1 · 可读性债）
+- **现状**：全仓已清零 `≥ 240` 行巨型函数（`starmap.js` 已解 IIFE 且重构的 22 个核心后端文件均符合 `CODING-STANDARDS.md`），但仍有 **10 个历史 UI/辅助文件** 保留少量 GPT 压行分号风格（`172` 行，如 `qx-context-console.mjs`、`assets.js`、`life.js`、`wallpaper-ui.js`、`qq.js`、`room.mjs`），且生产文件顶部模块职责注释覆盖率为 `45.8%`（76/166）。
+- **后续方向**：遵循“改到即理清”原则，逐步将剩余 10 个遗留文件改为标准多行格式并补齐顶部职责说明。
 
-### 3. 自然语言正则尾巴（P2 · 语义债）
-- **现状**：`native-life/qq-tide.mjs`、`native-life/chat-appointments.mjs`、`migration/format.mjs`、`migration/letter-access.mjs`、`continuity/handoff.mjs`（B 类转述状态机）、`continuity/quote.mjs`、`native-life/private-tools.mjs` / `private-context.mjs`（B 类旧前缀兼容）仍保留 ~160+ 条自然语言硬猜正则。
-- **后续方向**：结合真云端模型长期日用表现，逐步将剩余语义/情绪/意图判断交给模型工具调用，同步迁移旧金样本单测。
+### 3. `qx-life` 内部单体装配与自然语言正则尾巴（P2 · 演进债）
+- **现状**：外部新功能已证实可通过 WhaleLife 隔离插件 (`host/plugins/<id>/`) 零耦合热插拔，但 `qx-life` 内部 14 个老模块仍集中挂载于 `native-life/index.ts`；部分旧模块仍保留少量自然语言辅助正则。
+- **后续方向**：新功能严格按独立插件开发；旧模块随日用反馈渐进拆出或简化。
 
 ### 4. 模块边界与历史目录包袱（P2 · 工程债）
 - **现状**：生产模块 `continuity/cache-reconcile.mjs` 仍反向导入 `verify-v11/transport.mjs`；历史目录 `install-v05`/`install-v06` 与 `verify-v05..v12` 仍有部分脚本被 `package.json`、`installer/Invoke-QX-Acceptance.ps1` 与单测直接引用。
