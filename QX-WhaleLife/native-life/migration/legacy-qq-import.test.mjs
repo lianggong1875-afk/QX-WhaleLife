@@ -151,3 +151,27 @@ test('写入失败关闭临时 QQ 档案并清除 SQLite 日志，修正来源�
   assert.equal(importArchive(options).ok, true);
   assert.equal(verifyArchive({ out: f.archive }).ok, true);
 });
+
+test('旧 QQ 增量写入失败保留现有档案，修正后可继续同步', (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  const options = { dataRoot: f.data, out: f.archive };
+  importArchive(options);
+  const originalArchive = fs.readFileSync(f.archive);
+  const originalSource = fs.readFileSync(f.file);
+  const [header] = readZstdLines(f.file).lines;
+  const malformed = f.events.map(event => event.data?.id === 'm3'
+    ? { ...event, data: { ...event.data, id: { invalid: true } } }
+    : event);
+  fs.writeFileSync(f.file, zstdCompressSync(Buffer.from(
+    [header, ...malformed.map(event => JSON.stringify(event))].join('\n') + '\n',
+  )));
+
+  assert.throws(() => incrementalSync(options), /SQLite parameter/u);
+  assert.deepEqual(fs.readFileSync(f.archive), originalArchive);
+  assert.equal(fs.existsSync(f.archive + '-journal'), false);
+  fs.writeFileSync(f.file, originalSource);
+  appendNewFrame(f);
+  assert.equal(incrementalSync(options).messagesAffected > 0, true);
+  assert.equal(verifyArchive({ out: f.archive }).ok, true);
+});

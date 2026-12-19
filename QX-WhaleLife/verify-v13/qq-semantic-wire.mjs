@@ -70,6 +70,7 @@ const readName='qx_read_shared_memory',reads=new Map();
 const lifeReadName='qx_read_owner_life',lifeReads=new Map();
 const letterOne='合成_不准进入模型_第一封信',letterTwo='合成_允许查阅_第二封信';
 const ownerCases=new Map([
+  ['合成：请再查一下信匣。',{malformed:true}],
   ['别读第一封信，但可以读第二封信。',{args:{kind:'letter',letter:1},denied:true}],
   ['不要翻第一封信，可以看看第二封信。',{args:{kind:'letter',letter:2},letter:true}],
   ['请查回那条已经撤回的墨绿相册记录。',{args:{kind:'memory',query:'墨绿相册',criteria:{period:'history',subject:'owner'}},withdrawn:true}],
@@ -219,12 +220,15 @@ const loop=createServer(async(req,res)=>{
       if(!continuation){
         assert.ok(offeredFns.includes(lifeReadName),'authorized owner must be able to read life material');
         assert.doesNotMatch(JSON.stringify(body.messages),new RegExp(letterOne+'|'+letterTwo));
-        delta=toolDelta(lifeReadName,lifeCase.args);finish_reason='tool_calls';
+        delta=toolDelta(lifeReadName,lifeCase.args ?? {});
+        if(lifeCase.malformed)delta.tool_calls[0].function.arguments='{';
+        finish_reason='tool_calls';
       }else{
         const result=JSON.parse(body.messages.at(-1).content);
         assert.equal(offeredFns.length,0);
         assert.ok(!JSON.stringify(body.messages).includes(letterOne));
         if(lifeCase.denied){assert.equal(result.ok,false);assert.match(result.error,/明确拒绝/);}
+        if(lifeCase.malformed)assert.deepEqual(result,{ok:false,error:'生活资料查询参数无效。'});
         if(lifeCase.letter)assert.equal(result.信件原文,letterTwo);
         if(lifeCase.withdrawn){assert.equal(result.ok,true);assert.deepEqual(result.items,[]);}
         lifeReads.set(latest,true);

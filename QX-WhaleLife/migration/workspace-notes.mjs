@@ -98,10 +98,10 @@ async function folderFiles(root,signal){
   return {files,partial};
 }
 
-async function workspaceBinding(dataRoot,signal,access='local'){
+async function workspaceBinding(dataRoot,signal,access='local',configRead=loadConfig(dataRoot,signal)){
   let mode='list';
   try{
-    const config=await loadConfig(dataRoot,signal);
+    const config=await configRead;
     mode=config.folder?.mode??'list';
     if(access==='topic'&&mode!=='topic')return null;
     if(mode==='off'||mode==='list'&&!config.directory)return {status:'未挂载',mode};
@@ -121,14 +121,20 @@ async function workspaceBinding(dataRoot,signal,access='local'){
 }
 
 export async function workspaceNotesStatus(dataRoot,signal){
-  const {status,files,mode,root,partial}=await workspaceBinding(dataRoot,signal);
-  return {status,files:files?.length??0,mode,directory:root??'',partial:!!partial,permission:await lifePermission(dataRoot,signal)};
+  const configRead = loadConfig(dataRoot, signal);
+  const { status, files, mode, root, partial } = await workspaceBinding(dataRoot, signal, 'local', configRead);
+  return { status, files: files?.length ?? 0, mode, directory: root ?? '', partial: !!partial,
+    permission: await readLifePermission(configRead, signal) };
 }
 
 const lifePermissions=Object.freeze(['full','workspace']);
-export async function lifePermission(dataRoot,signal){
-  try{
-    const config=await loadConfig(dataRoot,signal);
+export function lifePermission(dataRoot, signal) {
+  return readLifePermission(loadConfig(dataRoot, signal), signal);
+}
+
+async function readLifePermission(configRead, signal) {
+  try {
+    const config = await configRead;
     return config.permission==='workspace'?'workspace':'full';
   }catch(error){
     signal?.throwIfAborted();

@@ -191,7 +191,7 @@ function storeLocalDisplay(state, session, text, result, { drawing, historyEnabl
       : { quote: { historyEnabled, historyScope }, valid: result?.valid }),
     row: {
       id: (drawing ? 'qx-art-' : 'qx-quote-') + randomUUID(),
-      type: 'message', role: 'assistant', session, persona_id: 'qx', text, ts: new Date().toISOString(),
+      type: 'message', role: 'assistant', session, persona_id: 'qx', qxLocalView: true, text, ts: new Date().toISOString(),
     },
   });
   if (state.localViews.size > 32) state.localViews.delete(state.localViews.keys().next().value);

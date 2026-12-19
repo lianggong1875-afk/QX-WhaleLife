@@ -42,7 +42,11 @@ export function openSelfCognition({ memory, assets = () => null, now = Date.now,
     const inventory = readAssets();
     const accessible = inventory?.available === false ? null : inventory ?? null;
     let currentModel = null;
-    try { currentModel = model(); } catch {}
+    try {
+      currentModel = model();
+    } catch {
+      console.warn('[self-cognition] current model unavailable');
+    }
     return {
       schema: 'qx-self-cognition/1',
       available: true,

@@ -61,11 +61,22 @@ function cleanMainText(text){
   const nl=text.indexOf('\n');if(nl<0)return text;
   return HEADER.test(text.slice(0,nl))?text.slice(nl+1):text;
 }
-function parseQuotes(text){
-  const quotes=[];const re=/【引用 (\{[^\n]+\})】\n?((?:> [^\n]*\n?)*)/gu;let m;
-  while((m=re.exec(text))){
-    let header={};try{header=JSON.parse(m[1]);}catch{}
-    quotes.push({refId:header.id??null,refType:header.type??null,refSpeakerId:header.speakerId??null,refSpeakerName:header.speakerName??null,snapshot:(m[2]??'').replace(/^> /gmu,'').replace(/\n$/u,'')});
+function parseQuotes(text) {
+  const quotes = [];
+  const pattern = /【引用 (\{[^\n]+\})】\n?((?:> [^\n]*\n?)*)/gu;
+  for (const [, rawHeader, rawSnapshot] of text.matchAll(pattern)) {
+    let header;
+    try {
+      header = JSON.parse(rawHeader);
+    } catch {
+      // A malformed header is not authority for a message ID; keep its quoted text.
+      header = null;
+    }
+    quotes.push({
+      refId: header?.id ?? null, refType: header?.type ?? null,
+      refSpeakerId: header?.speakerId ?? null, refSpeakerName: header?.speakerName ?? null,
+      snapshot: rawSnapshot.replace(/^> /gmu, '').replace(/\n$/u, ''),
+    });
   }
   return quotes;
 }
@@ -340,31 +351,37 @@ export function importArchive({dataRoot,sessionsRoot,out,owner}={}){
 export function incrementalSync({dataRoot,sessionsRoot,out,owner}={}){
   const target=assertArchivePath(out);if(!fs.existsSync(target))throw Error('archive not found; run import first');
   dataRoot=path.resolve(dataRoot);sessionsRoot=path.resolve(sessionsRoot??path.join(dataRoot,'sessions'));
-  const db=connect(target),known=new Map(db.prepare('SELECT session_id,compressed_sha256 FROM sources').all().map(x=>[x.session_id,x.compressed_sha256]));
-  const sessions=[];let unchanged=0,newFiles=0,affected=0;const allFiles=listSessionFiles(sessionsRoot);
-  try{
-    db.exec('BEGIN IMMEDIATE');const at=now();
+  const allFiles = listSessionFiles(sessionsRoot);
+  const db = connect(target);
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const known = new Set(db.prepare('SELECT compressed_sha256 FROM sources').all().map(row => row.compressed_sha256));
+    const sessions = [];
+    let unchanged = 0, newFiles = 0, affected = 0;
+    const at = now();
     for(const file of allFiles){
-      const rel=path.relative(sessionsRoot,file),buf=fs.readFileSync(file),hash=sha256(buf);let sid=null;
-      // The header carries the id; only changed files are fully decoded during incremental sync.
-      const existing=[...known].find(([,h])=>h===hash);if(existing){unchanged++;continue;}
+      const rel = path.relative(sessionsRoot, file);
+      if (known.has(sha256(fs.readFileSync(file)))) {
+        unchanged++;
+        continue;
+      }
       newFiles++;
       let a=null;try{a=analyzeSession(file,dataRoot);}catch(error){throw Error('cannot scan changed source '+rel+': '+error.message);}
       if(!a.stats.incoming&&!a.stats.completedCandidates&&!a.stats.legacyImages)continue;
       a.relPath=rel;sessions.push(a);
     }
-    affected=0;const aggSessions=[];
     for(const s of sessions){
       aggregate([s],owner);
       const old=new Map(db.prepare('SELECT uid,text,status,branch_status,platform_message_id,source_seq,active_seq,replayed FROM messages WHERE session_id=?').all(s.sessionId).map(x=>[x.uid,x]));
       for(const m of s.messages){const p=old.get(m.uid);if(!p||p.text!==m.text||p.status!==m.status||p.branch_status!==m.branchStatus||p.platform_message_id!==m.platformMessageId||p.source_seq!==m.sourceSeq||p.active_seq!==m.activeSeq||p.replayed!==(m.replayed?1:0))affected++;}
-      writeSession(db,s,at);aggSessions.push(s);
+      writeSession(db,s,at);
     }
     if(sessions.length){db.prepare('INSERT INTO sync_audit(at,action,changed_sessions,messages_affected,detail) VALUES (?,?,?,?,?)').run(at,'incremental',sessions.length,affected,JSON.stringify({scanned:allFiles.length,unchanged,changed:newFiles}));}
     setMeta(db,'updated_at',at);db.exec('COMMIT');
-  }catch(error){try{db.exec('ROLLBACK');}catch{}db.close();throw error;}
-  db.close();
-  return {ok:true,out:target,scannedFiles:allFiles.length,unchangedFiles:unchanged,changedFiles:newFiles,changedSessions:sessions.length,messagesAffected:affected,changedSessionIds:sessions.map(s=>s.sessionId),reportAt:now()};
+    return {ok:true,out:target,scannedFiles:allFiles.length,unchangedFiles:unchanged,changedFiles:newFiles,changedSessions:sessions.length,messagesAffected:affected,changedSessionIds:sessions.map(s=>s.sessionId),reportAt:now()};
+  } finally {
+    db.close(); // SQLite rolls back an unfinished transaction when the connection closes.
+  }
 }
 
 export function verifyArchive({out,dataRoot}={}){

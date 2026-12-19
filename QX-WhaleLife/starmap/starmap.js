@@ -797,6 +797,8 @@ async function refreshMemory() {
           merged.pagination.nextOffsets[k] = page.pagination && page.pagination.nextOffsets ? page.pagination.nextOffsets[k] : null;
           if (merged.pagination.nextOffsets[k] !== null) merged.truncated = true;
         }
+        // A refresh or world switch has already replaced this graph.
+        if (request !== mapRequest) return;
         data = merged;
         nextOffsets = merged.pagination.nextOffsets;
         build(merged, selected && selected.data.ref);

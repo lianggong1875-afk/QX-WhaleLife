@@ -275,6 +275,21 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
     assert.equal(call10.messages.some(m=>m.role==='assistant'&&m.content.includes('你最爱草莓吐司')),false,'retracted memory turn must be excluded from history');
     assert.ok(call10.messages.some(m=>m.role==='user'&&m.content.includes('今天天气真好啊')),'non-retracted T1 must remain');
     assert.ok(call10.messages.some(m=>m.role==='assistant'&&m.content.includes('窗台薄荷发芽了')),'non-retracted T4 must remain');
+
+    // Invalid tool arguments must not silence the private reply.
+    const beforeInvalid = capturedCalls.length;
+    await r.send('t11', '再帮我看一下信匣', [
+      { text: '', toolCalls: [{ id: 'bad', name: 'qx_read_owner_life', arguments: '{' }] },
+      request => {
+        const failure = request.messages.findLast(message => message.role === 'tool');
+        assert.equal(failure.tool_call_id, 'bad');
+        assert.deepEqual(JSON.parse(failure.content), { ok: false, error: '生活资料查询参数无效。' });
+        assert.deepEqual(request.tools, []);
+        return { text: '这次没能查到，我先跟你说一声。' };
+      },
+    ]);
+    assert.equal(capturedCalls.length - beforeInvalid, 2);
+
     }finally{
       activeRunner?.close();
       if(prevPersona===undefined)delete process.env.QX_QQ_PERSONA;else process.env.QX_QQ_PERSONA=prevPersona;

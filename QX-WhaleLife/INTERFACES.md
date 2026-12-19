@@ -19,7 +19,7 @@
 | GET 路径组 | 唯一注册点、调用者与状态 |
 |---|---|
 | `life.html`、`life.js`、`life.css`、`private-ui.js`、`registry-ui.js`、`continuity-ui.js`、`continuity-tools-ui.js` | `native-life/index.ts:120–127`；「千星生活」主导航，日常/搬家皆登记。 |
-| `assets.html`、`assets.js`、`assets.css`、`gallery-ui.js`；`gallery.css` | `native-life/assets-native.ts:162–169`；样式单独由 `assets/gallery.mjs:152–156`；「千星·生活资产」导航，普通私聊。 |
+| `assets.html`、`assets.js`、`assets.css`、`gallery-ui.js`、`notebook-ui.js`；`gallery.css` | `native-life/assets-native.ts:162–169`；样式单独由 `assets/gallery.mjs:152–156`；「千星·生活资产」导航，普通私聊。 |
 | `room/{room.html,room.css,room.bundle.js}` | `native-life/native-v07.ts:171–178`；生活主面板的 3D iframe，不是写入实现，不等同「生活资产」里的小屋差异编辑。 |
 | `home-v10/{home.html,home.js,home.css}` | 「千星生活 → 想做的事」与原深链复用同一界面和 `home-v10/state`；不在侧栏另列，不复制已有清单。 |
 
@@ -36,7 +36,7 @@
 | `connections` | `locate, read, biliGrant, biliConfigure, biliMetadata, biliSearch, startRunner, stopRunner, dispatchView, dispatch, submit, status, cancel, markUncertain` | `native-v07.ts:214–279`；B 站仅 `life/public-lookup.mjs` 授权/配额（`H/qx-planner-models-v07.sqlite` 中独立表）→ `services-v07/bili.mjs` 公开匿名读；前台明确授权或持续授权 + 会话开关，无后台抓取。工单由 `services-v07/task-exchange.mjs`（`H/qx-task-exchange-v07.sqlite`）唯一入队/结算。临时通道开启时才提供 `qx_dsh_handoff` 起草和回读工具，桌面核对工作区和权限后确认定向派遣。 |
 | `planner` | `locate, read, configure, run[plan/diary], review[accept/reject], scheduleAccepted` | `native-v07.ts:280–327` → `planner/index.mjs`（`H/qx-planner-{models-v07,v07}.sqlite`），只允许确认的环回模型；结果是提案。接受后明确点安排才落同一 World。自动仅明确选择托盘、可用且启用，受 `planner/scheduler.mjs` 调度/预算；不等于主动日记。 |
 | `novel-art` | `locate, preview` | `novel-native-v08.ts:14–32` → `services-v08/novel-protocol.mjs:previewNovelArt`。桌面仅预览，不领密钥、不计费、不提交。下述独立操作者 CLI 才有实图路径。 |
-| `assets-state` | `read, begin, seal, confirm, cancel, retract`; `world/worldWrite`; `notebook/notebookSources/notebookWrite/inherit`; `rhythmWrite` | `assets-native.ts:84–138`，`assets.js`。批次唯一写入 `assets/vault.mjs`；小屋只写 `assets/world-import.mjs` 的差异；私人念头/愿望/信件/日记只写 `assets/notebook.mjs`；作息只写 `assets/rhythm.mjs`。同属 `D/qx-assets.sqlite`，不覆写旧源、主约定、模型日记或事实。信件「分享」仅预览。 |
+| `assets-state` | `read, begin, seal, confirm, cancel, retract`; `world/worldWrite`; `notebook/notebookSources/notebookWrite/inherit`; `rhythmWrite` | `assets-native.ts:84–138`，`assets.js`。批次唯一写入 `assets/vault.mjs`；小屋只写 `assets/world-import.mjs` 的差异；草稿、信匣预览和档案引用界面由 [`notebook-ui.js`](native-life/notebook-ui.js) 管理，私人记录只写 `assets/notebook.mjs`；作息只写 `assets/rhythm.mjs`。同属 `D/qx-assets.sqlite`，不覆写旧源、主约定、模型日记或事实。信件「分享」仅预览。 |
 | `assets-file` | 二进制 POST，使用会话、批次和文件名头；无 action | `assets-native.ts:139–161` → 同一 `vault.append`，只暂存；提交可见性要走 `assets-state/confirm`。 |
 | `gallery` | `locate, list, get, save, links, media` | `assets/gallery.mjs:157–194`；`gallery-ui.js`；相册元数据写入 gallery 的 SQLite 表，原始图片/音频是同一 Vault 只读字节。没有公开发布、实况语音或生成入口。 |
 | `home-v10/state` | `locate, read, pause, add, plan, unplan, archive, complete` | `home-v10/mount.mjs:10` → `native-api.mjs:11–50` → `ledger.mjs:write`（`H/qx-home-v10.sqlite`）。作者报告完成与新资产作息不同；新资产只读部分旧待办标题，不同步状态。 |

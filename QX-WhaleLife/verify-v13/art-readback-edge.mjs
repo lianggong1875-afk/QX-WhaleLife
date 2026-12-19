@@ -54,7 +54,8 @@ function put(vault,{id,dir}){
   assert.ok(accepted.verified&&accepted.count===2);
   return {id,ref:imageRef.id,batchId:accepted.batchId};
 }
-const body=JSON.stringify({choices:[{delta:{content:'合成模型兜底（不应被调用）'},index:0,finish_reason:'stop'}]});
+const body=JSON.stringify({choices:[{delta:{content:'合成模型兜底（不应被调用）'},index:0,finish_reason:null}]});
+const finishOrdinary=Promise.withResolvers();
 const tryOperator=process.platform==='win32'&&process.env.QX_TEST_NOVEL_WINDOWS==='1';
 const token='pst-QX_SYNTHETIC_VALID_WINDOWS_CHAT_ONLY_NEVER_USE';
 const pathFixture='/one-chat-art-'+randomUUID();
@@ -79,7 +80,9 @@ const model=createServer(async(req,res)=>{
   }
   modelCalls++;
   normalWire=Buffer.concat(parts).toString('utf8');
-  res.end('data: '+body+'\n\ndata: [DONE]\n\n');
+  res.write('data: '+body+'\n\n');
+  await finishOrdinary.promise;
+  res.end('data: {"choices":[{"delta":{},"index":0,"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
 });
 async function runChatOperator(envelope,system){
   const {width,height,serialized}=previewNovelArt(envelope.draft);
@@ -326,11 +329,15 @@ try{
     assert.equal(modelCalls,1);
     assert.ok(normalWire.includes('绘图分离核验'));
     assert.doesNotMatch(normalWire,/requestHash|chat-art|paper lantern|art=/u);
+    // Hold completion until the first visible reply is checked; async refresh cannot hide a stale card.
     assert.equal(await evaluate(result+'===null'),true);
+    finishOrdinary.resolve();
+    await expect("document.querySelector('#stop')?.hidden === true");
   });
   assert.deepEqual(unexpectedRoutes,[]);
   console.log(JSON.stringify({ok:true,benignStatusProbes,actualWindowsEdge:process.platform==='win32',pinnedHost:true,mediaRequestsForArtwork:1,confirmedBrowserImport:true,galleryListRetry:true,chatDraftAndResult:true,sameSessionOnly:true,drawingAbsentFromStoredAndWireHistory:true,actualOperator,explicitLoopbackModelRequests:modelCalls,loopbackImageRequests:fixtureCalls,externalProviderCalls:0}));
 }finally{
+  finishOrdinary.resolve();
   if(child&&child.exitCode===null)child.stdin.end('stop\n');
   if(exit)await exit;
   model.closeAllConnections();model.close();

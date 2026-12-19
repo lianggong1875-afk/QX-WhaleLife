@@ -74,6 +74,10 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   assert.deepEqual(Buffer.from(await dispatch.arrayBuffer()), await readFile(new URL("./native-life/dispatch-ui.js", import.meta.url)));
   const {value:opened}=await call("/api/session/current",{});
   const prior=opened.id;
+  const notebook = await req(ep.url, "/plugins/qx-life/notebook-ui.js", { headers: { Cookie: cookie } });
+  assert.equal(notebook.status, 200, "the installed assets page must be able to import the notebook module");
+  assert.match(notebook.headers.get("content-type"), /^text\/javascript\b/u);
+  assert.deepEqual(Buffer.from(await notebook.arrayBuffer()), await readFile(new URL("./native-life/notebook-ui.js", import.meta.url)));
   const stars = new URL("./starmap/", import.meta.url);
   for (const file of (await readdir(stars)).filter(name => name.endsWith(".js"))) {
     const actual = await req(ep.url, "/plugins/qx-life/starmap/" + file, { headers: { Cookie: cookie } });
@@ -105,9 +109,14 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   if (process.env.QX_EDGE) {
     const { withNativeEdge } = await import("./verify-v13/starmap-edge.mjs");
     const { verifyDispatchPanel } = await import("./verify-v13/dispatch-edge.mjs");
+    const { verifyNotebookPanel } = await import("./verify-v13/notebook-edge.mjs");
     const { WebSocket } = createRequire(join(root, "package.json"))("ws");
     await withNativeEdge({ edge: process.env.QX_EDGE, profile: join(stage, "edge"), url: ep.url, cookie, WebSocket },
-      browser => verifyDispatchPanel({ ...browser, url: ep.url, cookie }));
+      async browser => {
+        const connection = { ...browser, url: ep.url, cookie };
+        await verifyDispatchPanel(connection);
+        await verifyNotebookPanel(connection);
+      });
   }
   const second=launch(stage);
   t.after(()=>second.stop().catch(()=>{}));

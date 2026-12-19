@@ -34,9 +34,42 @@ export async function verifyMapInteraction({cdp,evaluate,expect,memory,canary}){
   await expect("!document.querySelector('#btnRefresh').disabled && StarMap.debug().nodes.length>0");
   await evaluate("StarMap.select("+JSON.stringify(memory.id)+"); document.querySelector('#readNode').click()");
   await expect(openSource);
+  // Stall one authorized older page until after the new world has loaded.
+  await evaluate(`(() => {
+    const fetchPage = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      const address = new URL(url, location.href);
+      if (!address.pathname.endsWith('/starmap/data.json') || address.searchParams.get('world') !== 'local') {
+        return fetchPage(url, init);
+      }
+      if (address.searchParams.has('offset')) {
+        return new Promise(resolve => {
+          window.releaseOldStarmapPage = () => {
+            window.fetch = fetchPage;
+            resolve({ ok: true, json: async () => ({ memory: [], pagination: { nextOffsets: { memory: null } } }) });
+            setTimeout(() => { window.oldStarmapPageReturned = true; }, 0);
+          };
+        });
+      }
+      const page = await fetchPage(url, init).then(response => response.json());
+      page.truncated = true;
+      page.pagination.nextOffsets = { memory: 1, diary: null, wiki: null, notes: null };
+      return Response.json(page);
+    };
+    document.querySelector('#btnRefresh').click();
+  })()`);
+  await expect("!!document.querySelector('#stateText button')");
+  await evaluate("document.querySelector('#stateText button').click()");
+  await expect("typeof window.releaseOldStarmapPage === 'function'");
   await evaluate("(()=>{const picker=document.querySelector('#worldSelect'); picker.selectedIndex=1; picker.dispatchEvent(new Event('change'))})()");
   await expect("!document.querySelector('#btnRefresh').disabled && document.querySelector('#worldSelect').selectedIndex===1 && StarMap.getState().counts.diary>0");
   assert.equal(await evaluate("!!document.querySelector('#back') || document.body.textContent.includes("+needle+")"),false);
+  const currentGraph = await evaluate("StarMap.debug().nodes.map(node => node.id)");
+  const currentStatus = await evaluate("document.querySelector('#stateText').textContent");
+  await evaluate("window.releaseOldStarmapPage()");
+  await expect("window.oldStarmapPageReturned === true");
+  assert.deepEqual(await evaluate("StarMap.debug().nodes.map(node => node.id)"), currentGraph);
+  assert.equal(await evaluate("document.querySelector('#stateText').textContent"), currentStatus);
   await evaluate("StarMap.select(StarMap.debug().nodes.find(n=>n.layer==='diary').id); document.querySelector('#readNode').click()");
   await expect("document.querySelector('#nodeSource')?.textContent.includes('露珠')");
   await evaluate("document.querySelector('.rel button').click(); document.querySelector('#readNode').click()");
