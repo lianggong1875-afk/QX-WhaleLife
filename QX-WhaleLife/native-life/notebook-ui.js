@@ -1,4 +1,5 @@
 /** 私人记录面板负责分类、编辑草稿、正文预览和原档引用；存取沿用生活资产的会话接口。 */
+import { $, node, button, run, status, nice, bytes } from './assets-dom.js';
 
 const shelfText = {
   thought: ['记一个念头', '想法可以先留着，三十天没碰会淡出，不会自动变成任务。'],
@@ -12,7 +13,7 @@ const bookLabels = {
   reference: '只读引用', unavailable: '原档暂不可读', saved: '已保存',
 };
 
-function bookStamps(item, nice) {
+function bookStamps(item) {
   const created = nice(item.createdAt);
   const updated = nice(item.updatedAt);
   const stamps = [
@@ -23,7 +24,7 @@ function bookStamps(item, nice) {
   return stamps.join(' · ');
 }
 
-function appendBookBody(article, body, node) {
+function appendBookBody(article, body) {
   if (body.length > 600) {
     const details = node('details');
     details.append(node('summary', '展开正文'), node('pre', body));
@@ -33,7 +34,7 @@ function appendBookBody(article, body, node) {
   }
 }
 
-function appendBookDiscussion(article, discussion, node, nice) {
+function appendBookDiscussion(article, discussion) {
   if (!discussion?.length) return;
   const notes = node('ol');
   for (const reply of discussion) {
@@ -44,21 +45,21 @@ function appendBookDiscussion(article, discussion, node, nice) {
   article.append(node('strong', '讨论记录'), notes);
 }
 
-function bookArticle(item, { node, nice, button, edit, change }) {
+function bookArticle(item, { edit, change }) {
   const article = node('article');
   const header = node('div');
   const badge = node('small', bookLabels[item.status] ?? '私人记录');
   header.className = 'section-line';
   badge.className = 'badge';
   header.append(node('h3', item.title), badge);
-  article.append(header, node('small', bookStamps(item, nice)));
+  article.append(header, node('small', bookStamps(item)));
   if (item.issue) article.append(node('p', item.issue.message));
   if (item.readOnly) {
     article.append(node('p', '这里只关联原档，不能修改。取消引用不影响原文件。'));
   }
   const body = item.body ?? '';
-  appendBookBody(article, body, node);
-  appendBookDiscussion(article, item.discussion, node, nice);
+  appendBookBody(article, body);
+  appendBookDiscussion(article, item.discussion);
 
   const actions = node('div');
   actions.className = 'actions';
@@ -92,7 +93,7 @@ function bookArticle(item, { node, nice, button, edit, change }) {
   return article;
 }
 
-export function mountNotebook({ $, node, button, run, op, status, nice, bytes, sessionReady }) {
+export function mountNotebook({ op, sessionReady }) {
   const panel = document.querySelector('[data-panel=notebook]');
   const rows = $('book-items');
   const form = $('book-form');
@@ -109,7 +110,7 @@ export function mountNotebook({ $, node, button, run, op, status, nice, bytes, s
   let visit = 0;
   let bookReads = 0;
   let sourceReads = 0;
-  const card = { node, nice, button, edit: editRecord, change: changeRecord };
+  const card = { edit: editRecord, change: changeRecord };
 
   function setPane(pane) {
     sourceReads++;

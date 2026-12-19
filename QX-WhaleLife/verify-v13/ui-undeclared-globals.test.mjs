@@ -9,11 +9,7 @@ import { managedProgramFiles } from '../native-runtime/program-integrity.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const UI_FILES = [
-  'native-life/life.js', 'native-life/private-ui.js', 'native-life/continuity-ui.js',
-  'native-life/continuity-tools-ui.js', 'native-life/registry-ui.js', 'native-life/novel-ui.js',
-  'native-life/dispatch-ui.js',
-  'native-life/thought-ui.js', 'native-life/assets.js', 'native-life/notebook-ui.js', 'native-life/gallery-ui.js',
-  'native-life/portrait-ui.js', 'native-life/wallpaper-ui.js', 'native-life/qq.js',
+  ...managedProgramFiles.filter(file => !file.includes('/') && file.endsWith('.js')).map(file => 'native-life/' + file),
   ...managedProgramFiles.filter(file => file.startsWith('starmap/') && file.endsWith('.js')),
   'home/home.js',
 ];
