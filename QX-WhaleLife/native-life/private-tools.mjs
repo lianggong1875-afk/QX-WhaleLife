@@ -5,9 +5,9 @@ import { recallValue, searchCurrentMemory } from './memory/cloud.mjs';
 import { recallQuery, recallSchema } from './migration/recall.mjs';
 import {
   readWorkspaceNotes, readWorkspaceNote, listWorkspaceNotes, lifePermission, workspaceQuery,
-  parseLetterRef,
+  parseLetterRef, mentionsLetters,
 } from './migration/workspace-notes.mjs';
-import { letterPage, readLetterPage } from './migration/letter-access.mjs';
+import { holdsLetter, letterPage, readLetterPage } from './migration/letter-access.mjs';
 import { cstMinute, readWhen } from './chat-appointments.mjs';
 
 const noRead = (status, detail) => ({
@@ -100,8 +100,8 @@ async function readChat(ctx, sessionId, query, before, messageId, limit, signal)
   };
 }
 async function readMemoryView(deps, { lookup, query, turn, session, signal }) {
-  const { ctx, dataRoot, memory, cycle, hip, recallLimit, pendingTargets, originalIds, readLetter } = deps;
-  const page = letterPage(query, turn.letters, readLetter, turn.selfRead, turn.letterAccess);
+  const { ctx, dataRoot, memory, cycle, hip, recallLimit, pendingTargets, originalIds, readLetter, letterShelf } = deps;
+  const page = letterPage(query, turn.letters, readLetter, turn.selfRead, turn.letterAccess, letterShelf);
   if (page) return page;
   const quoteMatch = /^(?:最近原话|原话(?:前后文)?[：:]\s*(.+))$/u.exec(query);
   if (quoteMatch) {
@@ -196,10 +196,10 @@ export function readLettersView(
   }
   if (lookup.ordinal !== undefined) {
     return readLetterPage({ number: lookup.ordinal, page: lookup.page ?? 1 },
-      turn.letters, readLetter, turn.selfRead, turn.letterAccess);
+      turn.letters, readLetter, turn.selfRead, turn.letterAccess, letterShelf);
   }
   if (query) {
-    const page = letterPage(query, turn.letters, readLetter, turn.selfRead, turn.letterAccess);
+    const page = letterPage(query, turn.letters, readLetter, turn.selfRead, turn.letterAccess, letterShelf);
     if (page) return page;
   }
   const shelf = letterShelf();
@@ -219,8 +219,12 @@ export function readLettersView(
       continue;
     }
     const entry = meta?.[ordinal - 1];
+    const held = holdsLetter(access?.hold, entry?.id);
+    const issue = access?.holdUnavailable ? '读信设置暂时无法核对'
+      : held ? '主人要求不要再读，明确允许后才能打开' : null;
     items.push({
-      序号: ordinal, 标题: entry?.title ?? ('第' + ordinal + '封信'), 可读: true,
+      序号: ordinal, 标题: entry?.title ?? ('第' + ordinal + '封信'), 可读: !issue,
+      ...(issue ? { 状态: issue } : {}),
       ...(entry?.id ? { id: entry.id } : {}),
       ...(entry?.rev !== undefined ? { rev: entry.rev } : {}),
     });
@@ -289,12 +293,15 @@ export async function readWorkspaceView({ dataRoot }, { lookup, query, signal, m
   const listed = await listWorkspaceNotes(dataRoot, signal);
   return { content: { 类别: '已指定工作区资料目录', ...listed }, receipt: { workspaceList: true } };
 }
-export function readNotebookView({ notebookRead }, { query, offset, limitArg }) {
+export function readNotebookView(deps, { query, offset, limitArg, turn = {} }) {
+  const { notebookRead } = deps;
   if (!notebookRead) return noRead('unavailable', '手记与愿望册接口尚未接入；不表示没有记录。');
   let kind = 'thought';
   if (/愿望|心愿/u.test(query)) kind = 'wish';
   else if (/日记/u.test(query)) kind = 'diary';
-  else if (/信/u.test(query)) kind = 'letter';
+  else if (query === '信' || mentionsLetters(query)) {
+    return readLettersView(deps, { lookup: {}, query: '', offset, limitArg, turn });
+  }
   const page = notebookRead({ kind, offset, limit: limitArg });
   return {
     content: {
@@ -466,7 +473,7 @@ async function readLifeResource(deps, args, turn, session, permission) {
   }
 }
 async function runReadLocalMemory(deps, args, session) {
-  const { ctx, dataRoot, toolTurns, trusted, webSession, warn } = deps;
+  const { ctx, dataRoot, toolTurns, trusted, webSession, letterPolicy, warn } = deps;
   try {
     if (!await isTrustedPrivateSession(session, webSession, trusted)) return outOfScopeRead();
     if (session.signal?.aborted) return supersededRead();
@@ -481,6 +488,7 @@ async function runReadLocalMemory(deps, args, session) {
     // Allow model self-read even when no turn context exists; never fabricate records.
     const turn = stored ?? {
       workspace: true, explicitWorkspace: false, topic: null, letters: new Map(),
+      letterAccess: await letterPolicy.access(session.id),
       selfRead: true, messageId: session.qxMemoryTurn, binding: route.binding,
       noRecall: false, permission,
     };

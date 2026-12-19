@@ -151,7 +151,7 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   const ctx={
     signal:controller.signal,logger:{warn(){}},
     sessions:{current:async()=>SESSION,currentPersona:async()=>'qx',list:async()=>[],registerContextProvider(fn){providers.push(fn);}},
-    memory:{localFacts:async(id)=>({current:id===SESSION,binding:id===SESSION?'synthetic-binding':null}),registerMeaning(){return()=>{};},readSession:async()=>[],meaningSources:async()=>[],lifeSources:async()=>({ids:[],latest:null}),readFacts:async()=>[]},
+    memory:{localFacts:async(id)=>({current:id===SESSION,binding:id===SESSION?'synthetic-binding':null}),registerMeaning(){return()=>{};},readDocument:async()=>({revision:null,data:null}),readSession:async()=>[],meaningSources:async()=>[],lifeSources:async()=>({ids:[],latest:null}),readFacts:async()=>[]},
     models:{list:()=>[],connection(){throw Error('offline-no-model');}},
     llm:{chat:async()=>{throw Error('offline-no-model');}},
     tools:{registerTransient(def){tools.set(def.name,def);return()=>tools.delete(def.name);}},

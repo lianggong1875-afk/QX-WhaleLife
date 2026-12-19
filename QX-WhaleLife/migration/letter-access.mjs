@@ -1,14 +1,12 @@
 /** 私人信匣提及检测、当轮访问拒绝门禁与按页读取逻辑；禁止自动预读信件正文，仅在模型按需调工具且未遭显式拒绝时分页放行。 */
 // Daily letter metadata detection, turn-access gating, and paged reading.
-// Automatic body pre-reading is retired: QX reads letter pages on demand via
-// her read tool, constrained only by explicit owner refusal, inventory-only
-// scope, or per-ordinal bounds on the current turn.
+// No automatic body pre-reading. The read tool honors the current turn and any explicit session hold.
 import {PRIVATE_SECRET_RE as secrets} from '../memory/core/select.mjs';
 
 // 单字“信”要在书信称谓中，不能拿别的词中间的一两个字当作提及信匣。
 const letterSource=/(?:私人信[匣箱]|信匣|信件|书信|旧信|(?:把|将)信(?=念给|读给|翻开|打开|发给|传给)|(?:^|[^\p{L}\p{N}])信[里中]|(?:来|封|给(?:你|我|自己)(?:(?:留|寄|写)(?:下|了|过|的)*|的)|我写的|我的|你留的|你写的|(?:读|看|拆开?|打开)(?:一下)?)信(?=$|[^\p{L}\p{N}]|[里中上的了呢吗吧呀啊给我你还都能请再先要写说讲读看有是]|打开|正文|原文|内容|标题|数量))/u;
 export const quotePattern=/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|`[^`\n]*`/gu;
-const clauseSplit=/[，,。；;！!？?\n]+|(?:但是?|不过|可是|而非|而不是)/u;
+const clauseSplit=/([，,。；;！!？?\n]+|但是?|不过|可是|而非|而不是)/u;
 
 // Strip leading meta-modifiers ("别忘了…", "不用再问我…") before testing whether the
 // remainder actually negates a read/recall action. This cleanly separates reminders
@@ -92,16 +90,29 @@ function selectedLetter(number,readLetter,pin){
 // Per-turn explicit letter restrictions: blanket refusal, inventory/title-only scope,
 // exclusive allowlist ("只读第一封信"), or per-ordinal block ("别读第一封信").
 // Ordinary chat and non-refusal mentions leave autonomous tool reading open.
+const persistentRefusal = /^(?:(?:请|你|千星)\s*)*不要再/u;
+const reopenLead = /^(?:现在|这次)?(?:我允许你|允许你|你可以|可以|请你?)(?:只|仅)?(?:重新|再|继续)?(?:帮我)?/u;
+
+function explicitlyOpensLetter(body, question) {
+  if (question || /[吗么]$/u.test(body) || !mentionsLetters(body)) return false;
+  const lead = reopenLead.exec(body);
+  return lead ? letterAction.exec(body.slice(lead[0].length))?.index === 0
+    : letterAction.exec(body)?.index === 0 && !!parseLetterRef(body);
+}
+
 export function letterTurnAccess(text){
-  if(typeof text!=='string'||!text.trim())return {read:true,allowed:null,blocked:new Set(),stop:false,inventoryOnly:false};
+  if(typeof text!=='string'||!text.trim())return {read:true,allowed:null,blocked:new Set(),stop:false,inventoryOnly:false,changes:[]};
   const stripped=text.normalize('NFKC').replace(quotePattern,' ');
   const blocked=new Set();
+  const changes = [];
   let allowed=null,stop=false,inventoryOnly=false,exclusive=false,hasRefusal=false,asksInventory=false,modelRefusal=false;
-  const clauses=stripped.split(clauseSplit).map(x=>x.trim()).filter(Boolean);
-  const mentionsLetterContext=clauses.some(c=>!reportedClause.test(c)&&(
+  const spans = stripped.split(clauseSplit);
+  const clauses = spans.flatMap((span, i) => i % 2 === 0 && span.trim()
+    ? [{ text: span.trim(), question: /[？?]/u.test(spans[i + 1] ?? '') }] : []);
+  const mentionsLetterContext=clauses.some(({ text: c })=>!reportedClause.test(c)&&(
     letterNoun.test(c)||scopedLetterNeg.test(c)||mentionsLetters(c)
   ));
-  for(const clause of clauses){
+  for(const { text: clause, question } of clauses){
     if(reportedClause.test(clause))continue;
     const body=stripMetaPrefix(clause);
     if(!body)continue;
@@ -109,6 +120,8 @@ export function letterTurnAccess(text){
     for(const match of body.matchAll(/第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封(?!装|面|信号|信息)/gu)){
       const n=ordinal(match[1]);if(n>0)nums.add(n);
     }
+    // A conversational reference ("那封") is not an instruction for the whole shelf.
+    const standingOrdinals = nums.size ? [...nums] : body.includes('封') ? undefined : null;
     if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(body)){nums.add(1);nums.add(2);}
     if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(body)){
       stop=true;modelRefusal=true;continue;
@@ -120,10 +133,16 @@ export function letterTurnAccess(text){
       asksInventory=true;
     }
     if(clauseRefusesLetter(body)||/先放(?:一放|着|下)/u.test(body)){
+      if (!question && standingOrdinals !== undefined && persistentRefusal.test(body) && mentionsLetters(body)) {
+        changes.push({ block: true, ordinals: standingOrdinals });
+      }
       hasRefusal=true;
       if(nums.size)for(const n of nums)blocked.add(n);
       else if(letterNoun.test(body)||(mentionsLetterContext&&bareBodyRefusal.test(body)))stop=true;
       continue;
+    }
+    if (standingOrdinals !== undefined && explicitlyOpensLetter(body, question)) {
+      changes.push({ block: false, ordinals: standingOrdinals });
     }
     if(/(?:只|仅|光)(?:读|翻开|翻阅|打开|拆开|念|查阅|看)/u.test(body)&&nums.size){
       exclusive=true;
@@ -137,12 +156,16 @@ export function letterTurnAccess(text){
   if(stop&&asksInventory&&!modelRefusal&&!allowed&&!blocked.size){
     inventoryOnly=true;
   }
-  if(inventoryOnly&&!allowed&&!modelRefusal)return {read:false,allowed:null,blocked,stop:false,inventoryOnly:true};
-  if(stop)return {read:false,allowed:null,blocked,stop:true,inventoryOnly:false};
+  if(inventoryOnly&&!allowed&&!modelRefusal)return {read:false,allowed:null,blocked,stop:false,inventoryOnly:true,
+    changes:changes.filter(change => change.block)};
+  if(stop)return {read:false,allowed:null,blocked,stop:true,inventoryOnly:false,
+    changes:changes.filter(change => change.block)};
   if(allowed){
     for(const n of blocked)allowed.delete(n);
   }
-  return {read:!(hasRefusal&&!allowed&&!blocked.size),allowed,blocked,stop:false,inventoryOnly:false};
+  return {read:!(hasRefusal&&!allowed&&!blocked.size),allowed,blocked,stop:false,inventoryOnly:false,
+    changes:changes.filter(change => change.block || (!inventoryOnly &&
+      (change.ordinals ? change.ordinals.every(n => !blocked.has(n)) : !blocked.size)))};
 }
 
 export function parseLetterRef(query){
@@ -156,12 +179,16 @@ export function parseLetterRef(query){
   return {number,page};
 }
 
-export function letterPage(query, pins, readLetter, selfRead = false, access = null) {
+export function letterPage(query, pins, readLetter, selfRead = false, access = null, letterShelf) {
   const ref = parseLetterRef(query);
-  return ref ? readLetterPage(ref, pins, readLetter, selfRead, access) : null;
+  return ref ? readLetterPage(ref, pins, readLetter, selfRead, access, letterShelf) : null;
 }
 
-export function readLetterPage({ number, page }, pins, readLetter, selfRead, access) {
+export function holdsLetter(hold, id) {
+  return !!hold && hold.all !== hold.exceptions.includes(id);
+}
+
+export function readLetterPage({ number, page }, pins, readLetter, selfRead, access, letterShelf) {
   const 来源 = '私人信匣 · 第' + number + '封信';
   const notRead = (status, 说明) => ({
     content: { 来源, 状态: '没有读取正文', 说明 },
@@ -171,11 +198,22 @@ export function readLetterPage({ number, page }, pins, readLetter, selfRead, acc
   if (access?.inventoryOnly) return notRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
   if (access?.blocked?.has(number)) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了这一封。');
   if (access?.allowed && !access.allowed.has(number)) return notRead('letter-not-selected', '本轮不展开这封信。');
-  const pin = pins.get(number);
-  if (!pin && !selfRead) return notRead('letter-not-selected', '本轮不展开这封信。');
+  if (access?.holdUnavailable) return notRead('unavailable', '本轮不展开这封信：读信设置暂时无法核对。');
+  const hold = access?.hold;
+  const previous = pins.get(number);
+  if (!previous && !selfRead) return notRead('letter-not-selected', '本轮不展开这封信。');
+  let pin = previous;
+  if (hold && (hold.all || hold.exceptions.length)) {
+    // Resolve once through metadata, and read that exact letter even if its ordinal changes.
+    pin ??= letterShelf?.(number)?.ref;
+    if (!pin) return notRead('letter-unavailable', '没有找到这一封信，未读取正文。');
+    if (holdsLetter(hold, pin.id)) {
+      return notRead('owner-opt-out', '本轮不展开这封信：主人此前明确说过不要再读，需主人明确重新允许。');
+    }
+  }
   const item = selectedLetter(number, readLetter, pin);
   if (!item) return notRead('letter-unavailable', '这封信已变动或暂时无法读取。');
-  if (!pin) pins.set(number, { id: item.id, rev: item.rev });
+  if (!previous) pins.set(number, { id: item.id, rev: item.rev });
   const chars = [...item.body];
   const pages = Math.ceil(chars.length / 3000);
   const pageNumber = page === 'last' ? pages : page;
@@ -190,4 +228,61 @@ export function readLetterPage({ number, page }, pins, readLetter, selfRead, acc
       信件原文: chars.slice((pageNumber - 1) * 3000, pageNumber * 3000).join('') },
     receipt: { letterPages: 1 },
   };
+}
+
+const documentKey = 'letter-reading-hold';
+
+function reviseHold(saved, { block, ordinals }) {
+  if (!ordinals) return { all: block, exceptions: [] };
+  const exceptions = new Set(saved.exceptions);
+  for (const id of ordinals) {
+    if (block === saved.all) exceptions.delete(id);
+    else exceptions.add(id);
+  }
+  return { all: saved.all, exceptions: [...exceptions].sort() };
+}
+
+/** Use the host's session document for explicit holds; a tool call never changes it. */
+export function createLetterPolicy({ memory, letterShelf, warn }) {
+  const pending = new Map();
+  async function load(session) {
+    const document = await memory.readDocument(session, documentKey);
+    const { data } = document;
+    if (document.revision !== null && (!data || typeof data.all !== 'boolean' || !Array.isArray(data.exceptions) ||
+        data.exceptions.some(id => typeof id !== 'string'))) throw Error('Invalid letter hold document');
+    return document;
+  }
+  function record(session, changes) {
+    if (!changes.length) return;
+    const update = async () => {
+      const { binding } = await memory.localFacts(session, { scopeOnly: true });
+      if (binding == null) return;
+      const { revision, data } = await load(session);
+      const before = data ?? { all: false, exceptions: [] };
+      const after = changes.reduce((saved, change) => {
+        const ids = change.ordinals?.map(n => letterShelf?.(n)?.ref?.id).filter(Boolean) ?? null;
+        return reviseHold(saved, { ...change, ordinals: ids });
+      }, before);
+      if (JSON.stringify(after) !== JSON.stringify(before)) {
+        await memory.saveDocument(session, { key: documentKey, revision, data: after });
+      }
+    };
+    // The host emits the persisted user row synchronously, but does not await subscribers.
+    const write = Promise.resolve(pending.get(session)).then(update, update);
+    pending.set(session, write);
+    void write.then(() => {
+      if (pending.get(session) === write) pending.delete(session);
+    }, () => warn('本次信匣读信设置未能保存。'));
+  }
+  async function access(session, current = letterTurnAccess('')) {
+    try {
+      await pending.get(session);
+      const { data } = await load(session);
+      return data ? { ...current, hold: data } : current;
+    } catch {
+      // A failed policy read affects only taking new letter pages, not the rest of the conversation.
+      return { ...current, holdUnavailable: true };
+    }
+  }
+  return { record, access };
 }

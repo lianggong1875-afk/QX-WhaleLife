@@ -160,8 +160,8 @@ function readOwnerWorks(
 }
 const OWNER_VIEWS = {
   works: readOwnerWorks, gallery: readOwnerWorks, artwork: readOwnerWorks,
-  notebook: ({ notebookRead }, { query, offset, limitArg }) =>
-    toOwnerResult('notebook', readNotebookView({ notebookRead }, { query, offset, limitArg })),
+  notebook: (deps, { query, offset, limitArg }) =>
+    toOwnerResult('notebook', readNotebookView(deps, { query, offset, limitArg })),
   self: ({ selfKnowledge }) => ({ ok: true, kind: 'self', ...selfKnowledge.brief() }),
   life: readOwnerLife, assets: readOwnerLife, world: readOwnerLife,
   diary: ({ cycle }, { input, query }) => {
@@ -585,7 +585,7 @@ function adjustRecallAfterSearch(deps, { input, search, workspace, planned }) {
   return { limit, diary, appointments };
 }
 async function buildPrivateContext(deps, input) {
-  const { ctx, dataRoot, cycle, selfKnowledge, selection, toolTurns, webSession } = deps;
+  const { ctx, dataRoot, cycle, selfKnowledge, selection, toolTurns, webSession, letterPolicy } = deps;
   if (!isPrivateContextInput(input, webSession)) return null;
   input.signal?.throwIfAborted();
   const recallSeen = createRecallSeen();
@@ -603,6 +603,8 @@ async function buildPrivateContext(deps, input) {
     return null;
   }
   const permission = await lifePermission(dataRoot, input.signal);
+  input.signal?.throwIfAborted();
+  sig.letterAccess = await letterPolicy.access(input.sessionId, sig.letterAccess);
   input.signal?.throwIfAborted();
   const turn = storePrivateTurn(deps, { input, sig, permission, route, paused });
   if (sig.refuseAll) return null;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {mkdtemp,mkdir,realpath,rm,writeFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -115,16 +116,29 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const book = openNotebook({ db: vault.db, vault, now: () => (bookClock += 1000) });
   const sessionId='web_'+'a'.repeat(32);
   const tools=new Map(),cleanups=[];
+  const handlers = new Map();
+  let letterDocument = { revision: null, data: null };
   const ctx={
     signal:new AbortController().signal,
     logger:{warn(){}},
     effect(fn){cleanups.push(fn);},
-    on(){},
+    on(name, handler) {
+      const current = handlers.get(name) ?? [];
+      handlers.set(name, [...current, handler]);
+    },
     web:{api(){},page(){}},
     sessions:{current:async()=>sessionId,currentPersona:async()=>'qx',list:async()=>[{id:sessionId,name:'测试私聊'}]},
     memory:{
       localFacts:async()=>({current:true,binding:'bind-1'}),
       readSession:async()=>[],
+      readDocument: async () => letterDocument,
+      async saveDocument(id, { key, revision, data }) {
+        assert.equal(id, sessionId);
+        assert.equal(key, 'letter-reading-hold');
+        assert.equal(revision, letterDocument.revision);
+        letterDocument = { revision: randomUUID(), data };
+        return letterDocument;
+      },
       meaningSources:async()=>[],
       registerMeaning:()=>()=>{},
     },
@@ -135,8 +149,8 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
     const item=n?list[n-1]:null;
     return {count:list.length,ref:item?{id:item.id,rev:item.rev}:null};
   };
-  const readLetter=n=>{
-    const item=book.view({kind:'letter',limit:20}).items[n-1];
+  const readLetter=(n, pin)=>{
+    const item=book.view({kind:'letter',offset:n-1,limit:1}, pin).items[0];
     return item?{id:item.id,rev:item.rev,title:item.title,body:item.body}:null;
   };
   const notesDir=await mkdir(join(data,'life-notes'),{recursive:true});
@@ -257,4 +271,25 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   assert.equal(qqWs.ok,true);
   assert.ok(JSON.stringify(qqWs).includes('WORKSPACE_ONLY_CANARY'));
   await configureLifePermission(data,'full',undefined,async()=>true);
+
+  // 6) No turn projection is available: the same document still governs the letter tool.
+  function ownerMessage(text, channel = 'web') {
+    for (const handle of handlers.get('channel/message')) handle({
+      type: 'message', role: 'user', channel, account: 'local', persona_id: 'qx',
+      session: sessionId, peer: sessionId, origin: { channel, plugin: 'core' }, text,
+      context_policy: { history_enabled: false },
+    });
+  }
+  ownerMessage('不要再读第一封信。');
+  assert.equal((await readPage(1)).receipt.status, 'owner-opt-out');
+  assert.match((await readPage(2)).content.信件原文, /FIRST_LETTER_PAGE2/u);
+  assert.match(JSON.stringify((await runTool('qx_read_local_memory', { query: '河湾' })).content), /RIVER_BEND_CANARY/u);
+  book.write({ action: 'create', kind: 'letter', title: '新信', body: 'REORDER_NEW_LETTER' });
+  const newFirst = await runTool('qx_read_local_memory', { view: 'letter', ordinal: 1, page: 'last' });
+  assert.match(newFirst.content.信件原文, /REORDER_NEW_LETTER/u);
+  assert.equal((await readPage(2)).receipt.status, 'owner-opt-out', 'the hold follows the original ID');
+  ownerMessage('现在可以读第二封信了。', 'qq');
+  assert.equal((await readPage(2)).receipt.status, 'owner-opt-out', 'another channel cannot lift a desktop hold');
+  ownerMessage('现在可以读第二封信了。');
+  assert.match((await readPage(2)).content.信件原文, /SECOND_LETTER_PAGE2/u);
 });
