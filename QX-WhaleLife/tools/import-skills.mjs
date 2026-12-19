@@ -41,10 +41,6 @@ export function importSkillsFromDir({ sourceDir, dataRoot, overwrite = false }) 
       });
       continue;
     }
-    if (!overwrite && lib.read(meta.id)) {
-      skipped.push({ name, id: meta.id, reason: 'already-exists' });
-      continue;
-    }
     try {
       lib.save({
         id: meta.id,
@@ -53,6 +49,7 @@ export function importSkillsFromDir({ sourceDir, dataRoot, overwrite = false }) 
         content: meta.content,
         tags: ['dsh-experience'],
         source: 'dsh-import',
+        overwrite,
       });
       imported++;
     } catch (error) {

@@ -19,7 +19,7 @@ const path=name=>join(upstream,'core',name+'.ts');
 process.env.QX_RUNTIME_ROOT ??= resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const load=name=>import(pathToFileURL(path(name)).href);
 const {Memory}=await load('memory');
-const {MemoryEngine}=await load('memory-engine');
+const {MemoryEngine,estimateTokens}=await load('memory-engine');
 const {Sessions}=await load('session');
 const {contextPolicy}=await load('session-context');
 const {writeDiary,diaryContext}=await load('memory-diary');
@@ -140,8 +140,11 @@ try{
   assert.ok(data(requests[0]).every(x=>x.channel==='desktop'&&['user','assistant'].includes(x.role)));
   assert.match(JSON.stringify(answers[0]),/我只提了那排桂花，没有说自己已经看见/);
   assert.ok(!JSON.stringify(answers[0]).includes(lines[0]));
-  const first=(await fixture.engine.state(session)).diaries[0];
+  const firstState=await fixture.engine.state(session);
+  const first=firstState.diaries[0];
   assert.equal(first.text,lines[0]);
+  assert.equal(firstState.daily.diary,estimateTokens(lines[0]));
+  assert.equal(firstState.daily.reserved,0);
   assert(!dsh.some(r=>first.source_ids.includes(r.id)));
   assert(!JSON.stringify(requests[0]).includes(dshEcho));
   assert.ok(first.source_ids.includes('fictional_0'),'original user turn retained as covered evidence');
@@ -236,7 +239,10 @@ try{
   const legacy={...staleDiary,source_ids:mixed.map(r=>r.id),source_revision:diarySourceRevision(mixed),
     time_range:collectTimes(undefined,mixed).time_range};
   const stock=await import(pathToFileURL(path('memory-engine')).href+'?stock-dsh-fixture');
-  await new stock.MemoryEngine(fixture.memory).commitDiary(session,legacy);
+  // Seed a pre-upgrade state directly: the current writer rightly rejects mixed sources.
+  const legacyState=await fixture.engine.state(session);
+  legacyState.diaries.push(legacy);
+  await writeFile(join(fixture.memory.root,'sessions',session,'knowledge','state.json'),JSON.stringify(legacyState));
   const original=await fixture.memory.readSession(session);
   await fixture.close();fixture=null;
   fixture=await boot();

@@ -1,6 +1,6 @@
 /** 千星本地自主技能与经验库（Markdown 文件存储，无新增 SQLite），支持查阅、沉淀、迭代更新与归档退役。 */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SKILL_SECRET_RE = /(?:\b(?:sessdata|bili[_-]?jct|skey|api[_ -]?(?:key|token)(?:[_-]?raw)?|cookie|authorization|password|secret|access[_-]?token|refresh[_-]?token)["']?\s*[:=]|\bbearer\s+|\bsk-[A-Za-z0-9_-]{12,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/iu;
@@ -120,7 +120,7 @@ export function openSkillLibrary(dataRoot) {
     return matches.length === 1 ? matches[0] : null;
   }
 
-  function save({ id, title, trigger = '', content, tags = [], source = 'self' }) {
+  function save({ id, title, trigger = '', content, tags = [], source = 'self', overwrite = true }) {
     const safeTitle = cleanLine(title, MAX_TITLE);
     const safeTrigger = cleanLine(trigger, MAX_TRIGGER);
     const safeContent = typeof content === 'string' ? content.replace(/\r\n?/gu, '\n').trim() : '';
@@ -132,6 +132,7 @@ export function openSkillLibrary(dataRoot) {
     const slug = makeSlug(id, safeTitle);
     const file = join(dir, `${slug}.md`);
     const existed = existsSync(file);
+    if (existed && !overwrite) throw Error('already-exists');
     if (!existed && loadAllSkills(dir).length >= MAX_SKILLS) throw Error('skill-library-full');
     mkdirSync(dir, { recursive: true });
     const updatedAt = new Date().toISOString().slice(0, 19) + 'Z';
@@ -141,7 +142,19 @@ export function openSkillLibrary(dataRoot) {
     });
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync(tmp, payload, 'utf8');
-    renameSync(tmp, file);
+    if (overwrite) {
+      renameSync(tmp, file);
+    } else {
+      // Publish the complete file without replacing a skill created by another writer.
+      try {
+        linkSync(tmp, file);
+      } catch (error) {
+        if (error.code === 'EEXIST') throw Error('already-exists');
+        throw error;
+      } finally {
+        unlinkSync(tmp);
+      }
+    }
     return { id: slug, title: safeTitle, trigger: safeTrigger, tags: safeTags, updatedAt, created: !existed };
   }
 

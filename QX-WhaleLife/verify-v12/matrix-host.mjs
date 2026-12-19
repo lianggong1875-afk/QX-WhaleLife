@@ -84,7 +84,7 @@ async function first(services,count){
 }
 
 // Only the provider is stubbed in writeDiary; the source checks, persistence,
-// overlap detection, token reservation and diaryContext are WhaleLife code.
+// overlap detection, diary body accounting and diaryContext are WhaleLife code.
 const DIARIES=[
   '我误判服务停止，千夏指出是页面旧缓存。当时提到去钟楼，还没订票。',
   '后来千夏取消了钟楼计划，修复还没验证。我提议带蓝伞，千夏未决定。千夏想今晚出去走走，明天再继续。'
@@ -114,8 +114,10 @@ async function nativeWrite(services,round){
     const packet=JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]});
     return new Response('data: '+packet+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
   };
+  // The study fixes the provider ceiling explicitly; the diary writer no longer sets it.
+  const provider = { ...PROVIDER, api_key: 'synthetic-not-a-key', parameters: { max_tokens: LIMITS.diary_max_tokens } };
   try{
-    const result=await writeDiary({id:SESSION,scope:'session',rows,provider:{...PROVIDER,api_key:'synthetic-not-a-key'},
+    const result=await writeDiary({id:SESSION,scope:'session',rows,provider,
       services:{...services,llm:new LLM(logger)},limit:LIMITS.estimated_input_tokens+LIMITS.diary_max_tokens,
       outputTokens:LIMITS.diary_max_tokens,timezone:ZONE});
     assert.equal(result.status,'written',result.reason);
