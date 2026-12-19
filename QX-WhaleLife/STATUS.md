@@ -2,7 +2,7 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md) · [编码规范](docs/CODING-STANDARDS.md) · [开发进度](docs/DEVELOPMENT-PROGRESS.md)
 
-**当前公开快照**：`main` 是唯一产品主干。宿主配对提交、源码树和上游基线以 [desktop-release.json](desktop-release.json) 为准；`node host/prepare.mjs` 使用 [公开补丁](../host/whalelife.patch) 确定性重建，启动时不改写源码。下方带固定提交的实测结果属于各自的历史快照。
+**当前公开快照**：`main` 是唯一产品主干。宿主配对提交、源码树和上游基线以 [desktop-release.json](desktop-release.json) 为准；`node host/prepare.mjs` 使用 [公开补丁](../host/patches) 确定性重建，启动时不改写源码。下方带固定提交的实测结果属于各自的历史快照。
 
 ## 本次候选改动
 

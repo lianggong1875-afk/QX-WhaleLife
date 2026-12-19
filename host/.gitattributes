@@ -1,1 +1,1 @@
-whalelife.patch -text whitespace=-trailing-space,-space-before-tab,-blank-at-eof
+*.patch -text whitespace=-trailing-space,-space-before-tab,-blank-at-eof

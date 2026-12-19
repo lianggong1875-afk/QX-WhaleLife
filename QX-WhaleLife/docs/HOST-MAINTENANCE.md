@@ -3,7 +3,7 @@
 ## 当前状态
 
 - **架构**：自主宿主、零热替换。`native-runtime/start.mjs` 直接调用宿主 `core/index.ts:boot`，不安装 `registerHooks`，不在启动时改写宿主源码。
-- **配对**：唯一来源是 [desktop-release.json](../desktop-release.json) 的 `whaleLifeCommit`；宿主基线记录在同一清单，公开仓通过 [host/whalelife.patch](../../host/whalelife.patch) 交付到该提交。
+- **配对**：唯一来源是 [desktop-release.json](../desktop-release.json) 的 `whaleLifeCommit`；宿主基线记录在同一清单，公开仓通过 [host/patches](../../host/patches) 交付到该提交。
 - **盘点工具**：[tools/host-anchors.mjs](../tools/host-anchors.mjs) 核对 pin 与 `HEAD`，确认八个旧覆盖模块不存在、`start.mjs` 无旧改写标记；2026-12-18 在独立检出宿主上报告 `pinMatchesHost: true`、`ok: true`。结果定义见 [HOST-INTEGRATION.md](HOST-INTEGRATION.md)。
 - **宿主更新**：已禁用宿主原地自动更新；人工通过 Git 对比、选择性移植、测试后更新 pin。工程取舍见 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md)。
 
@@ -26,6 +26,8 @@ node .\host\prepare.mjs 'C:\path\to\qx-trial\whalelife-qx'
 npm --prefix C:\path\to\qx-trial\whalelife-qx ci
 ```
 
+Windows 更新和恢复使用同一个构建入口，补丁和发布清单读取自选中的 Git 提交，不执行历史版本的脚本。换宿主时使用目标版本的安装工具；旧工具不会自动切换到新版。
+
 ## 宿主与 QX 的分工
 
 - 通用、稳定、跨渠道的聊天回合和展示能力直接留在宿主 `core/`、`core/ui/` 源码。QX 不再通过字符串替换模拟宿主功能，也不重新引入 `hostEditGroups`。
@@ -39,7 +41,7 @@ npm --prefix C:\path\to\qx-trial\whalelife-qx ci
 2. **小批次改**：从配对提交建本地分支，优先直接修改宿主 `core/` 或 `core/ui/app.js` 的普通函数和路由，不做宽泛通用 Hook。跨文件修改先读现有测试和调用者。
 3. **保持中性行为**：QX 专属规则经 `qx-bridge.ts` 或显式参数接入；不设 `QX_RUNTIME_ROOT` 时普通 WhaleLife 宿主仍应可用。
 4. **保护回合与数据契约**：消息落盘、取消、流式结束、断线恢复、回退语义、附件生命周期、隐私作用域和事务边界不可破坏。UI 必须区分“已落库”和“尚未发送”。
-5. **宿主提交后同步 QX**：记录新的完整宿主 SHA，更新宿主源码补丁及 `desktop-release.json` 的 `whaleLifeTree` 和 `whaleLifeCommit`；确认旧覆盖文件与字符串改写没有回潮。QX 与宿主分别提交、分别说明，配对升级提交净源码差异和 pin，不把历史对象推到公开仓。
+5. **宿主提交后同步 QX**：在公开仓根目录运行 `node host/export-patches.mjs <宿主检出>`，把已提交的宿主差异按 core、界面、测试、发布资料输出到 `host/patches/`。记录配对提交，更新 `desktop-release.json` 的 `whaleLifeTree` 和 `whaleLifeCommit`；确认旧覆盖文件与字符串改写没有回潮。QX 与宿主分别提交、分别说明，配对升级提交净源码差异和 pin，不把历史对象推到公开仓。
 6. **跑验证并记录**：先跑受影响测试，再跑宿主和 QX 回归；结果、缺失夹具和未验证项写进对应提交或审计记录，不为凑通过数弱化断言。
 
 ### 迁移或新增一项宿主能力

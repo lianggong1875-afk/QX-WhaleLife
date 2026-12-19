@@ -185,12 +185,6 @@ function New-PreparedHost($Tools, [string]$Repo, [string]$Commit, [string]$Desti
     if (!(Test-Path -LiteralPath $parentPath -PathType Container)) {
         throw 'Host staging parent directory is missing.'
     }
-    $manifest = Get-ReleaseManifest @{ Repo = $repoPath } $Tools.Git $Commit 'host preparation'
-    if ($manifest.whaleLifeCommit -cne $ExpectedPin -or
-        $manifest.whaleLifeBase -cnotmatch '^[a-f0-9]{40}$' -or
-        $manifest.whaleLifeTree -cnotmatch '^[a-f0-9]{40}$') {
-        throw 'Host release manifest does not match the expected pin.'
-    }
     $sourceRepoPath = ''
     if ($SourceRepo) {
         $sourceRepoPath = LocalPath $SourceRepo
@@ -198,73 +192,23 @@ function New-PreparedHost($Tools, [string]$Repo, [string]$Commit, [string]$Desti
     }
     $tempDir = Join-Path $parentPath ('.qx-host-prep-' + [Guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $tempDir
-    $hostEnv = @{
-        GIT_AUTHOR_NAME = 'QX-WhaleLife'
-        GIT_AUTHOR_EMAIL = 'host@qx.invalid'
-        GIT_COMMITTER_NAME = 'QX-WhaleLife'
-        GIT_COMMITTER_EMAIL = 'host@qx.invalid'
-        GIT_AUTHOR_DATE = '2026-12-17T18:00:00Z'
-        GIT_COMMITTER_DATE = '2026-12-17T18:00:00Z'
-    }
-    $savedEnv = @{}
-    foreach ($key in $hostEnv.Keys) {
-        $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key)
-        [Environment]::SetEnvironmentVariable($key, $hostEnv[$key])
-    }
     try {
-        $patchZip = Join-Path $tempDir 'patch.zip'
+        # Only patch data and the release manifest come from the selected revision.
+        $patchZip = Join-Path $tempDir 'host.zip'
         $null = Capture $Tools.Git @(
-            '-C', $repoPath, 'archive', '--format=zip', ("--output=" + $patchZip), $Commit, 'host/whalelife.patch'
-        ) 'Could not archive host patch for the selected revision.'
-        $patchTree = Join-Path $tempDir 'extracted'
-        [IO.Compression.ZipFile]::ExtractToDirectory($patchZip, $patchTree)
-        $patchFile = Join-Path $patchTree 'host\whalelife.patch'
-        if (!(Test-Path -LiteralPath $patchFile -PathType Leaf)) {
-            throw 'host/whalelife.patch was not found for the selected revision.'
-        }
-        $null = New-Item -ItemType Directory -Path $destinationPath
-        $null = Capture $Tools.Git @('-C', $destinationPath, 'init', '--quiet') 'Could not initialize staged host.'
-        $null = Capture $Tools.Git @('-C', $destinationPath, 'config', '--local', 'core.autocrlf', 'false') 'Could not configure staged host.'
-        $fetchedFromSource = $false
-        if ($sourceRepoPath) {
-            try {
-                $objType = (Capture $Tools.Git @('-C', $sourceRepoPath, 'cat-file', '-t', $manifest.whaleLifeBase) 'Missing base.').Trim()
-                if ($objType -ceq 'commit') {
-                    $null = Capture $Tools.Git @(
-                        '-C', $destinationPath, '-c', 'protocol.file.allow=always',
-                        'fetch', '--no-tags', $sourceRepoPath, $manifest.whaleLifeBase
-                    ) 'Could not fetch base from local host.'
-                    $fetchedFromSource = $true
-                }
-            } catch {
-                $fetchedFromSource = $false
-            }
-        }
-        if (!$fetchedFromSource) {
-            $null = Capture $Tools.Git @(
-                '-C', $destinationPath, 'fetch', '--no-tags', 'https://github.com/iinukami/whalelife.git', $manifest.whaleLifeBase
-            ) 'Could not fetch upstream host base.'
-        }
-        $fetched = (Capture $Tools.Git @('-C', $destinationPath, 'rev-parse', 'FETCH_HEAD') 'Missing FETCH_HEAD.').Trim()
-        if ($fetched -cne $manifest.whaleLifeBase) {
-            throw 'Unexpected upstream host base.'
-        }
-        $null = Capture $Tools.Git @('-C', $destinationPath, 'switch', '--quiet', '--detach', $manifest.whaleLifeBase) 'Could not checkout host base.'
-        if ((Get-Item -LiteralPath $patchFile).Length -gt 0) {
-            $null = Capture $Tools.Git @('-C', $destinationPath, 'apply', '--index', '--binary', $patchFile) 'Could not apply host patch.'
-        }
-        $tree = (Capture $Tools.Git @('-C', $destinationPath, 'write-tree') 'Could not write host tree.').Trim()
-        if ($tree -cne $manifest.whaleLifeTree) {
-            throw 'Host source patch does not match the reviewed tree.'
-        }
-        $builtCommit = (Capture $Tools.Git @(
-            '-C', $destinationPath, '-c', 'commit.gpgsign=false', 'commit-tree', $tree,
-            '-p', $manifest.whaleLifeBase, '-m', 'Assemble the QX-owned WhaleLife host'
-        ) 'Could not commit staged host.').Trim()
-        if ($builtCommit -cne $ExpectedPin) {
+            '-C', $repoPath, 'archive', '--format=zip', ("--output=" + $patchZip), $Commit,
+            'QX-WhaleLife/desktop-release.json', ':(glob)host/**/*.patch'
+        ) 'Could not archive host sources for the selected revision.'
+        $snapshot = Join-Path $tempDir 'snapshot'
+        [IO.Compression.ZipFile]::ExtractToDirectory($patchZip, $snapshot)
+        $prepare = Join-Path $PSScriptRoot 'prepare-host.mjs'
+        $arguments = @($prepare, $destinationPath, $snapshot, $Tools.Git)
+        if ($sourceRepoPath) { $arguments += $sourceRepoPath }
+        $null = Capture $Tools.Node $arguments 'Could not rebuild the reviewed host.'
+        $builtPin = (Capture $Tools.Git @('-C', $destinationPath, 'rev-parse', 'HEAD') 'Missing staged host.').Trim()
+        if ($builtPin -cne $ExpectedPin) {
             throw 'Prepared host commit does not match the expected pin.'
         }
-        $null = Capture $Tools.Git @('-C', $destinationPath, 'switch', '--quiet', '--detach', $builtCommit) 'Could not switch to staged host.'
         $copiedModules = $false
         if ($sourceRepoPath) {
             $sourceModules = Join-Path $sourceRepoPath 'node_modules'
@@ -294,9 +238,6 @@ function New-PreparedHost($Tools, [string]$Repo, [string]$Commit, [string]$Desti
         }
         throw
     } finally {
-        foreach ($key in $savedEnv.Keys) {
-            [Environment]::SetEnvironmentVariable($key, $savedEnv[$key])
-        }
         if (Test-Path -LiteralPath $tempDir) {
             Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
         }
