@@ -1,7 +1,7 @@
 /** 核对受管插件目录完整性并执行原子替换或只读预检；绝不扫描未受管子树或覆盖用户本地修改，依赖 program-integrity.mjs。 */
 import {lstat,mkdir,readdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
-import {fingerprintProgramFile,managedProgramFiles,sameProgramTree} from './program-integrity.mjs';
+import {decodeMainBaselines,fingerprintProgramFile,managedProgramFiles,sameProgramTree} from './program-integrity.mjs';
 
 const versions=['05','06','07','08','091','091post','010','011','012','013','0131','0132','0133','0134','0135','0136','0137','0138','0139','01310','7e1f9da'];
 const baselines=await Promise.all(versions.map(async version=>{
@@ -11,7 +11,7 @@ const baselines=await Promise.all(versions.map(async version=>{
 const tide=JSON.parse(await readFile(new URL('qx-life-v01310-tide.json',import.meta.url),'utf8'));
 const tideFiles={...baselines[versions.indexOf('01310')],...tide.files};
 const tideBaselines=[tideFiles,{...tideFiles,...tide.localEol}];
-const mainBaselines=JSON.parse(await readFile(new URL('qx-life-v01310-main-baselines.json',import.meta.url),'utf8'));
+const mainBaselines=decodeMainBaselines(JSON.parse(await readFile(new URL('qx-life-v01310-main-baselines.json',import.meta.url),'utf8')));
 // The installed 5a1a086 program differs from 7e1f9da in exactly these two LF files.
 baselines.push(...tideBaselines,...mainBaselines,{
   ...baselines[versions.indexOf('7e1f9da')],

@@ -42,6 +42,12 @@
 5. **发布记录**：发布证据只认同一组精确的 `(产品 SHA, 宿主 SHA)`。在 `main` 上打附注标签 `vX.Y.Z`（轻量标签不足以记录发布证据）；写清对应提交、宿主 SHA、变更记录与已知限制。本公开快照不宣称已经创建远端 tag 或发布二进制。
 6. **回退**：保留上一发布 tag、宿主提交与受管文件基线（`qx-life-v01310-main-baselines.json`）。只回退程序/pin，不删除、不重置日用数据根；数据格式已升级时先走对应回退手册。
 
+### 受管程序基线维护
+
+`native-runtime/qx-life-v01310-main-baselines.json` 以 `qx-main-baselines-delta-v1` 保存相邻完整树的增删改；解码后仍逐文件比较，不可删除已发布快照。更改托管文件并发布前，从上一个已发布产品的完整检出运行 `node tools/record-main-baseline.mjs <上个检出中的 QX-WhaleLife 目录>`，复核生成差异，并运行基线测试及部署升级/回滚验证。
+
+`node --test native-runtime/main-baselines.test.mjs tools/record-main-baseline.test.mjs` 检查历史与 192 KiB 文件预算。触及上限时先评估兼容性和存储方案，不以截断历史绕过限制。
+
 ## 宿主升级与热修复
 
 - 宿主升级是显式动作：在配对提交上做最小维护变更，再同步更新 `host/whalelife.patch`、`desktop-release.json`（`whaleLifeCommit` / `whaleLifeTree`）、`verify-v11/native-frames.mjs`（`FILE_DIGEST`）与 `CHANGELOG.md`，并在全新目录跑 `node host/prepare.mjs` 与双方回归。详见 [HOST-MAINTENANCE.md](HOST-MAINTENANCE.md)。
