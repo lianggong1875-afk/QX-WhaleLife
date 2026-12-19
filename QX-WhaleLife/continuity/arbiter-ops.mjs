@@ -156,16 +156,24 @@ export function createArbiterOps(ctx,views){
       return view(find(id),t);
     });
   }
-  function review(id,approved){
+  function review(id,approved,opts={}){
     return tx(()=>{
       const row=find(id);
       if(!row)bad('原始记录不存在或已撤回');
       if(unlocated(row)&&approved)bad('需要用可核对的新原话或手记补充，不能直接启用无出处的旧记录');
-      if(stateOf(row,now())!=='current'||!clearLegacy(row)&&!unlocated(row))return api.review(id,approved);
+      const ref=editRef(owner,opts?.sourceId);
+      if(stateOf(row,now())!=='current'||!clearLegacy(row)&&!unlocated(row)){
+        const out=api.review(id,approved);
+        if(ref){
+          const latest=sql('SELECT max(seq) AS seq FROM qx_memory_changes WHERE owner=? AND id=?').get(owner,id);
+          if(latest?.seq)stmts.annotate.run(latest.seq,'owner',approved?'主人私聊口头授权千星转正':'主人私聊口头授权千星拒绝',ref);
+        }
+        return out;
+      }
       if(approved!==true&&approved!==false)bad('请选择保留或拒绝');
-      if(!approved)return retire(id,{reason:'本人保留旧档，不作为当前事实'});
+      if(!approved)return retire(id,{reason:'本人保留旧档，不作为当前事实',sourceId:opts?.sourceId});
       const result=sql("INSERT INTO qx_memory_changes(owner,id,action,at) VALUES(?,?,'current',?)").run(owner,id,now());
-      stmts.annotate.run(result.lastInsertRowid,'owner','本人核对旧原话并确认',null);
+      stmts.annotate.run(result.lastInsertRowid,'owner','本人核对旧原话并确认',ref);
       return view(row);
     });
   }

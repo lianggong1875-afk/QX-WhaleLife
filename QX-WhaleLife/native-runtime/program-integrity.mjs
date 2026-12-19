@@ -72,6 +72,8 @@ export const managedProgramFiles=Object.freeze([
 
   'private-native.ts',
   'private-tools.mjs',
+  'agent-skills.mjs',
+  'agent-tools.mjs',
   'private-api.mjs',
   'private-context.mjs',
   'migration/index.mjs',

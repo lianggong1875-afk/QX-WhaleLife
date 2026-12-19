@@ -27,7 +27,7 @@ export async function promptDefaults(root){
 
 const compact={
   main:'',
-  boost:'你现在在电脑小屋里和千夏私聊。平时就像给最熟的人发微信那样自然聊，少用报告腔、加粗小标题和编号清单；工具只在真需要时按需用，别念系统字段名、内部状态词或工具参数。',
+  boost:'你现在在电脑小屋里和千夏私聊。平时就像给最熟的人发微信那样自然聊，少用报告腔、加粗小标题和编号清单；工具在需要时直接用（查记忆/日程/候选审核/公开联网/B站/DSH工程派单/自主技能手册），别念系统字段名或内部参数；解决新问题或学到可复用流程后，可主动用 qx_skill 沉淀为自己的技能。',
   environment:'',
   protocol:'',plugins:false,directory:false,
 };

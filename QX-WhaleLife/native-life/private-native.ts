@@ -1,6 +1,8 @@
 /** 挂载桌面私聊中枢，编排记忆仲裁、语义采集工具、日记周期与后台整理；HTTP 路由与上下文装配分别委托 private-api/context/tools。 */
 import { join } from 'node:path';
 import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbiter.mjs';
+import { ownerTurnId } from './continuity/arbiter-schema.mjs';
+import { currentPrivateTurn } from './continuity/turn-scope.mjs';
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';
 import { mountContinuity } from './continuity-native.ts';
 import { openPrivateCycle } from './life/private-cycle.mjs';
@@ -10,6 +12,10 @@ import { whaleLifeLocalFactFile } from './migration/whalelife-import.mjs';
 import { digest } from './migration/format.mjs';
 import { openSelfCognition } from './self-cognition.mjs';
 import { registerPrivateTools } from './private-tools.mjs';
+import { openSkillLibrary } from './agent-skills.mjs';
+import { registerAgentTools } from './agent-tools.mjs';
+import { lifePermission } from './migration/workspace-notes.mjs';
+import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
 import { syncCancelledCommitments } from './chat-appointments.mjs';
@@ -249,15 +255,23 @@ function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
   return cycle;
 }
 
-function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, takeMeaning, warn }: any) {
+function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, warn }: any) {
   ctx.on('channel/reply', (row: any) => {
-    if (row.role === 'assistant') toolTurns.delete(row.session);
+    if (row.role === 'assistant') {
+      toolTurns.delete(row.session);
+      turnSources.delete(row.session);
+    }
     if (liveMeaning.get(row.session)?.source.nativeId === row.qx_turn) liveMeaning.delete(row.session);
   });
   ctx.on('channel/message', (row: any) => {
     toolTurns.delete(row.session);
+    const admitted = admitOwnerTurn(row, owner, Date.now());
+    if (admitted?.id) {
+      turnSources.set(row.session, admitted.id);
+      if (turnSources.size > 32) turnSources.delete(turnSources.keys().next().value);
+    }
     if (!takeMeaning()) return;
-    try { stage(admitOwnerTurn(row, owner, Date.now())); }
+    try { stage(admitted); }
     catch { warn('原始消息已保留，未能排入记忆整理。'); }
   });
 }
@@ -338,6 +352,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const selection = new Map<string, unknown>();
   const toolTurns = new Map<string, any>();
   const liveMeaning = new Map<string, any>();
+  const turnSources = new Map<string, string>();
   const background = () => {
     if (!ctx.signal.aborted && settings.enabled(true) && settings.status({ verify: false }).due) {
       void settings.sync({ signal: ctx.signal }).catch(() => warn('语义索引后台同步未完成。'));
@@ -365,12 +380,21 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   refreshMeaningTool();
   ctx.effect(() => ctx.memory.registerMeaning(semantic.webPrompt));
   const { stage, originalIds, pendingTargets } = ledger;
+  const skills = openSkillLibrary(dataRoot);
   registerPrivateTools({
     ctx, dataRoot, world, memory, cycle, hip, selfKnowledge, recallLimit, pendingTargets, originalIds,
     toolTurns, trusted, webSession, warn, letterShelf, readLetter, notebookRead, galleryList,
     galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });
-  wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, takeMeaning, warn });
+  registerAgentTools({
+    ctx, dataRoot, memory, cycle, skills, trusted, webSession, lifePermission,
+    // Do not call selection.clear() mid-turn; keep the active continuation slot valid.
+    changed: () => { selfKnowledge.invalidate(); background(); },
+    turnSourceId: (sessionId: string) =>
+      liveMeaning.get(sessionId)?.source?.id ?? turnSources.get(sessionId) ?? null,
+    biliReader: createBiliReader({ enabled: true, timeoutMs: 8000 }),
+  });
+  wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, warn });
   const reviewLoop = startPrivateReview({
     ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
   });

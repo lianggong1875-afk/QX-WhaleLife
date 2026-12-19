@@ -33,7 +33,10 @@ test('P0-1: deployManagedLife upgrades cleanly from published main commits (incl
       const pluginDir = join(hostDir, 'plugins', 'qx-life');
       for (const rel of managedProgramFiles) {
         const gitPath = `QX-WhaleLife/${rel.includes('/') ? rel : 'native-life/' + rel}`;
-        const buf = execFileSync('git', ['-C', repoRoot, 'show', `${sha}:${gitPath}`], { maxBuffer: 16 * 1024 * 1024 });
+        let buf;
+        try {
+          buf = execFileSync('git', ['-C', repoRoot, 'show', `${sha}:${gitPath}`], { maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+        } catch { continue; }
         const out = join(pluginDir, rel);
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(out, buf);

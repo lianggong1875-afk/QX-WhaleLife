@@ -10,8 +10,10 @@ const base='/plugins/qx-life/';
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
 
 export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences}:any){
-  type Runner={session:string,exchange:any,http:any,draft?:{id:string,title:string,summary:string},removeTool?:()=>void};
+  type Draft={id:string,title:string,summary:string};
+  type Runner={session:string,exchange:any,http:any,draft?:Draft};
   let runner:Runner|null=null,pendingStart:Promise<any>|null=null,closing=false;
+  let standaloneDraft:{session:string,draft:Draft}|null=null;
   type Scope={kind:string,id:string};
   async function ledgerFor(scope:Scope,signal:AbortSignal){
     const info=await lstat(exchangePath).catch((error:any)=>{if(error.code!=='ENOENT')throw error;return null;});
@@ -20,18 +22,21 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
     signal.throwIfAborted();
     return info?exchangePath:null;
   }
+  function openExchangeFile(scope:Scope,token:string){
+    try{closeSync(openSync(exchangePath,'wx',0o600));}catch(e:any){if(e.code!=='EEXIST')throw e;}
+    const file=lstatSync(exchangePath);
+    if(!file.isFile()||file.isSymbolicLink()||file.nlink!==1)throw Error('交换数据路径不可用。');
+    return openTaskExchange(exchangePath,{scope,runnerToken:token,experiences:projectExperiences});
+  }
   async function closeRunner(instance:Runner){
     if(instance===runner)runner=null;
-    instance.removeTool?.();
     try{await instance.http?.close();}finally{instance.exchange.close();}
   }
   async function startRunner(scope:Scope,signal:AbortSignal){
     const token=randomBytes(32).toString('hex');
-    try{closeSync(openSync(exchangePath,'wx',0o600));}catch(e:any){if(e.code!=='EEXIST')throw e;}
-    const file=lstatSync(exchangePath);
-    if(!file.isFile()||file.isSymbolicLink()||file.nlink!==1)throw Error('交换数据路径不可用。');
-    const exchange=openTaskExchange(exchangePath,{scope,runnerToken:token,experiences:projectExperiences});
-    const candidate:Runner={session:scope.id,exchange,http:null};
+    const exchange=openExchangeFile(scope,token);
+    const candidate:Runner={session:scope.id,exchange,http:null,
+      ...(standaloneDraft?.session===scope.id?{draft:standaloneDraft.draft}:{})};
     try{
       candidate.http=await startRunnerHttp(exchange,{async projectScope(){
         const persona=await ctx.sessions.currentPersona();
@@ -39,44 +44,72 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
         return {binding:route.binding,current:route.current&&persona==="qx"&&!closing};
       }});
       if(scope.id!==await owner(ctx)||closing||signal.aborted)return null;
-      candidate.removeTool=ctx.tools.registerTransient({
-        name:'qx_dsh_handoff',
-        description:'prepare 拟定 DSH 委托，status 查询本私聊的工单编号和状态。回执详情在工程委托页查看。',
-        schema:{type:'object',required:['action'],additionalProperties:false,properties:{
-          action:{type:'string',enum:['prepare','status']},title:{type:'string',maxLength:160},
-          summary:{type:'string',maxLength:1200},id:{type:'string',maxLength:128}}},
-        danger:'safe',
-        async run(args:any,session:any){
-          if(session.channel!=='web'||session.account!=='local'||session.origin?.channel!=='web'||
-             session.contextScope||session.personaId!=='qx'||session.id!==scope.id||await owner(ctx)!==scope.id||
-             runner!==candidate||closing||session.signal?.aborted)return {content:{status:'unavailable'},receipt:null};
-          // The pinned worker unloads a plugin if an expected input error escapes a tool.
-          try{
-            if(args?.action==='prepare'){
-              const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
-              candidate.draft=draft;
-              return {content:{id:draft.id,状态:'待主人确认，尚未发送。请在生活 → 设置 → DSH 工程委托中核对。'},
-                receipt:{id:draft.id,status:'draft'}};
-            }
-            if(args?.action==='status'){
-              const key=args.id===undefined?candidate.draft?.id:args.id;
-              const result=exchange.status(scope,key)??(key&&key===candidate.draft?.id?{id:key,status:'draft'}:null);
-              return {content:result??{status:'not-found'},receipt:result};
-            }
-          }catch(error:any){
-            if(error.message==='invalid-or-sensitive-summary')
-              return {content:{status:'invalid',说明:'标题需单行且不超过 160 字、正文不超过 1200 字，且不能包含密钥、Token、控制字符或本机绝对路径（如 C:\\、D:\\）。'},receipt:null};
-            if(error.message!=='invalid-id')throw error;
-          }
-          return {content:{status:'invalid',说明:'参数格式无效，请检查 action（prepare/status）及字段格式。'},receipt:null};
-        }
-      });
       runner=candidate;
+      standaloneDraft=null;
       return {url:candidate.http.url,token};
     }finally{if(!runner)await closeRunner(candidate);}
   }
+  const removeHandoffTool=ctx.tools?.registerTransient?.({
+    name:'qx_dsh_handoff',
+    description:'给 DSH 工程后端派发或查询工程任务：submit 在主人明确口头授权时直接写入工程队列等待执行；prepare 仅拟定草稿待主人确认；status 查询工单编号和状态。',
+    schema:{type:'object',required:['action'],additionalProperties:false,properties:{
+      action:{type:'string',enum:['prepare','submit','status']},title:{type:'string',maxLength:160},
+      summary:{type:'string',maxLength:1200},id:{type:'string',maxLength:128}}},
+    danger:'safe',
+    async run(args:any,session:any){
+      const currentOwner=await owner(ctx);
+      if(session.channel!=='web'||session.account!=='local'||session.origin?.channel!=='web'||
+         session.contextScope||session.personaId!=='qx'||!currentOwner||session.id!==currentOwner||
+         closing||session.signal?.aborted)return {content:{status:'unavailable'},receipt:null};
+      const scope:Scope={kind:'private',id:session.id};
+      const activeRunner=runner?.session===session.id?runner:null;
+      const currentDraft=activeRunner?activeRunner.draft:(standaloneDraft?.session===session.id?standaloneDraft.draft:undefined);
+      // The pinned worker unloads a plugin if an expected input error escapes a tool.
+      try{
+        if(args?.action==='prepare'){
+          const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
+          if(activeRunner)activeRunner.draft=draft;
+          else standaloneDraft={session:session.id,draft};
+          return {content:{id:draft.id,状态:'已拟定草稿，等待确认。如需直接入队可调用 submit，或在生活 → 设置 → DSH 工程委托中核对。'},
+            receipt:{id:draft.id,status:'draft'}};
+        }
+        if(args?.action==='submit'){
+          const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
+          let queued:any;
+          if(activeRunner){
+            queued=activeRunner.exchange.submit(scope,draft);
+          }else{
+            const handle=openExchangeFile(scope,randomBytes(32).toString('hex'));
+            try{queued=handle.submit(scope,draft);}finally{handle.close();}
+          }
+          if(activeRunner&&activeRunner.draft?.id===draft.id)activeRunner.draft=undefined;
+          if(standaloneDraft?.session===session.id)standaloneDraft=null;
+          return {content:{id:queued.id,status:queued.status,状态:'已直接提交到 DSH 工程队列，DSH 接收端可立即认领执行。'},
+            receipt:{id:queued.id,status:queued.status}};
+        }
+        if(args?.action==='status'){
+          const key=args.id===undefined?currentDraft?.id:args.id;
+          let result:any=null;
+          if(activeRunner){
+            result=activeRunner.exchange.status(scope,key);
+          }else{
+            const filename=await ledgerFor(scope,session.signal??ctx.signal);
+            if(filename)result=readTaskReceipt(filename,scope,key);
+          }
+          if(!result&&key&&key===currentDraft?.id)result={id:key,status:'draft'};
+          return {content:result??{status:'not-found'},receipt:result};
+        }
+      }catch(error:any){
+        if(error.message==='invalid-or-sensitive-summary')
+          return {content:{status:'invalid',说明:'标题需单行且不超过 160 字、正文不超过 1200 字，且不能包含密钥、Token、控制字符或本机绝对路径（如 C:\\、D:\\）。'},receipt:null};
+        if(error.message!=='invalid-id')throw error;
+      }
+      return {content:{status:'invalid',说明:'参数格式无效，请检查 action（prepare/submit/status）及字段格式。'},receipt:null};
+    }
+  });
   ctx.effect(()=>async()=>{
     closing=true;
+    removeHandoffTool?.();
     try{await pendingStart;}finally{if(runner)await closeRunner(runner);}
   });
   // The pinned console checks its actual local route before forwarding this read.
