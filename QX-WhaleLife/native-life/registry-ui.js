@@ -33,8 +33,8 @@ const errors = Object.freeze({
   'same-version-content-changed': '此清单与已归档的同版本不一致。',
   'unsupported-config-migration': '新版未提供可用的数据配置迁移。',
 });
-const describeError = (error, fallback) => Object.hasOwn(errors, error?.message)
-  ? errors[error.message] : error?.message || fallback;
+const describeError = (error, fallback) =>
+  Object.hasOwn(errors, error?.message) ? errors[error.message] : error?.message || fallback;
 const obj = value => value && typeof value === 'object' && !Array.isArray(value);
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -46,39 +46,25 @@ const hostModules = Object.freeze([
   ['surf', '网上冲浪'], ['computer', '电脑与文件'], ['qq', '官方 QQ'],
   ['qq/group', '社区 QQ 群聊'], ['studio', '社区画室'],
 ]);
-function modulesIn(payload) {
-  return Array.isArray(payload?.modules) ? payload.modules : null;
-}
-
-function panelSay(ctx, message, kind = 'status') {
-  ctx.feedback.textContent = message;
-  ctx.feedback.dataset.kind = kind;
-}
-
-function isCurrentPanel(ctx, expected) {
-  return ctx.active && expected === ctx.epoch;
-}
-
-function requestPanel(ctx, args) {
-  return ctx.api('registry', args);
-}
+const modulesIn = payload => Array.isArray(payload?.modules) ? payload.modules : null;
+const panelSay = (ctx, message, kind = 'status') => {
+  ctx.feedback.textContent = message; ctx.feedback.dataset.kind = kind;
+};
+const isCurrentPanel = (ctx, expected) => ctx.active && expected === ctx.epoch;
+const requestPanel = (ctx, args) => ctx.api('registry', args);
 
 function markPanelBusy(ctx, on) {
   ctx.busy = on;
   ctx.list.setAttribute('aria-busy', String(on));
   ctx.refreshButton.disabled = on;
-  for (const button of ctx.panel.querySelectorAll('[data-registry-change]')) {
-    button.disabled = on || !ctx.session;
-  }
-  for (const button of ctx.installForm.querySelectorAll('input,button')) {
-    button.disabled = on || !ctx.session;
-  }
+  for (const button of ctx.panel.querySelectorAll('[data-registry-change]')) button.disabled = on || !ctx.session;
+  for (const button of ctx.installForm.querySelectorAll('input,button')) button.disabled = on || !ctx.session;
 }
 
 async function readPanelHost(ctx, expected) {
   let plugins = null;
   try {
-    const response = await fetch('/api/status', {cache: 'no-store'});
+    const response = await fetch('/api/status', { cache: 'no-store' });
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data.plugins)) plugins = data.plugins;
@@ -107,13 +93,11 @@ async function reloadPanel(ctx, message = '', focusKey = '') {
   panelSay(ctx, '正在读取已注册的能力…');
   markPanelBusy(ctx, true);
   try {
-    const located = await requestPanel(ctx, {action: 'locate'});
+    const located = await requestPanel(ctx, { action: 'locate' });
     if (!isCurrentPanel(ctx, expected)) return;
-    if (typeof located?.session !== 'string' || !located.session) {
-      throw Error('请先打开有权管理能力的千星对话。');
-    }
+    if (typeof located?.session !== 'string' || !located.session) throw Error('请先打开有权管理能力的千星对话。');
     void readPanelHost(ctx, expected);
-    const read = await requestPanel(ctx, {action: 'read', session: located.session});
+    const read = await requestPanel(ctx, { action: 'read', session: located.session });
     if (!isCurrentPanel(ctx, expected)) return;
     if (!modulesIn(read)) throw Error('此版本未返回能力清单。');
     ctx.session = located.session;
@@ -145,7 +129,7 @@ async function confirmPanelDialog(ctx, title, message, buttonText) {
   ctx.dialog.querySelector('button[value=confirm]').textContent = buttonText;
   ctx.dialog.returnValue = 'cancel';
   const pending = new Promise(resolve => {
-    ctx.dialog.addEventListener('close', () => resolve(ctx.dialog.returnValue === 'confirm'), {once: true});
+    ctx.dialog.addEventListener('close', () => resolve(ctx.dialog.returnValue === 'confirm'), { once: true });
   });
   ctx.dialog.showModal();
   return pending;
@@ -188,9 +172,7 @@ function changeButton(ctx, action, fields, subject, notes, focusKey) {
   button.dataset.registryChange = '';
   button.dataset.registryFocus = focusKey;
   button.setAttribute('aria-label', actionNames[action] + ' ' + subject);
-  button.onclick = () => {
-    void changePanel(ctx, action, fields, subject, notes, focusKey);
-  };
+  button.onclick = () => { void changePanel(ctx, action, fields, subject, notes, focusKey); };
   return button;
 }
 
@@ -235,17 +217,13 @@ function invocationForm(ctx, module, cap) {
     const expected = ctx.epoch;
     const input = Object.fromEntries([...inputs].map(([key, box]) => [key, box.value]));
     const signature = JSON.stringify(input);
-    if (retained?.signature !== signature) retained = {signature, key: globalThis.crypto.randomUUID()};
+    if (retained?.signature !== signature) retained = { signature, key: globalThis.crypto.randomUUID() };
     markPanelBusy(ctx, true);
     result.textContent = '正在本机执行…';
     try {
       const data = await requestPanel(ctx, {
-        action: 'invoke',
-        session: ctx.session,
-        capability: cap.id,
-        provider: module.id,
-        key: retained.key,
-        input,
+        action: 'invoke', session: ctx.session, capability: cap.id, provider: module.id,
+        key: retained.key, input,
       });
       if (!isCurrentPanel(ctx, expected)) return;
       const receipt = data.result;
@@ -282,7 +260,7 @@ function renderPanel(ctx) {
     if (module.health === 'blocked') card.append(node('p', '缺少可用的依赖。', 'help'));
     if (module.version) card.append(node('p', '版本 ' + module.version, 'help'));
     const actions = node('div', undefined, 'registry-actions');
-    const fields = {module: module.id, rev: module.rev};
+    const fields = { module: module.id, rev: module.rev };
     for (const action of transitionCandidates[module.state] || []) {
       if (module.builtin && action === 'uninstall') continue;
       actions.append(changeButton(ctx, action, fields, title, transitionNotes[action], module.id + ':' + action));
@@ -307,7 +285,7 @@ function renderPanel(ctx) {
           if (module.state === 'enabled' || module.state === 'active') {
             const action = allowed ? 'revoke' : 'grant';
             line.append(changeButton(
-              ctx, action, {...fields, capability: cap.id}, subject, transitionNotes[action], module.id + ':' + cap.id,
+              ctx, action, { ...fields, capability: cap.id }, subject, transitionNotes[action], module.id + ':' + cap.id,
             ));
             if (allowed && cap.cost === 'free' && cap.autonomous === false && cap.permission === 'private-manual') {
               const form = invocationForm(ctx, module, cap);
@@ -330,7 +308,7 @@ function renderReceipts(ctx) {
     if (!obj(receipt)) continue;
     const parts = [
       receipt.title || receipt.capability || receipt.action,
-      ({completed: '完成', failed: '失败', cancelled: '已取消', pending: '处理中'})[receipt.state || receipt.status] || '状态未知',
+      ({ completed: '完成', failed: '失败', cancelled: '已取消', pending: '处理中' })[receipt.state || receipt.status] || '状态未知',
     ].filter(part => typeof part === 'string');
     if (parts.length) ctx.receipts.append(node('li', parts.join(' · ')));
   }
@@ -342,10 +320,7 @@ async function handleInstallSubmit(ctx, event) {
   const expected = ctx.epoch;
   const file = ctx.fileInput.files?.[0];
   if (ctx.busy || ctx.submitting || !ctx.session || !file) return;
-  if (file.size > 32768) {
-    panelSay(ctx, '清单必须小于或等于 32 KiB。', 'error');
-    return;
-  }
+  if (file.size > 32768) { panelSay(ctx, '清单必须小于或等于 32 KiB。', 'error'); return; }
   let manifest;
   try {
     manifest = JSON.parse(await file.text());
@@ -360,13 +335,9 @@ async function handleInstallSubmit(ctx, event) {
     return;
   }
   const installed = modulesIn(ctx.snapshot)?.find(item => item.id === manifest.id);
-  if (installed?.state === 'enabled') {
-    panelSay(ctx, '请先暂停或停用插件，再升级。', 'error');
-    return;
-  }
+  if (installed?.state === 'enabled') { panelSay(ctx, '请先暂停或停用插件，再升级。', 'error'); return; }
   const capabilities = Array.isArray(manifest.capabilities)
-    ? manifest.capabilities.flatMap(cap =>
-      obj(cap) && typeof (cap.title || cap.id) === 'string' ? [cap.title || cap.id] : [])
+    ? manifest.capabilities.flatMap(cap => obj(cap) && typeof (cap.title || cap.id) === 'string' ? [cap.title || cap.id] : [])
     : [];
   const message = '版本 ' + (installed ? installed.version + ' → ' : '') + manifest.version +
     '。\n声明的能力：' + (capabilities.slice(0, 12).join('、') || '无') +
@@ -375,7 +346,7 @@ async function handleInstallSubmit(ctx, event) {
   await changePanel(
     ctx,
     installed && installed.state !== 'uninstalled' ? 'upgrade' : 'install',
-    {manifest, ...(installed ? {module: installed.id, rev: installed.rev} : {})},
+    { manifest, ...(installed ? { module: installed.id, rev: installed.rev } : {}) },
     manifest.name,
     message,
   );
@@ -385,10 +356,7 @@ async function handleInstallSubmit(ctx, event) {
 function setPanelActive(ctx, value) {
   if (ctx.active === value) return;
   ctx.active = value;
-  if (ctx.active) {
-    void reloadPanel(ctx);
-    return;
-  }
+  if (ctx.active) { void reloadPanel(ctx); return; }
   ++ctx.epoch;
   if (ctx.dialog.open) ctx.dialog.close('cancel');
   ctx.session = null;
@@ -420,29 +388,12 @@ export function createCapabilityPanel(api) {
     closeImportButton: $('registry-close-import'),
     receipts: $('registry-receipts'),
     receiptsDetail: $('registry-receipts-detail'),
-    epoch: 0,
-    active: false,
-    busy: false,
-    session: undefined,
-    snapshot: undefined,
-    submitting: false,
+    epoch: 0, active: false, busy: false, session: undefined, snapshot: undefined, submitting: false,
   };
-  ctx.refreshButton.onclick = () => {
-    void reloadPanel(ctx);
-  };
-  ctx.addButton.onclick = () => {
-    ctx.installPanel.hidden = false;
-    ctx.fileInput.focus();
-  };
-  ctx.closeImportButton.onclick = () => {
-    ctx.installPanel.hidden = true;
-    ctx.addButton.focus();
-  };
+  ctx.refreshButton.onclick = () => { void reloadPanel(ctx); };
+  ctx.addButton.onclick = () => { ctx.installPanel.hidden = false; ctx.fileInput.focus(); };
+  ctx.closeImportButton.onclick = () => { ctx.installPanel.hidden = true; ctx.addButton.focus(); };
   ctx.installForm.onsubmit = event => handleInstallSubmit(ctx, event);
   markPanelBusy(ctx, false);
-  return {
-    setActive(value) {
-      setPanelActive(ctx, value);
-    },
-  };
+  return { setActive(value) { setPanelActive(ctx, value); } };
 }

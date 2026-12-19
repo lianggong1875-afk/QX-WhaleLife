@@ -1,28 +1,14 @@
+
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
-  numeric,
-  actionId,
-  parseQQConfig,
-  messageEvent,
-  QQ_HISTORY_LIMIT,
-  qqSavedRoomKey,
-  readQQPictures,
-  writeQQPicture,
-  readSavedQQ,
-  openBodyLedger,
-  clearQQHistory,
+  numeric, actionId, parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
+  readQQPictures, writeQQPicture, readSavedQQ, openBodyLedger, clearQQHistory,
 } from "./onebot-store.mjs";
 
 export {
-  parseQQConfig,
-  messageEvent,
-  QQ_HISTORY_LIMIT,
-  qqSavedRoomKey,
-  readQQPictures,
-  writeQQPicture,
-  readSavedQQ,
-  clearQQHistory,
+  parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
+  readQQPictures, writeQQPicture, readSavedQQ, clearQQHistory,
 };
 
 const BYTES = 256 * 1024;
@@ -39,9 +25,7 @@ const toPeerId = (peer) => {
 };
 
 const replyReceipt = (reply) =>
-  reply.status === "ok" && reply.retcode === 0
-    ? actionId(reply.data?.message_id)
-    : null;
+  reply.status === "ok" && reply.retcode === 0 ? actionId(reply.data?.message_id) : null;
 
 function openReceiptDatabase(database) {
   const db = new DatabaseSync(database);
@@ -77,49 +61,26 @@ function atomic(db, fn) {
 }
 
 function prepareReceiptStore(db) {
-  const claim = db.prepare(
-    "INSERT OR IGNORE INTO qq_receipts VALUES (?, ?, ?, ?, 'accepted', NULL, ?)"
-  );
-  const update = db.prepare(
-    "UPDATE qq_receipts SET status = ?, receipt = ?, updated = ? " +
-      "WHERE account = ? AND kind = ? AND peer = ? AND id = ?"
-  );
-  let count = db
-    .prepare("SELECT COUNT(*) AS n FROM qq_receipts")
-    .get().n;
-  const hasBodiesTable = !!db
-    .prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'qq_bodies'"
-    )
-    .get();
-
+  const claim = db.prepare("INSERT OR IGNORE INTO qq_receipts VALUES (?, ?, ?, ?, 'accepted', NULL, ?)");
+  const update = db.prepare("UPDATE qq_receipts SET status = ?, receipt = ?, updated = ? " +
+    "WHERE account = ? AND kind = ? AND peer = ? AND id = ?");
+  let count = db.prepare("SELECT COUNT(*) AS n FROM qq_receipts").get().n;
+  const hasBodies = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'qq_bodies'").get();
   // Prune oldest finished receipts first. Active statuses and rows still backed
   // by a body-ledger entry are protected so deduplication and outcomes stay intact.
-  const pruneOldReceipts = db.prepare(
-    hasBodiesTable
-      ? `DELETE FROM qq_receipts WHERE rowid IN (
-          SELECT r.rowid FROM qq_receipts r
-          WHERE r.status NOT IN ('accepted', 'submitting', 'uncertain')
-            AND NOT EXISTS (
-              SELECT 1 FROM qq_bodies b
-              WHERE b.account = r.account
-                AND b.kind = r.kind
-                AND b.peer = r.peer
-                AND b.id = r.id
-            )
-          ORDER BY r.updated ASC, r.rowid ASC
-          LIMIT ?
-        )`
-      : `DELETE FROM qq_receipts WHERE rowid IN (
-          SELECT rowid FROM qq_receipts
-          WHERE status NOT IN ('accepted', 'submitting', 'uncertain')
-          ORDER BY updated ASC, rowid ASC
-          LIMIT ?
-        )`
-  );
-  const tally = db.prepare(
-    "SELECT status, COUNT(*) AS count FROM qq_receipts GROUP BY status"
-  );
+  const pruneOldReceipts = db.prepare(hasBodies ? `DELETE FROM qq_receipts WHERE rowid IN (
+      SELECT r.rowid FROM qq_receipts r
+      WHERE r.status NOT IN ('accepted', 'submitting', 'uncertain')
+        AND NOT EXISTS (
+          SELECT 1 FROM qq_bodies b
+          WHERE b.account = r.account AND b.kind = r.kind AND b.peer = r.peer AND b.id = r.id
+        )
+      ORDER BY r.updated ASC, r.rowid ASC LIMIT ?
+    )` : `DELETE FROM qq_receipts WHERE rowid IN (
+      SELECT rowid FROM qq_receipts WHERE status NOT IN ('accepted', 'submitting', 'uncertain')
+      ORDER BY updated ASC, rowid ASC LIMIT ?
+    )`);
+  const tally = db.prepare("SELECT status, COUNT(*) AS count FROM qq_receipts GROUP BY status");
 
   function prune(limit = PRUNE_RECEIPT_BATCH) {
     if (count < MAX_RECEIPTS) return 0;
@@ -129,55 +90,36 @@ function prepareReceiptStore(db) {
   }
 
   function ensureCapacity() {
-    while (count >= MAX_RECEIPTS) {
-      if (!prune()) return false;
-    }
+    while (count >= MAX_RECEIPTS) if (!prune()) return false;
     return true;
   }
 
   function actions() {
-    return Object.fromEntries(
-      tally.all().map(({ status, count: statusCount }) => [status, statusCount])
-    );
+    return Object.fromEntries(tally.all().map(({ status, count: statusCount }) => [status, statusCount]));
   }
 
   return {
-    db,
-    claim,
-    update,
-    prune,
-    ensureCapacity,
-    actions,
-    increment() {
-      count++;
-    },
-    get count() {
-      return count;
+    db, claim, update, prune, ensureCapacity, actions,
+    increment() { count++; },
+    get count() { return count; },
+  };
+}
+
+function transportHelpers(rt, WebSocket) {
+  return {
+    isLiveSocket: (ws) => !rt.closing && ws === rt.socket && rt.state === "ready" && ws.readyState === WebSocket.OPEN,
+    failPending: (ws) => {
+      for (const pending of [...rt.pending.values()]) if (!ws || pending.ws === ws) pending.finish(null);
     },
   };
 }
 
-function failPending(rt, ws) {
-  for (const pendingRpc of [...rt.pending.values()]) {
-    if (!ws || pendingRpc.ws === ws) pendingRpc.finish(null);
-  }
-}
-
-function isLiveSocket(rt, WebSocket, ws) {
-  return (
-    !rt.closing &&
-    ws === rt.socket &&
-    rt.state === "ready" &&
-    ws.readyState === WebSocket.OPEN
-  );
-}
-
-function rejectBinding(rt, ws, reason, onRevoked) {
+function rejectBinding(rt, ws, reason, onRevoked, failPending) {
   if (ws !== rt.socket || rt.closing) return;
   rt.state = reason;
   clearTimeout(rt.reconnectTimer);
   ws.removeAllListeners("close");
-  failPending(rt, ws);
+  failPending(ws);
   rt.turns.clear();
   ws.terminate();
   onRevoked?.(reason);
@@ -198,58 +140,34 @@ function rpc(rt, WebSocket, timeout, ws, action, params = {}) {
     }
     rt.pending.set(echo, { ws, finish });
     try {
-      ws.send(JSON.stringify({ action, params, echo }), (error) => {
-        if (error) finish(null);
-      });
+      ws.send(JSON.stringify({ action, params, echo }), (error) => { if (error) finish(null); });
     } catch {
       finish(null);
     }
   });
 }
 
-function exactAccount(value, account) {
-  return (
-    value?.status === "ok" &&
-    value.retcode === 0 &&
-    numeric(value.data?.user_id) === account
-  );
-}
+const exactAccount = (value, account) =>
+  value?.status === "ok" && value.retcode === 0 && numeric(value.data?.user_id) === account;
 
 async function bindingFault(rt, WebSocket, timeout, config, retryOffline, ws) {
-  const statusCheck = config.ownerOnly
-    ? rpc(rt, WebSocket, timeout, ws, "get_status").catch((error) => {
-        if (ws.readyState !== WebSocket.OPEN) throw error;
-        return null;
-      })
-    : null;
+  const statusCheck = config.ownerOnly ? rpc(rt, WebSocket, timeout, ws, "get_status").catch((error) => {
+    if (ws.readyState !== WebSocket.OPEN) throw error;
+    return null;
+  }) : null;
   const [identity, status] = await Promise.all([
-    rpc(rt, WebSocket, timeout, ws, "get_login_info"),
-    statusCheck,
+    rpc(rt, WebSocket, timeout, ws, "get_login_info"), statusCheck,
   ]);
   if (!exactAccount(identity, config.account)) {
     const observed = numeric(identity?.data?.user_id);
-    if (
-      retryOffline &&
-      config.ownerOnly &&
-      (!identity ||
-        identity.status !== "ok" ||
-        identity.retcode !== 0 ||
-        !observed)
-    ) {
+    if (retryOffline && config.ownerOnly && (!identity || identity.status !== "ok" || identity.retcode !== 0 || !observed)) {
       return "status-unverified";
     }
     return "account-mismatch";
   }
   if (config.ownerOnly) {
-    if (
-      status?.status !== "ok" ||
-      status.retcode !== 0 ||
-      status.data?.online !== true ||
-      status.data.good !== true
-    ) {
-      return status?.data?.online === false
-        ? "offline"
-        : "status-unverified";
+    if (status?.status !== "ok" || status.retcode !== 0 || status.data?.online !== true || status.data.good !== true) {
+      return status?.data?.online === false ? "offline" : "status-unverified";
     }
   }
   return null;
@@ -267,18 +185,11 @@ function handleFault(rt, ws, fault, retryOffline, reject) {
 function scheduleReconnect(rt, ws, deps) {
   clearTimeout(rt.reconnectTimer);
   rt.state = "disconnected";
-  const wait = Math.min(
-    deps.reconnectDelay * 2 ** Math.min(rt.reconnectAttempts++, 3),
-    5000
-  );
+  const wait = Math.min(deps.reconnectDelay * 2 ** Math.min(rt.reconnectAttempts++, 3), 5000);
   rt.reconnectTimer = setTimeout(async () => {
     if (deps.beforeReconnect) {
       let allowed = false;
-      try {
-        allowed = await deps.beforeReconnect();
-      } catch {
-        allowed = false;
-      }
+      try { allowed = await deps.beforeReconnect(); } catch { allowed = false; }
       if (ws !== rt.socket || rt.closing) return;
       if (!allowed) {
         deps.reject(ws, "local-config-changed");
@@ -294,20 +205,10 @@ function scheduleReconnect(rt, ws, deps) {
 function recordStatus(msg, status, receipt = null, result = null, context) {
   const { rt, store, config, history, db, roomEvent, reject } = context;
   if (rt.closing) return;
-
   function save() {
-    store.update.run(
-      status,
-      receipt,
-      Date.now(),
-      config.account,
-      msg.kind,
-      msg.peer,
-      msg.message
-    );
+    store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message);
     if (history && result) history.answer(msg, result);
   }
-
   try {
     if (history && result) atomic(db, save);
     else save();
@@ -319,16 +220,10 @@ function recordStatus(msg, status, receipt = null, result = null, context) {
 }
 
 function admitMessage(ws, msg, context) {
-  const { rt, store, config, history, db, onEvict, roomEvent, reject } =
-    context;
+  const { rt, store, config, history, db, onEvict, roomEvent, reject } = context;
   const at = Date.now();
   const admit = () => {
-    if (
-      !store.claim.run(config.account, msg.kind, msg.peer, msg.message, at)
-        .changes
-    ) {
-      return false;
-    }
+    if (!store.claim.run(config.account, msg.kind, msg.peer, msg.message, at).changes) return false;
     return history ? history.add(msg, at) : [];
   };
   let evicted;
@@ -371,31 +266,19 @@ function enqueueTurn(rt, ws, msg, context) {
 }
 
 async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
-  const { config, runTurn, stat, reject, groupDrafts, beforeDeliver, retryOffline } =
-    context;
+  const { config, runTurn, stat, reject, groupDrafts, beforeDeliver, retryOffline, isLiveSocket } = context;
   let replyValue;
-  try {
-    replyValue = await runTurn(msg, config.account);
-  } catch {
-    stat(msg, "generation_failed");
-    return;
-  }
+  try { replyValue = await runTurn(msg, config.account); }
+  catch { stat(msg, "generation_failed"); return; }
   if (rt.closing) return;
-  if (
-    typeof replyValue?.text !== "string" ||
-    (!replyValue.text.trim() &&
-      !(msg.kind === "private" && replyValue.note)) ||
-    replyValue.status !== "generated" ||
-    replyValue.duplicate ||
-    replyValue.text.length > 1800
-  ) {
-    stat(
-      msg,
-      replyValue?.status === "actions_only" ? "actions_only" : "not_sent"
-    );
+  const invalid = typeof replyValue?.text !== "string" ||
+    (!replyValue.text.trim() && !(msg.kind === "private" && replyValue.note)) ||
+    replyValue.status !== "generated" || replyValue.duplicate || replyValue.text.length > 1800;
+  if (invalid) {
+    stat(msg, replyValue?.status === "actions_only" ? "actions_only" : "not_sent");
     return;
   }
-  if (!isLiveSocket(rt, WebSocket, ws) || rt.paused) {
+  if (!isLiveSocket(ws) || rt.paused) {
     stat(msg, rt.paused ? "observed" : "not_sent");
     return;
   }
@@ -408,14 +291,7 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     return;
   }
   try {
-    const fault = await bindingFault(
-      rt,
-      WebSocket,
-      timeout,
-      config,
-      retryOffline,
-      ws
-    );
+    const fault = await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
     if (fault) {
       stat(msg, "not_sent");
       reject(ws, fault);
@@ -425,7 +301,7 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     stat(msg, "not_sent");
     return;
   }
-  if (!isLiveSocket(rt, WebSocket, ws) || rt.paused) {
+  if (!isLiveSocket(ws) || rt.paused) {
     stat(msg, rt.paused ? "observed" : "not_sent");
     return;
   }
@@ -442,28 +318,15 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
   stat(msg, "submitting");
   if (rt.closing || rt.state !== "ready") return;
   try {
-    const reply = await rpc(
-      rt,
-      WebSocket,
-      timeout,
-      ws,
+    const reply = await rpc(rt, WebSocket, timeout, ws,
       msg.kind === "group" ? "send_group_msg" : "send_private_msg",
-      {
-        [idField]: toPeerId(msg.peer),
-        message: [
-          { type: "reply", data: { id: msg.message } },
-          { type: "text", data: { text: replyValue.text } },
-        ],
-      }
-    );
+      { [idField]: toPeerId(msg.peer), message: [
+        { type: "reply", data: { id: msg.message } },
+        { type: "text", data: { text: replyValue.text } },
+      ] });
     const receipt = replyReceipt(reply);
     // Provider error after submission does not prove no delivery; there is no replay.
-    stat(
-      msg,
-      receipt ? "sent" : "uncertain",
-      receipt,
-      receipt ? replyValue : null
-    );
+    stat(msg, receipt ? "sent" : "uncertain", receipt, receipt ? replyValue : null);
   } catch {
     stat(msg, "uncertain");
   }
@@ -473,11 +336,8 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
   const { config, store, onRecall, stat, reject, retryOffline } = context;
   if (rt.closing || ws !== rt.socket || isBinary || raw.length > BYTES) return;
   let event;
-  try {
-    event = JSON.parse(raw.toString("utf8"));
-  } catch {
-    return;
-  }
+  try { event = JSON.parse(raw.toString("utf8")); }
+  catch { return; }
   if (typeof event?.echo === "string") {
     const pendingRpc = rt.pending.get(event.echo);
     if (pendingRpc?.ws === ws) pendingRpc.finish(event);
@@ -488,38 +348,20 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
     reject(ws, "account-mismatch");
     return;
   }
-  if (
-    config.ownerOnly &&
-    observedAccount === config.account &&
-    event.post_type === "meta_event" &&
-    ((event.meta_event_type === "heartbeat" &&
-      event.status?.online === false) ||
-      (event.meta_event_type === "lifecycle" && event.sub_type === "disable"))
-  ) {
+  if (config.ownerOnly && observedAccount === config.account && event.post_type === "meta_event" &&
+      ((event.meta_event_type === "heartbeat" && event.status?.online === false) ||
+       (event.meta_event_type === "lifecycle" && event.sub_type === "disable"))) {
     handleFault(rt, ws, "offline", retryOffline, reject);
     return;
   }
   if (rt.state !== "ready") return;
-  if (
-    onRecall &&
-    event.post_type === "notice" &&
-    event.notice_type === "friend_recall" &&
-    observedAccount === config.account
-  ) {
-    const uid = numeric(event.user_id);
-    const id = actionId(event.message_id);
+  if (onRecall && event.post_type === "notice" && event.notice_type === "friend_recall" &&
+      observedAccount === config.account) {
+    const uid = numeric(event.user_id), id = actionId(event.message_id);
     if (config.allowPrivate.has(uid) && id) {
       try {
         onRecall(id);
-        store.update.run(
-          "recalled",
-          null,
-          Date.now(),
-          config.account,
-          "private",
-          uid,
-          id
-        );
+        store.update.run("recalled", null, Date.now(), config.account, "private", uid, id);
       } catch {
         reject(ws, "storage-error");
       }
@@ -537,57 +379,20 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
 }
 
 function createOwnerTarget(rt, WebSocket, timeout, context) {
-  const {
-    config,
-    store,
-    history,
-    db,
-    onEvict,
-    roomEvent,
-    stat,
-    reject,
-    retryOffline,
-  } = context;
-  if (
-    !config.ownerOnly ||
-    config.allowPrivate.size !== 1 ||
-    !config.reply ||
-    rt.paused ||
-    rt.closing ||
-    rt.state !== "ready"
-  ) {
-    return null;
-  }
-  const [peer] = config.allowPrivate;
-  const ws = rt.socket;
+  const { config, store, history, db, onEvict, roomEvent, stat, reject, retryOffline, isLiveSocket } = context;
+  if (!config.ownerOnly || config.allowPrivate.size !== 1 || !config.reply ||
+      rt.paused || rt.closing || rt.state !== "ready") return null;
+  const [peer] = config.allowPrivate, ws = rt.socket;
 
   const available = () => {
-    if (
-      rt.paused ||
-      !config.reply ||
-      !isLiveSocket(rt, WebSocket, ws) ||
-      rt.busy.size
-    ) {
-      return false;
-    }
-    try {
-      return store.ensureCapacity();
-    } catch {
-      reject(ws, "storage-error");
-      return false;
-    }
+    if (rt.paused || !config.reply || !isLiveSocket(ws) || rt.busy.size) return false;
+    try { return store.ensureCapacity(); }
+    catch { reject(ws, "storage-error"); return false; }
   };
 
   async function verify() {
     if (!available()) return false;
-    const fault = await bindingFault(
-      rt,
-      WebSocket,
-      timeout,
-      config,
-      retryOffline,
-      ws
-    );
+    const fault = await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
     if (fault) {
       reject(ws, fault);
       return false;
@@ -597,57 +402,24 @@ function createOwnerTarget(rt, WebSocket, timeout, context) {
 
   async function send(turnId, text, stamp, submit) {
     if (!text || text.length > 1800) return "changed";
-    try {
-      if (!store.ensureCapacity()) return "changed";
-    } catch {
-      reject(ws, "storage-error");
-      return "changed";
-    }
+    try { if (!store.ensureCapacity()) return "changed"; }
+    catch { reject(ws, "storage-error"); return "changed"; }
     if (!(await verify())) return "changed";
-    const id = "life:" + turnId;
-    const at = Date.now();
-    const msg = {
-      kind: "private",
-      peer,
-      message: id,
-      text: "",
-      sender: config.account,
-      outbound: true,
-    };
+    const id = "life:" + turnId, at = Date.now();
+    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true };
     if (!submit()) return "changed";
     try {
-      if (
-        !store.claim.run(config.account, "private", peer, id, at).changes
-      ) {
-        return "unknown";
-      }
+      if (!store.claim.run(config.account, "private", peer, id, at).changes) return "unknown";
       store.increment();
-      store.update.run(
-        "submitting",
-        null,
-        at,
-        config.account,
-        "private",
-        peer,
-        id
-      );
+      store.update.run("submitting", null, at, config.account, "private", peer, id);
       const reply = await rpc(rt, WebSocket, timeout, ws, "send_private_msg", {
         user_id: toPeerId(peer),
         message: [{ type: "text", data: { text } }],
       });
       if (rt.closing) return "unknown";
-      const receipt = replyReceipt(reply);
-      const result = { text, context: stamp };
+      const receipt = replyReceipt(reply), result = { text, context: stamp };
       const evicted = atomic(db, () => {
-        store.update.run(
-          receipt ? "sent" : "uncertain",
-          receipt,
-          Date.now(),
-          config.account,
-          "private",
-          peer,
-          id
-        );
+        store.update.run(receipt ? "sent" : "uncertain", receipt, Date.now(), config.account, "private", peer, id);
         if (!receipt || !history) return [];
         const removed = history.add(msg, at);
         history.answer(msg, result);
@@ -675,25 +447,15 @@ function connectQQ(rt, deps) {
   const { WebSocket, config, timeout } = deps;
   rt.state = "connecting";
   const ws = new WebSocket(config.url, {
-    headers: { Authorization: "Bearer " + config.accessToken },
-    maxPayload: BYTES,
-    handshakeTimeout: timeout,
-    followRedirects: false,
-    perMessageDeflate: false,
+    headers: { Authorization: "Bearer " + config.accessToken }, maxPayload: BYTES, handshakeTimeout: timeout,
+    followRedirects: false, perMessageDeflate: false,
   });
   rt.socket = ws;
   ws.on("error", () => {}); // close owns settlement and reconnect.
   ws.once("close", () => markDisconnected(rt, ws, deps));
   ws.once("open", async () => {
     try {
-      const fault = await bindingFault(
-        rt,
-        WebSocket,
-        timeout,
-        config,
-        deps.retryOffline,
-        ws
-      );
+      const fault = await bindingFault(rt, WebSocket, timeout, config, deps.retryOffline, ws);
       if (ws !== rt.socket || rt.closing) return;
       if (fault) {
         handleFault(rt, ws, fault, deps.retryOffline, deps.reject);
@@ -701,11 +463,8 @@ function connectQQ(rt, deps) {
       }
       rt.state = "ready";
       rt.reconnectAttempts = 0;
-      try {
-        deps.onReady?.();
-      } catch {
-        rejectBinding(rt, ws, "storage-error", deps.onRevoked);
-      }
+      try { deps.onReady?.(); }
+      catch { rejectBinding(rt, ws, "storage-error", deps.onRevoked, deps.failPending); }
     } catch {
       if (ws === rt.socket && !rt.closing) ws.terminate();
     }
@@ -714,7 +473,7 @@ function connectQQ(rt, deps) {
 }
 
 function markDisconnected(rt, ws, deps) {
-  failPending(rt, ws);
+  deps.failPending(ws);
   if (ws !== rt.socket || rt.closing) return;
   scheduleReconnect(rt, ws, {
     reconnectDelay: deps.reconnectDelay,
@@ -725,25 +484,11 @@ function markDisconnected(rt, ws, deps) {
 }
 
 export function mountQQ({
-  WebSocket,
-  config,
-  database,
-  runTurn,
-  roomEvent,
-  onReady,
-  onRevoked,
-  onRecall,
-  onEvict,
-  beforeDeliver,
-  beforeReconnect,
-  keepHistory = false,
-  groupDrafts = false,
-  retryOffline = false,
-  timeout = 2500,
-  reconnectDelay = 1000,
+  WebSocket, config, database, runTurn, roomEvent, onReady, onRevoked, onRecall, onEvict,
+  beforeDeliver, beforeReconnect, keepHistory = false, groupDrafts = false, retryOffline = false,
+  timeout = 2500, reconnectDelay = 1000,
 }) {
   const db = openReceiptDatabase(database);
-
   let history;
   try {
     if (keepHistory) history = openBodyLedger(db, config);
@@ -751,51 +496,21 @@ export function mountQQ({
     db.close();
     throw error;
   }
-
   const store = prepareReceiptStore(db);
   store.ensureCapacity();
-
   const rt = {
-    socket: undefined,
-    reconnectTimer: undefined,
-    closing: false,
-    paused: false,
-    state: "connecting",
-    reconnectAttempts: 0,
-    busy: new Set(),
-    pending: new Map(),
-    turns: new Map(),
+    socket: undefined, reconnectTimer: undefined, closing: false, paused: false, state: "connecting",
+    reconnectAttempts: 0, busy: new Set(), pending: new Map(), turns: new Map(),
   };
-
+  const helpers = transportHelpers(rt, WebSocket);
   const context = {
-    rt,
-    WebSocket,
-    timeout,
-    config,
-    store,
-    history,
-    db,
-    onEvict,
-    roomEvent,
-    onRecall,
-    onReady,
-    onRevoked,
-    beforeDeliver,
-    beforeReconnect,
-    retryOffline,
-    groupDrafts,
-    reconnectDelay,
-    runTurn,
-    stat: null,
-    reject: null,
-    onMessage: null,
-    turn: null,
+    rt, WebSocket, timeout, config, store, history, db, onEvict, roomEvent, onRecall, onReady, onRevoked,
+    beforeDeliver, beforeReconnect, retryOffline, groupDrafts, reconnectDelay, runTurn,
+    isLiveSocket: helpers.isLiveSocket, failPending: helpers.failPending,
+    stat: null, reject: null, onMessage: null, turn: null,
   };
 
-  function reject(ws, reason) {
-    rejectBinding(rt, ws, reason, onRevoked);
-  }
-
+  function reject(ws, reason) { rejectBinding(rt, ws, reason, onRevoked, helpers.failPending); }
   function stat(msg, status, receipt = null, result = null) {
     recordStatus(msg, status, receipt, result, context);
   }
@@ -803,9 +518,7 @@ export function mountQQ({
   context.reject = reject;
   context.stat = stat;
   context.turn = (ws, msg) => deliverTurn(rt, WebSocket, timeout, ws, msg, context);
-  context.onMessage = (ws, raw, isBinary) =>
-    handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context);
-
+  context.onMessage = (ws, raw, isBinary) => handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context);
   try {
     connectQQ(rt, context);
   } catch (error) {
@@ -814,40 +527,20 @@ export function mountQQ({
   }
 
   return {
-    ownerTarget() {
-      return createOwnerTarget(rt, WebSocket, timeout, context);
-    },
-    freeze() {
-      rt.paused = true;
-    },
-    resume() {
-      rt.paused = false;
-    },
-    isPaused() {
-      return rt.paused;
-    },
+    ownerTarget() { return createOwnerTarget(rt, WebSocket, timeout, context); },
+    freeze() { rt.paused = true; },
+    resume() { rt.paused = false; },
+    isPaused() { return rt.paused; },
     reconnectNow() {
-      if (
-        rt.closing ||
-        !["disconnected", "offline", "status-unverified"].includes(rt.state)
-      ) {
-        return false;
-      }
+      if (rt.closing || !["disconnected", "offline", "status-unverified"].includes(rt.state)) return false;
       clearTimeout(rt.reconnectTimer);
       connectQQ(rt, context);
       return true;
     },
-    listen() {
-      config.reply = false;
-    },
+    listen() { config.reply = false; },
     history(kind, peer) {
-      return rt.state === "ready" &&
-        history &&
-        (kind === "private"
-          ? config.allowPrivate.has(peer)
-          : kind === "group" && config.groups.has(peer))
-        ? history.read(kind, peer)
-        : [];
+      const allowed = kind === "private" ? config.allowPrivate.has(peer) : kind === "group" && config.groups.has(peer);
+      return rt.state === "ready" && history && allowed ? history.read(kind, peer) : [];
     },
     status({ counts = true } = {}) {
       if (counts && !rt.closing) store.ensureCapacity();
@@ -865,7 +558,7 @@ export function mountQQ({
       rt.closing = true;
       rt.state = "stopped";
       clearTimeout(rt.reconnectTimer);
-      failPending(rt, null);
+      helpers.failPending(null);
       rt.turns.clear();
       rt.socket?.terminate();
       try {
@@ -876,3 +569,4 @@ export function mountQQ({
     },
   };
 }
+

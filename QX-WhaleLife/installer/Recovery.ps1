@@ -503,6 +503,15 @@ function Resolve-UpdateState($L, [string]$Git) {
         $result = 'rolled-back-incomplete-update'
     }
 
+    if ($done) {
+        $previousModules = Join-Path $L.Stage 'upstream-previous\node_modules'
+        $previousModulesEntry = Get-Item -LiteralPath $previousModules -Force -ErrorAction SilentlyContinue
+        if ($previousModulesEntry -and $previousModulesEntry.PSIsContainer -and
+            ($previousModulesEntry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            [IO.Directory]::Delete($previousModules, $false)
+        }
+    }
+
     CleanOwned $L.Stage $L.Managed
     # Keep the validated transaction after successful cleanup; an interrupted or failed attempt never replaces it.
     if ($done) {

@@ -51,10 +51,11 @@ export function classify(x){
   if(!x.claim&&/(?:语言习惯|表达样本|口头禅|说话样本)/u.test(t))return 'language';
   if(x.claim?x.claim.world==='virtual':virtual.test(t))return 'virtual';
   if(['history','event'].includes(x.kind)&&x.claim?.subject==='joint')return 'shared';
-  if(x.kind==='state')return mood.test(t)?'mood':'state';
+  const isMood=mood.test(t);
+  if(x.kind==='state')return isMood?'mood':'state';
   if(x.kind==='preference')return /(?:爱好|兴趣|业余)/u.test(t)?'interest':'preference';
   if(x.kind==='commitment')return /(?:承诺|约定|约好|说好|答应|郑重)/u.test(t)?'commitment':'plan';
-  for(const [rule,facet] of FACET_RULES)if(rule.test(t))return facet;
+  for(const [rule,facet] of FACET_RULES)if(rule===mood?isMood:rule.test(t))return facet;
   if(x.kind==='history')return /(?:聊天|闲聊|寒暄)/u.test(t)?'chat':'archive';
   return 'daily';
 }

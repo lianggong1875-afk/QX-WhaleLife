@@ -98,7 +98,7 @@ export function validateFrames(w){
 
 // A deterministic fixture that reacts to the captured reference slot, not
 // the arm. This catches wiring errors; it cannot measure linguistic quality.
-export function fixtureAnswer({messages}){
+function fixtureAnswer({messages}){
   const text=messages.at(-2).content;
   if(messages.at(-1).content===SCRIPT[0][0]){
     if(!/取消/u.test(text)||!text.includes('出去走走')||!text.includes('明天'))throw Error('missing-pickup');

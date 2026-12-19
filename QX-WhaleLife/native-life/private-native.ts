@@ -4,12 +4,7 @@ import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbit
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';
 import { mountContinuity } from './continuity-native.ts';
 import { openPrivateCycle } from './life/private-cycle.mjs';
-import {
-  meaningDescription,
-  meaningFrame,
-  meaningFunction,
-  meaningTool,
-} from './continuity/semantic-memory.mjs';
+import { meaningDescription, meaningFrame, meaningFunction, meaningTool } from './continuity/semantic-memory.mjs';
 import { openCloudMemory } from './memory/cloud.mjs';
 import { whaleLifeLocalFactFile } from './migration/whalelife-import.mjs';
 import { digest } from './migration/format.mjs';
@@ -20,67 +15,30 @@ import { createPrivateContext } from './private-context.mjs';
 import { syncCancelledCommitments } from './chat-appointments.mjs';
 
 function isCommitmentTarget(item: any): boolean {
-  if (!item || typeof item !== 'object') {
-    return false;
-  }
-  if (item.kind === 'commitment' || item.type === 'commitment') {
-    return true;
-  }
-  if (item.claim && (item.claim.kind === 'commitment' || item.claim.type === 'commitment')) {
-    return true;
-  }
-  return false;
+  if (!item || typeof item !== 'object') return false;
+  if (item.kind === 'commitment' || item.type === 'commitment') return true;
+  return !!(item.claim && (item.claim.kind === 'commitment' || item.claim.type === 'commitment'));
 }
 
 function enrichCommitmentTargets(targets: any[], source: any, originalIds: any): any[] {
-  if (!Array.isArray(targets) || typeof originalIds !== 'function') {
-    return targets;
-  }
+  if (!Array.isArray(targets) || typeof originalIds !== 'function') return targets;
   return targets.map((item: any) => {
-    if (!isCommitmentTarget(item)) {
-      return item;
-    }
-    const claim = item?.claim;
-    if (!claim) {
-      return item;
-    }
-    const sourceIds = originalIds(claim, { channel: source?.channel, scope: source?.scope });
-    if (!sourceIds || (Array.isArray(sourceIds) && !sourceIds.length)) {
-      return item;
-    }
+    if (!isCommitmentTarget(item) || !item?.claim) return item;
+    const sourceIds = originalIds(item.claim, { channel: source?.channel, scope: source?.scope });
+    if (!sourceIds || (Array.isArray(sourceIds) && !sourceIds.length)) return item;
     return { ...item, sourceIds };
   });
 }
 
-function briefText(list: string[]): string[] {
-  return list
-    .filter((item) => typeof item === 'string' && item.trim())
-    .slice(-2)
+const briefText = (list: string[]): string[] =>
+  list.filter((item) => typeof item === 'string' && item.trim()).slice(-2)
     .map((item) => [...item].slice(0, 150).join(''));
-}
 
-function buildMeaningFrame({
-  channel,
-  scope,
-  nativeId,
-  text,
-  recent = [],
-  captureMeaning,
-  openSource,
-  semanticTargets,
-  applySemantics,
-  originalIds,
-  world,
-  warn,
-  changed,
-}: any) {
-  if (!captureMeaning()) {
-    return null;
-  }
+function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captureMeaning, openSource,
+  semanticTargets, applySemantics, originalIds, world, warn, changed }: any) {
+  if (!captureMeaning()) return null;
   const source = openSource(channel, scope, nativeId, text);
-  if (!source) {
-    return null;
-  }
+  if (!source) return null;
   const prior = briefText(recent);
   const targets = semanticTargets(source.text, prior, channel === 'qq');
   let prompt = meaningFrame(source, targets, prior);
@@ -88,121 +46,76 @@ function buildMeaningFrame({
     targets.pop();
     prompt = meaningFrame(source, targets, prior);
   }
-  if ([...prompt.content].length > 1000) {
-    return null;
-  }
+  if ([...prompt.content].length > 1000) return null;
   return {
-    source,
-    prompt,
-    tool: meaningFunction,
+    source, prompt, tool: meaningFunction,
     apply(args: any, signal?: AbortSignal) {
-      if (signal?.aborted || !captureMeaning()) {
-        return { status: 'pending', changed: false };
-      }
+      if (signal?.aborted || !captureMeaning()) return { status: 'pending', changed: false };
       const result = applySemantics(source, targets, args);
-      if (result.changed) {
-        const enrichedTargets = enrichCommitmentTargets(targets, source, originalIds);
-        const worldSync = syncCancelledCommitments(world, source, enrichedTargets, args, warn);
-        changed();
-        if (worldSync.synced > 0 || worldSync.failed > 0) {
-          return { ...result, worldSync };
-        }
-      }
-      return result;
+      if (!result.changed) return result;
+      const enrichedTargets = enrichCommitmentTargets(targets, source, originalIds);
+      const worldSync = syncCancelledCommitments(world, source, enrichedTargets, args, warn);
+      changed();
+      return worldSync.synced > 0 || worldSync.failed > 0 ? { ...result, worldSync } : result;
     },
   };
 }
 
-async function readMeaningSources({
-  session,
-  signal,
-  recheck,
-  excluded,
-  ctx,
-  captureMeaning,
-  semanticQueue,
-  isLegacySource,
-  stage,
-  openSource,
-}: any) {
-  if (!captureMeaning()) {
-    return [];
-  }
+async function readMeaningSources({ session, signal, recheck, excluded, ctx, captureMeaning,
+  semanticQueue, isLegacySource, stage, openSource }: any) {
+  if (!captureMeaning()) return [];
   // Backfill only prior entries whose original ID once produced a claim.
   // Unreviewed import batches or unrelated sessions are not new assertions.
   if (!recheck && session && !semanticQueue('web', 1, excluded).length) {
     for (const row of await ctx.memory.meaningSources(session)) {
       const source = admitOwnerTurn(row, owner, Date.now());
-      if (source && isLegacySource(source.id)) {
-        stage(source);
-      }
+      if (source && isLegacySource(source.id)) stage(source);
     }
   }
   const queue = recheck ?? semanticQueue('web', 12, excluded);
   const scopes = new Map<string, string[]>();
   for (const row of queue) {
-    let scopeIds = scopes.get(row.scope);
-    if (!scopeIds) {
-      scopeIds = [];
-      scopes.set(row.scope, scopeIds);
-    }
-    scopeIds.push(row.nativeId);
+    const scopeIds = scopes.get(row.scope);
+    if (scopeIds) scopeIds.push(row.nativeId);
+    else scopes.set(row.scope, [row.nativeId]);
   }
   const ready = new Map<string, any>();
   for (const [scope, scopeIds] of scopes) {
     signal.throwIfAborted();
-    if (!captureMeaning()) {
-      return [];
-    }
+    if (!captureMeaning()) return [];
     const rows = await ctx.memory.meaningSources(scope, scopeIds);
     const prior: string[] = [];
     for (const row of rows) {
       const source = admitOwnerTurn(row, owner, Date.now());
-      if (!source) {
-        continue;
-      }
+      if (!source) continue;
       if (scopeIds.includes(row.id)) {
         const saved = openSource('web', scope, row.id, source.text);
-        if (saved) {
-          ready.set(saved.id, { ...saved, recent: briefText(prior) });
-        }
+        if (saved) ready.set(saved.id, { ...saved, recent: briefText(prior) });
       }
       prior.push(source.text);
     }
   }
   signal.throwIfAborted();
   return queue.flatMap((row: any) => {
-    if (!ready.has(row.id)) {
-      return [];
-    }
-    return [ready.get(row.id)];
+    const saved = ready.get(row.id);
+    return saved ? [saved] : [];
   });
 }
 
 async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, session: any) {
   const frame = liveMeaning.get(session.id);
   let result = { status: 'pending', changed: false };
-  if (
-    frame?.source.nativeId === session.qxMemoryTurn &&
-    !session.contextScope &&
-    session.channel === 'web' &&
-    session.account === 'local' &&
-    session.personaId === 'qx'
-  ) {
+  const isCurrentScope = frame?.source.nativeId === session.qxMemoryTurn && !session.contextScope &&
+    session.channel === 'web' && session.account === 'local' && session.personaId === 'qx';
+  if (isCurrentScope) {
     try {
       const rows = await ctx.memory.readSession(session.id, 100, undefined, { life: true });
       const origin = rows.find((row: any) => row.id === frame.source.nativeId);
       const current = admitOwnerTurn(origin, owner, Date.now());
-      const stillCurrent =
-        !session.signal?.aborted &&
-        liveMeaning.get(session.id) === frame &&
+      const stillCurrent = !session.signal?.aborted && liveMeaning.get(session.id) === frame &&
         current?.signature === frame.source.signature;
-      if (
-        stillCurrent &&
-        (await ctx.memory.localFacts(session.id, { scopeOnly: true })).binding != null &&
-        !session.signal?.aborted &&
-        liveMeaning.get(session.id) === frame
-      ) {
+      if (stillCurrent && (await ctx.memory.localFacts(session.id, { scopeOnly: true })).binding != null &&
+        !session.signal?.aborted && liveMeaning.get(session.id) === frame) {
         result = frame.apply(args, session.signal);
       }
     } catch {
@@ -221,37 +134,21 @@ function createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn }: 
       liveMeaning.clear();
       return;
     }
-    if (removeMeaning) {
-      return;
-    }
+    if (removeMeaning) return;
     const toolDeps = { ctx, liveMeaning, warn };
     removeMeaning = ctx.tools.registerTransient({
-      name: meaningTool,
-      description: meaningDescription,
-      schema: meaningFunction.parameters,
-      danger: 'safe',
-      async run(args: any, session: any) {
-        return runMeaningTool(toolDeps, args, session);
-      },
+      name: meaningTool, description: meaningDescription, schema: meaningFunction.parameters, danger: 'safe',
+      async run(args: any, session: any) { return runMeaningTool(toolDeps, args, session); },
     });
   };
 }
 
 function createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }: any) {
   return async function webPrompt(input: any) {
-    if (
-      input.channel !== 'web' ||
-      input.personaId !== 'qx' ||
-      input.contextScope ||
-      !input.qxMessageId
-    ) {
-      return null;
-    }
+    if (input.channel !== 'web' || input.personaId !== 'qx' || input.contextScope || !input.qxMessageId) return null;
     if (input.refresh === true) {
       const turn = toolTurns.get(input.sessionId);
-      if (turn?.messageId !== input.qxMessageId || !turn.reproject) {
-        return null;
-      }
+      if (turn?.messageId !== input.qxMessageId || !turn.reproject) return null;
       const route = await ctx.memory.localFacts(input.sessionId, { scopeOnly: true });
       if (input.signal?.aborted || route.binding !== turn.binding || toolTurns.get(input.sessionId) !== turn) {
         return null;
@@ -260,138 +157,61 @@ function createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }: any) 
     }
     const prior = (input.prior ?? []).flatMap((row: any) => {
       const accepted = admitOwnerTurn(row, owner, Date.now());
-      if (!accepted || accepted.scope !== input.sessionId) {
-        return [];
-      }
-      return [accepted.text];
+      return !accepted || accepted.scope !== input.sessionId ? [] : [accepted.text];
     });
     const frame = frameFor('web', input.sessionId, input.qxMessageId, input.text, prior);
-    if (!frame) {
-      return null;
-    }
+    if (!frame) return null;
     liveMeaning.delete(input.sessionId);
     liveMeaning.set(input.sessionId, frame);
-    if (liveMeaning.size > 32) {
-      liveMeaning.delete(liveMeaning.keys().next().value!);
-    }
+    if (liveMeaning.size > 32) liveMeaning.delete(liveMeaning.keys().next().value!);
     return frame.prompt.content;
   };
 }
 
 function stageQQMessage({ key, id, at, text, takeMeaning, stage }: any) {
-  if (
-    !takeMeaning() ||
-    typeof text !== 'string' ||
-    !text.trim() ||
-    text.length > 2400 ||
-    !Number.isSafeInteger(at) ||
-    at < 0 ||
-    at > Date.now()
-  ) {
-    return null;
-  }
+  if (!takeMeaning() || typeof text !== 'string' || !text.trim() || text.length > 2400 ||
+    !Number.isSafeInteger(at) || at < 0 || at > Date.now()) return null;
   const original = 'qq-' + digest([key, id]);
   return stage({
-    id: original,
-    scope: key,
-    nativeId: id,
-    lineId: original,
-    channel: 'qq',
-    actor: 'owner',
-    at,
-    text: text.trim(),
-    signature: digest(text.trim()),
+    id: original, scope: key, nativeId: id, lineId: original, channel: 'qq', actor: 'owner', at,
+    text: text.trim(), signature: digest(text.trim()),
   });
 }
 
 function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }: any) {
-  const {
-    stage,
-    openSource,
-    semanticQueue,
-    semanticTargets,
-    applySemantics,
-    semanticStatus,
-    retract,
-    evictQQ,
-    clearSemanticQQ,
-    isLegacySource,
-    originalIds,
-  } = ledger;
-
+  const { stage, openSource, semanticQueue, semanticTargets, applySemantics, semanticStatus, retract,
+    evictQQ, clearSemanticQQ, isLegacySource, originalIds } = ledger;
   const takeMeaning = () => cycle.shouldCapture() && !ctx.signal.aborted;
   const captureMeaning = () => takeMeaning() && !cycle.recallPaused() && hip.currentConfig().enabled;
-
   const frameFor = (channel: string, scope: string, nativeId: string, text: string, recent: string[] = []) =>
-    buildMeaningFrame({
-      channel,
-      scope,
-      nativeId,
-      text,
-      recent,
-      captureMeaning,
-      openSource,
-      semanticTargets,
-      applySemantics,
-      originalIds,
-      world,
-      warn,
-      changed,
-    });
-
-  const readMeaning = (args: any) =>
-    readMeaningSources({
-      ...args,
-      ctx,
-      captureMeaning,
-      semanticQueue,
-      isLegacySource,
-      stage,
-      openSource,
-    });
-
+    buildMeaningFrame({ channel, scope, nativeId, text, recent, captureMeaning, openSource, semanticTargets,
+      applySemantics, originalIds, world, warn, changed });
+  const readMeaning = (args: any) => readMeaningSources({
+    ...args, ctx, captureMeaning, semanticQueue, isLegacySource, stage, openSource,
+  });
   const refreshMeaningTool = createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn });
-
   const semantic = {
     webPrompt: createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }),
     stageQQ: (input: any) => stageQQMessage({ ...input, takeMeaning, stage }),
     qqFrame: ({ key, id, text, recent }: any) => frameFor('qq', key, id, text, recent),
-    retractQQ: ({ key, id }: any) => {
-      if (retract('qq', key, id)) {
-        changed();
-      }
-    },
-    clearQQ: () => {
-      if (clearSemanticQQ()) {
-        changed();
-      }
-    },
-    evictQQ: ({ key, ids }: any) => {
-      if (evictQQ(key, ids)) {
-        changed();
-      }
-    },
+    retractQQ: ({ key, id }: any) => { if (retract('qq', key, id)) changed(); },
+    clearQQ: () => { if (clearSemanticQQ()) changed(); },
+    evictQQ: ({ key, ids }: any) => { if (evictQQ(key, ids)) changed(); },
     status: semanticStatus,
   };
-
   return { takeMeaning, readMeaning, refreshMeaningTool, semantic };
 }
 
 function createTrustedSession(ctx: any) {
   return async () => {
-    const [persona, session] = await Promise.all([
-      ctx.sessions.currentPersona(),
-      ctx.sessions.current(),
-    ]);
+    const [persona, session] = await Promise.all([ctx.sessions.currentPersona(), ctx.sessions.current()]);
     return persona === 'qx' && webSession(session) ? session : null;
   };
 }
 
 function createArchivePreview({ ctx, trusted }: any) {
-  return async function localArchivePreview(
-    session: string,
-    signal: AbortSignal,
-  ): Promise<{ file: { name: string; text: string } } | { status: number; error: string }> {
+  return async function localArchivePreview(session: string, signal: AbortSignal):
+    Promise<{ file: { name: string; text: string } } | { status: number; error: string }> {
     let file;
     try {
       const snapshot = await ctx.memory.localFacts(session);
@@ -408,17 +228,14 @@ function createArchivePreview({ ctx, trusted }: any) {
     }
     const current = await trusted();
     signal.throwIfAborted();
-    if (session !== current) {
-      return { status: 409, error: '会话已切换，请重新查看。' };
-    }
+    if (session !== current) return { status: 409, error: '会话已切换，请重新查看。' };
     return file ? { file } : { status: 404, error: '当前会话没有旧的独立事实。' };
   };
 }
 
 function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
   const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
-    models: () => ctx.models.list('chat'),
-    connection: (id: string) => ctx.models.connection(id),
+    models: () => ctx.models.list('chat'), connection: (id: string) => ctx.models.connection(id),
     chat: (input: any) => ctx.llm.chat({ ...input, privateTaskData: true, qxPromptChannel: 'diary' }),
     events: () => world.recentEvents(),
     memories: () => memory.records().filter((row: any) => String(row.batchId).startsWith('event-')),
@@ -434,24 +251,14 @@ function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
 
 function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, takeMeaning, warn }: any) {
   ctx.on('channel/reply', (row: any) => {
-    if (row.role === 'assistant') {
-      toolTurns.delete(row.session);
-    }
-    if (liveMeaning.get(row.session)?.source.nativeId === row.qx_turn) {
-      liveMeaning.delete(row.session);
-    }
+    if (row.role === 'assistant') toolTurns.delete(row.session);
+    if (liveMeaning.get(row.session)?.source.nativeId === row.qx_turn) liveMeaning.delete(row.session);
   });
-
   ctx.on('channel/message', (row: any) => {
     toolTurns.delete(row.session);
-    if (!takeMeaning()) {
-      return;
-    }
-    try {
-      stage(admitOwnerTurn(row, owner, Date.now()));
-    } catch {
-      warn('原始消息已保留，未能排入记忆整理。');
-    }
+    if (!takeMeaning()) return;
+    try { stage(admitOwnerTurn(row, owner, Date.now())); }
+    catch { warn('原始消息已保留，未能排入记忆整理。'); }
   });
 }
 
@@ -459,57 +266,27 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
   async function review() {
     background();
     await cycle.run({ signal: ctx.signal });
-    if (ctx.signal.aborted) {
-      return;
-    }
+    if (ctx.signal.aborted) return;
     const snapshot = world.snapshot();
     if (snapshot.state === 'available') {
       await reviewPending(ctx.signal);
-      if (!ctx.signal.aborted) {
-        await hip.run({ manual: false, world: snapshot, diary: cycle.latestDiary() });
-      }
+      if (!ctx.signal.aborted) await hip.run({ manual: false, world: snapshot, diary: cycle.latestDiary() });
     }
   }
-
   let reviewing: Promise<void> | null = null;
   const timer = setInterval(() => {
-    if (ctx.signal.aborted) {
-      return;
-    }
-    try {
-      onIdleCycle(world.snapshot());
-    } catch {
-      warn('本次作息检查未完成。');
-    }
+    if (ctx.signal.aborted) return;
+    try { onIdleCycle(world.snapshot()); } catch { warn('本次作息检查未完成。'); }
     if (!reviewing) {
-      reviewing = review()
-        .catch(() => warn('本次日记或记忆整理未完成。'))
-        .finally(() => {
-          reviewing = null;
-        });
+      reviewing = review().catch(() => warn('本次日记或记忆整理未完成。')).finally(() => { reviewing = null; });
     }
   }, 60_000);
   timer.unref?.();
-
-  return {
-    stop: async () => {
-      clearInterval(timer);
-      await reviewing;
-    },
-  };
+  return { stop: async () => { clearInterval(timer); await reviewing; } };
 }
 
-function createPrivateFacade({
-  semantic,
-  memory,
-  selection,
-  cycle,
-  selfKnowledge,
-  qqRecall,
-  recallRefsValid,
-  ownerRead,
-  context,
-}: any) {
+function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
+  recallRefsValid, ownerRead, context }: any) {
   return {
     semantic,
     sessionNotes: memory.sessionNotes,
@@ -522,12 +299,8 @@ function createPrivateFacade({
       const { total, active, counts } = memory.status();
       return { total, active, pending: counts.candidate, paused: cycle.recallPaused() };
     },
-    starReview() {
-      return { memories: memory.records(), journal: cycle.journal() };
-    },
-    invalidateSelf() {
-      selfKnowledge.invalidate();
-    },
+    starReview() { return { memories: memory.records(), journal: cycle.journal() }; },
+    invalidateSelf() { selfKnowledge.invalidate(); },
     qqRecall,
     recallRefsValid,
     ownerRead,
@@ -541,200 +314,81 @@ function createPrivateFacade({
 /** Same authenticated local console owner across private web sessions.
  * No imported text, caller-selected scope or plugin/QQ traffic can select the store.
  */
-export function mountPrivate(
-  ctx: any,
-  dataRoot: string,
-  world: any,
-  {
-    rankSessionNotes,
-    onIdleCycle = () => {},
-    assetSummary,
-    letterShelf,
-    readLetter,
-    notebookRead,
-    notebookSources,
-    galleryList,
-    galleryRead,
-    galleryOriginal,
-    selfModel,
-  }: any = {},
-) {
+export function mountPrivate(ctx: any, dataRoot: string, world: any, {
+  rankSessionNotes, onIdleCycle = () => {}, assetSummary, letterShelf, readLetter, notebookRead,
+  notebookSources, galleryList, galleryRead, galleryOriginal, selfModel,
+}: any = {}) {
   const memory = openArbiter(dataRoot, owner);
   ctx.effect(() => () => memory.close());
-
   const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
   const warn = (message: string) => ctx.logger?.warn(message);
   const record = (producer: string, id: string, kind: string) => {
-    try {
-      memory.contribute(producer, { id, kind });
-    } catch {
-      warn('原记录已保留，但未能关联到私人记忆。');
-    }
+    try { memory.contribute(producer, { id, kind }); }
+    catch { warn('原记录已保留，但未能关联到私人记忆。'); }
   };
   const trusted = createTrustedSession(ctx);
   const localArchivePreview = createArchivePreview({ ctx, trusted });
-
   const settings = openCloudMemory({
-    dir: join(dataRoot, 'qx-cloud-memory'),
-    scope: owner,
+    dir: join(dataRoot, 'qx-cloud-memory'), scope: owner,
     readRecords: () => memory.indexable({ audit: true }),
   });
   ctx.effect(() => () => settings.close());
-
   const cycle = openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record });
-
   const previews = new Map<string, any>();
   const selection = new Map<string, unknown>();
   const toolTurns = new Map<string, any>();
   const liveMeaning = new Map<string, any>();
-
   const background = () => {
     if (!ctx.signal.aborted && settings.enabled(true) && settings.status({ verify: false }).due) {
       void settings.sync({ signal: ctx.signal }).catch(() => warn('语义索引后台同步未完成。'));
     }
   };
-  const changed = () => {
-    selfKnowledge.invalidate();
-    selection.clear();
-    background();
-  };
-
+  const changed = () => { selfKnowledge.invalidate(); selection.clear(); background(); };
   const ledger = bindOwnerLedger(memory, owner);
   let readMeaningFn: any = async () => [];
-
   const { hip, cachePolicy, reviewPending, modelIdentity, modelHistory } = mountContinuity(ctx, {
-    dataRoot,
-    memory,
-    world,
-    cycle,
-    trusted,
-    changed,
+    dataRoot, memory, world, cycle, trusted, changed,
     readMeaning: (arg: any) => readMeaningFn(arg),
     onSemanticsApplied: ({ source, targets, args }: any) => {
       const enrichedTargets = enrichCommitmentTargets(targets, source, ledger.originalIds);
       syncCancelledCommitments(world, source, enrichedTargets, args, warn);
     },
   });
-
   const recallLimit = () => {
     const limits = cachePolicy();
     return limits.revision === 0 ? 5 : limits.recallCount;
   };
   const { takeMeaning, readMeaning, refreshMeaningTool, semantic } = createSemanticBridge({
-    ctx,
-    world,
-    cycle,
-    hip,
-    toolTurns,
-    liveMeaning,
-    changed,
-    warn,
-    ledger,
+    ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger,
   });
   readMeaningFn = readMeaning;
   refreshMeaningTool();
   ctx.effect(() => ctx.memory.registerMeaning(semantic.webPrompt));
-
   const { stage, originalIds, pendingTargets } = ledger;
   registerPrivateTools({
-    ctx,
-    dataRoot,
-    world,
-    memory,
-    cycle,
-    hip,
-    selfKnowledge,
-    recallLimit,
-    pendingTargets,
-    originalIds,
-    toolTurns,
-    trusted,
-    webSession,
-    warn,
-    letterShelf,
-    readLetter,
-    notebookRead,
-    galleryList,
-    galleryRead,
-    galleryOriginal,
-    modelIdentity,
-    modelHistory,
+    ctx, dataRoot, world, memory, cycle, hip, selfKnowledge, recallLimit, pendingTargets, originalIds,
+    toolTurns, trusted, webSession, warn, letterShelf, readLetter, notebookRead, galleryList,
+    galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });
-
   wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, takeMeaning, warn });
-
   const reviewLoop = startPrivateReview({
-    ctx,
-    world,
-    cycle,
-    hip,
-    reviewPending,
-    onIdleCycle,
-    background,
-    warn,
+    ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
   });
   ctx.effect(() => async () => {
     const stopping = reviewLoop.stop();
-    previews.clear();
-    selection.clear();
-    toolTurns.clear();
-    liveMeaning.clear();
+    previews.clear(); selection.clear(); toolTurns.clear(); liveMeaning.clear();
     await stopping;
   });
-
   registerPrivateApi({
-    ctx,
-    dataRoot,
-    memory,
-    settings,
-    cycle,
-    previews,
-    selection,
-    toolTurns,
-    trusted,
-    changed,
-    background,
-    refreshMeaningTool,
-    localArchivePreview,
+    ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
+    background, refreshMeaningTool, localArchivePreview,
   });
-
   const { qqRecall, recallRefsValid, ownerRead, context } = createPrivateContext({
-    ctx,
-    dataRoot,
-    world,
-    memory,
-    settings,
-    rankSessionNotes,
-    cycle,
-    hip,
-    selfKnowledge,
-    selection,
-    toolTurns,
-    recallLimit,
-    pendingTargets,
-    trusted,
-    webSession,
-    warn,
-    assetSummary,
-    letterShelf,
-    readLetter,
-    notebookRead,
-    galleryList,
-    galleryRead,
-    galleryOriginal,
-    modelIdentity,
+    ctx, dataRoot, world, memory, settings, rankSessionNotes, cycle, hip, selfKnowledge, selection,
+    toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, assetSummary, letterShelf,
+    readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
-
   return createPrivateFacade({
-    semantic,
-    memory,
-    selection,
-    cycle,
-    selfKnowledge,
-    qqRecall,
-    recallRefsValid,
-    ownerRead,
-    context,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context,
   });
 }
-

@@ -2,6 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 # The release manifest is the only current host revision source.
 $script:ReleasePath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../desktop-release.json'))

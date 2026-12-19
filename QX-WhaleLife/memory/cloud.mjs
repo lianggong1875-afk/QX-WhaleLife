@@ -31,24 +31,20 @@ function validated(input, previous, hasOldSecret) {
   const cfg = {};
   for (const key of Object.keys(CLOUD_DEFAULTS)) cfg[key] = input[key] ?? previous[key];
   cfg.fullChunks = cfg.fullChunks === true;
-  if (![cfg.enabled, cfg.rerank, cfg.autoSync].every(value => typeof value === 'boolean') ||
-      !integer(cfg.syncMinutes, 1, 10080) || !integer(cfg.dimensions, 1, 8192) ||
-      !integer(cfg.dailyLimit, 0, 100000) ||
-      ![cfg.embeddingModel, cfg.rerankModel].every(value =>
-        typeof value === 'string' && /^[A-Za-z0-9_][A-Za-z0-9/:._-]{0,159}$/u.test(value))) {
+  const bools = [cfg.enabled, cfg.rerank, cfg.autoSync].every(v => typeof v === 'boolean');
+  const modelOk = [cfg.embeddingModel, cfg.rerankModel].every(v =>
+    typeof v === 'string' && /^[A-Za-z0-9_][A-Za-z0-9/:._-]{0,159}$/u.test(v));
+  if (!bools || !integer(cfg.syncMinutes, 1, 10080) || !integer(cfg.dimensions, 1, 8192) ||
+      !integer(cfg.dailyLimit, 0, 100000) || !modelOk) {
     throw Error('请检查模型名称、向量维度、同步间隔和每日预算。');
   }
   let url;
   try {
-    if (typeof cfg.baseUrl !== 'string' || cfg.baseUrl.length > 1024 || /[\s\\?#]/u.test(cfg.baseUrl)) {
-      throw Error();
-    }
+    if (typeof cfg.baseUrl !== 'string' || cfg.baseUrl.length > 1024 || /[\s\\?#]/u.test(cfg.baseUrl)) throw Error();
     url = new URL(cfg.baseUrl);
-    if (url.username || url.password || !/^[A-Za-z0-9/._~-]*$/u.test(url.pathname) ||
-        (url.protocol !== 'https:' &&
-         !(url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port))) {
-      throw Error();
-    }
+    const loopback = url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port;
+    const badPath = url.username || url.password || !/^[A-Za-z0-9/._~-]*$/u.test(url.pathname);
+    if (badPath || (url.protocol !== 'https:' && !loopback)) throw Error();
   } catch {
     throw Error('请填写 HTTPS 服务地址或本机环回地址，不要在网址中填写凭据。');
   }
@@ -61,11 +57,8 @@ function validated(input, previous, hasOldSecret) {
       (hasOldSecret && previous.baseUrl !== cfg.baseUrl && !supplied)) {
     throw Error('新服务需要单独填写密钥，旧密钥不会转发。');
   }
-  if (/\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]{8,}/u.test(
-    [cfg.baseUrl, cfg.embeddingModel, cfg.rerankModel].join(' '),
-  )) {
-    throw Error('请只在密钥栏填写凭据。');
-  }
+  const joined = [cfg.baseUrl, cfg.embeddingModel, cfg.rerankModel].join(' ');
+  if (/\b(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]{8,}/u.test(joined)) throw Error('请只在密钥栏填写凭据。');
   return { cfg, supplied, keep };
 }
 
@@ -78,15 +71,10 @@ function credential(bytes, encode) {
     '$b=[Security.Cryptography.ProtectedData]::' + (encode ? 'Protect' : 'Unprotect') +
     '($a,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);' +
     '[Console]::Out.Write([Convert]::ToBase64String($b))';
-  const exe = join(
-    process.env.SystemRoot || 'C:\\Windows',
-    'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe',
-  );
+  const exe = join(process.env.SystemRoot || 'C:\\Windows',
+    'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const child = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', script], {
-    input: Buffer.from(bytes).toString('base64'),
-    windowsHide: true,
-    timeout: 10000,
-    maxBuffer: 32768,
+    input: Buffer.from(bytes).toString('base64'), windowsHide: true, timeout: 10000, maxBuffer: 32768,
   });
   if (child.status !== 0 || !child.stdout?.length) throw Error('credentials');
   const result = Buffer.from(child.stdout.toString('ascii').trim(), 'base64');
@@ -99,9 +87,7 @@ function database(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, 'qx-semantic.sqlite');
   if (!lstatSync(dir).isDirectory()) throw Error('private-directory-required');
-  try {
-    closeSync(openSync(file, 'wx', 0o600));
-  } catch (error) {
+  try { closeSync(openSync(file, 'wx', 0o600)); } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
   const info = lstatSync(file);
@@ -121,24 +107,10 @@ function database(dir) {
       throw Error('unknown-semantic-file');
     }
     db.exec(`PRAGMA application_id=${appId}; PRAGMA user_version=1;
-      CREATE TABLE IF NOT EXISTS settings (
-        scope TEXT PRIMARY KEY, generation TEXT NOT NULL, cfg TEXT NOT NULL, secret BLOB NOT NULL,
-        synced INTEGER, lastError TEXT
-      ) STRICT;
-      CREATE TABLE IF NOT EXISTS attempts (
-        scope TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL,
-        PRIMARY KEY(scope,day)
-      ) STRICT, WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS vectors (
-        scope TEXT NOT NULL, fingerprint TEXT NOT NULL, data BLOB,
-        pendingSince INTEGER, ticket TEXT,
-        PRIMARY KEY(scope,fingerprint)
-      ) STRICT, WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS vector_sources (
-        scope TEXT NOT NULL, source TEXT NOT NULL, part INTEGER NOT NULL,
-        version INTEGER NOT NULL, locator TEXT NOT NULL, fingerprint TEXT NOT NULL,
-        PRIMARY KEY(scope,source,part)
-      ) STRICT, WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS settings (scope TEXT PRIMARY KEY, generation TEXT NOT NULL, cfg TEXT NOT NULL, secret BLOB NOT NULL, synced INTEGER, lastError TEXT) STRICT;
+      CREATE TABLE IF NOT EXISTS attempts (scope TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(scope,day)) STRICT, WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS vectors (scope TEXT NOT NULL, fingerprint TEXT NOT NULL, data BLOB, pendingSince INTEGER, ticket TEXT, PRIMARY KEY(scope,fingerprint)) STRICT, WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS vector_sources (scope TEXT NOT NULL, source TEXT NOT NULL, part INTEGER NOT NULL, version INTEGER NOT NULL, locator TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(scope,source,part)) STRICT, WITHOUT ROWID;
       COMMIT`);
   } catch (error) {
     db.close();
@@ -149,8 +121,8 @@ function database(dir) {
 
 async function jsonResponse(res) {
   const max = 3 * 1024 * 1024;
-  if (!res.ok || !res.body || Number(res.headers.get('content-length')) > max ||
-      !res.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+  const typeOk = res.headers.get('content-type')?.toLowerCase().includes('application/json');
+  if (!res.ok || !res.body || Number(res.headers.get('content-length')) > max || !typeOk) {
     await res.body?.cancel();
     throw Error(res.status >= 400 && res.status < 500 ? 'rejected' : 'unavailable');
   }
@@ -167,35 +139,28 @@ async function jsonResponse(res) {
 const sameSource = (a, b) => a?.id === b.id && a.version === b.version && a.part === b.part;
 
 function prepareCloudStatements(db) {
+  const p = sql => db.prepare(sql);
   return {
-    configRow: db.prepare('SELECT * FROM settings WHERE scope=?'),
-    running: db.prepare('SELECT generation FROM settings WHERE scope=?'),
-    used: db.prepare('SELECT count FROM attempts WHERE scope=? AND day=?'),
-    bindSource: db.prepare('INSERT OR REPLACE INTO vector_sources VALUES(?,?,?,?,?,?)'),
-    unlink: db.prepare('DELETE FROM vector_sources WHERE scope=? AND source=? AND part=?'),
-    retryable: db.prepare(
-      'SELECT fingerprint FROM vectors WHERE scope=? AND data IS NULL AND (pendingSince IS NULL OR pendingSince<?)',
-    ),
-    hasVectors: db.prepare('SELECT fingerprint FROM vectors WHERE scope=? AND data IS NOT NULL'),
-    prune: db.prepare('DELETE FROM vectors WHERE scope=? AND fingerprint=?'),
-    claim: db.prepare(
-      'INSERT OR IGNORE INTO vectors(scope,fingerprint,pendingSince,ticket) VALUES(?,?,?,?)',
-    ),
-    store: db.prepare(
-      'UPDATE vectors SET data=?,pendingSince=NULL,ticket=NULL WHERE scope=? AND fingerprint=? AND ticket=?',
-    ),
-    fail: db.prepare('UPDATE vectors SET pendingSince=0 WHERE scope=? AND ticket=?'),
-    spend: db.prepare('INSERT INTO attempts VALUES(?,?,1) ON CONFLICT(scope,day) DO UPDATE SET count=count+1'),
-    update: db.prepare(
-      'UPDATE settings SET lastError=?,synced=COALESCE(?,synced) WHERE scope=? AND generation=?',
-    ),
-    vectors: db.prepare('SELECT fingerprint,data FROM vectors WHERE scope=? AND data IS NOT NULL'),
-    writeSettings: db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?,?,?,NULL,NULL)'),
-    clearVectors: db.prepare('DELETE FROM vectors WHERE scope=?'),
-    clearSources: db.prepare('DELETE FROM vector_sources WHERE scope=?'),
-    pruneAttempts: db.prepare('DELETE FROM attempts WHERE scope=? AND day<?'),
-    removeTicket: db.prepare('DELETE FROM vectors WHERE scope=? AND fingerprint=? AND ticket=?'),
-    removeSources: db.prepare('DELETE FROM vector_sources WHERE scope=? AND fingerprint=?'),
+    configRow: p('SELECT * FROM settings WHERE scope=?'),
+    running: p('SELECT generation FROM settings WHERE scope=?'),
+    used: p('SELECT count FROM attempts WHERE scope=? AND day=?'),
+    bindSource: p('INSERT OR REPLACE INTO vector_sources VALUES(?,?,?,?,?,?)'),
+    unlink: p('DELETE FROM vector_sources WHERE scope=? AND source=? AND part=?'),
+    retryable: p('SELECT fingerprint FROM vectors WHERE scope=? AND data IS NULL AND (pendingSince IS NULL OR pendingSince<?)'),
+    hasVectors: p('SELECT fingerprint FROM vectors WHERE scope=? AND data IS NOT NULL'),
+    prune: p('DELETE FROM vectors WHERE scope=? AND fingerprint=?'),
+    claim: p('INSERT OR IGNORE INTO vectors(scope,fingerprint,pendingSince,ticket) VALUES(?,?,?,?)'),
+    store: p('UPDATE vectors SET data=?,pendingSince=NULL,ticket=NULL WHERE scope=? AND fingerprint=? AND ticket=?'),
+    fail: p('UPDATE vectors SET pendingSince=0 WHERE scope=? AND ticket=?'),
+    spend: p('INSERT INTO attempts VALUES(?,?,1) ON CONFLICT(scope,day) DO UPDATE SET count=count+1'),
+    update: p('UPDATE settings SET lastError=?,synced=COALESCE(?,synced) WHERE scope=? AND generation=?'),
+    vectors: p('SELECT fingerprint,data FROM vectors WHERE scope=? AND data IS NOT NULL'),
+    writeSettings: p('INSERT OR REPLACE INTO settings VALUES(?,?,?,?,NULL,NULL)'),
+    clearVectors: p('DELETE FROM vectors WHERE scope=?'),
+    clearSources: p('DELETE FROM vector_sources WHERE scope=?'),
+    pruneAttempts: p('DELETE FROM attempts WHERE scope=? AND day<?'),
+    removeTicket: p('DELETE FROM vectors WHERE scope=? AND fingerprint=? AND ticket=?'),
+    removeSources: p('DELETE FROM vector_sources WHERE scope=? AND fingerprint=?'),
   };
 }
 
@@ -203,20 +168,9 @@ function createCloudContext({ dir, scope, readRecords, allow, now, fetchImpl, ti
   const sid = digest(scope);
   const db = database(dir);
   return {
-    sid,
-    db,
-    scope,
-    readRecords,
-    allow,
-    now,
-    fetchImpl,
-    timeoutMs,
-    statements: prepareCloudStatements(db),
-    tx: fn => transaction(db, fn),
-    controller: new AbortController(),
-    closed: false,
-    keyCache: undefined,
-    job: undefined,
+    sid, db, scope, readRecords, allow, now, fetchImpl, timeoutMs,
+    statements: prepareCloudStatements(db), tx: fn => transaction(db, fn),
+    controller: new AbortController(), closed: false, keyCache: undefined, job: undefined,
     lookups: new Map(),
   };
 }
@@ -226,24 +180,23 @@ function cloudConfig(context) {
   return row ? { ...row, cfg: JSON.parse(row.cfg) } : { cfg: CLOUD_DEFAULTS };
 }
 
-function cloudEnabled(context, auto = false) {
+const cloudEnabled = (context, auto = false) => {
   if (context.closed) return false;
   const { cfg } = cloudConfig(context);
   return cfg.enabled && (!auto || cfg.autoSync) && context.allow(context.scope) === true;
-}
+};
 
-function cloudCurrent(context, currentConfig) {
-  return !context.closed && currentConfig.cfg.enabled &&
-    context.statements.running.get(context.sid)?.generation === currentConfig.generation &&
-    context.allow(context.scope) === true;
-}
+const cloudCurrent = (context, currentConfig) =>
+  !context.closed && currentConfig.cfg.enabled &&
+  context.statements.running.get(context.sid)?.generation === currentConfig.generation &&
+  context.allow(context.scope) === true;
 
 function cloudRotate(context) {
   context.keyCache = null;
-  const old = context.controller;
-  context.controller = new AbortController();
   context.lookups.clear();
   context.job = null;
+  const old = context.controller;
+  context.controller = new AbortController();
   old.abort();
 }
 
@@ -251,14 +204,9 @@ function cloudWrite(context, cfg, secret, previous, clear, knownKey) {
   const generation = randomUUID();
   const { statements } = context;
   context.tx(() => {
-    if (statements.running.get(context.sid)?.generation !== previous.generation) {
-      throw Error('配置已更改，请刷新。');
-    }
+    if (statements.running.get(context.sid)?.generation !== previous.generation) throw Error('配置已更改，请刷新。');
     statements.writeSettings.run(context.sid, generation, JSON.stringify(cfg), secret);
-    if (clear) {
-      statements.clearVectors.run(context.sid);
-      statements.clearSources.run(context.sid);
-    }
+    if (clear) { statements.clearVectors.run(context.sid); statements.clearSources.run(context.sid); }
   });
   cloudRotate(context);
   if (cfg.enabled && knownKey) context.keyCache = { generation, key: knownKey };
@@ -268,13 +216,13 @@ function cloudWrite(context, cfg, secret, previous, clear, knownKey) {
 function cloudConfigure(context, input) {
   const previous = cloudConfig(context);
   const { cfg, supplied, keep } = validated(input, previous.cfg, previous.secret?.length);
-  const cachedKey = keep && context.keyCache?.generation === previous.generation ? context.keyCache.key : null;
-  const knownKey = supplied || cachedKey;
+  const cached = keep && context.keyCache?.generation === previous.generation ? context.keyCache.key : null;
+  const knownKey = supplied || cached;
   if (knownKey?.length >= 8 && JSON.stringify(cfg).includes(JSON.stringify(knownKey).slice(1, -1))) {
     throw Error('请只在密钥栏填写凭据。');
   }
   const secret = keep ? previous.secret : credential(Buffer.from(supplied), true);
-  const clear = ['baseUrl', 'embeddingModel', 'dimensions'].some(key => cfg[key] !== previous.cfg[key]);
+  const clear = ['baseUrl', 'embeddingModel', 'dimensions'].some(k => cfg[k] !== previous.cfg[k]);
   return cloudWrite(context, cfg, secret, previous, clear, knownKey);
 }
 
@@ -284,37 +232,25 @@ function cloudRevoke(context) {
 }
 
 function cloudRecords(context, currentConfig, criteria) {
-  const selected = criteria ?
-    context.readRecords().filter(row => row && matchesClaim(row, criteria)) :
-    context.readRecords();
-  return catalogue(context.scope, currentConfig.cfg, selected, context.now()).blocks;
+  const rows = criteria ?
+    context.readRecords().filter(r => r && matchesClaim(r, criteria)) : context.readRecords();
+  return catalogue(context.scope, currentConfig.cfg, rows, context.now()).blocks;
 }
 
 function cloudStatus(context, { verify = true } = {}) {
-  const loaded = cloudConfig(context);
-  const time = context.now();
-  const { statements } = context;
+  const loaded = cloudConfig(context), time = context.now(), { statements } = context;
   const snapshot = catalogue(context.scope, loaded.cfg, context.readRecords(), time);
   const diff = compareIndex(context.db, snapshot, loaded.cfg, time, { verify });
   const usedToday = statements.used.get(context.sid, day(time))?.count ?? 0;
-  const changed = diff.summary.coverage.missing || diff.prune.size ||
-    diff.link.length || diff.unlink.length;
+  const changed = diff.summary.coverage.missing || diff.prune.size || diff.link.length || diff.unlink.length;
   let next = null;
   if (loaded.cfg.enabled && loaded.cfg.autoSync) {
-    if (!loaded.synced || (changed && !loaded.lastError)) next = 0;
-    else next = loaded.synced + loaded.cfg.syncMinutes * 60000;
+    next = !loaded.synced || (changed && !loaded.lastError) ? 0 : loaded.synced + loaded.cfg.syncMinutes * 60000;
   }
   return {
-    ...loaded.cfg,
-    revision: loaded.generation ?? 0,
-    hasKey: !!loaded.secret?.length,
-    usedToday,
-    ...diff.summary,
-    lastErrorCode: loaded.lastError ?? null,
-    lastSyncAt: loaded.synced ?? null,
-    nextSyncAt: next,
-    due: next !== null && next <= time && usedToday < loaded.cfg.dailyLimit &&
-      cloudCurrent(context, loaded),
+    ...loaded.cfg, revision: loaded.generation ?? 0, hasKey: !!loaded.secret?.length, usedToday,
+    ...diff.summary, lastErrorCode: loaded.lastError ?? null, lastSyncAt: loaded.synced ?? null, nextSyncAt: next,
+    due: next !== null && next <= time && usedToday < loaded.cfg.dailyLimit && cloudCurrent(context, loaded),
     lastError: errors[loaded.lastError] ?? (diff.summary.uncertain ? errors.uncertain : null),
   };
 }
@@ -322,10 +258,7 @@ function cloudStatus(context, { verify = true } = {}) {
 function cloudAuth(context, currentConfig) {
   if (!currentConfig.secret?.length) return {};
   if (context.keyCache?.generation !== currentConfig.generation) {
-    context.keyCache = {
-      generation: currentConfig.generation,
-      key: credential(currentConfig.secret, false).toString('utf8'),
-    };
+    context.keyCache = { generation: currentConfig.generation, key: credential(currentConfig.secret, false).toString('utf8') };
   }
   if (!/^[!-~]{1,2048}$/u.test(context.keyCache.key)) throw Error('credentials');
   return { Authorization: 'Bearer ' + context.keyCache.key };
@@ -333,24 +266,14 @@ function cloudAuth(context, currentConfig) {
 
 async function cloudRequest(context, currentConfig, endpoint, payload, signal, prepare = () => true) {
   signal.throwIfAborted();
-  const headers = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-    ...cloudAuth(context, currentConfig),
-  };
-  const body = JSON.stringify(payload);
-  if (context.keyCache?.generation === currentConfig.generation &&
-      context.keyCache.key.length >= 8 &&
-      body.includes(JSON.stringify(context.keyCache.key).slice(1, -1))) {
-    throw Error('denied');
-  }
-  const { statements } = context;
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json', ...cloudAuth(context, currentConfig) };
+  const body = JSON.stringify(payload), cached = context.keyCache, { statements } = context;
+  if (cached?.generation === currentConfig.generation && cached.key.length >= 8 &&
+      body.includes(JSON.stringify(cached.key).slice(1, -1))) throw Error('denied');
   const reserved = context.tx(() => {
     if (!cloudCurrent(context, currentConfig)) throw Error('denied');
     const today = day(context.now());
-    if ((statements.used.get(context.sid, today)?.count ?? 0) >= currentConfig.cfg.dailyLimit) {
-      throw Error('limit');
-    }
+    if ((statements.used.get(context.sid, today)?.count ?? 0) >= currentConfig.cfg.dailyLimit) throw Error('limit');
     if (!prepare()) return false;
     statements.spend.run(context.sid, today);
     statements.pruneAttempts.run(context.sid, today - 30);
@@ -358,13 +281,8 @@ async function cloudRequest(context, currentConfig, endpoint, payload, signal, p
   });
   if (!reserved) return null;
   const res = await context.fetchImpl(currentConfig.cfg.baseUrl + '/' + endpoint, {
-    method: 'POST',
-    headers,
-    body,
+    method: 'POST', headers, body, redirect: 'error', credentials: 'omit', cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(context.timeoutMs)]),
-    redirect: 'error',
-    credentials: 'omit',
-    cache: 'no-store',
   });
   const result = await jsonResponse(res);
   signal.throwIfAborted();
@@ -372,14 +290,11 @@ async function cloudRequest(context, currentConfig, endpoint, payload, signal, p
   return result;
 }
 
-function cloudRememberError(context, currentConfig, error, syncTime = null) {
-  if (context.closed) return;
-  context.statements.update.run(error, syncTime, context.sid, currentConfig.generation);
-}
-
-function cloudBind(context, { source, part, version, locator, fingerprint }) {
+const cloudRememberError = (context, currentConfig, error, syncTime = null) => {
+  if (!context.closed) context.statements.update.run(error, syncTime, context.sid, currentConfig.generation);
+};
+const cloudBind = (context, { source, part, version, locator, fingerprint }) =>
   context.statements.bindSource.run(context.sid, source, part, version, locator, fingerprint);
-}
 
 async function cloudIndex(context, currentConfig, signal, manual) {
   if (!cloudCurrent(context, currentConfig)) return { indexed: 0, remaining: 0, disabled: true };
@@ -412,21 +327,15 @@ async function cloudIndex(context, currentConfig, signal, manual) {
       let chars = 0;
       while (queue.length && batch.length < 8 && chars + queue[0].text.length <= 16000) {
         const row = queue.shift();
-        const currentBlock = fresh.get(row.fingerprint);
-        if (currentBlock) {
-          batch.push(currentBlock);
-          chars += currentBlock.text.length;
-        }
+        const live = fresh.get(row.fingerprint);
+        if (live) { batch.push(live); chars += live.text.length; }
       }
       if (!batch.length) continue;
       const ticket = randomUUID();
       try {
         const response = await cloudRequest(
-          context,
-          currentConfig,
-          'embeddings',
-          embeddingPayload(currentConfig.cfg, batch.map(row => row.text)),
-          signal,
+          context, currentConfig, 'embeddings',
+          embeddingPayload(currentConfig.cfg, batch.map(row => row.text)), signal,
           () => {
             for (const row of batch) {
               if (!statements.claim.run(context.sid, row.fingerprint, context.now(), ticket).changes) {
@@ -445,9 +354,7 @@ async function cloudIndex(context, currentConfig, signal, manual) {
             if (!live.has(row.fingerprint)) {
               const removed = statements.removeTicket.run(context.sid, row.fingerprint, ticket);
               if (removed.changes) statements.removeSources.run(context.sid, row.fingerprint);
-            } else if (statements.store.run(
-              vectorBytes(values[index]), context.sid, row.fingerprint, ticket,
-            ).changes) {
+            } else if (statements.store.run(vectorBytes(values[index]), context.sid, row.fingerprint, ticket).changes) {
               added++;
             }
           }
@@ -464,24 +371,16 @@ async function cloudIndex(context, currentConfig, signal, manual) {
   cloudRememberError(context, currentConfig, problem, context.now());
   const result = cloudStatus(context);
   return {
-    indexed: result.indexed,
-    added,
-    remaining: result.remaining,
-    uncertain: result.uncertain,
-    lastError: result.lastError,
+    indexed: result.indexed, added, remaining: result.remaining,
+    uncertain: result.uncertain, lastError: result.lastError,
   };
 }
 
 function cloudSync(context, { signal, manual = false } = {}) {
   if (context.job) return context.job;
-  const combined = AbortSignal.any([
-    context.controller.signal,
-    ...(signal ? [signal] : []),
-  ]);
+  const combined = AbortSignal.any([context.controller.signal, ...(signal ? [signal] : [])]);
   const promise = cloudIndex(context, cloudConfig(context), combined, manual === true)
-    .finally(() => {
-      if (context.job === promise) context.job = null;
-    });
+    .finally(() => { if (context.job === promise) context.job = null; });
   context.job = promise;
   return promise;
 }
@@ -502,23 +401,16 @@ async function cloudRerank(context, currentConfig, ordered, text, signal, deadli
         if (stop.aborted) onAbort();
         else stop.addEventListener('abort', onAbort, { once: true });
       });
-      result = await Promise.race([
-        cloudRequest(context, currentConfig, 'rerank', {
-          model: currentConfig.cfg.rerankModel,
-          query: text,
-          documents,
-          return_documents: false,
-          top_n: documents.length,
-        }, stop),
-        abort,
-      ]);
+      const payload = {
+        model: currentConfig.cfg.rerankModel, query: text, documents,
+        return_documents: false, top_n: documents.length,
+      };
+      result = await Promise.race([cloudRequest(context, currentConfig, 'rerank', payload, stop), abort]);
     } catch (error) {
       // A revoked grant, caller cancellation or unavailable credential is
       // not a basis for a fallback. No model call is ever retried here.
       if (signal.aborted || !cloudCurrent(context, currentConfig) ||
-          ['denied', 'credentials'].includes(error?.message)) {
-        throw error;
-      }
+          ['denied', 'credentials'].includes(error?.message)) throw error;
       warning = error?.message === 'limit' ? 'limit' : 'rerank';
       report.rerank = stop.aborted && stop.reason?.name === 'TimeoutError' ? 'timeout' : 'failed';
     } finally {
@@ -529,8 +421,7 @@ async function cloudRerank(context, currentConfig, ordered, text, signal, deadli
     report.rerank = 'skipped';
   }
   if (warning) return { warning, ordered: ordered.filter(item => item.score >= 0.65) };
-  if (!Array.isArray(result?.results) || !result.results.length ||
-      result.results.length > documents.length) {
+  if (!Array.isArray(result?.results) || !result.results.length || result.results.length > documents.length) {
     throw Error('unavailable');
   }
   const seen = new Set();
@@ -555,18 +446,13 @@ async function cloudLookup(context, currentConfig, text, signal, limit, deadline
   }
   try {
     const before = cloudRecords(context, currentConfig, criteria);
-    if (!before.size || !statements.hasVectors.all(context.sid)
-      .some(vector => before.has(vector.fingerprint))) {
+    if (!before.size || !statements.hasVectors.all(context.sid).some(v => before.has(v.fingerprint))) {
       report.semantic = 'skipped';
       return [];
     }
     report.semantic = 'attempted';
     const response = await cloudRequest(
-      context,
-      currentConfig,
-      'embeddings',
-      embeddingPayload(currentConfig.cfg, [text]),
-      signal,
+      context, currentConfig, 'embeddings', embeddingPayload(currentConfig.cfg, [text]), signal,
     );
     const [queryVector] = embeddings(response, 1, currentConfig.cfg.dimensions);
     report.semantic = 'used';
@@ -583,9 +469,7 @@ async function cloudLookup(context, currentConfig, text, signal, limit, deadline
     let ordered = hits.filter(hit => !seenIds.has(hit.id) && seenIds.add(hit.id)).slice(0, 8);
     let warning = null;
     if (currentConfig.cfg.rerank && ordered.length) {
-      const reranked = await cloudRerank(
-        context, currentConfig, ordered, text, signal, deadlineAt, report,
-      );
+      const reranked = await cloudRerank(context, currentConfig, ordered, text, signal, deadlineAt, report);
       ordered = reranked.ordered;
       warning = reranked.warning;
     }
@@ -605,11 +489,7 @@ async function cloudLookup(context, currentConfig, text, signal, limit, deadline
   }
 }
 
-function cloudSearch(
-  context,
-  text,
-  { signal, limit = 4, deadlineAt = Infinity, criteria = {}, report = {} } = {},
-) {
+function cloudSearch(context, text, { signal, limit = 4, deadlineAt = Infinity, criteria = {}, report = {} } = {}) {
   if (signal?.aborted ||
       !(deadlineAt === Infinity || (Number.isFinite(deadlineAt) && deadlineAt > Date.now())) ||
       typeof text !== 'string' || !text.trim() || text.length > 8000 ||
@@ -618,33 +498,22 @@ function cloudSearch(
     return Promise.resolve([]);
   }
   const currentConfig = cloudConfig(context);
-  const hash = digest(
-    currentConfig.generation, text, limit,
-    criteria.subject, criteria.world, criteria.certainty,
-  );
+  const hash = digest(currentConfig.generation, text, limit,
+    criteria.subject, criteria.world, criteria.certainty);
   if (context.lookups.has(hash)) {
     return context.lookups.get(hash).promise.then(rows => {
       Object.assign(report, context.lookups.get(hash)?.report ?? {});
       return signal?.aborted || !cloudCurrent(context, currentConfig) ? [] : rows;
     });
   }
-  const combined = AbortSignal.any([
-    context.controller.signal,
-    ...(signal ? [signal] : []),
-  ]);
+  const combined = AbortSignal.any([context.controller.signal, ...(signal ? [signal] : [])]);
   const outcome = {};
   let entry;
-  const promise = cloudLookup(
-    context, currentConfig, text, combined, limit, deadlineAt, criteria, outcome,
-  ).finally(() => {
-    if (context.lookups.get(hash) === entry) context.lookups.delete(hash);
-  });
+  const promise = cloudLookup(context, currentConfig, text, combined, limit, deadlineAt, criteria, outcome)
+    .finally(() => { if (context.lookups.get(hash) === entry) context.lookups.delete(hash); });
   entry = { promise, report: outcome };
   context.lookups.set(hash, entry);
-  return promise.then(rows => {
-    Object.assign(report, outcome);
-    return rows;
-  });
+  return promise.then(rows => { Object.assign(report, outcome); return rows; });
 }
 
 function cloudClose(context) {
@@ -659,11 +528,7 @@ function preloadCloudCredentials(context) {
   // Never put the first Windows DPAPI process on the host's 500ms recall path.
   const loaded = cloudConfig(context);
   if (!loaded.cfg.enabled || !loaded.secret?.length) return;
-  try {
-    cloudAuth(context, loaded);
-  } catch {
-    cloudRememberError(context, loaded, 'credentials');
-  }
+  try { cloudAuth(context, loaded); } catch { cloudRememberError(context, loaded, 'credentials'); }
 }
 
 /**
@@ -679,9 +544,7 @@ export function openCloudMemory({
       typeof allow !== 'function' || !integer(timeoutMs, 50, 30000)) {
     throw Error('invalid-semantic-binding');
   }
-  const context = createCloudContext({
-    dir, scope, readRecords, allow, now, fetchImpl, timeoutMs,
-  });
+  const context = createCloudContext({ dir, scope, readRecords, allow, now, fetchImpl, timeoutMs });
   preloadCloudCredentials(context);
   return Object.freeze({
     enabled: auto => cloudEnabled(context, auto),

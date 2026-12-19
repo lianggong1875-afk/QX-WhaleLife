@@ -4,7 +4,6 @@ import {assetReadProblem} from './asset-format.mjs';
 import {clean, fail, fields, privateStore} from './private-store.mjs';
 import {HOUR, atFields, beijing, digest, grownHours, origin, parseCottage, places,
   projectLife, projectRecord, projectSettings, utcMs, validDay, viewCottage, weatherTypes} from './world-schema.mjs';
-export {places};
 
 const schema = `
   CREATE TABLE IF NOT EXISTS qx_cottage_local(

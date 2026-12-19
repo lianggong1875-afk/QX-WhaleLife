@@ -3,10 +3,10 @@ import {nativeRows,SESSION,OWNER} from '../verify-v11/stimuli.mjs';
 
 export const SOURCE={source:'whalelife',scope:OWNER,session:SESSION,sourceId:SESSION};
 export const OTHER='web_ba5e9d51dac934163314db2450725ea1';
-export const LAST='明天再弄吧，今晚想出去走走。';
+const LAST='明天再弄吧，今晚想出去走走。';
 export const REVERSE='我原本准备和你约好今晚去钟楼看星星，先去桥边的面包房买点吃的，等广场上的喷泉停下来，再沿着那条满是梧桐的石板路走到山坡上，等最后一班小车开走。我甚至在桌上画了两条绕开积水的路，想着山上风凉，得提前回家添一件外衣，还打算给邻居的小孩带几张明信片。可是刚才重新看了闭园通知，改主意了，钟楼的计划取消，今晚不去。';
-export const CORRECT='我确认是页面旧缓存，旧计划取消，修复还没验证。';
-export const OFFER='我建议带蓝伞。';
+const CORRECT='我确认是页面旧缓存，旧计划取消，修复还没验证。';
+const OFFER='我建议带蓝伞。';
 export const OLD='今晚定好去钟楼。';
 export const VETO=['WRONG_ROOM_53','TOOL_99','GROUP_88','PRIVATE_QQ_77','DELEGATE_66','SOURCE_UNKNOWN_55','PLUGIN_44'];
 // Eight turns before the first cut; four more before the second cut. The

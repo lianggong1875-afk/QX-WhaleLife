@@ -12,31 +12,12 @@ const APP = 0x51584131;
 const stale = 48 * 3600000;
 export const rescanHint = '源文件缺失、内容已改变或不再可导入。请恢复原目录和文件后重试，或取消该批次，重新预览。';
 const schema = `
-  CREATE TABLE IF NOT EXISTS ax_batch(
-    owner TEXT, batchId TEXT, sourceId TEXT NOT NULL, createdAt INTEGER NOT NULL, touched INTEGER NOT NULL,
-    state TEXT NOT NULL, digest TEXT, seq INTEGER, count INTEGER DEFAULT 0, bytes INTEGER DEFAULT 0,
-    skipped INTEGER DEFAULT 0, selection TEXT, report TEXT, PRIMARY KEY(owner,batchId), UNIQUE(owner,seq)
-  ) STRICT;
-  CREATE TABLE IF NOT EXISTS ax_skip(
-    owner TEXT, batchId TEXT, reason TEXT, num INTEGER NOT NULL,
-    PRIMARY KEY(owner,batchId,reason), FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE
-  ) STRICT;
-  CREATE TABLE IF NOT EXISTS ax_rejected(
-    owner TEXT, batchId TEXT, ref TEXT,
-    PRIMARY KEY(owner,batchId,ref), FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE
-  ) STRICT;
-  CREATE TABLE IF NOT EXISTS ax_object(
-    owner TEXT, hash TEXT, size INTEGER NOT NULL, PRIMARY KEY(owner,hash)
-  ) STRICT;
-  CREATE TABLE IF NOT EXISTS ax_part(
-    owner TEXT, hash TEXT, part INTEGER, body BLOB NOT NULL, PRIMARY KEY(owner,hash,part),
-    FOREIGN KEY(owner,hash) REFERENCES ax_object ON DELETE CASCADE
-  ) STRICT;
-  CREATE TABLE IF NOT EXISTS ax_entry(
-    owner TEXT, batchId TEXT, id TEXT, name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL,
-    hash TEXT NOT NULL, size INTEGER NOT NULL, warning TEXT NOT NULL, prior TEXT, PRIMARY KEY(owner,batchId,id),
-    FOREIGN KEY(owner,hash) REFERENCES ax_object, FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE
-  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ax_batch (owner TEXT, batchId TEXT, sourceId TEXT NOT NULL, createdAt INTEGER NOT NULL, touched INTEGER NOT NULL, state TEXT NOT NULL, digest TEXT, seq INTEGER, count INTEGER DEFAULT 0, bytes INTEGER DEFAULT 0, skipped INTEGER DEFAULT 0, selection TEXT, report TEXT, PRIMARY KEY(owner,batchId), UNIQUE(owner,seq)) STRICT;
+  CREATE TABLE IF NOT EXISTS ax_skip (owner TEXT, batchId TEXT, reason TEXT, num INTEGER NOT NULL, PRIMARY KEY(owner,batchId,reason), FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE) STRICT;
+  CREATE TABLE IF NOT EXISTS ax_rejected (owner TEXT, batchId TEXT, ref TEXT, PRIMARY KEY(owner,batchId,ref), FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE) STRICT;
+  CREATE TABLE IF NOT EXISTS ax_object (owner TEXT, hash TEXT, size INTEGER NOT NULL, PRIMARY KEY(owner,hash)) STRICT;
+  CREATE TABLE IF NOT EXISTS ax_part (owner TEXT, hash TEXT, part INTEGER, body BLOB NOT NULL, PRIMARY KEY(owner,hash,part), FOREIGN KEY(owner,hash) REFERENCES ax_object ON DELETE CASCADE) STRICT;
+  CREATE TABLE IF NOT EXISTS ax_entry (owner TEXT, batchId TEXT, id TEXT, name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, hash TEXT NOT NULL, size INTEGER NOT NULL, warning TEXT NOT NULL, prior TEXT, PRIMARY KEY(owner,batchId,id), FOREIGN KEY(owner,hash) REFERENCES ax_object, FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE) STRICT;
   CREATE INDEX IF NOT EXISTS ax_versions ON ax_entry(owner,id,batchId);
   CREATE INDEX IF NOT EXISTS ax_references ON ax_entry(owner,hash);
   CREATE VIEW IF NOT EXISTS ax_active AS
@@ -62,9 +43,7 @@ function openStore(root) {
     if (trustedFile(path + suffix) && !stat) reject('orphan-sidecar');
   }
   if (!stat) {
-    try {
-      closeSync(openSync(path, 'wx', 0o600));
-    } catch (error) {
+    try { closeSync(openSync(path, 'wx', 0o600)); } catch (error) {
       if (error.code !== 'EEXIST' || !trustedFile(path)) throw error;
     }
   }
@@ -90,14 +69,7 @@ function openStore(root) {
 }
 
 function createVaultContext(root, db, owner, now) {
-  return {
-    root,
-    db,
-    owner,
-    now,
-    statements: new Map(),
-    tx: transaction.bind(null, db),
-  };
+  return { root, db, owner, now, statements: new Map(), tx: transaction.bind(null, db) };
 }
 
 function vaultSql(context, query) {
@@ -108,8 +80,7 @@ function vaultSql(context, query) {
 
 function vaultBatch(context, id, ...states) {
   if (!okHash(id)) reject('unknown-batch');
-  const batchRow = vaultSql(context, 'SELECT * FROM ax_batch WHERE owner=? AND batchId=?')
-    .get(context.owner, id);
+  const batchRow = vaultSql(context, 'SELECT * FROM ax_batch WHERE owner=? AND batchId=?').get(context.owner, id);
   if (!batchRow) reject('unknown-batch');
   if (states.length && !states.includes(batchRow.state)) reject('wrong-batch-state');
   if (['open', 'preview'].includes(batchRow.state) && batchRow.touched < context.now() - stale) {
@@ -145,8 +116,7 @@ function vaultVerify(context, item, collect = false) {
   if (!Number.isSafeInteger(item.size) || item.size < 1 || item.size > maxFile) reject('corrupt-object');
   const hash = createHash('sha256');
   const output = collect ? Buffer.alloc(item.size) : null;
-  let part = 0;
-  let offset = 0;
+  let part = 0, offset = 0;
   for (const row of vaultSql(context, 'SELECT part,body FROM ax_part WHERE owner=? AND hash=? ORDER BY part')
     .iterate(context.owner, item.hash)) {
     if (row.part !== part++ || row.body.byteLength > MiB || offset + row.body.length > item.size) {
@@ -199,8 +169,7 @@ function vaultExpire(context) {
 }
 
 function vaultBegin(context, sourceId = 'upload') {
-  if (typeof sourceId !== 'string' ||
-      !/^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,95}$/u.test(sourceId) ||
+  if (typeof sourceId !== 'string' || !/^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,95}$/u.test(sourceId) ||
       sourceId.trim() !== sourceId || risky(sourceId)) {
     reject('invalid-source');
   }
@@ -271,13 +240,9 @@ function vaultStage(context, batchId, { name, mime, kind, warning, bytes }) {
     if (previous.name !== name || previous.hash !== hash || previous.warning !== warning) reject('source-conflict');
     return { ok: true, item, resumed: true };
   }
-  if (batchRow.count + batchRow.skipped >= maxCount || batchRow.bytes + size > maxBatch) {
-    reject('batch-limit');
-  }
-  const pending = vaultSql(
-    context,
-    "SELECT sum(bytes) AS bytes FROM ax_batch WHERE owner=? AND state IN ('open','preview')",
-  ).get(owner);
+  if (batchRow.count + batchRow.skipped >= maxCount || batchRow.bytes + size > maxBatch) reject('batch-limit');
+  const pending = vaultSql(context, "SELECT sum(bytes) AS bytes FROM ax_batch WHERE owner=? AND state IN ('open','preview')")
+    .get(owner);
   if (pending.bytes + size > 2 * maxBatch) reject('staging-full');
   const inserted = vaultSql(context, 'INSERT INTO ax_object VALUES(?,?,?) ON CONFLICT(owner,hash) DO NOTHING')
     .run(owner, hash, size);
@@ -316,8 +281,7 @@ function vaultSummary(context, batchRow) {
     'SELECT reason,num AS count FROM ax_skip WHERE owner=? AND batchId=? ORDER BY reason',
   ).all(owner, batchId);
   const digest = sha(JSON.stringify([owner, batchId, batchRow.sourceId, items, skipped]));
-  let bytes = 0;
-  let filtered = 0;
+  let bytes = 0, filtered = 0;
   const byKind = {};
   for (const item of items) {
     const kind = (byKind[item.kind] ??= { count: 0, bytes: 0 });
@@ -331,11 +295,7 @@ function vaultSummary(context, batchRow) {
     reject('corrupt-preview');
   }
   return {
-    batchId,
-    sourceId: batchRow.sourceId,
-    digest,
-    items,
-    skipped,
+    batchId, sourceId: batchRow.sourceId, digest, items, skipped,
     summary: { count: batchRow.count, bytes, byKind, filtered, skipped: batchRow.skipped },
   };
 }
@@ -348,9 +308,7 @@ function vaultSeal(context, batchId, { scanned, readOnly = false } = {}) {
     if (scanned !== undefined) {
       if (!Array.isArray(scanned) || scanned.length > maxCount) reject('invalid-selection');
       const seen = new Set(scanned);
-      if (seen.size !== preview.items.length || preview.items.some(item => !seen.has(item.id))) {
-        reject('source-changed');
-      }
+      if (seen.size !== preview.items.length || preview.items.some(item => !seen.has(item.id))) reject('source-changed');
     }
     if (batchRow.state === 'preview' && batchRow.digest !== preview.digest) reject('corrupt-preview');
     if (batchRow.state === 'open') {
@@ -397,8 +355,7 @@ function vaultConfirm(context, batchId, digest, ids) {
       reject('invalid-selection');
     }
     const seen = new Set();
-    let imported = 0;
-    let bytes = 0;
+    let imported = 0, bytes = 0;
     const byKind = {};
     for (const item of preview.items) {
       if (wanted.has(item.id)) {
@@ -406,10 +363,7 @@ function vaultConfirm(context, batchId, digest, ids) {
         const kind = (byKind[item.kind] ??= { count: 0, bytes: 0 });
         kind.count++;
         kind.bytes += item.size;
-        if (!seen.has(item.hash)) {
-          vaultVerify(context, item);
-          seen.add(item.hash);
-        }
+        if (!seen.has(item.hash)) { vaultVerify(context, item); seen.add(item.hash); }
         const current = vaultLookup(context, item.id);
         if (current?.hash !== item.hash || current?.name !== item.name || current?.warning !== item.warning) {
           if ((current?.batchId ?? null) !== item.prior) reject('stale-preview');
@@ -417,31 +371,19 @@ function vaultConfirm(context, batchId, digest, ids) {
           continue;
         }
       }
-      vaultSql(context, 'DELETE FROM ax_entry WHERE owner=? AND batchId=? AND id=?')
-        .run(owner, batchId, item.id);
+      vaultSql(context, 'DELETE FROM ax_entry WHERE owner=? AND batchId=? AND id=?').run(owner, batchId, item.id);
     }
     const at = now();
     const count = wanted.size;
     const storedSelection = sha(JSON.stringify([...wanted].sort()));
     const report = {
-      batchId,
-      sourceId: batchRow.sourceId,
-      digest,
-      count,
-      bytes,
-      imported,
-      unchanged: count - imported,
-      objects: seen.size,
-      byKind,
-      skipped: batchRow.skipped,
-      excluded: preview.items.length - count,
-      verified: true,
-      checkedAt: at,
+      batchId, sourceId: batchRow.sourceId, digest, count, bytes, imported,
+      unchanged: count - imported, objects: seen.size, byKind, skipped: batchRow.skipped,
+      excluded: preview.items.length - count, verified: true, checkedAt: at,
       filtered: preview.items.filter(item => wanted.has(item.id) && item.warning).length,
       reasons: preview.skipped,
     };
-    const seq = vaultSql(context, 'SELECT coalesce(max(seq),0)+1 AS n FROM ax_batch WHERE owner=?')
-      .get(owner).n;
+    const seq = vaultSql(context, 'SELECT coalesce(max(seq),0)+1 AS n FROM ax_batch WHERE owner=?').get(owner).n;
     vaultSql(
       context,
       "UPDATE ax_batch SET state='committed',count=?,bytes=?,seq=?,selection=?,report=?,touched=? WHERE owner=? AND batchId=?",
@@ -456,8 +398,7 @@ function vaultUndo(context, batchId, state, { openOnly = false } = {}) {
   const { owner } = context;
   return context.tx(() => {
     if (!okHash(batchId)) reject('unknown-batch');
-    const batchRow = vaultSql(context, 'SELECT * FROM ax_batch WHERE owner=? AND batchId=?')
-      .get(owner, batchId);
+    const batchRow = vaultSql(context, 'SELECT * FROM ax_batch WHERE owner=? AND batchId=?').get(owner, batchId);
     if (!batchRow) reject('unknown-batch');
     if (openOnly && batchRow.state !== 'open') return;
     if (batchRow.state === state) return { batchId, state, released: 0, restored: 0 };
@@ -465,18 +406,14 @@ function vaultUndo(context, batchId, state, { openOnly = false } = {}) {
       reject('wrong-batch-state');
     }
     const changed = state === 'retracted' ?
-      vaultSql(context, 'SELECT id FROM ax_active WHERE owner=? AND batchId=?').all(owner, batchId) :
-      [];
+      vaultSql(context, 'SELECT id FROM ax_active WHERE owner=? AND batchId=?').all(owner, batchId) : [];
     vaultSql(context, 'UPDATE ax_batch SET state=?,touched=? WHERE owner=? AND batchId=?')
       .run(state, context.now(), owner, batchId);
     vaultDiscard(context, batchId);
     let restored = 0;
     for (const { id } of changed) {
       const previous = vaultLookup(context, id);
-      if (previous) {
-        vaultVerify(context, previous);
-        restored++;
-      }
+      if (previous) { vaultVerify(context, previous); restored++; }
     }
     return { batchId, state, released: vaultDropOrphans(context), restored };
   });
@@ -496,9 +433,7 @@ function vaultPreviewFiles(context, files, sourceId) {
 
 function vaultPreviewDirectory(context, dir, { sourceId, resume: checkpoint, onBegin } = {}) {
   const source = localDirectory(dir);
-  const label = sourceId ?? 'dir-' + sha(
-    process.platform === 'win32' ? source.toLowerCase() : source,
-  );
+  const label = sourceId ?? 'dir-' + sha(process.platform === 'win32' ? source.toLowerCase() : source);
   const { batchId } = checkpoint == null ? vaultBegin(context, label) : vaultResume(context, checkpoint, label);
   try {
     onBegin?.(batchId);
@@ -523,8 +458,7 @@ function vaultPreviewDirectory(context, dir, { sourceId, resume: checkpoint, onB
 
 function vaultAudit(context) {
   return context.tx(() => {
-    const entries = vaultList(context);
-    const seen = new Set();
+    const entries = vaultList(context), seen = new Set();
     let bytes = 0;
     for (const row of entries) {
       if (seen.has(row.hash)) continue;
@@ -562,8 +496,7 @@ export function openAssetVault(dataRoot, owner = 'native-desktop-owner', { now =
     throw error;
   }
   return {
-    db,
-    owner,
+    db, owner,
     begin: sourceId => vaultBegin(context, sourceId),
     resume: (batchId, sourceId) => vaultResume(context, batchId, sourceId),
     append: (batchId, input) => vaultAppend(context, batchId, input),

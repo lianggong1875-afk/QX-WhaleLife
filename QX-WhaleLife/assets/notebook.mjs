@@ -63,6 +63,216 @@ const statusAt=(row,at)=>row.kind==='thought'&&['open','deferred'].includes(row.
   ?'faded':row.status;
 const cols='id,kind,title,body,source,status,created_at AS createdAt,updated_at AS updatedAt,revision AS rev,vault_id,vault_hash,vault_batch';
 
+/* ------------------------------ shelf helpers ----------------------------- */
+
+function buildEnv(db,owner,stamp,atomic,vault){
+  const getRow=db.prepare('SELECT '+cols+' FROM qx_notebook_entry WHERE owner=? AND id=?');
+  const comments=db.prepare('SELECT rev,at,note FROM qx_wish_reply WHERE owner=? AND entry=? ORDER BY rev');
+  return {db,owner,stamp,atomic,vault,getRow,comments};
+}
+function linkIndex(env){
+  if(!env.vault)return new Map();
+  const entries=env.vault.list();
+  return new Map(entries.filter(e=>['markdown','text'].includes(e.kind)&&digest.test(e.hash)&&
+    typeof e.batchId==='string'&&e.batchId.length>0).map(e=>[e.id,e]));
+}
+function match(row,links){
+  const ref=links.get(row.vault_id);
+  return ref&&ref.hash===row.vault_hash&&ref.batchId===row.vault_batch?ref:null;
+}
+function readRef(env,ref,kind){
+  if(!ref||!env.vault)fail('missing-source');
+  if(ref.size>128*1024)fail('document-too-large');
+  const bytes=env.vault.read(ref.id,128*1024);
+  if(!Buffer.isBuffer(bytes)||bytes.length!==ref.size||
+     createHash('sha256').update(bytes).digest('hex')!==ref.hash)fail('corrupt-object');
+  let body;
+  try{body=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch(error){
+    if(!(error instanceof TypeError))throw error;
+    fail('unsupported-encoding');
+  }
+  try{return content(body,kind);}catch(error){
+    if(error?.code==='bad-input')fail('invalid-document');
+    throw error;
+  }
+}
+function documentRow(env,row,at,links,allowUnavailable=false){
+  const {vault_id,vault_hash,vault_batch,...out}=row;
+  out.readOnly=!!vault_id;
+  out.origin=vault_id?'vault':'owner';
+  out.status=statusAt(row,at);
+  if(vault_id){
+    const ref=match(row,links??linkIndex(env));
+    if(!ref)fail('missing-source');
+    out.title=ref.name.split(/[\\/]/u).at(-1);
+    out.source=ref.name;
+    out.assetId=ref.id;
+    out.linkedAt=row.createdAt; // link time, not a historical creation date
+    try{out.body=readRef(env,ref,row.kind);}catch(error){
+      const issue=allowUnavailable&&notebookReadIssue(error);
+      if(!issue)throw error;
+      out.status='unavailable';out.issue=issue;
+    }
+  }
+  if(out.kind==='wish')out.discussion=env.comments.all(env.owner,row.id).map(x=>({...x}));
+  return out;
+}
+// 日记关联和分页列表使用同一组可见来源。索引不读取正文。
+function index(env,kind,withTitles=false){
+  const metadata=withTitles?',title,created_at AS createdAt,updated_at AS updatedAt':'';
+  const rows=env.db.prepare(`SELECT id,revision AS rev,vault_id,vault_hash,vault_batch${metadata}
+    FROM qx_notebook_entry WHERE owner=? AND kind=? ORDER BY updated_at DESC,id`).all(env.owner,kind);
+  const links=rows.some(row=>row.vault_id)?linkIndex(env):null;
+  return {links,visible:rows.filter(row=>!row.vault_id||match(row,links))};
+}
+function view(env,query={},expectedLetter){
+  fields(query,'kind','offset','limit');
+  const {kind,offset=0,limit=30}=query;
+  if(!shelves.has(kind)||!Number.isSafeInteger(offset)||offset<0||offset>4096||
+     !Number.isSafeInteger(limit)||limit<1||limit>50)fail();
+  return env.atomic(()=>{
+    const at=env.stamp();
+    const {visible,links}=index(env,kind);
+    if(expectedLetter&&(kind!=='letter'||visible[offset]?.id!==expectedLetter.id||
+      visible[offset]?.rev!==expectedLetter.rev))fail('stale-letter');
+    const items=visible.slice(offset,offset+limit).map(({id})=>documentRow(env,env.getRow.get(env.owner,id),at,links,true));
+    return {items,total:visible.length,nextOffset:visible.length>offset+limit?offset+limit:null};
+  },false);
+}
+function roomFor(env,kind,incomingVaultId=null){
+  // 旧批次可撤回恢复，同一原档的所有版本共用一个位置。
+  const {used}=env.db.prepare(`SELECT count(*) FILTER (WHERE vault_id IS NULL)
+    + count(DISTINCT vault_id) FILTER (WHERE vault_id IS NOT ?) AS used
+    FROM qx_notebook_entry WHERE owner=? AND kind=?`).get(incomingVaultId,env.owner,kind);
+  if(used>=4096)fail('shelf-full');
+}
+function diaryLinks(env,query={}){
+  fields(query,'limit');
+  const {limit=50}=query;
+  if(!Number.isSafeInteger(limit)||limit<1||limit>500)fail();
+  return diaryIndex(env,limit);
+}
+function diaryIndex(env,limit){
+  return env.atomic(()=>{
+    const {visible,links}=index(env,'diary',true);
+    return visible.slice(0,limit)
+      .map(({id,title,createdAt,updatedAt,vault_id})=>({id,createdAt,updatedAt,
+        title:vault_id?links.get(vault_id).name.split(/[\\/]/u).at(-1):title}));
+  },false);
+}
+function sources(env,query={}){
+  fields(query,'limit','offset');
+  const {offset=0,limit=50}=query;
+  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100)fail();
+  return env.atomic(()=>{
+    const rows=[...linkIndex(env).values()].filter(v=>v.size<=128*1024);
+    const items=rows.slice(offset,offset+limit).map(({id,name,sourceId,batchId,size})=>({id,name,sourceId,batchId,size}));
+    return {items,total:rows.length,nextOffset:rows.length>offset+limit?offset+limit:null};
+  },false);
+}
+function inherit(env,op){
+  fields(op,'id','kind','confirm','batchId');
+  const {id,kind,confirm}=op;
+  if(!shelves.has(kind)||typeof id!=='string'||!digest.test(id))fail();
+  if(confirm!==true)fail('confirmation-required');
+  return env.atomic(()=>{
+    const at=env.stamp(),links=linkIndex(env),ref=links.get(id);
+    if(!ref)fail('missing-source');
+    if(op.batchId!==undefined&&op.batchId!==ref.batchId)fail('source-changed');
+    const old=env.db.prepare('SELECT '+cols+' FROM qx_notebook_entry WHERE owner=? AND kind=? AND vault_id=? AND vault_batch=?').get(env.owner,kind,id,ref.batchId);
+    if(old&&match(old,links))return {item:documentRow(env,old,at,links),duplicate:true};
+    if(old)fail('source-changed');
+    roomFor(env,kind,id);
+    const uid=randomUUID();
+    env.db.prepare("INSERT INTO qx_notebook_entry VALUES(?,?,?,'','','vault','reference',?,?,1,?,?,?)")
+      .run(env.owner,uid,kind,at,at,id,ref.hash,ref.batchId);
+    // documentRow 校验这份原档，失败会连同刚写入的关联一起回滚。
+    return {item:documentRow(env,env.getRow.get(env.owner,uid),at,links),duplicate:false};
+  });
+}
+function createEntry(env,op,at){
+  fields(op,'action','kind','title','body','source');
+  if(!shelves.has(op.kind))fail();
+  const title=clean(op.title,160);
+  const body=content(op.body===undefined?'':op.body,op.kind);
+  const source=op.source===undefined||op.source===''?'本机手动保存':clean(op.source,240);
+  roomFor(env,op.kind);
+  const id=randomUUID();
+  env.db.prepare('INSERT INTO qx_notebook_entry VALUES(?,?,?,?,?,?,?,?,?,1,NULL,NULL,NULL)')
+    .run(env.owner,id,op.kind,title,body,source,initial[op.kind],at,at);
+  return {item:documentRow(env,env.getRow.get(env.owner,id),at)};
+}
+function updateEntry(env,row,op,action,at){
+  let {kind,title,body,status}=row;
+  if(action==='edit'){
+    if(!Object.hasOwn(op,'title')&&!Object.hasOwn(op,'body'))fail();
+    if(Object.hasOwn(op,'title'))title=clean(op.title,160);
+    if(Object.hasOwn(op,'body'))body=content(op.body,kind);
+    if(kind==='letter')status='draft';
+  }else if(action==='diary'&&kind==='letter'){
+    roomFor(env,'diary');
+    // Reclassify this exact private row. Never send it to the model-backed daily diary.
+    kind='diary';status='saved';
+  }else{
+    const rules=transitions[kind];
+    const transition=rules&&Object.hasOwn(rules,action)&&rules[action];
+    if(!transition||!transition[0].includes(statusAt(row,at)))fail('invalid-state');
+    if(action==='discuss'){
+      const note=clean(op.note,1000,true);
+      if(env.comments.all(env.owner,row.id).length>=64)fail('discussion-full');
+      env.db.prepare('INSERT INTO qx_wish_reply VALUES(?,?,?,?,?)').run(env.owner,row.id,row.rev+1,note,at);
+    }
+    if(action!=='discuss'||status!=='adopted')status=transition[1];
+  }
+  const changed=env.db.prepare('UPDATE qx_notebook_entry SET kind=?,title=?,body=?,status=?,updated_at=?,revision=revision+1 WHERE owner=? AND id=? AND revision=?')
+    .run(kind,title,body,status,at,env.owner,row.id,row.rev);
+  if(changed.changes!==1)fail('revision-conflict');
+  return {item:documentRow(env,env.getRow.get(env.owner,row.id),at)};
+}
+function write(env,op){
+  if(!op||typeof op.action!=='string')fail();
+  const {action}=op;
+  return env.atomic(()=>{
+    const at=env.stamp();
+    if(action==='create')return createEntry(env,op,at);
+    fields(op,'action','id','rev',...(action==='edit'?['title','body']:action==='discuss'?['note']:
+      ['delete','share','diary'].includes(action)?['confirm']:[]));
+    if(typeof op.id!=='string'||!ID.test(op.id))fail();
+    const row=env.getRow.get(env.owner,op.id);
+    if(!row)fail('not-found');
+    revision(op.rev,row.rev);
+    if(['delete','share','diary'].includes(action)&&op.confirm!==true)fail('confirmation-required');
+    if(action==='delete'){
+      // On a linked document only the link goes away, never the source asset.
+      env.db.prepare('DELETE FROM qx_wish_reply WHERE owner=? AND entry=?').run(env.owner,row.id);
+      env.db.prepare('DELETE FROM qx_notebook_entry WHERE owner=? AND id=?').run(env.owner,row.id);
+      return {deleted:true,id:row.id};
+    }
+    if(action==='share'&&row.kind==='letter'){
+      const {title,body}=documentRow(env,row,at);
+      return {preview:{title,body},sent:false};
+    }
+    if(row.vault_id)fail('read-only');
+    if(at<row.updatedAt)fail('clock-regressed');
+    return updateEntry(env,row,op,action,at);
+  },action!=='share');
+}
+function letterShelf(env,ordinal){
+  return env.atomic(()=>{
+    const {visible,links}=index(env,'letter',true);
+    if(ordinal!==undefined){
+      const row=visible[ordinal-1];
+      return {count:visible.length,ref:row&&{id:row.id,rev:row.rev}};
+    }
+    const items=visible.map((r,i)=>{
+      const ref=r.vault_id?links?.get(r.vault_id):null;
+      const title=ref?ref.name.split(/[\\/]/u).at(-1):(r.title||('第'+(i+1)+'封信'));
+      return {ordinal:i+1,id:r.id,rev:r.rev,title};
+    });
+    return {count:visible.length,ref:undefined,items};
+  },false);
+}
+
 export function openNotebook(options={}){
   const {vault}=options;
   if(vault?.owner!==undefined&&options.owner!==undefined&&options.owner!==vault.owner||
@@ -75,203 +285,15 @@ export function openNotebook(options={}){
         DELETE FROM qx_notebook_entry WHERE owner=OLD.owner AND vault_batch=OLD.batchId AND vault_id=OLD.id;
       END`);
   }
-  const getRow=db.prepare('SELECT '+cols+' FROM qx_notebook_entry WHERE owner=? AND id=?');
-  const comments=db.prepare('SELECT rev,at,note FROM qx_wish_reply WHERE owner=? AND entry=? ORDER BY rev');
-  const linkIndex=()=>{
-    if(!vault)return new Map();
-    const entries=vault.list();
-    return new Map(entries.filter(e=>['markdown','text'].includes(e.kind)&&digest.test(e.hash)&&
-      typeof e.batchId==='string'&&e.batchId.length>0).map(e=>[e.id,e]));
-  };
-  function match(row,links){
-    const ref=links.get(row.vault_id);
-    return ref&&ref.hash===row.vault_hash&&ref.batchId===row.vault_batch?ref:null;
-  }
-  function readRef(ref,kind){
-    if(!ref||!vault)fail('missing-source');
-    if(ref.size>128*1024)fail('document-too-large');
-    const bytes=vault.read(ref.id,128*1024);
-    if(!Buffer.isBuffer(bytes)||bytes.length!==ref.size||
-       createHash('sha256').update(bytes).digest('hex')!==ref.hash)fail('corrupt-object');
-    let body;
-    try{body=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch(error){
-      if(!(error instanceof TypeError))throw error;
-      fail('unsupported-encoding');
-    }
-    try{return content(body,kind);}catch(error){
-      if(error?.code==='bad-input')fail('invalid-document');
-      throw error;
-    }
-  }
-  function document(row,at,links,allowUnavailable=false){
-    const {vault_id,vault_hash,vault_batch,...out}=row;
-    out.readOnly=!!vault_id;
-    out.origin=vault_id?'vault':'owner';
-    out.status=statusAt(row,at);
-    if(vault_id){
-      const ref=match(row,links??linkIndex());
-      if(!ref)fail('missing-source');
-      out.title=ref.name.split(/[\\/]/u).at(-1);
-      out.source=ref.name;
-      out.assetId=ref.id;
-      out.linkedAt=row.createdAt; // link time, not a historical creation date
-      try{out.body=readRef(ref,row.kind);}catch(error){
-        const issue=allowUnavailable&&notebookReadIssue(error);
-        if(!issue)throw error;
-        out.status='unavailable';out.issue=issue;
-      }
-    }
-    if(out.kind==='wish')out.discussion=comments.all(owner,row.id).map(x=>({...x}));
-    return out;
-  }
-  // 日记关联和分页列表使用同一组可见来源。索引不读取正文。
-  function index(kind,withTitles=false){
-    const metadata=withTitles?',title,created_at AS createdAt,updated_at AS updatedAt':'';
-    const rows=db.prepare(`SELECT id,revision AS rev,vault_id,vault_hash,vault_batch${metadata}
-      FROM qx_notebook_entry WHERE owner=? AND kind=? ORDER BY updated_at DESC,id`).all(owner,kind);
-    const links=rows.some(row=>row.vault_id)?linkIndex():null;
-    return {links,visible:rows.filter(row=>!row.vault_id||match(row,links))};
-  }
-  function view(query={},expectedLetter){
-    fields(query,'kind','offset','limit');
-    const {kind,offset=0,limit=30}=query;
-    if(!shelves.has(kind)||!Number.isSafeInteger(offset)||offset<0||offset>4096||
-       !Number.isSafeInteger(limit)||limit<1||limit>50)fail();
-    return atomic(()=>{
-      const at=stamp();
-      const {visible,links}=index(kind);
-      if(expectedLetter&&(kind!=='letter'||visible[offset]?.id!==expectedLetter.id||
-        visible[offset]?.rev!==expectedLetter.rev))fail('stale-letter');
-      const items=visible.slice(offset,offset+limit).map(({id})=>document(getRow.get(owner,id),at,links,true));
-      return {items,total:visible.length,nextOffset:visible.length>offset+limit?offset+limit:null};
-    },false);
-  }
-  function roomFor(kind,incomingVaultId=null){
-    // 旧批次可撤回恢复，同一原档的所有版本共用一个位置。
-    const {used}=db.prepare(`SELECT count(*) FILTER (WHERE vault_id IS NULL)
-      + count(DISTINCT vault_id) FILTER (WHERE vault_id IS NOT ?) AS used
-      FROM qx_notebook_entry WHERE owner=? AND kind=?`).get(incomingVaultId,owner,kind);
-    if(used>=4096)fail('shelf-full');
-  }
-  function diaryLinks(query={}){
-    fields(query,'limit');
-    const {limit=50}=query;
-    if(!Number.isSafeInteger(limit)||limit<1||limit>500)fail();
-    return diaryIndex(limit);
-  }
-  function diaryIndex(limit){
-    return atomic(()=>{
-      const {visible,links}=index('diary',true);
-      return visible.slice(0,limit)
-        .map(({id,title,createdAt,updatedAt,vault_id})=>({id,createdAt,updatedAt,
-          title:vault_id?links.get(vault_id).name.split(/[\\/]/u).at(-1):title}));
-    },false);
-  }
-  function sources(query={}){
-    fields(query,'limit','offset');
-    const {offset=0,limit=50}=query;
-    if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100)fail();
-    return atomic(()=>{
-      const rows=[...linkIndex().values()].filter(v=>v.size<=128*1024);
-      const items=rows.slice(offset,offset+limit).map(({id,name,sourceId,batchId,size})=>({id,name,sourceId,batchId,size}));
-      return {items,total:rows.length,nextOffset:rows.length>offset+limit?offset+limit:null};
-    },false);
-  }
-  function inherit(op){
-    fields(op,'id','kind','confirm','batchId');
-    const {id,kind,confirm}=op;
-    if(!shelves.has(kind)||typeof id!=='string'||!digest.test(id))fail();
-    if(confirm!==true)fail('confirmation-required');
-    return atomic(()=>{
-      const at=stamp(),links=linkIndex(),ref=links.get(id);
-      if(!ref)fail('missing-source');
-      if(op.batchId!==undefined&&op.batchId!==ref.batchId)fail('source-changed');
-      const old=db.prepare('SELECT '+cols+' FROM qx_notebook_entry WHERE owner=? AND kind=? AND vault_id=? AND vault_batch=?').get(owner,kind,id,ref.batchId);
-      if(old&&match(old,links))return {item:document(old,at,links),duplicate:true};
-      if(old)fail('source-changed');
-      roomFor(kind,id);
-      const uid=randomUUID();
-      db.prepare("INSERT INTO qx_notebook_entry VALUES(?,?,?,'','','vault','reference',?,?,1,?,?,?)")
-        .run(owner,uid,kind,at,at,id,ref.hash,ref.batchId);
-      // document 校验这份原档，失败会连同刚写入的关联一起回滚。
-      return {item:document(getRow.get(owner,uid),at,links),duplicate:false};
-    });
-  }
-  function write(op){
-    if(!op||typeof op.action!=='string')fail();
-    const {action}=op;
-    return atomic(()=>{
-      const at=stamp();
-      if(action==='create'){
-        fields(op,'action','kind','title','body','source');
-        if(!shelves.has(op.kind))fail();
-        const title=clean(op.title,160);
-        const body=content(op.body===undefined?'':op.body,op.kind);
-        const source=op.source===undefined||op.source===''?'本机手动保存':clean(op.source,240);
-        roomFor(op.kind);
-        const id=randomUUID();
-        db.prepare('INSERT INTO qx_notebook_entry VALUES(?,?,?,?,?,?,?,?,?,1,NULL,NULL,NULL)')
-          .run(owner,id,op.kind,title,body,source,initial[op.kind],at,at);
-        return {item:document(getRow.get(owner,id),at)};
-      }
-      fields(op,'action','id','rev',...(action==='edit'?['title','body']:action==='discuss'?['note']:
-        ['delete','share','diary'].includes(action)?['confirm']:[]));
-      if(typeof op.id!=='string'||!ID.test(op.id))fail();
-      const row=getRow.get(owner,op.id);
-      if(!row)fail('not-found');
-      revision(op.rev,row.rev);
-      if(['delete','share','diary'].includes(action)&&op.confirm!==true)fail('confirmation-required');
-      if(action==='delete'){
-        // On a linked document only the link goes away, never the source asset.
-        db.prepare('DELETE FROM qx_wish_reply WHERE owner=? AND entry=?').run(owner,row.id);
-        db.prepare('DELETE FROM qx_notebook_entry WHERE owner=? AND id=?').run(owner,row.id);
-        return {deleted:true,id:row.id};
-      }
-      if(action==='share'&&row.kind==='letter'){
-        const {title,body}=document(row,at);
-        return {preview:{title,body},sent:false};
-      }
-      if(row.vault_id)fail('read-only');
-      if(at<row.updatedAt)fail('clock-regressed');
-      let {kind,title,body,status}=row;
-      if(action==='edit'){
-        if(!Object.hasOwn(op,'title')&&!Object.hasOwn(op,'body'))fail();
-        if(Object.hasOwn(op,'title'))title=clean(op.title,160);
-        if(Object.hasOwn(op,'body'))body=content(op.body,kind);
-        if(kind==='letter')status='draft';
-      }else if(action==='diary'&&kind==='letter'){
-        roomFor('diary');
-        // Reclassify this exact private row. Never send it to the model-backed daily diary.
-        kind='diary';status='saved';
-      }else{
-        const rules=transitions[kind];
-        const transition=rules&&Object.hasOwn(rules,action)&&rules[action];
-        if(!transition||!transition[0].includes(statusAt(row,at)))fail('invalid-state');
-        if(action==='discuss'){
-          const note=clean(op.note,1000,true);
-          if(comments.all(owner,row.id).length>=64)fail('discussion-full');
-          db.prepare('INSERT INTO qx_wish_reply VALUES(?,?,?,?,?)').run(owner,row.id,row.rev+1,note,at);
-        }
-        if(action!=='discuss'||status!=='adopted')status=transition[1];
-      }
-      const changed=db.prepare('UPDATE qx_notebook_entry SET kind=?,title=?,body=?,status=?,updated_at=?,revision=revision+1 WHERE owner=? AND id=? AND revision=?')
-        .run(kind,title,body,status,at,owner,row.id,row.rev);
-      if(changed.changes!==1)fail('revision-conflict');
-      return {item:document(getRow.get(owner,row.id),at)};
-    },action!=='share');
-  }
-  const letterShelf=ordinal=>atomic(()=>{
-    const {visible,links}=index('letter',true);
-    if(ordinal!==undefined){
-      const row=visible[ordinal-1];
-      return {count:visible.length,ref:row&&{id:row.id,rev:row.rev}};
-    }
-    const items=visible.map((r,i)=>{
-      const ref=r.vault_id?links?.get(r.vault_id):null;
-      const title=ref?ref.name.split(/[\\/]/u).at(-1):(r.title||('第'+(i+1)+'封信'));
-      return {ordinal:i+1,id:r.id,rev:r.rev,title};
-    });
-    return {count:visible.length,ref:undefined,items};
-  },false);
-  return Object.freeze({view,write,inherit,sources,diaryLinks,diaryIndex,letterShelf,close});
+  const env=buildEnv(db,owner,stamp,atomic,vault);
+  return Object.freeze({
+    view:(query,expectedLetter)=>view(env,query,expectedLetter),
+    write:op=>write(env,op),
+    inherit:op=>inherit(env,op),
+    sources:query=>sources(env,query),
+    diaryLinks:query=>diaryLinks(env,query),
+    diaryIndex:limit=>diaryIndex(env,limit),
+    letterShelf:ordinal=>letterShelf(env,ordinal),
+    close,
+  });
 }

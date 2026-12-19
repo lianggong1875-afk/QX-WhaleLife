@@ -360,7 +360,7 @@ async function runArm(upstream,program,root,transport,port,edge){
   }finally{transport.select(null);await driver.stop();}
 }
 
-export async function runQ12({upstream,old,newer,edge,control=false,clockRegression=false}={}){
+async function runQ12({upstream,old,newer,edge,control=false,clockRegression=false}={}){
   check(isAbsolute(upstream||'')&&(!edge||isAbsolute(edge)),'absolute-local-source-required');
   const source=await realpath(upstream);
   const a=await exactProgram(old),b=await exactProgram(newer);

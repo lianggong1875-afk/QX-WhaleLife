@@ -16,7 +16,7 @@ const uid=value=>sha256(JSON.stringify(value)).slice(0,32);
 const now=()=>new Date().toISOString();
 const HEADER=/^【(?:消息来源 \{.*\}|[^【】\n]*，chatId [^【】\n]+)】$/u;
 
-export function zstdFrameEnd(buffer,start){
+function zstdFrameEnd(buffer,start){
   if(start+4>buffer.length)throw Error('truncated zstd frame');
   const magic=buffer.readUInt32LE(start);
   if((magic&0xfffffff0)===0x184d2a50){if(start+8>buffer.length)throw Error('truncated skippable frame');return start+8+buffer.readUInt32LE(start+4);}
@@ -44,7 +44,7 @@ export function readZstdLines(file){
   if(carry.length)lines.push(carry.toString('utf8').replace(/\r$/,''));return {lines:lines.filter(Boolean),frames,bytes:input.length,sha256:sha256(input)};
 }
 
-export function listSessionFiles(sessionsRoot){
+function listSessionFiles(sessionsRoot){
   const out=[];if(!fs.existsSync(sessionsRoot))return out;
   for(const entry of fs.readdirSync(sessionsRoot,{recursive:true,withFileTypes:true})){
     if(entry.isFile()&&entry.name==='session.v4.jsonl.zstd')out.push(path.join(entry.parentPath??entry.path,entry.name));
@@ -93,7 +93,7 @@ function outboundRow(dataRoot,image,direction,to){
   return {sha256:actual??uid(['missing-outbound',sourcePath]),direction,path:sourcePath,bytes,expectedBytes:null,mediaType:path.extname(sourcePath).slice(1).toLowerCase()||null,width:null,height:null,status:exists?'present':'missing',actualSha256:actual,legacyTarget:to??null};
 }
 
-export function analyzeSession(file,dataRoot){
+function analyzeSession(file,dataRoot){
   const {lines,frames,bytes,sha256:compressedSha}=readZstdLines(file);let header=null,sessionId=null,events=0;
   const incoming=[],generic=[],replaceRanges=[],turns=new Map(),calls=new Map(),outImages=[],recalls=new Map();let activeTurn=null,lastEventTime=null;
   for(const line of lines){
@@ -170,7 +170,7 @@ export function analyzeSession(file,dataRoot){
 
 function normalizeTime(value){if(value==null)return null;if(typeof value==='number'||/^\d+(?:\.\d+)?$/u.test(String(value))){const n=Number(value);return new Date(n<10_000_000_000?n*1000:n).toISOString();}const d=new Date(String(value));return Number.isNaN(d.getTime())?null:d.toISOString();}
 
-export function scanAll({dataRoot,sessionsRoot}={}){
+function scanAll({dataRoot,sessionsRoot}={}){
   if(!dataRoot)throw Error('--data-root is required');dataRoot=path.resolve(dataRoot);sessionsRoot=path.resolve(sessionsRoot??path.join(dataRoot,'sessions'));
   const files=listSessionFiles(sessionsRoot),sessions=[],skipped={files:0,events:0};let sessionRoot=null;
   for(const file of files){
@@ -182,7 +182,7 @@ export function scanAll({dataRoot,sessionsRoot}={}){
   return {dataRoot,sessionsRoot,filesSeen:files.length,sessions};
 }
 
-export function aggregate(sessions,owner){
+function aggregate(sessions,owner){
   const all=sessions.flatMap(s=>s.messages),incoming=all.filter(m=>m.originKind==='qq-user'),privateSpeakers=new Map();
   for(const m of incoming)if(m.conversationType==='private')privateSpeakers.set(m.speakerId,(privateSpeakers.get(m.speakerId)??0)+1);
   if(!owner){const top=[...privateSpeakers].sort((a,b)=>b[1]-a[1]);if(top.length===1||top[0]?.[1]>(top[1]?.[1]??0))owner=top[0]?.[0]?.replace(/^qq:/u,'')??null;}

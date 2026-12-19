@@ -1,13 +1,13 @@
 /** Data-only capability protocol v1. This object is never imported as executable source. */
-export const HOST='whalelife-1e68207';
-export const API=1;
+const HOST='whalelife-1e68207';
+const API=1;
 export const MAX_PACKAGE=32_768;
-export const plain=v=>!!v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
+const plain=v=>!!v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
 export const shape=(v,keys)=>plain(v)&&Object.keys(v).sort().join(',')===[...keys].sort().join(',');
 export const id=v=>typeof v==='string'&&/^[a-z][a-z0-9-]{1,39}$/u.test(v)&&!['constructor','prototype'].includes(v);
 export const capId=v=>typeof v==='string'&&/^[a-z][a-z0-9-]{1,24}(\.[a-z][a-z0-9-]{1,24}){1,3}$/u.test(v);
-export const str=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(v);
-export const version=v=>typeof v==='string'&&/^([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})$/u.test(v);
+const str=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(v);
+const version=v=>typeof v==='string'&&/^([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})$/u.test(v);
 export const compareVersion=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);return x.findIndex((n,i)=>n!==y[i])<0?0:x.map((n,i)=>n-y[i]).find(n=>n!==0);};
 export const toPath=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(v);
 export class RegistryError extends Error{
