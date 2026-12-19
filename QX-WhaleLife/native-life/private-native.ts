@@ -1,4 +1,4 @@
-
+/** 挂载桌面私聊中枢，编排记忆仲裁、语义采集工具、日记周期与后台整理；HTTP 路由与上下文装配分别委托 private-api/context/tools。 */
 import { join } from 'node:path';
 import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbiter.mjs';
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';

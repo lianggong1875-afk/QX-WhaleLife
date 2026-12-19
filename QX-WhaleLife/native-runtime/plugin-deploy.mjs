@@ -1,3 +1,4 @@
+/** 核对受管插件目录完整性并执行原子替换或只读预检；绝不扫描未受管子树或覆盖用户本地修改，依赖 program-integrity.mjs。 */
 import {lstat,mkdir,readdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {fingerprintProgramFile,managedProgramFiles,sameProgramTree} from './program-integrity.mjs';
@@ -18,6 +19,7 @@ baselines.push(...tideBaselines,...mainBaselines,{
   'migration/workspace-notes.mjs':'e5a1550b2c9c303ef80884f9aaeb047e54eddaf0d61711a077e96ee451c43123',
 });
 const files=new Set([...managedProgramFiles,...baselines.flatMap(Object.keys)]);
+// 文本文件走换行归一哈希以兼容 Git autocrlf，二进制 PNG 保持原字节校验。
 const reviewedText=new Set([...files].filter(path=>!path.endsWith('.png')));
 const directories=new Set();
 for(const name of files){

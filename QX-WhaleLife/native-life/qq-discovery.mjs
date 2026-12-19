@@ -1,3 +1,4 @@
+/** 扫描本机已知 SnowCat/NapCat OneBot11 配置文件以提供候选连接；只读发现绝不主动建连，供 qq-native 与 qq-api 选用。 */
 import {readdir,lstat,readFile,realpath} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join,parse,resolve} from 'node:path';

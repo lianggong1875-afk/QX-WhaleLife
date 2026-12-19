@@ -1,3 +1,4 @@
+/** 原生本地宿主启动器，负责参数/上游校验、原子文件锁、插件部署、试迁出站门禁与优雅停机；业务路由由挂载的插件提供。 */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';

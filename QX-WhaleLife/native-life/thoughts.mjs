@@ -1,3 +1,4 @@
+/** 随手念头的 SQLite 账本与 qx_thought 工具定义，支持条件触发与来源撤回抹除；不是日程调度器，限流委托 initiative.mjs。 */
 import {openContact} from './initiative.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 

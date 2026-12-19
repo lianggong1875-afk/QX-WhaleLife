@@ -1,3 +1,4 @@
+/** 读取并校验 desktop-release.json，作为当前原生运行时唯一权威宿主提交基线；不读取历史发布证据常量。 */
 // Single source for the host revision used by the current native runtime.
 // Historical release evidence may name its own older baseline; never use those
 // constants for installation, diagnostics, or a new verification run.

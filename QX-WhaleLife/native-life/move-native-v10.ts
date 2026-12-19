@@ -1,3 +1,4 @@
+/** 挂载隔离试迁环境的状态查询与只读历史追溯接口；普通环境恒拒绝写/查，底层依赖 move/trial-gate 与 move/ledger。 */
 import {readJson} from "./native-v07.ts";
 import {sendJson as send,ownerSession} from "./life-routes.ts";
 import {readTrialBinding} from "./move/trial-gate.mjs";

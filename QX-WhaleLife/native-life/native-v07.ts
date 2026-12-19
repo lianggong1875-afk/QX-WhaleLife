@@ -1,3 +1,4 @@
+/** 提供通用受限 JSON 读取与 v0.7 规划器/公开查询/外联桥接挂载；不直接执行对话回复，委托 planner/*、public-lookup 与 connections-v07。 */
 import {createHash} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
 import {lstatSync,openSync,closeSync,watch} from 'node:fs';
@@ -16,6 +17,7 @@ function dbFile(name:string){
   const file=path(name);
   try{closeSync(openSync(file,'wx',0o600));}catch(e:any){if(e.code!=='EEXIST')throw e;}
   const stat=lstatSync(file);
+  // 仅打开独立普通文件，防符号链接或硬链接劫持本机规划器偏好库。
   if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw Error('Invalid planner preferences');
   return new DatabaseSync(file);
 }

@@ -1,3 +1,4 @@
+/** 主人专属相册与本机音频播放面板，媒体字节仅走鉴权 POST 不落持久化浏览器存储；头像裁剪联动 portrait-ui。 */
 // Owner panel only. No third-party embeds, remote artwork, data URLs, local
 // paths or persistent browser storage. Media bytes travel via authenticated POST.
 import {portraitCrop,portraitChanged} from './portrait-ui.js';

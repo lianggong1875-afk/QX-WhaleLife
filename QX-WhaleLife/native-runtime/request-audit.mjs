@@ -1,3 +1,4 @@
+/** 在 LLM 适配层外挂只读请求分桶、缓存前缀计量与响应耗时观测；绝不修改或重试真实模型请求，依赖 continuity/cache 与 turn-scope。 */
 import {createHash} from "node:crypto";
 import {AsyncLocalStorage} from "node:async_hooks";
 import {cacheMetrics,createPrefixMeter,publicCacheModel,cacheModelKey} from "../continuity/cache.mjs";

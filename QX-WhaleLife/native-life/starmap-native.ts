@@ -1,3 +1,4 @@
+/** 挂载只读星图页面与归档投影 API，汇总记忆、日记、认识与纪要节点；不修改任何源数据，依赖 assets/vault 与 notebook。 */
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {listWorldArchives} from './assets/world-import.mjs';
@@ -5,6 +6,7 @@ import {beijing} from './assets/world-schema.mjs';
 
 const base='/plugins/qx-life/starmap/';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+// 严格 CSP 禁止外链与内联脚本，防历史归档文本在星图页触发 XSS。
 const security="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; media-src blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 const key=(...value:unknown[])=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const trim=(s:unknown,n:number)=>typeof s==='string'?s.trim().slice(0,n):'';

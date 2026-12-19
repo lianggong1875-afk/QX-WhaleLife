@@ -1,3 +1,4 @@
+/** 能力插件注册表前端面板，处理安装/升级确认、启停授权与受控调用表单；不自行校验清单，依赖 registry-v10 后端接口。 */
 const states = Object.freeze({
   installed: '已安装', enabled: '已启用', paused: '已暂停', disabled: '已停用',
   uninstalled: '已卸载', error: '需要检查', active: '已启用', failed: '运行异常',

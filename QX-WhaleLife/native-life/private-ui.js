@@ -1,4 +1,4 @@
-
+/** 桌面私聊记忆、云端同步、日记设置与档案导入前端面板；连续性子面板委托 continuity-ui 与 continuity-tools-ui。 */
 import { mountContinuityTools } from './continuity-tools-ui.js';
 import { createContinuityPanel } from './continuity-ui.js';
 

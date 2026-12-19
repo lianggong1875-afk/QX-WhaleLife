@@ -11,12 +11,12 @@ test('room production route is a small closed same-origin allowlist',()=>{
   assert.match(page,/src="\.\/room\.bundle\.js"/);
   assert.match(page,/href="\.\/room\.css"/);
   assert.doesNotMatch(page,/<script(?![^>]*src=)|https?:|onload\s*=|<!ENTITY/);
-  assert.match(get('src/room.mjs').toString(),/new URL\('\.\.\/room-snapshot',location\.href\)/);
+  assert.match(get('src/room.mjs').toString(),/new URL\('\.\.\/room-snapshot',\s*location\.href\)/);
   const source=get('src/room.mjs').toString();
   const sprite=get('src/qx-sprite.mjs').toString();
   assert.match(sprite,/load\('cottage-persona\.png',1,1/u);
   assert.match(sprite,/load\('cottage-walk\.png',2,2/u);
-  assert.match(source,/routine\.live\(shownSpot\|\|cottage\.at,false\)/u);
+  assert.match(source,/routine\.live\(shownSpot\s*\|\|\s*cottage\.at,\s*false\)/u);
   assert.doesNotMatch(source,/\.webm'|https?:|console\/snapshot|Math\.random|routine\.go\('idle'/u);
   assert.match(page,/id="avatar-wander" type="checkbox"/);
   assert.match(page,/id="places-menu"/);

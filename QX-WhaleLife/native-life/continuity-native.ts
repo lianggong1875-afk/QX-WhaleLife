@@ -1,3 +1,4 @@
+/** 挂载连续性设置、交接预览、原话检索、海马体整理与缓存看板的 HTTP 路由；不负责对话主链路，底层委托 continuity/* 模块。 */
 import {createHash} from 'node:crypto';
 import {bindOwnerLedger} from './continuity/arbiter.mjs';
 import {openContinuitySettings,QX_OWNER} from './continuity/settings.mjs';

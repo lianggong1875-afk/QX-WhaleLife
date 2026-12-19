@@ -1,3 +1,4 @@
+/** 挂载本机生活资产、小屋存档、笔记、节律与相册/壁纸/星图 HTTP 路由；不处理聊天编排，底层存储委托 assets/* 与 starmap-native。 */
 import {createHash} from 'node:crypto';
 import {mountStarmap} from './starmap-native.ts';
 import {readFile} from 'node:fs/promises';
@@ -17,6 +18,7 @@ const kind=Object.freeze({json:'application/json',binary:'application/octet-stre
 class ClientFault extends Error {code:number;constructor(code:number,message:string){super(message);this.code=code;}}
 function requireOrigin(req:any,content:string){
   if(req.method!=='POST')throw new ClientFault(405,'仅接受 POST。');
+  // 校验同源 Origin，阻断跨站页面伪造本机资产写入请求。
   if(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host)
     throw new ClientFault(403,'只接受本机控制台。');
   if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!==content)

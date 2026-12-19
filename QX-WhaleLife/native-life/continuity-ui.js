@@ -1,3 +1,4 @@
+/** 连续性策略与表达样本前端面板，仅以纯文本节点渲染防注入；不处理原话检索与海马体，依赖父级传入的 api 回调。 */
 // Text nodes only: historical dialogue and archive strings never become markup.
 export function createContinuityPanel(api,currentSession){
   const $=id=>document.getElementById('continuity-'+id);

@@ -1,3 +1,4 @@
+/** 挂载本机 NovelAI 词库导入与出图参数预览接口；严禁接入付费路由或持有服务商 Token，底层委托 services/novel/*。 */
 import {MAX_NOVEL_JOB_BYTES,previewNovelArt} from './services/novel/novel-protocol.mjs';
 import {readJson} from './native-v07.ts';
 import {openNovelLibrary,migrateNovelLibrary} from './services/novel/novel-library.mjs';

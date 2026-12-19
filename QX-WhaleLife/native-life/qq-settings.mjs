@@ -1,3 +1,4 @@
+/** 读写数据目录内的本机 QQ 连接偏好并脱敏对外视图；绝不持久化自动发现的本地 Token，也不触碰源码目录。 */
 import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -26,6 +27,7 @@ export function storedQQSettings(v){
     localId:source==='local'?String(v.localId??''):null,
     url:String(v.url??''),
     account:String(v.account??''),
+    // 自动发现的本地凭据绝不落盘，重连时回源读取 OneBot 注册表以防凭据副本漂移。
     accessToken:source==='local'?'':String(v.accessToken??''),
     owner:v.owner?String(v.owner):null,
     groups:Array.isArray(v.groups)?v.groups.map((g)=>({id:String(g.id??''),mode:String(g.mode??'listen')})):[],

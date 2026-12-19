@@ -1,3 +1,4 @@
+/** 挂载随手念头 HTTP 接口、模型工具与桌面/QQ 统一主动触达判定；念头存储与限流委托 thoughts.mjs 与 initiative.mjs。 */
 import {readFile} from 'node:fs/promises';
 import {tidyForQq} from './initiative.mjs';
 import {randomUUID} from 'node:crypto';

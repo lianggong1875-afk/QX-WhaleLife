@@ -1,3 +1,4 @@
+/** 同步渲染对话页与人格页的头像裁剪视图，并通过 BroadcastChannel 广播变更；不负责上传或裁剪保存，数据源为 gallery 接口。 */
 // Both surfaces render the same crop of the approved album image.
 export function portraitCrop(img,{zoom,x,y}){
   const scale=zoom/100,offset=p=>(0.5-p/100)*(scale-1)*100;

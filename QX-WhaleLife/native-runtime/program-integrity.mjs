@@ -1,3 +1,4 @@
+/** 定义受管插件文件白名单与归一化内容指纹比对函数；不执行磁盘部署，供 plugin-deploy 与完整性校验共享。 */
 import {createHash} from 'node:crypto';
 import {TextDecoder} from 'node:util';
 

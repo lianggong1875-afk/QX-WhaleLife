@@ -1,4 +1,4 @@
-
+/** 纯 OneBot v11 配置/事件校验及 SQLite 消息体、头像账本读写；不管理 WebSocket 连接或回执状态机，由 onebot.mjs 组合调用。 */
 // Pure OneBot v11 config/event validation and SQLite body/avatar ledger helpers.
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";

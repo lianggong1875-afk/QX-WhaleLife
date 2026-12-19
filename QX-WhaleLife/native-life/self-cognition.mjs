@@ -1,3 +1,4 @@
+/** 派生千星轻量自我认知与资料计数缓存视图，绝不包含日记或信件正文；不拥有权威事实，数据只读自 memory 与 assets。 */
 // A small, derived view of what QX can know about herself. It owns no facts:
 // memories, notebooks, the asset vault and the host remain authoritative.
 // The view contains identities and inventory counts, never diary/letter bodies.

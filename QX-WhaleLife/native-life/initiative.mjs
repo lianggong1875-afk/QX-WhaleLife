@@ -1,3 +1,4 @@
+/** 管理主动联系的安静时段、冷却与每日限额状态机；不是任务队列且绝不重试未确认投递，依赖 World 时钟与 sqlite 表。 */
 import {randomUUID} from 'node:crypto';
 
 // Adapted from akisawadayo/dsh-drop-by 1.4.4, lib/host.js @ 59d7bc7c27cb871bb3ee6ad56c383ed8c55764e3.

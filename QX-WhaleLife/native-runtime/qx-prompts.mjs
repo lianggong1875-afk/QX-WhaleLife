@@ -1,3 +1,4 @@
+/** 读取宿主默认提示词常量并按通道/预设编译单轮提示词与配置工作室；不篡改用户人格原文，依赖 request-audit 与 continuity/*。 */
 import {sectionHint,turnInputIndex} from './request-audit.mjs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';

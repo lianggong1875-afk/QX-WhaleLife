@@ -1,3 +1,4 @@
+/** 挂载会话级本机向量检索偏好与混合搜索接口；严禁调用外部语义服务，底层委托 memory/hybrid/* 与本地 SQLite。 */
 import {closeSync,lstatSync,openSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
@@ -31,6 +32,7 @@ export function mountSemantic(ctx:any,readSnapshot:(scope:any)=>any){
   function currentGeneration(key:string){
     let c=generations.get(key);
     if(!c){
+      // 限制并发代次句柄上限并淘汰最旧会话，防止长驻进程 AbortController 泄漏。
       if(generations.size>=256)revoke(generations.keys().next().value!);
       c=new AbortController();generations.set(key,c);
     }

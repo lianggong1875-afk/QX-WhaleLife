@@ -1,3 +1,4 @@
+/** 随手念头前端视图，负责展示状态、流转操作与主动联系开关；不转化为日程提醒，状态读写经由父级 API。 */
 // A note can wait or be let go; it never becomes a reminder from this view.
 export function thoughtPane(root){
   const $=id=>root.querySelector('#'+id);

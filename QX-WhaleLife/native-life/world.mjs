@@ -1,3 +1,4 @@
+/** 轻量分区私密作息表存储，提供乐观锁修订与 CRUD 事务；不含调度器或回顾逻辑，独立于 world-v06。 */
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 

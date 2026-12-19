@@ -1,3 +1,4 @@
+/** 校验桌面单轮附带文档的格式/体积上限，并生成防提示词注入的边界包装；不落盘持久化，轮次绑定依赖 WeakMap。 */
 const limits={count:4,each:16*1024,total:32*1024};
 
 function makeCodec(max){
@@ -29,6 +30,7 @@ function makeCodec(max){
   return {nameOK,one,check,parse,evidence};
 }
 
+// 以当前轮次对象为键弱引用缓存附件，轮次结束后自动释放且不污染持久历史。
 const codec=makeCodec(limits),documentsByTurn=new WeakMap();
 export const parseChatDocuments=codec.parse;
 export const chatDocumentEvidence=codec.evidence;

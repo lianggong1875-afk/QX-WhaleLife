@@ -1,4 +1,4 @@
-
+/** 维护 QQ 互动潮汐状态、阶段推演与动作描写过滤开关；不管理连接或历史存储，依赖调用方传入已校验的私聊事件。 */
 import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

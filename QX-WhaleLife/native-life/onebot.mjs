@@ -1,4 +1,5 @@
-
+/** OneBot v11 WebSocket 传输、回执去重/不重放状态机与重连调度；不解析模型语义，仅依赖 node:* 与同目录 onebot-store.mjs。 */
+// 部署时扁平拷入 plugins/qx-life/onebot.mjs，仅允许 node:* 与 ./onebot-store.mjs，禁止跨目录相对导入。
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {

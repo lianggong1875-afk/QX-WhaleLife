@@ -1,4 +1,4 @@
-
+/** 挂载 QQ 控制台运行时，桥接 OneBot 连接、潮汐状态、模型切换与私聊/群聊回合调度；底层委托 onebot、qq-turn、qq-tide 与 qq-api。 */
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { openTide } from './qq-tide.mjs';

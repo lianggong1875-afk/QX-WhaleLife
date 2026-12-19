@@ -1,3 +1,4 @@
+/** qx-life 插件总装配入口，按依赖顺序初始化 World、记忆、资产、私聊、QQ、能力注册表与试迁隔离门禁；不承载具体业务逻辑。 */
 import {mountLifeAssets} from "./assets-native.ts";
 import {isMoveDataRoot,readTrialBinding,signMoveTurn} from "./move/trial-gate.mjs";
 import {mountPrivate} from "./private-native.ts";

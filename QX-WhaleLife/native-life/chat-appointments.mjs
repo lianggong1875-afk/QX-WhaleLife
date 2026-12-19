@@ -1,4 +1,4 @@
-
+/** 解析并同步聊天中的确定性约定指令与 World 视图投影；不拥有独立存储，依赖 world-v06 引擎执行事务落库。 */
 import { createHash } from 'node:crypto';
 
 const DAY_MS = 86_400_000;

@@ -1,4 +1,4 @@
-
+/** 私聊工具栏前端面板，负责原话回查、海马体分组浏览与缓存指标展示；不直接读写数据，仅调用 continuity/local-quote 接口。 */
 const HIPPOCAMPUS_GROUPS = { recent: '最近形成', active: '当前有效', cognition: '长期认识', shared: '共同经历',
   fading: '逐渐淡出', reactivated: '最近想起', history: '原档定位', revisions: '最近修订',
   conflicts: '待核对', thoughts: '可修订的自述', runs: '整理记录' };

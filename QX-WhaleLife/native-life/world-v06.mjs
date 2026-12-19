@@ -1,4 +1,4 @@
-
+/** 本机 World 生活引擎与定时调度器，管理作息策略、约定状态机、事件回执与每日回顾；不直连聊天渠道，内部挂载 thoughts.mjs。 */
 import { DatabaseSync } from 'node:sqlite';
 import { openThoughts } from './thoughts.mjs';
 import { constants, closeSync, fstatSync, lstatSync, openSync } from 'node:fs';
@@ -86,6 +86,7 @@ function openDatabase(path) {
     if (error.code !== 'EEXIST') throw error;
     const file = lstatSync(path);
     if (!file.isFile() || file.nlink !== 1) fail(400, '生活数据库不是普通文件');
+    // 拒绝符号链接，防止将宿主数据目录外的文件误当本机 World 库打开。
     fd = openSync(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0));
     const opened = fstatSync(fd);
     if (file.ino !== opened.ino || file.dev !== opened.dev || opened.nlink !== 1) {
@@ -135,6 +136,7 @@ function initializeLifeDatabase(db, timeZone) {
     ) STRICT;
   `);
   const columns = db.prepare('PRAGMA table_info(life6_activity)').all();
+  // 保持 life6_activity 严格 9 列结构，将旧库 origin_ref 迁移至独立表以兼容版本回退。
   if (columns.some(column => column.name === 'origin_ref')) {
     db.exec('BEGIN IMMEDIATE');
     try {

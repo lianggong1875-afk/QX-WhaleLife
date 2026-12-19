@@ -255,14 +255,23 @@ async function syntheticHost(run,corrupt){
       models:{list:()=>[]},memory:{readFacts:async()=>[],localFacts:async()=>({text:''}),
         registerMeaning(listener){assert.equal(typeof listener,'function');return ()=>{};}},
       tools:{registerTransient(){}},on(){},effect:f=>cleanup.push(f()),web:{page(){},api:(path,f)=>routes.set(path,f)}};
-    await run({apply:()=>apply(ctx),setFailure:v=>{failSession=v;},call:async body=>{
-      const req=Readable.from([Buffer.from(JSON.stringify(body))]), reply={};
-      req.headers={'content-type':'application/json'};
-      await routes.get('/plugins/qx-life/world')(req,{
-        writeHead:code=>reply.code=code,end:data=>reply.body=JSON.parse(data)
-      },{signal});
+    const callRoute = async (route, body) => {
+      const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+      const reply = {};
+      req.headers = { 'content-type': 'application/json' };
+      await routes.get(route)(req, {
+        writeHead: (code) => { reply.code = code; },
+        end: (data) => { reply.body = JSON.parse(data); },
+      }, { signal });
       return reply;
-    }});
+    };
+    await run({
+      host,
+      apply: () => apply(ctx),
+      setFailure: (v) => { failSession = v; },
+      call: (body) => callRoute('/plugins/qx-life/world', body),
+      callRoute,
+    });
   }finally{
     controller.abort();
     try {
@@ -291,16 +300,31 @@ test('independent: a failed native plugin startup releases all databases already
   for(const [name,method] of original)
     proto[name]=function(...args){touched.add(this);return method.apply(this,args);};
   try{
-    for(const leaf of ['qx-world-v06.sqlite','qx-registry-v10.sqlite',
-      'qx-home-v10.sqlite','qx-evidence-v06.sqlite','qx-specialties-v06.sqlite','qx-planner-models-v07.sqlite',
-      'qx-planner-v07.sqlite','qx-semantic-preferences-v07.sqlite','qx-vectors-v07.sqlite',
-      '../qx-cloud-memory/qx-semantic.sqlite','../qx-memory.sqlite','../qx-assets.sqlite']){
-      await syntheticHost(async api=>assert.throws(api.apply),join('host',leaf));
-      assert.deepEqual([...touched].filter(db=>db.isOpen).map(db=>db.location()),[],leaf);
+    for (const leaf of ['qx-world-v06.sqlite',
+      'qx-home-v10.sqlite', 'qx-evidence-v06.sqlite', 'qx-specialties-v06.sqlite', 'qx-planner-models-v07.sqlite',
+      'qx-planner-v07.sqlite', 'qx-semantic-preferences-v07.sqlite', 'qx-vectors-v07.sqlite',
+      '../qx-cloud-memory/qx-semantic.sqlite', '../qx-memory.sqlite', '../qx-assets.sqlite']) {
+      await syntheticHost(async api => assert.throws(api.apply), join('host', leaf));
+      assert.deepEqual([...touched].filter(db => db.isOpen).map(db => db.location()), [], leaf);
       touched.clear();
     }
-    await syntheticHost(async api=>api.apply());
-    assert.equal([...touched].filter(db=>db.isOpen).length,0);
+    await syntheticHost(async api => {
+      api.apply();
+      assert.equal(existsSync(join(api.host, 'qx-registry-v10.sqlite')), false);
+      const session = (await api.callRoute('/plugins/qx-life/registry', { action: 'locate' })).body.session;
+      const read = await api.callRoute('/plugins/qx-life/registry', { action: 'read', session });
+      assert.equal(read.code, 200);
+      assert.deepEqual(read.body, { modules: [], grants: [], receipts: [], events: [] });
+      assert.equal(existsSync(join(api.host, 'qx-registry-v10.sqlite')), false);
+    });
+    assert.equal([...touched].filter(db => db.isOpen).length, 0);
+    await syntheticHost(async api => {
+      api.apply();
+      const session = (await api.callRoute('/plugins/qx-life/registry', { action: 'locate' })).body.session;
+      const badRead = await api.callRoute('/plugins/qx-life/registry', { action: 'read', session });
+      assert.equal(badRead.code, 400);
+    }, join('host', 'qx-registry-v10.sqlite'));
+    assert.equal([...touched].filter(db => db.isOpen).length, 0);
   }finally{
     for(const [name,method] of original)proto[name]=method;
     for(const db of touched)if(db.isOpen)db.close();
