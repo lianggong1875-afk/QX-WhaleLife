@@ -2,7 +2,7 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md) · [编码规范](docs/CODING-STANDARDS.md) · [开发进度](docs/DEVELOPMENT-PROGRESS.md)
 
-**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `d1527dd28f9e6c60296d196a3ec7bc02aa1362bb`（源码树 `764b5aaa44874214a63d7ce93d3ec7a4009db785`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 与 `node host/prepare.mjs` 从上游基线 `1e68207` 确定性重建（单提交 SHA 完全一致）。历史临时与研究分支已全部清理。
+**当前公开快照**：`main` 是唯一产品主干。宿主配对提交、源码树和上游基线以 [desktop-release.json](desktop-release.json) 为准；`node host/prepare.mjs` 使用 [公开补丁](../host/whalelife.patch) 确定性重建，启动时不改写源码。下方带固定提交的实测结果属于各自的历史快照。
 
 ## 本次候选改动
 

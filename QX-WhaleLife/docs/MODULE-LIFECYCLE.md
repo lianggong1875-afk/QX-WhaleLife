@@ -38,26 +38,27 @@
 | `tools/arch-audit.mjs`、`tools/check-docs.mjs`、`tools/host-anchors.mjs`、`tools/language-audit/`、`tools/context-audit/`、`benchmarks/memory/` | 架构盘点、文档链接、零热替换/pin 检查、语言/上下文审计、记忆基准与回放 | 否，仓库开发/审计工具。 |
 | `migration-v07/`、`migration-v10/`、`move/` CLI | 只读预演、Windows 导出盘点、隔离搬家 | 仅受管运行时子集随插件；CLI 为操作工具。 |
 | `installer/` 与根 `Open-QX-Desktop.ps1`、`Start-QX-Trial.ps1`、`Update-QX.ps1` | 当前 Windows 安装、启停、验收辅助与显式更新入口 | 否；默认路径与验证边界见其 README，不在本轮文档改动中重写安装器。 |
-| `verify-v05/` … `verify-v13/` | 各轮真实宿主、浏览器、长期记忆、渠道、隔离升级等验收驱动/证据 | 否。被当前 `package.json`、脚本或文档使用的继续维护；未接入的旧套件冻结。 |
+| `verify-v10/` … `verify-v13/` | 各轮真实宿主、浏览器、长期记忆、渠道、隔离升级等验收驱动/证据 | 否。被当前 `package.json`、脚本或文档使用的继续维护；未接入的旧套件冻结。 |
 | `tests/` 与共置 `*.test.mjs` | 单元、回环、部署、契约回归 | 否。测试清单由 `package.json` 与各套件入口决定。 |
 
 ## 历史兼容／冻结
 
 | 材料 | 保留原因 | 处置 |
 | --- | --- | --- |
-| `install-v05/`、`install-v06/` | 旧安装器、迁移与验收记录；部分检查可能被历史文档引用 | 冻结，不加功能；不再纳入新发布流程。待旧升级窗口关闭后再归档/移除。 |
+| `install-v05/`、`install-v06/`（已移出当前工作树） | 旧安装器、迁移与验收记录 | 仅从 Git 历史追溯，不纳入当前发布。 |
 | `native-runtime/qx-life-v*-files.json` | 识别历史上部署过的受管文件指纹，支撑升级冲突检测与回退 | 视为历史基线，不跟随源码重命名批量改写；只新增当前版本的基线。 |
 | `memory-v05/README.md` 等版本目录说明与历史来源许可 | 解释来源、兼容契约与第三方许可证 | 随代码移动时保留；许可和署名不可删。 |
-| `docs/archive/`、`audit/` 既有证据 | 历史审计与旧版本验收溯源 | 只修链接/脱敏，不把旧数字当现状，不混入当前主路径。 |
-| `services/verify-dsh*.mjs`、`services/dsh-adapter/`、部分 `verify-v05/v08` | 旧 DSH 验证适配、受控实验或历史对照 | 未接当前主链时仅为验证/兼容材料；不作为新产品依赖，待确认无入口后可归档。 |
+| `docs/archive/` 与固定历史提交的证据 | 历史审计与旧版本验收溯源 | 只修链接/脱敏，不把旧数字当现状，不混入当前主路径。 |
+| `services/verify-dsh*.mjs`、`services/dsh-adapter/` | 旧 DSH 验证适配、受控实验或历史对照 | 未接当前主链时仅为验证/兼容材料；不作为新产品依赖，待确认无入口后可归档。 |
+
+旧版架构审计的生成快照保留在固定 Git 提交中：[基线 JSON](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/0e6a16fdfb24ea40b9e4b13c8a21067a9041233c/QX-WhaleLife/audit/architecture-baseline.json) · [改造后 JSON](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/0e6a16fdfb24ea40b9e4b13c8a21067a9041233c/QX-WhaleLife/audit/architecture-after.json)。当前审计按需生成，不再提交这两个历史生成物。
 
 `installer/restore-reviewed-notes.mjs` 会从操作者给出的旧项目检出读取 `memory-v05/store.mjs` 旧布局；这属于升级兼容知识。迁移当前目录时不能假定旧安装目录已改名，应在迁移计划中显式保留旧版本读取路径或提示操作者使用对应旧版工具。
 
 ## 待退休候选（当前不删除）
 
 1. 已退役的启动覆盖模块：`qx-memory-authority.mjs`、`qx-tool-activity.mjs`、`qx-shell-console.mjs`、`qx-prompt-console.mjs`、`qx-archive-console.mjs`。它们已不在当前交付中，由宿主源码与 QX 窄桥取代；[host-anchors.mjs](../tools/host-anchors.mjs) 持续检查其不得回潮。
-2. `install-v05/`、`install-v06/`：待当前安装路径稳定、旧版本升级/回退支持窗口关闭后，经索引整理归档。
-3. 版本目录内没有进入 `managedProgramFiles`、也没有被当前测试/脚本/文档引用的旧驱动、重复夹具与实验分支：先列引用证据，再单独删除；不得与目录重命名混在一批。
-4. 旧 `verify-v*` 套件：只有在其验证职责被当前套件覆盖、历史证据不再被引用时才退休；在此之前冻结保留。
+2. 版本目录内没有进入 `managedProgramFiles`、也没有被当前测试/脚本/文档引用的旧驱动、重复夹具与实验分支：先列引用证据，再单独删除；不得与目录重命名混在一批。
+3. 旧 `verify-v*` 套件：只有在其验证职责被当前套件覆盖、历史证据不再被引用时才退休；在此之前冻结保留。
 
 **结论**：`room/`、`planner/`、`runtime-tools/` 已稳定命名；`memory-v05` 至 `memory-v08` 及多数 `services-v*` 受管文件仍在运行，只迁路径，不删功能。步骤见 [版本目录迁移计划](VERSION-DIRECTORY-MIGRATION.md)。
