@@ -1,4 +1,6 @@
 /** 记忆星图 3D 画布渲染与交互脚本，负责三层球壳、星野、归档条投影绘制及详情面板联动。 */
+import { buildMemoryGraph, rgbChannels } from './memory-graph.js';
+
 /* ===== 基础工具 ===== */
 var TAU = Math.PI * 2;
 function $(s) { return document.querySelector(s); }
@@ -13,23 +15,7 @@ function mulberry32(a) { return function () {
   return ((t ^ t >>> 14) >>> 0) / 4294967296;
 }; }
 var rnd = mulberry32(20261207);
-function rr(a, b) { return a + rnd() * (b - a); }
-function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
-function shuffle(arr) {
-  var a = arr.slice();
-  for (var i = a.length - 1; i > 0; i--) {
-  var j = (Math.random() * (i + 1)) | 0;
-  var t = a[i];
-  a[i] = a[j];
-  a[j] = t;
-}
-  return a;
-}
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function hexRgb(hex) {
-  var n = parseInt(hex.slice(1), 16);
-  return (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
-}
 function trunc(s, n) {
   s = String(s);
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
@@ -44,7 +30,7 @@ var C = {
 var FONT = '"Inter","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",system-ui,sans-serif';
 var sprites = {};
 function makeSprite(hex, hot) {
-  var size = 128, c = document.createElement('canvas'), g, gr, h = size / 2, rgb = hexRgb(hex);
+  var size = 128, c = document.createElement('canvas'), g, gr, h = size / 2, rgb = rgbChannels(hex);
   c.width = c.height = size;
   g = c.getContext('2d');
   gr = g.createRadialGradient(h, h, 0, h, h, h);
@@ -61,11 +47,11 @@ Object.keys(C).forEach(function (k) { sprites[k] = makeSprite(C[k], k === 'white
 /* ===== 三层球壳：内核 / 中层（日记·wiki） / 外环（笔记） ===== */
 var CAM = 4.4;
 var shells = {
-  inner:  { key: 'inner',  r: 0.46, spin: 0.0, tilt: 0.42,  v: 0.11,  color: C.memory, rgb: hexRgb(C.memory), visible: true },
-  middle: { key: 'middle', r: 0.74, spin: 1.3, tilt: -0.24, v: -0.05, color: C.diary,  rgb: hexRgb(C.diary),  visible: true },
-  outer:  { key: 'outer',  r: 1.0,  spin: 2.1, tilt: 0.14,  v: 0.024, color: C.note,   rgb: hexRgb(C.note),   visible: true },
+  inner:  { key: 'inner',  r: 0.46, spin: 0.0, tilt: 0.42,  v: 0.11,  color: C.memory, rgb: rgbChannels(C.memory), visible: true },
+  middle: { key: 'middle', r: 0.74, spin: 1.3, tilt: -0.24, v: -0.05, color: C.diary,  rgb: rgbChannels(C.diary),  visible: true },
+  outer:  { key: 'outer',  r: 1.0,  spin: 2.1, tilt: 0.14,  v: 0.024, color: C.note,   rgb: rgbChannels(C.note),   visible: true },
   /* 星野：三层之外散落的记忆，一个缓缓自转的螺旋盘；r 只是占位，每个节点有自己的半径 */
-  field:  { key: 'field',  r: 1.0,  spin: 0.0, tilt: 0.26,  v: 0.03,  color: '#8fb4ff', rgb: hexRgb('#8fb4ff'), visible: true }
+  field:  { key: 'field',  r: 1.0,  spin: 0.0, tilt: 0.26,  v: 0.03,  color: '#8fb4ff', rgb: rgbChannels('#8fb4ff'), visible: true }
 };
 var middleOrbit = { spin: 0.4, tilt: -0.5, color: '#ffa24d' };
 
@@ -146,186 +132,21 @@ var core = { id: 'persona', layer: 'persona', color: C.core, flash: 0, sx: 0, sy
 byId[core.id] = core;
 
 /* ===== 节点与连线 ===== */
-function fieldNodeStyle(layer) {
-  if (layer === 'memory') return { color: C.memory, sprite: sprites.memory, size: 0.026 };
-  if (layer === 'wiki') return { color: C.wiki, sprite: sprites.wiki, size: rr(0.03, 0.04) };
-  if (layer === 'note') {
-    return { color: rnd() < 0.3 ? C.note2 : C.note, sprite: sprites.note, size: rr(0.022, 0.032) };
-  }
-  return { color: C.diary, sprite: sprites.diary, size: rr(0.026, 0.036) };
-}
-function shellOf(layer) {
-  return layer === 'memory' ? shells.inner : layer === 'note' ? shells.outer : shells.middle;
-}
-function addNode(layer, data, o) {
-  var shell = o.field ? shells.field : shellOf(layer);
-  var n = {
-    id: data.id || (layer + '-' + Math.random().toString(36).slice(2, 7)), layer: layer, shell: shell, r: o.r || shell.r, field: !!o.field,
-    ux: o.ux, uy: o.uy, uz: o.uz, size: o.size, color: o.color, rgb: hexRgb(o.color), sprite: o.sprite,
-    phase: rnd() * TAU, ph: Math.atan2(o.uz, o.ux), tw: rr(0.7, 2.2), flash: 0, links: [], data: data, sx: 0, sy: 0, z: 0, k: 1, wx: 0, wy: 0, wz: 0, ready: false, tier: rnd() < 0.12 ? 1 : rnd() < 0.42 ? 2 : 3, reveal: 0
-  };
-  nodes.push(n);
-  byId[n.id] = n;
-  return n;
-}
-function addLink(a, b, kind) {
-  var i, L;
-  if (!a || !b || a === b) return null; // real worlds may have a diary or note but no archived chats yet
-  for (i = 0; i < a.links.length; i++) if (a.links[i].a === b || a.links[i].b === b) return a.links[i];
-  L = { a: a, b: b, kind: kind, r: (a.r + b.r) / 2, flash: 0, color: kind === 'cross' ? b.color : a.color, cx: 0, cy: 0 };
-  links.push(L);
-  a.links.push(L);
-  b.links.push(L);
-  return L;
-}
-function linkNearest(n, list, k, kind) {
-  var c = list.filter(function (b) { return b !== n; }).map(function (b) { return { b: b, d: n.ux * b.ux + n.uy * b.uy + n.uz * b.uz }; })
-    .sort(function (x, y) { return y.d - x.d; }).slice(0, k);
-  c.forEach(function (o) { addLink(n, o.b, kind); });
-}
-function linkLayer(list, k, kind) { list.forEach(function (a) { linkNearest(a, list, k, kind || 'same'); }); }
-function fib(n, jitter) {
-  var pts = [], ga = Math.PI * (3 - Math.sqrt(5)), i, y, rad, th, ph, a;
-  for (i = 0; i < n; i++) {
-    y = 1 - (i + 0.5) * 2 / n;
-    rad = Math.sqrt(Math.max(0, 1 - y * y));
-    th = ga * i;
-    ph = Math.acos(clamp(y, -1, 1)) + (rnd() - 0.5) * jitter;
-    a = th + (rnd() - 0.5) * jitter * 2;
-    pts.push([Math.sin(ph) * Math.cos(a), Math.cos(ph), Math.sin(ph) * Math.sin(a)]);
-  }
-  return pts;
-}
-function placeOnSphere(list, jitter, make) {
-  var pts = fib(list.length, jitter);
-  list.forEach(function (item, i) { make(item, pts[i], i); });
-}
-/* 星野布局：两条旋臂 + 一圈晕，越远越稀疏；返回单位向量与半径 */
-function placeField(list, make) {
-  list.forEach(function (item, i) {
-    var halo = rnd() < 0.42, arm = (i % 2) * Math.PI;
-    var rho = 1.35 + Math.pow(rnd(), 0.85) * 1.5;
-    var th = arm + rho * 1.35 + (rnd() - 0.5) * 1.7;
-    var y = halo ? (rnd() * 2 - 1) * 1.4 : (rnd() - 0.5) * 0.7 * (1.15 - rho / 3.2);
-    var r = Math.sqrt(rho * rho + y * y);
-    make(item, [Math.cos(th) * rho / r, y / r, Math.sin(th) * rho / r], r);
-  });
-}
-function clearAll() {
-  nodes = [];
-  links = [];
-  byId = {};
+function build(data, restoreRef) {
+  const graph = buildMemoryGraph(data, { shells, colors: C, sprites, random: rnd });
+  nodes = graph.nodes;
+  links = graph.links;
+  byId = { [core.id]: core };
+  for (const node of nodes) byId[node.id] = node;
   pulses.length = 0;
-  selected = null;
   hover = null;
   hideCard();
-  byId[core.id] = core;
+  core.data = data.persona || { name: 'Agent', role: '', summary: '', traits: [] };
+  core.links = [];
   S.mode = 'idle';
   S.thinkTarget = 0;
   S.thought = '';
-}
-function build(data, restoreRef) {
-  var mem = data.memory || [], dz = data.diary || [], wz = data.wiki || [], notes = data.notes || [];
-  var midList = [], fieldList = [], i, j, lat, a0, span, mid, cl, n, strips, mids, notesN, fieldN, coreStrips;
-  clearAll();
-  core.data = data.persona || { name: 'Agent', role: '', summary: '', traits: [] };
-  core.links = [];
-  /* 内层：随机分布的总记忆归档条；一半留在内核，另一半散落到星野 */
-  for (i = 0; i < mem.length; i++) {
-    if (i % 2 === 1) {
-      fieldList.push({ layer: 'memory', d: mem[i] });
-      continue;
-    }
-    lat = rr(-1.12, 1.12);
-    a0 = rr(0, TAU);
-    span = rr(0.75, 2.2);
-    mid = a0 + span / 2;
-    cl = Math.cos(lat);
-    n = addNode('memory', mem[i], {
-      ux: cl * Math.cos(mid), uy: Math.sin(lat), uz: cl * Math.sin(mid),
-      color: i % 3 === 0 ? C.memory2 : C.memory, sprite: sprites.memory, size: 0.02
-    });
-    n.strip = { lat: lat, a0: a0, span: span, thick: rr(0.008, 0.014), N: 20, px: new Float32Array(21), py: new Float32Array(21), pz: new Float32Array(21), pk: new Float32Array(21), acc: new Float32Array(21) };
-    n.weight = rr(0.4, 1);
-  }
-  /* 中层：日记与 wiki 交错；每三条里有一条散落到星野 */
-  for (j = 0; j < Math.max(dz.length, wz.length); j++) {
-    if (j < dz.length) midList.push({ layer: 'diary', d: dz[j] });
-    if (j < wz.length) midList.push({ layer: 'wiki', d: wz[j] });
-  }
-  /* 每两条里留一条在中层：日记与 wiki 交替着留下，中层两类都有（其余散落到星野） */
-  midList = midList.filter(function (item, k) {
-    if (k >= 2 && (k % 4 === 1 || k % 4 === 2)) {
-    fieldList.push(item);
-    return false;
-  }
-    return true;
-  });
-  placeOnSphere(midList, 0.42, function (item, u) {
-    var wiki = item.layer === 'wiki';
-    return addNode(item.layer, item.d, { ux: u[0], uy: u[1], uz: u[2], color: wiki ? C.wiki : C.diary, sprite: wiki ? sprites.wiki : sprites.diary, size: wiki ? rr(0.026, 0.034) : rr(0.02, 0.027) });
-  });
-  /* 外环：笔记；一半散落到星野 */
-  notes.forEach(function (d, idx) { if (idx > 0 && idx % 5 < 3) fieldList.push({ layer: 'note', d: d }); });
-  placeOnSphere(notes.filter(function (d, idx) { return idx === 0 || idx % 5 >= 3; }), 0.5, function (d, u, idx) {
-    var alt = idx % 4 === 0;
-    return addNode('note', d, { ux: u[0], uy: u[1], uz: u[2], color: alt ? C.note2 : C.note, sprite: alt ? sprites.note2 : sprites.note, size: rr(0.016, 0.024) });
-  });
-  /* 星野：散落在三层之外的整片宇宙里 —— 一个缓缓自转的螺旋盘，外加一圈晕 */
-  placeField(fieldList, function (item, u, r) {
-    var fm = item.layer === 'memory';
-    var style = fieldNodeStyle(item.layer);
-    var n = addNode(item.layer, item.d, {
-      field: true, r: r, ux: u[0], uy: u[1], uz: u[2],
-      color: style.color,
-      sprite: style.sprite,
-      size: style.size
-    });
-    if (fm) {
-      n.strip = { lat: Math.asin(clamp(u[1], -1, 1)), a0: Math.atan2(u[2], u[0]) - 0.26 / r, span: 0.52 / r, thick: rr(0.012, 0.018), N: 16, px: new Float32Array(17), py: new Float32Array(17), pz: new Float32Array(17), pk: new Float32Array(17), acc: new Float32Array(17) };
-      n.weight = rr(0.4, 1);
-    }
-    n.tier = rnd() < 0.2 ? 1 : rnd() < 0.5 ? 2 : 3;
-    return n;
-  });
-  /* 连线：层内近邻 + 跨层回链 */
-  strips = nodes.filter(function (x) { return x.strip; });
-  coreStrips = strips.filter(function (x) { return !x.field; });
-  mids = nodes.filter(function (x) { return x.shell === shells.middle; });
-  notesN = nodes.filter(function (x) { return x.layer === 'note' && !x.field; });
-  linkLayer(coreStrips, 1, 'same');
-  linkLayer(mids, 2, 'same');
-  linkLayer(notesN, 2, 'same');
-  mids.forEach(function (m) {
-    var c = shuffle(strips).slice(0, 3), best = c[0], bd = -2;
-    c.forEach(function (s) {
-      var d = s.ux * m.ux + s.uy * m.uy + s.uz * m.uz;
-      if (d > bd) {
-      bd = d;
-      best = s;
-    }
-    });
-    addLink(best, m, 'cross');
-  });
-  notesN.forEach(function (x) {
-    var c = shuffle(mids).slice(0, 5), best = c[0], bd = -2;
-    c.forEach(function (m) {
-      var d = m.ux * x.ux + m.uy * x.uy + m.uz * x.uz;
-      if (d > bd) {
-      bd = d;
-      best = m;
-    }
-    });
-    addLink(best, x, 'cross');
-  });
-  /* 星野：各自连到最近的同伴，并有一部分回链到核心 */
-  fieldN = nodes.filter(function (x) { return x.field; });
-  fieldN.forEach(function (x) {
-    var pool = x.layer === 'memory' ? mids : x.layer === 'note' ? mids : coreStrips;
-    linkNearest(x, fieldN, 1, 'same');
-    if (rnd() < 0.4 && pool.length) addLink(pick(pool), x, 'cross');
-  });
-  if (restoreRef) selected = nodes.find(function (n) { return n.data.ref === restoreRef; }) || null;
+  selected = restoreRef ? nodes.find(node => node.data.ref === restoreRef) || null : null;
   if (selected && !isCurrent(selected.shell)) focusLevel(selected);
   renderPanel();
 }

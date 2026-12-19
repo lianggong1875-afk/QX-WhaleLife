@@ -139,6 +139,19 @@ function view(env,query={},expectedLetter){
     return {items,total:visible.length,nextOffset:visible.length>offset+limit?offset+limit:null};
   },false);
 }
+// Read one visible entry without hydrating neighboring documents or a link outside this view.
+function findEntry(env,kind,id,acceptSource){
+  return env.atomic(()=>{
+    const row=env.getRow.get(env.owner,id);
+    if(!row||row.kind!==kind)return null;
+    const links=row.vault_id?linkIndex(env):null;
+    if(links){
+      const source=match(row,links);
+      if(!source||!acceptSource(source))return null;
+    }
+    return documentRow(env,row,env.stamp(),links,true);
+  },false);
+}
 function roomFor(env,kind,incomingVaultId=null){
   // 旧批次可撤回恢复，同一原档的所有版本共用一个位置。
   const {used}=env.db.prepare(`SELECT count(*) FILTER (WHERE vault_id IS NULL)
@@ -288,6 +301,7 @@ export function openNotebook(options={}){
   const env=buildEnv(db,owner,stamp,atomic,vault);
   return Object.freeze({
     view:(query,expectedLetter)=>view(env,query,expectedLetter),
+    findEntry:(kind,id,acceptSource)=>findEntry(env,kind,id,acceptSource),
     write:op=>write(env,op),
     inherit:op=>inherit(env,op),
     sources:query=>sources(env,query),
