@@ -27,10 +27,14 @@ export async function verifyCottageSessionSwitch({cdp,read,see,click,url,session
     await cdp('Page.bringToFront');
     assert.ok(await read("!!d.defaultView.qxSessionProbe && $('world-select').value==="+JSON.stringify(selectedId)),
       'The same extension iframe must still hold the previously selected cottage');
+    const originalSpot = await read("$('room-spot').textContent");
+    assert.match(originalSpot, /^位置：.+/u);
     await click('[data-world-destination=kitchen]');
     await see("d.defaultView.qxSessionProbe.rows.length===1 && !q('[data-panel=room]').inert && $('status').textContent.includes('会话已切换')");
     assert.deepEqual(await read('d.defaultView.qxSessionProbe.rows'),[['worldWrite',session,null,409,null,null]],
       'A stale write must be rejected and must not retry');
+    assert.equal(await read("$('room-spot').textContent"), originalSpot,
+      'A rejected shortcut must keep showing the last saved location');
     await click('#world-refresh');
     await see("d.defaultView.qxSessionProbe.rows.length===3 && !$('status').textContent && $('world-select').value==="+JSON.stringify(defaultId));
     assert.deepEqual(await read('d.defaultView.qxSessionProbe.rows'),[

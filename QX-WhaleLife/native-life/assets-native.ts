@@ -195,6 +195,7 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
     ['assets.html', 'text/html'], ['assets.js', 'text/javascript'], ['assets.css', 'text/css'],
     ['gallery-ui.js', 'text/javascript'], ['portrait-ui.js', 'text/javascript'],
     ['wallpaper-ui.js', 'text/javascript'], ['notebook-ui.js', 'text/javascript'],
+    ['assets-dom.js', 'text/javascript'], ['cottage-ui.js', 'text/javascript'],
     ['cottage-persona.png', 'image/png'], ['cottage-walk.png', 'image/png'], ['cottage-poses.png', 'image/png'],
   ]) {
     ctx.web.page(PREFIX+name,async(_req:any,res:any)=>{

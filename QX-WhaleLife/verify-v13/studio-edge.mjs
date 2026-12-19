@@ -110,6 +110,27 @@ try{
     await expect(content('#studio-reading-status','已保存'));
     await click('#studio-reading [data-studio-close]');
     await expect(content('#reading-rows','合成阅读笔记'));
+    await click('[data-studio-dialog=studio-reading]');
+    // Let the real write commit, then lose only the list refresh. The UI must not invite another write.
+    await evaluate(`(() => {
+      const request = window.fetch;
+      window.fetch = (url, options) => {
+        if (url === './specialties' && JSON.parse(options.body).action === 'read') {
+          window.fetch = request;
+          return Promise.resolve(new Response('{}', {status: 503}));
+        }
+        return request(url, options);
+      };
+      return true;
+    })()`);
+    await submit('#reading-form',{'#reading-id':'BV1xx411c7mE','#reading-title':'合成刷新失败笔记','#reading-text':'第二段'});
+    await expect(content('#studio-reading-status','已保存，但列表未刷新'));
+    await click('#studio-reading [data-studio-close]');
+    await click('[data-view=today]');
+    await click('[data-view=specialties]');
+    await expect(content('#reading-rows','合成刷新失败笔记'));
+    assert.equal(requests.filter(({body}) => body.action === 'reading' && body.input.title === '合成刷新失败笔记').length, 1);
+    step.push('write acknowledged despite list refresh failure; reopening reads the saved note with no resubmit');
     step.push('dialogs, Escape and focus restoration, term lookup and safe import, Bili consent gate and local save');
     await evaluate("document.querySelector('#studio-tab-search').focus();true");
     await key('ArrowRight');
@@ -198,7 +219,7 @@ try{
   });
   assert.deepEqual(await fingerprintStock(upstream),stock);
   step.push('native shell groups, responsive drawer/focus, preserved pin/deep links, stock bytes unchanged');
-  console.log(JSON.stringify({ok:true,actualWindowsEdge:true,actualNativeHost:true,viewports:[320,640,1280],vendorRequests:0,steps:step}));
+  console.log(JSON.stringify({ok:true,actualWindowsEdge:process.platform === 'win32',actualNativeHost:true,viewports:[320,640,1280],vendorRequests:0,steps:step}));
 }finally{
   if(child.exitCode===null)child.stdin.end('stop\n');
   await exit;
