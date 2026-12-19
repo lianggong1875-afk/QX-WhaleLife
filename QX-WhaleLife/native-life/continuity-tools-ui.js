@@ -119,7 +119,7 @@ function quoteSourceScope(ctx, source, home) {
 }
 
 function mountQuoteLookupTools(ctx) {
-  const { $, panels } = ctx; const q = panels.q; const sourceMenu = $('qx-lookup-source');
+  const { $, panels, bindFolderPicker } = ctx; const q = panels.q; const sourceMenu = $('qx-lookup-source');
   const importHome = $('qx-old-home-form'); const oldHomePath = $('qx-old-home-directory');
   const readQuoteSources = async () => {
     const result = await callToolAction(ctx, 'read');
