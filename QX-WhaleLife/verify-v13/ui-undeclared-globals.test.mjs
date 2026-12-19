@@ -12,7 +12,7 @@ const UI_FILES = [
   'native-life/continuity-tools-ui.js', 'native-life/registry-ui.js', 'native-life/novel-ui.js',
   'native-life/thought-ui.js', 'native-life/assets.js', 'native-life/gallery-ui.js',
   'native-life/portrait-ui.js', 'native-life/wallpaper-ui.js', 'native-life/qq.js',
-  'starmap/starmap.js', 'starmap/memory-graph.js', 'home/home.js', 'ui/app.js',
+  'starmap/starmap.js', 'starmap/memory-graph.js', 'starmap/background.js', 'home/home.js', 'ui/app.js',
 ];
 
 const BROWSER_GLOBALS = new Set([

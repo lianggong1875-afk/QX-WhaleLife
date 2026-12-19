@@ -2,7 +2,10 @@
 import {createAlarmTimer,realTimers} from './alarm-timer.mjs';
 
 /** A separable zero-when-idle scheduler; eligibility/quiet/current owner comes from the trusted host. */
-export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTimers,onResult=()=>{},onError=(error)=>console.warn("[planner scheduler]",error)}={}){
+export function createPlannerScheduler(planner, {
+  next, now = Date.now, timers = realTimers, onResult = () => {},
+  onError = (_error, stage) => console.warn('[planner scheduler] ' + stage),
+} = {}) {
   if(typeof next!=='function'||typeof planner?.run!=='function')throw Error('Missing trusted planner scheduler dependencies');
   let closed=false,running=null;
   const handled=new Set();
@@ -15,17 +18,23 @@ export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTim
     if(handled.has(key)||!planner.settings(item.scope).enabled)return null;
     return {at,item,key};
   }
-  function reportError(error){
-    const failed=handlerError=>console.warn("[planner scheduler] error handler failed",handlerError);
-    try{
-      Promise.resolve(onError(error)).catch(failed);
-    }catch(handlerError){
-      failed(handlerError);
+  async function reportError(error, stage) {
+    try {
+      await onError(error, stage);
+    } catch {
+      console.warn('[planner scheduler] error handler failed');
+    }
+  }
+  async function publishResult(result) {
+    try {
+      await onResult(result);
+    } catch (error) {
+      await reportError(error, 'result observer failed');
     }
   }
   function checked(){
     try{return calculate();}catch(error){
-      reportError(error);
+      void reportError(error, 'selection failed');
       return null;
     }
   }
@@ -48,16 +57,10 @@ export function createPlannerScheduler(planner,{next,now=Date.now,timers=realTim
       }
       handled.add(row.key);
       if(handled.size>96)handled.delete(handled.values().next().value);
-      if(!closed){
-        try{
-          Promise.resolve(onResult(result)).catch(reportError);
-        }catch(error){
-          reportError(error);
-        }
-      }
+      if (!closed) void publishResult(result);
       running=null;alarm.reset();
     }catch(cause){
-      if(!closed)reportError(cause);
+      if (!closed) void reportError(cause, 'run failed');
       running=null;alarm.failed();
     }
   }

@@ -180,7 +180,10 @@ export function mountStarmap(ctx:any,{trusted,vault,notebook,review}:any){
     return {worlds,world:which,persona,...rows,tools:[],truncated,pagination:{offset,totals:{...seen},nextOffsets},coverage:partial?'partial':'ready'};
   }
 
-  for(const [name,mime] of [['starmap.html','text/html'],['starmap.css','text/css'],['starmap.js','text/javascript'],['memory-graph.js','text/javascript']]){
+  for (const [name, mime] of [
+    ['starmap.html', 'text/html'], ['starmap.css', 'text/css'],
+    ['starmap.js', 'text/javascript'], ['memory-graph.js', 'text/javascript'], ['background.js', 'text/javascript'],
+  ]) {
     const path=new URL('starmap/'+name,import.meta.url);
     ctx.web.page(base+name,async(_req:any,res:any)=>{
       if(!await trusted())return reply(res,403,{error:'请先选择千星的桌面私聊。'});

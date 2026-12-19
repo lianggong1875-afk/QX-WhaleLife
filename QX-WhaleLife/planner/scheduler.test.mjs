@@ -42,35 +42,39 @@ test('result observer failures are reported without rerunning the job', async t 
 		errors.length = 0;
 	}
 });
-test('selection failures are logged by default', async t => {
-    const failure = new Error('selection failed');
-    const warnings = [];
-    t.mock.method(console, 'warn', (...args) => warnings.push(args));
-    const f = fixture({ next: () => { throw failure; } });
-    t.after(() => f.scheduler.close());
-    await nextTurn();
-    assert.deepEqual(warnings, [['[planner scheduler]', failure]]);
+
+test('selection failures log their stage without the private error or stack', async t => {
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args));
+  const f = fixture({ next() { throw new Error('SYNTHETIC_PRIVATE_REMINDER'); } });
+  t.after(() => f.scheduler.close());
+  await nextTurn();
+  assert.deepEqual(warnings, [['[planner scheduler] selection failed']]);
 });
 
-test('error observer failures are reported', async t => {
-    const cause = new Error('selection failed');
-    const failure = new Error('handler failed');
-    const warnings = [];
-    t.mock.method(console, 'warn', (...args) => warnings.push(args));
-    for (const isAsync of [false, true]) {
-        const seen = [];
-        const f = fixture({
-            next: () => { throw cause; },
-            onError: error => {
-                seen.push(error);
-                if (isAsync) return Promise.reject(failure);
-                throw failure;
-            },
-        });
-        await nextTurn();
-        assert.deepEqual(seen, [cause]);
-        assert.deepEqual(warnings, [['[planner scheduler] error handler failed', failure]]);
-        warnings.length = 0;
-        f.scheduler.close();
-    }
+test('failed error observers log no private data and cannot repeat completed work', async t => {
+  const cause = new Error('SYNTHETIC_PRIVATE_RESULT');
+  const failure = new Error('SYNTHETIC_PRIVATE_HANDLER');
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args));
+  for (const isAsync of [false, true]) {
+    const seen = [];
+    const f = fixture({
+      onResult() { throw cause; },
+      onError(error) {
+        seen.push(error);
+        if (isAsync) return Promise.reject(failure);
+        throw failure;
+      },
+    });
+    t.after(() => f.scheduler.close());
+    f.fire();
+    await nextTurn();
+    assert.deepEqual(seen, [cause]);
+    assert.deepEqual(warnings, [['[planner scheduler] error handler failed']]);
+    warnings.length = 0;
+    f.scheduler.arm();
+    assert.equal(f.pending.size, 0);
+    assert.equal(f.runs(), 1);
+  }
 });
