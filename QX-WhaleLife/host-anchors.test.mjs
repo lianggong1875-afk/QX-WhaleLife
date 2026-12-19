@@ -25,6 +25,25 @@ test('host inventory checks both exit modes, pin and retired overlays',t=>{
     }
   };
   config(pin);check(true);check(false,join(root,'absent'));
+  const diagnostic = dir => JSON.parse(
+    spawnSync(process.execPath, [script, '--host', dir, '--json'], { encoding: 'utf8' }).stdout
+  );
+  const human = dir => spawnSync(process.execPath, [script, '--host', dir], { encoding: 'utf8' }).stdout;
+  const valid = diagnostic(host);
+  assert.equal(valid.pinError, null);
+  assert.equal(valid.hostHeadError, null);
+  const missing = diagnostic(join(root, 'absent'));
+  assert.equal(missing.hostHead, null);
+  assert.equal(typeof missing.hostHeadError, 'string');
+  assert.ok(missing.hostHeadError);
+  assert.match(human(join(root, 'absent')), /hostHeadError/);
+  writeFileSync(join(root, 'desktop-release.json'), '{');
+  const invalid = diagnostic(host);
+  assert.equal(invalid.pin, null);
+  assert.equal(typeof invalid.pinError, 'string');
+  assert.ok(invalid.pinError);
+  assert.match(human(host), /pinError/);
+  config(pin);
   config('0'.repeat(40));check(false);config(pin);
   writeFileSync(join(runtime,'qx-model-host.mjs'),'');check(false);
   rmSync(join(runtime,'qx-model-host.mjs'));
