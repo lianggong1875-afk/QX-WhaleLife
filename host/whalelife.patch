@@ -8394,6 +8394,24 @@ index 54347d3..affb54e 100644
      ws.on("error", (error) => logger.warn("WebSocket 错误", { error }));
    });
    const access = new ConsoleAccess(config.web, services.modelConfig,
+diff --git a/package-lock.json b/package-lock.json
+index 8965558..56e1deb 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -83,9 +83,10 @@
+       "dev": true
+     },
+     "node_modules/ws": {
+-      "version": "8.22.0",
+-      "resolved": "https://registry.npmjs.org/ws/-/ws-8.22.0.tgz",
+-      "integrity": "sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==",
++      "version": "8.23.4",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
++      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
++      "license": "MIT",
+       "engines": {
+         "node": ">=10.0.0"
+       },
 diff --git a/tests/atomic-write.test.ts b/tests/atomic-write.test.ts
 index b9b999e..076b1d3 100644
 --- a/tests/atomic-write.test.ts
