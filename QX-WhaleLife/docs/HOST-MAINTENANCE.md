@@ -3,7 +3,7 @@
 ## 当前状态
 
 - **架构**：自主宿主、零热替换。`native-runtime/start.mjs` 直接调用宿主 `core/index.ts:boot`，不安装 `registerHooks`，不在启动时改写宿主源码。
-- **配对**：唯一来源是 [desktop-release.json](../desktop-release.json) 的 `whaleLifeCommit`。本快照锁定 `72b693d184400534d202bc02a30e07bf067bbbb4`；宿主基线记录在同一清单，公开仓通过 [host/whalelife.patch](../../host/whalelife.patch) 交付到该提交。
+- **配对**：唯一来源是 [desktop-release.json](../desktop-release.json) 的 `whaleLifeCommit`。本快照锁定 `ca7e1e5d71c24a4cb90d86354b70620c51e3c7d7`；宿主基线记录在同一清单，公开仓通过 [host/whalelife.patch](../../host/whalelife.patch) 交付到该提交。
 - **盘点工具**：[tools/host-anchors.mjs](../tools/host-anchors.mjs) 核对 pin 与 `HEAD`，确认八个旧覆盖模块不存在、`start.mjs` 无旧改写标记；2026-12-18 在独立检出宿主上报告 `pinMatchesHost: true`、`ok: true`。结果定义见 [HOST-INTEGRATION.md](HOST-INTEGRATION.md)。
 - **宿主更新**：已禁用宿主原地自动更新；人工通过 Git 对比、选择性移植、测试后更新 pin。工程取舍见 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md)。
 
@@ -83,6 +83,13 @@ npm test
 - `QX_BASE` 指向待测的 QX 源目录，`WHALELIFE_ROOT` 指向配对的宿主检出；两者不能混用。手动运行与 `registry-v10` 相关的扩展集成测试时尤其需要两个变量。
 - 公开快照不复制某台机器的旧测试计数；当前一次验证的结果记录在 [STATUS.md](../STATUS.md) 与对应交付说明中，未运行项明确留空。
 - 原生入口与桌面壳的真实图形链需 Windows 实机。只完成编译不等于完成 WebView2、托盘、睡眠恢复或真实 QQ 验收。
+
+## 日记生成额度
+
+日记默认每个会话每日 20,000 正文 token，按保存的可见正文估算（不含程序添加的日期、思考或请求输入）。
+每篇目标 120–200 字。日记沿用模型的思考和输出配置，不再强制关闭思考或按正文额度裁剪上游请求。
+模型费用和用量仍使用供应商回执。旧整理按输入＋输出计量，旧日汇总不转记成日记正文；手动额度保留。
+
 
 ## 测试夹具与浏览器桩
 

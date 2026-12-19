@@ -78,8 +78,16 @@ test('import-skills: refuses silent truncation (>24k) and preserves existing ski
   assert.ok(second.skipped.some(item => item.name === '01-normal.md' && item.reason === 'already-exists'));
   assert.match(lib.read('01-normal').content, /主人手工编辑的内容/);
 
+  const edited = lib.save({ title: '排错笔记', content: '已有的人工编辑。' });
+  writeFileSync(join(src, '💡.md'), '# 排错笔记\n导入旧版。', 'utf8');
+  const symbolic = importSkillsFromDir({ sourceDir: src, dataRoot: data });
+  assert.equal(symbolic.imported, 0);
+  assert.ok(symbolic.skipped.some(item => item.name === '💡.md' && item.reason === 'already-exists'));
+  assert.equal(lib.read(edited.id).content, '已有的人工编辑。');
+
   const forced = importSkillsFromDir({ sourceDir: src, dataRoot: data, overwrite: true });
-  assert.equal(forced.imported, 1);
+  assert.equal(forced.imported, 2);
+  assert.match(lib.read(edited.id).content, /导入旧版/);
   assert.match(lib.read('01-normal').content, /正文内容完整保留/);
 });
 

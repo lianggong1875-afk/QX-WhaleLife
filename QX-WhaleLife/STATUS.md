@@ -2,7 +2,13 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md) · [编码规范](docs/CODING-STANDARDS.md) · [开发进度](docs/DEVELOPMENT-PROGRESS.md)
 
-**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `72b693d184400534d202bc02a30e07bf067bbbb4`（源码树 `976c3b26f31efe71a15f1cbde651419851a7d9c8`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 与 `node host/prepare.mjs` 从上游基线 `1e68207` 确定性重建（单提交 SHA 完全一致）。历史临时与研究分支已全部清理。
+**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `ca7e1e5d71c24a4cb90d86354b70620c51e3c7d7`（源码树 `1b60d7b7034ef1367f3b72c543742b2f488cf051`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 与 `node host/prepare.mjs` 从上游基线 `1e68207` 确定性重建（单提交 SHA 完全一致）。历史临时与研究分支已全部清理。
+
+## 本次候选改动
+
+- 日记默认 20,000 正文 token/日，每篇目标 120–200 字；思考沿用模型配置，输入和推理不进正文账。
+- 技能导入按最终 ID 原子检查，默认不覆盖现行编辑。
+- 下方实测矩阵为此前配对宿主的证据，不作为本候选的 Windows 发布签收。
 
 ## 主干进展与实证摘要（2026-12-19）
 
@@ -11,7 +17,7 @@
   - 官方 Claude 原生 `/messages` 接口与 Prompt Caching 支持。
   - 控制台纯出网网络代理面板（`core/network-proxy.ts` + `core/ui/network-settings.js`，默认关闭、不读未授权环境变量、不含商店镜像源）。
   - 聊天页头「改名」按钮、会话补充消息隔离与断线恢复、以及单次模型请求的 TTFT / 缓存复用性能诊断（`core/inference-performance.ts`）。
-  - 普通文本对话实测输入校准（`core/context-calibration.ts`，严格隔离工具续轮、图片、附件与临时任务）、日记默认日预算升至 `500,000`（保留手工覆盖与旧模式）、当地记录日期标注及截断单次缩批重试。
+  - 普通文本对话实测输入校准（`core/context-calibration.ts`，严格隔离工具续轮、图片、附件与临时任务）、日记当地记录日期标注及截断单次缩批重试。
 - **Agent 主控能力与 GPT 独立复审 5 项问题全量整改**：
   - 新增自主技能库 `qx_skill`（Markdown 文件存储，无新增 SQLite）、口头授权候选审核 `qx_review_candidates`、公开只读联网/B 站查询 `qx_web_lookup`（含 SSRF 拦截）与免预启 DSH 直派 `qx_dsh_handoff`。
   - **P0-R01**：修复宿主 pin 与 `host/prepare.mjs` 确定性单提交 SHA 不一致；实测全新空目录运行 `node host/prepare.mjs` 零警告返回 `72b693d184400534d202bc02a30e07bf067bbbb4`。
@@ -22,7 +28,7 @@
 - **历史实跑基线（2026-12-19 较早提交 `7af2946` + 宿主 `87bb70b`）**：
   - 真实付费模型 7 天混沌实跑修复 6 项生产缺陷（工具续轮 `fitRequest` 预算、思考模型空回复、quote 约定变更、本地时间文本、QQ 截断/DSML 泄漏、QQ 并发工具调用）；桌面端 39/39、QQ 重连与独立插件热插拔通过。
   - 历史 `7af2946` 架构快照：生产 JS/TS `33,676` 行、`≥ 240` 行函数 `0`、`> 120` 行函数 `34`、未引用导出 `12`、静态循环 `0`。
-- **当前工作树自动化实测矩阵（Node 24.20.0, Windows，配对宿主 `72b693d`）**：
+- **此前自动化实测矩阵（Node 24.20.0, Windows，配对宿主 `72b693d`）**：
 
 | 检查 | 结果 |
 | --- | --- |

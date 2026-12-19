@@ -27,6 +27,6 @@ export function dailyPrefix({budget,rows,measured,fixed,outputTokens,prefix,cost
 }
 
 export function dailyAllowance({daily,settings},limit){
-  const used=daily?.day===new Date().toISOString().slice(0,10)?daily.reserved:0;
+  const used=daily?.day===new Date().toISOString().slice(0,10)?(daily.diary??0):0;
   return Math.max(0,Math.min(limit,(settings.daily_memory_tokens??20000)-used));
 }

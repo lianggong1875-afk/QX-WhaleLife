@@ -11,7 +11,7 @@ test('an explicit diary budget never rewrites full or legacy behaviour, nor doub
   }
   assert.deepEqual(dailyBudget(wide,32768-2048),{requested:65536,input:30720,trigger:23040,target:13824});
   assert.deepEqual(dailyBudget(wide,Infinity),{requested:65536,input:null,trigger:null,target:null});
-  assert.equal(dailyAllowance({daily:{day:new Date().toISOString().slice(0,10),reserved:19600},
+  assert.equal(dailyAllowance({daily:{day:new Date().toISOString().slice(0,10),diary:19600},
     settings:{daily_memory_tokens:20000}},1000000),400);
   assert.equal(dailyAllowance({settings:{daily_memory_tokens:0}},1000000),0);
 });
