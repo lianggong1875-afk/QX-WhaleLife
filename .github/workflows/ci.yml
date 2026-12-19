@@ -1,0 +1,62 @@
+name: Verify Release Pair
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-release-pair-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-pair:
+    name: verify-pair
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NO_PROXY: 127.0.0.1,localhost
+    steps:
+      - name: Checkout repository (full history for release/baseline checks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Check whitespace hygiene and Markdown links
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "origin/${{ github.base_ref }}...HEAD"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            git diff --check HEAD~1..HEAD
+          fi
+          node QX-WhaleLife/tools/check-docs.mjs
+
+      - name: Rebuild pinned WhaleLife host from clean checkout
+        run: node host/prepare.mjs "$RUNNER_TEMP/whalelife-host"
+
+      - name: Verify host anchors and pin match
+        run: node QX-WhaleLife/tools/host-anchors.mjs --host "$RUNNER_TEMP/whalelife-host"
+
+      - name: Install host dependencies and run TypeScript check
+        run: |
+          npm --prefix "$RUNNER_TEMP/whalelife-host" ci
+          npm --prefix "$RUNNER_TEMP/whalelife-host" run check
+
+      - name: Run host offline regression suite
+        run: npm --prefix "$RUNNER_TEMP/whalelife-host" test
+
+      - name: Run QX-WhaleLife regression suite against reconstructed host
+        env:
+          WHALELIFE_ROOT: ${{ runner.temp }}/whalelife-host
+          QX_BASE: ${{ github.workspace }}/QX-WhaleLife
+        run: npm --prefix QX-WhaleLife test
