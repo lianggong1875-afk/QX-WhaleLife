@@ -1,155 +1,375 @@
-export function mountNovelPanel({$,api,label,control,state}) {
-  let novelBusy=false,novelDraftVersion=0,novelSeed,novelRequestId,active=false,catalogLoaded=false;
-  let catalogOffset=0,catalogEntry=null,novelStyle=null,catalogImport=null;
-  const catalogVersion={browse:0,import:0};
-  const novelCharacters=new Map();
-  const catalogMessage=$('novel-catalog-status'),catalogList=$('novel-catalog-list');
-  function catalogChosen(){
-    $('novel-catalog-selection').textContent=[novelStyle?'画风：'+novelStyle.title:'',novelCharacters.size?'独立角色：'+[...novelCharacters.keys()].join('、'):''].filter(Boolean).join(' · ');
-    $('novel-catalog-reset').hidden=!novelStyle&&!novelCharacters.size;
-  }
-  function clearNovelCatalog(){
-    catalogVersion.browse++;catalogVersion.import++;catalogOffset=0;catalogEntry=null;novelStyle=null;novelCharacters.clear();
-    catalogImport=null;$('novel-catalog-apply').hidden=true;$('novel-catalog-directory').value='';$('novel-catalog-import-status').textContent='';
-    active=catalogLoaded=false;catalogList.replaceChildren();catalogMessage.textContent='';$('novel-catalog-content').value='';
-    $('novel-catalog-query').value='';$('novel-catalog-group').replaceChildren();
-    $('novel-catalog-preview').hidden=$('novel-catalog-pages').hidden=true;catalogChosen();
-  }
-  async function catalogAction(action,options,paint,status=catalogMessage){
-    const {session,requests,view}=state();
-    if(!session||!requests||view.inert||!active)return;
-    const {signal}=requests;
-    const lane=status===catalogMessage?'browse':'import',v=++catalogVersion[lane];
-    const current=()=>!signal.aborted&&v===catalogVersion[lane]&&session===state().session;
-    try{
-      const result=await api('novel-art',{action,session,...options},signal);
-      if(current())paint(result);
-    }catch(e){if(current())status.textContent=e.message;}
-  }
-  const catalogKind=$('novel-catalog-kind'),catalogGroup=$('novel-catalog-group');
-  const catalogFilter=()=>({kind:catalogKind.value,group:catalogGroup.value,query:$('novel-catalog-query').value});
-  function readNovelCatalog(){
-    if(!active)return;
-    catalogAction('catalog',{},x=>{
-      catalogLoaded=true;
-      catalogGroup.replaceChildren(...x.groups.map(g=>new Option(g.name+' · '+g.count,g.id)));
-      catalogMessage.textContent=x.available?
-        '已带入 '+x.counts.codex+' 条法典、'+x.counts.tags+' 个单标签、'+x.counts.characters+' 个角色和 '+x.counts.styles+' 个画风。':
-        '还没有导入法典和素材。往期图片可在「生活资产 → 作品与相册」查看。';
-    });
+/**
+ * 小说面板：管理本机法典/素材检索导入与 NovelAI 草案的本地预览校验。
+ * 边界：只通过注入的 api、state 和 DOM 控件协作，不实际出图，零 Node 依赖。
+ */
+
+function createNovelContext({ $, api, label, control, state }) {
+  return {
+    api,
+    label,
+    control,
+    state,
+    novelBusy: false,
+    novelDraftVersion: 0,
+    novelSeed: undefined,
+    novelRequestId: undefined,
+    active: false,
+    catalogLoaded: false,
+    catalogOffset: 0,
+    catalogEntry: null,
+    novelStyle: null,
+    catalogImport: null,
+    catalogVersion: { browse: 0, import: 0 },
+    novelCharacters: new Map(),
+    catalogMessage: $('novel-catalog-status'),
+    catalogList: $('novel-catalog-list'),
+    catalogSelection: $('novel-catalog-selection'),
+    catalogReset: $('novel-catalog-reset'),
+    importButton: $('novel-catalog-apply'),
+    importDirectory: $('novel-catalog-directory'),
+    importStatus: $('novel-catalog-import-status'),
+    importForm: $('novel-catalog-import'),
+    catalogContent: $('novel-catalog-content'),
+    catalogQuery: $('novel-catalog-query'),
+    catalogKind: $('novel-catalog-kind'),
+    catalogGroup: $('novel-catalog-group'),
+    catalogGroupLabel: $('novel-catalog-group-label'),
+    catalogForm: $('novel-catalog-form'),
+    catalogPreview: $('novel-catalog-preview'),
+    catalogPages: $('novel-catalog-pages'),
+    catalogTitle: $('novel-catalog-title'),
+    catalogNote: $('novel-catalog-note'),
+    catalogUse: $('novel-catalog-use'),
+    catalogPrev: $('novel-catalog-prev'),
+    catalogNext: $('novel-catalog-next'),
+    promptField: $('novel-prompt'),
+    modelSelect: $('novel-model'),
+    layoutSelect: $('novel-layout'),
+    negativeField: $('novel-negative'),
+    characterReview: $('novel-character-review'),
+    novelStatus: $('novel-status'),
+    novelForm: $('novel-preview-form'),
+    novelHandoff: $('novel-approved-draft'),
+    novelText: $('novel-draft-json'),
+    novelCopy: $('novel-draft-copy'),
+    draftReset: $('novel-draft-reset'),
+    referenceOpen: $('novel-reference-open'),
   };
-  function setActive(next){
-    if(active===next)return;
-    active=next;
-    if(active&&!catalogLoaded)readNovelCatalog();
+}
+
+function catalogChosen(ctx) {
+  const styleLabel = ctx.novelStyle ? '画风：' + ctx.novelStyle.title : '';
+  const characterLabel = ctx.novelCharacters.size
+    ? '独立角色：' + [...ctx.novelCharacters.keys()].join('、')
+    : '';
+  ctx.catalogSelection.textContent = [styleLabel, characterLabel].filter(Boolean).join(' · ');
+  ctx.catalogReset.hidden = !ctx.novelStyle && !ctx.novelCharacters.size;
+}
+
+function clearNovelCatalog(ctx) {
+  ctx.catalogVersion.browse++;
+  ctx.catalogVersion.import++;
+  ctx.catalogOffset = 0;
+  ctx.catalogEntry = null;
+  ctx.novelStyle = null;
+  ctx.novelCharacters.clear();
+  ctx.catalogImport = null;
+  ctx.importButton.hidden = true;
+  ctx.importDirectory.value = '';
+  ctx.importStatus.textContent = '';
+  ctx.active = false;
+  ctx.catalogLoaded = false;
+  ctx.catalogList.replaceChildren();
+  ctx.catalogMessage.textContent = '';
+  ctx.catalogContent.value = '';
+  ctx.catalogQuery.value = '';
+  ctx.catalogGroup.replaceChildren();
+  ctx.catalogPreview.hidden = true;
+  ctx.catalogPages.hidden = true;
+  catalogChosen(ctx);
+}
+
+async function catalogAction(ctx, action, options, paint, status = ctx.catalogMessage) {
+  const { session, requests, view } = ctx.state();
+  if (!session || !requests || view.inert || !ctx.active) return;
+  const { signal } = requests;
+  const lane = status === ctx.catalogMessage ? 'browse' : 'import';
+  const version = ++ctx.catalogVersion[lane];
+  const current = () =>
+    !signal.aborted
+    && version === ctx.catalogVersion[lane]
+    && session === ctx.state().session;
+  try {
+    const result = await ctx.api('novel-art', { action, session, ...options }, signal);
+    if (current()) paint(result);
+  } catch (error) {
+    if (current()) status.textContent = error.message;
   }
-  const importStatus=$('novel-catalog-import-status'),importButton=$('novel-catalog-apply'),importDirectory=$('novel-catalog-directory');
-  importDirectory.oninput=()=>{catalogImport=null;importButton.hidden=true;importStatus.textContent='';};
-  $('novel-catalog-import').onsubmit=e=>{
-    e.preventDefault();
-    const directory=importDirectory.value.trim();
-    catalogImport=null;importButton.hidden=true;importStatus.textContent='正在核对本机资料…';
-    catalogAction('catalogImportPreview',{directory},x=>{
-      if(directory!==importDirectory.value.trim())return;
-      catalogImport={directory,digest:x.digest};
-      importStatus.textContent=x.counts.codex+' 条法典 · '+x.counts.characters+' 个角色 · '+x.counts.styles+' 个画风。尚未写入。';
-      importButton.hidden=false;
-    },importStatus);
+}
+
+function readNovelCatalog(ctx) {
+  if (!ctx.active) return;
+  catalogAction(ctx, 'catalog', {}, result => {
+    ctx.catalogLoaded = true;
+    ctx.catalogGroup.replaceChildren(
+      ...result.groups.map(group => new Option(group.name + ' · ' + group.count, group.id)),
+    );
+    ctx.catalogMessage.textContent = result.available
+      ? '已带入 ' + result.counts.codex + ' 条法典、' + result.counts.tags + ' 个单标签、'
+        + result.counts.characters + ' 个角色和 ' + result.counts.styles + ' 个画风。'
+      : '还没有导入法典和素材。往期图片可在「生活资产 → 作品与相册」查看。';
+  });
+}
+
+function setActive(ctx, next) {
+  if (ctx.active === next) return;
+  ctx.active = next;
+  if (ctx.active && !ctx.catalogLoaded) readNovelCatalog(ctx);
+}
+
+function onImportDirectoryInput(ctx) {
+  ctx.catalogImport = null;
+  ctx.importButton.hidden = true;
+  ctx.importStatus.textContent = '';
+}
+
+function onImportSubmit(ctx, event) {
+  event.preventDefault();
+  const directory = ctx.importDirectory.value.trim();
+  ctx.catalogImport = null;
+  ctx.importButton.hidden = true;
+  ctx.importStatus.textContent = '正在核对本机资料…';
+  catalogAction(ctx, 'catalogImportPreview', { directory }, result => {
+    if (directory !== ctx.importDirectory.value.trim()) return;
+    ctx.catalogImport = { directory, digest: result.digest };
+    ctx.importStatus.textContent = result.counts.codex + ' 条法典 · '
+      + result.counts.characters + ' 个角色 · ' + result.counts.styles + ' 个画风。尚未写入。';
+    ctx.importButton.hidden = false;
+  }, ctx.importStatus);
+}
+
+function onImportConfirm(ctx) {
+  if (!ctx.catalogImport) return;
+  const spec = ctx.catalogImport;
+  ctx.catalogImport = null;
+  ctx.importButton.hidden = true;
+  ctx.importStatus.textContent = '正在保存并校验本机资料…';
+  catalogAction(ctx, 'catalogImport', spec, result => {
+    ctx.importStatus.textContent = result.reused
+      ? '这份法典和素材已在千星，不重复复制。'
+      : '法典和素材已导入，现在可以在上方查找。';
+    readNovelCatalog(ctx);
+  }, ctx.importStatus);
+}
+
+function catalogFilter(ctx) {
+  return {
+    kind: ctx.catalogKind.value,
+    group: ctx.catalogGroup.value,
+    query: ctx.catalogQuery.value,
   };
-  importButton.onclick=()=>{
-    if(!catalogImport)return;
-    const spec=catalogImport;catalogImport=null;importButton.hidden=true;importStatus.textContent='正在保存并校验本机资料…';
-    catalogAction('catalogImport',spec,x=>{
-      importStatus.textContent=x.reused?'这份法典和素材已在千星，不重复复制。':'法典和素材已导入，现在可以在上方查找。';
-      readNovelCatalog();
-    },importStatus);
-  };
-  function showNovelItems(offset=0){
-    catalogEntry=null;$('novel-catalog-preview').hidden=true;
-    const filter=catalogFilter();
-    catalogAction('catalogSearch',{...filter,offset},x=>{
-      catalogOffset=x.offset;catalogMessage.textContent=x.total?x.total+' 项 · 当前第 '+(x.offset+1)+'–'+(x.offset+x.items.length)+' 项':'没找到。可以换关键词或分类。';
-      catalogList.replaceChildren(...x.items.map(it=>{
-        const row=document.createElement('li');
-        row.append(control(it.title||'查看原文',()=>catalogAction('catalogItem',{...filter,item:it.id},y=>{
-          catalogEntry=y;
-          $('novel-catalog-title').textContent=y.title;
-          $('novel-catalog-note').textContent=y.note;
-          $('novel-catalog-content').value=y.text;
-          $('novel-catalog-preview').hidden=false;$('novel-catalog-use').hidden=y.kind==='templates';
-        })));
-        if(it.hint)row.append(label('p',it.hint,'meta'));return row;
-      }));
-      $('novel-catalog-pages').hidden=x.total<=16;
-      $('novel-catalog-prev').disabled=x.offset===0;
-      $('novel-catalog-next').disabled=x.offset+16>=x.total;
-    });
-  }
-  $('novel-catalog-form').onsubmit=e=>{e.preventDefault();showNovelItems()};
-  catalogKind.onchange=()=>{$('novel-catalog-group-label').hidden=catalogKind.value!=='codex';showNovelItems()};
-  catalogGroup.onchange=()=>showNovelItems();
-  $('novel-catalog-prev').onclick=()=>showNovelItems(Math.max(0,catalogOffset-16));
-  $('novel-catalog-next').onclick=()=>showNovelItems(catalogOffset+16);
-  $('novel-catalog-use').onclick=()=>{
-    const x=catalogEntry;if(!x)return;
-    if(x.kind==='styles')novelStyle=x;
-    else if(x.kind==='characters'){
-      if(novelCharacters.size>=4&&!novelCharacters.has(x.title)){catalogMessage.textContent='一份草案最多使用 4 个独立角色。';return;}
-      novelCharacters.set(x.title,x.text.replace(/\s+/gu,' ').trim());
-    }else{
-      const field=$('novel-prompt'),piece=x.text.replace(/\s+/gu,' ').trim();
-      const text=[field.value.trim(),piece].filter(Boolean).join(', ');
-      if(text.length>field.maxLength){catalogMessage.textContent='这段原文超过一份草案的容量。请复制需要的部分；原文没有截断。';return;}
-      field.value=text;
+}
+
+function openCatalogItem(ctx, filter, itemId) {
+  catalogAction(ctx, 'catalogItem', { ...filter, item: itemId }, entry => {
+    ctx.catalogEntry = entry;
+    ctx.catalogTitle.textContent = entry.title;
+    ctx.catalogNote.textContent = entry.note;
+    ctx.catalogContent.value = entry.text;
+    ctx.catalogPreview.hidden = false;
+    ctx.catalogUse.hidden = entry.kind === 'templates';
+  });
+}
+
+function createCatalogRow(ctx, filter, item) {
+  const row = document.createElement('li');
+  row.append(ctx.control(item.title || '查看原文', () => openCatalogItem(ctx, filter, item.id)));
+  if (item.hint) row.append(ctx.label('p', item.hint, 'meta'));
+  return row;
+}
+
+function showNovelItems(ctx, offset = 0) {
+  ctx.catalogEntry = null;
+  ctx.catalogPreview.hidden = true;
+  const filter = catalogFilter(ctx);
+  catalogAction(ctx, 'catalogSearch', { ...filter, offset }, result => {
+    ctx.catalogOffset = result.offset;
+    ctx.catalogMessage.textContent = result.total
+      ? result.total + ' 项 · 当前第 ' + (result.offset + 1) + '–'
+        + (result.offset + result.items.length) + ' 项'
+      : '没找到。可以换关键词或分类。';
+    ctx.catalogList.replaceChildren(
+      ...result.items.map(item => createCatalogRow(ctx, filter, item)),
+    );
+    ctx.catalogPages.hidden = result.total <= 16;
+    ctx.catalogPrev.disabled = result.offset === 0;
+    ctx.catalogNext.disabled = result.offset + 16 >= result.total;
+  });
+}
+
+function useCatalogEntry(ctx) {
+  const entry = ctx.catalogEntry;
+  if (!entry) return;
+  if (entry.kind === 'styles') {
+    ctx.novelStyle = entry;
+  } else if (entry.kind === 'characters') {
+    if (ctx.novelCharacters.size >= 4 && !ctx.novelCharacters.has(entry.title)) {
+      ctx.catalogMessage.textContent = '一份草案最多使用 4 个独立角色。';
+      return;
     }
-    catalogChosen();resetNovelDraft();catalogMessage.textContent='已加入草案，还没有向 NovelAI 发送。';
-  };
-  $('novel-catalog-reset').onclick=()=>{novelStyle=null;novelCharacters.clear();catalogChosen();resetNovelDraft()};
-  const novelStatus=$('novel-status'),novelForm=$('novel-preview-form');
-  const novelHandoff=$('novel-approved-draft'),novelText=$('novel-draft-json'),novelCopy=$('novel-draft-copy');
-  const referenceOpen=$('novel-reference-open');
-  referenceOpen.onclick=()=>{
-    if(!novelText.value||novelHandoff.hidden||!state().session)return;
-    window.chrome?.webview?.postMessage({type:'qx.novel.reference',job:JSON.parse(novelText.value)});
-  };
-  function resetNovelDraft(){
-    novelDraftVersion++;
-    novelSeed=novelRequestId=undefined;
-    novelText.value='';novelHandoff.hidden=true;novelCopy.textContent='复制草案';
-    novelStatus.textContent='';
-  }
-  novelForm.oninput=resetNovelDraft;
-  $('novel-draft-reset').onclick=()=>{resetNovelDraft();novelForm.requestSubmit();};
-  novelCopy.onclick=async()=>{
-    const draft=novelText.value;
-    if(!draft)return;
-    try{
-      await navigator.clipboard.writeText(draft);
-      if(draft===novelText.value)novelCopy.textContent='已复制';
-    }catch{
-      if(draft!==novelText.value)return;
-      novelText.focus();novelText.select();novelCopy.textContent='按 Ctrl+C 复制';
+    ctx.novelCharacters.set(entry.title, entry.text.replace(/\s+/gu, ' ').trim());
+  } else {
+    const field = ctx.promptField;
+    const piece = entry.text.replace(/\s+/gu, ' ').trim();
+    const text = [field.value.trim(), piece].filter(Boolean).join(', ');
+    if (text.length > field.maxLength) {
+      ctx.catalogMessage.textContent = '这段原文超过一份草案的容量。请复制需要的部分；原文没有截断。';
+      return;
     }
+    field.value = text;
+  }
+  catalogChosen(ctx);
+  resetNovelDraft(ctx);
+  ctx.catalogMessage.textContent = '已加入草案，还没有向 NovelAI 发送。';
+}
+
+function resetCatalogSelection(ctx) {
+  ctx.novelStyle = null;
+  ctx.novelCharacters.clear();
+  catalogChosen(ctx);
+  resetNovelDraft(ctx);
+}
+
+function onReferenceOpen(ctx) {
+  if (!ctx.novelText.value || ctx.novelHandoff.hidden || !ctx.state().session) return;
+  window.chrome?.webview?.postMessage({
+    type: 'qx.novel.reference',
+    job: JSON.parse(ctx.novelText.value),
+  });
+}
+
+function resetNovelDraft(ctx) {
+  ctx.novelDraftVersion++;
+  ctx.novelSeed = undefined;
+  ctx.novelRequestId = undefined;
+  ctx.novelText.value = '';
+  ctx.novelHandoff.hidden = true;
+  ctx.novelCopy.textContent = '复制草案';
+  ctx.novelStatus.textContent = '';
+}
+
+function onDraftReset(ctx) {
+  resetNovelDraft(ctx);
+  ctx.novelForm.requestSubmit();
+}
+
+async function copyDraft(ctx) {
+  const draft = ctx.novelText.value;
+  if (!draft) return;
+  try {
+    await navigator.clipboard.writeText(draft);
+    if (draft === ctx.novelText.value) ctx.novelCopy.textContent = '已复制';
+  } catch {
+    if (draft !== ctx.novelText.value) return;
+    ctx.novelText.focus();
+    ctx.novelText.select();
+    ctx.novelCopy.textContent = '按 Ctrl+C 复制';
+  }
+}
+
+function buildDraft(ctx) {
+  const draft = {
+    model: ctx.modelSelect.value,
+    layout: ctx.layoutSelect.value,
+    prompt: ctx.promptField.value,
+    negativePrompt: ctx.negativeField.value,
+    seed: (ctx.novelSeed ??= crypto.getRandomValues(new Uint32Array(1))[0]),
   };
-  novelForm.onsubmit=async e=>{
-    e.preventDefault();if(novelBusy||!state().session||state().view.inert)return;
-    novelBusy=true;e.submitter?.setAttribute('disabled','disabled');
-    const rev=novelDraftVersion,session=state().session,{signal}=state().requests;
-    novelHandoff.hidden=true;novelText.value='';
-    novelStatus.textContent='正在核对草案…';
-    try{
-      const draft={model:$('novel-model').value,layout:$('novel-layout').value,prompt:$('novel-prompt').value,
-        negativePrompt:$('novel-negative').value,seed:(novelSeed??=crypto.getRandomValues(new Uint32Array(1))[0])};
-      if(novelCharacters.size)draft.characters=[...novelCharacters.values()];
-      const x=await api('novel-art',{action:'preview',session,draft,...(novelStyle?.id?{styleId:novelStyle.id}:{})},signal);
-      if(signal.aborted||rev!==novelDraftVersion)return;
-      novelText.value=JSON.stringify({draft:x.draft??draft,requestHash:x.requestHash,requestId:(novelRequestId??=crypto.randomUUID())});
-      $('novel-character-review').replaceChildren(...(x.characters??[]).map((text,i)=>label('li','角色 '+(i+1)+'：'+text)));
-      referenceOpen.hidden=!window.chrome?.webview||!x.model.startsWith("nai-diffusion-5");
-      novelHandoff.hidden=false;novelCopy.textContent='复制草案';
-      novelStatus.textContent=`${x.model} · ${x.width} × ${x.height} · ${x.steps} 步 · 种子 ${x.seed} · 正面：${x.input} · 负面：${x.negative||'无'}。未启用实际出图，没有网络请求。`;
-    }catch(e){if(!signal.aborted&&rev===novelDraftVersion)novelStatus.textContent=e.message;}
-    finally{novelBusy=false;e.submitter?.removeAttribute('disabled');}
+  if (ctx.novelCharacters.size) draft.characters = [...ctx.novelCharacters.values()];
+  return draft;
+}
+
+async function submitNovelPreview(ctx, event) {
+  event.preventDefault();
+  if (ctx.novelBusy || !ctx.state().session || ctx.state().view.inert) return;
+  ctx.novelBusy = true;
+  event.submitter?.setAttribute('disabled', 'disabled');
+  const revision = ctx.novelDraftVersion;
+  const session = ctx.state().session;
+  const { signal } = ctx.state().requests;
+  ctx.novelHandoff.hidden = true;
+  ctx.novelText.value = '';
+  ctx.novelStatus.textContent = '正在核对草案…';
+  try {
+    const draft = buildDraft(ctx);
+    const styleOption = ctx.novelStyle?.id ? { styleId: ctx.novelStyle.id } : {};
+    const result = await ctx.api('novel-art', { action: 'preview', session, draft, ...styleOption }, signal);
+    if (signal.aborted || revision !== ctx.novelDraftVersion) return;
+    ctx.novelText.value = JSON.stringify({
+      draft: result.draft ?? draft,
+      requestHash: result.requestHash,
+      requestId: (ctx.novelRequestId ??= crypto.randomUUID()),
+    });
+    ctx.characterReview.replaceChildren(
+      ...(result.characters ?? []).map(
+        (text, index) => ctx.label('li', '角色 ' + (index + 1) + '：' + text),
+      ),
+    );
+    ctx.referenceOpen.hidden = !window.chrome?.webview || !result.model.startsWith('nai-diffusion-5');
+    ctx.novelHandoff.hidden = false;
+    ctx.novelCopy.textContent = '复制草案';
+    const negative = result.negative || '无';
+    const summary = `${result.model} · ${result.width} × ${result.height} · ${result.steps} 步 · `
+      + `种子 ${result.seed} · 正面：${result.input} · 负面：${negative}。未启用实际出图，没有网络请求。`
+    ctx.novelStatus.textContent = summary;
+  } catch (error) {
+    if (!signal.aborted && revision === ctx.novelDraftVersion) {
+      ctx.novelStatus.textContent = error.message;
+    }
+  } finally {
+    ctx.novelBusy = false;
+    event.submitter?.removeAttribute('disabled');
+  }
+}
+
+function bindNovelCatalogEvents(ctx) {
+  ctx.importDirectory.oninput = () => onImportDirectoryInput(ctx);
+  ctx.importButton.onclick = () => onImportConfirm(ctx);
+  ctx.importForm.onsubmit = event => onImportSubmit(ctx, event);
+  ctx.catalogForm.onsubmit = event => {
+    event.preventDefault();
+    showNovelItems(ctx);
   };
-  return {resetDraft:resetNovelDraft,resetCatalog:clearNovelCatalog,setActive};
+  ctx.catalogKind.onchange = () => {
+    ctx.catalogGroupLabel.hidden = ctx.catalogKind.value !== 'codex';
+    showNovelItems(ctx);
+  };
+  ctx.catalogGroup.onchange = () => showNovelItems(ctx);
+  ctx.catalogPrev.onclick = () => showNovelItems(ctx, Math.max(0, ctx.catalogOffset - 16));
+  ctx.catalogNext.onclick = () => showNovelItems(ctx, ctx.catalogOffset + 16);
+  ctx.catalogUse.onclick = () => useCatalogEntry(ctx);
+  ctx.catalogReset.onclick = () => resetCatalogSelection(ctx);
+}
+
+function bindNovelDraftEvents(ctx) {
+  ctx.referenceOpen.onclick = () => onReferenceOpen(ctx);
+  ctx.novelForm.oninput = () => resetNovelDraft(ctx);
+  ctx.draftReset.onclick = () => onDraftReset(ctx);
+  ctx.novelCopy.onclick = () => {
+    void copyDraft(ctx);
+  };
+  ctx.novelForm.onsubmit = event => {
+    void submitNovelPreview(ctx, event);
+  };
+}
+
+export function mountNovelPanel({ $, api, label, control, state }) {
+  const ctx = createNovelContext({ $, api, label, control, state });
+  bindNovelCatalogEvents(ctx);
+  bindNovelDraftEvents(ctx);
+  return {
+    resetDraft: () => resetNovelDraft(ctx),
+    resetCatalog: () => clearNovelCatalog(ctx),
+    setActive: next => setActive(ctx, next),
+  };
 }
