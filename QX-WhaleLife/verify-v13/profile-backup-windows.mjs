@@ -445,7 +445,7 @@ try{
           const note=(text,state)=>'Array.from(document.querySelectorAll("#memory-rows li")).some(e=>e.textContent.includes('+
             JSON.stringify(text)+')&&e.textContent.includes('+JSON.stringify(state)+'))';
           await expect(note(retireText,'已撤回'));
-          await expect(note(keepText,'已批准'));
+          await expect(note(keepText,'本会话可召回'));
         });
     }
     const records=await (await api(privatePath,{action:'read',view:'memory'})).json();
