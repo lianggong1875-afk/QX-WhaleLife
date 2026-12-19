@@ -14,11 +14,16 @@ export async function recordMainBaseline(project, baselineFile = defaultFile) {
     const source = relative.includes('/') ? relative : join('native-life', relative);
     snapshot[relative] = fingerprintProgramFile(relative, await readFile(join(project, source)), reviewedText);
   }
-  const history = decodeMainBaselines(JSON.parse(await readFile(baselineFile, 'utf8')));
+  const data = JSON.parse(await readFile(baselineFile, 'utf8'));
+  const history = decodeMainBaselines(data);
   const canonical = tree => JSON.stringify(Object.fromEntries(Object.entries(tree).sort(([a], [b]) => a.localeCompare(b))));
   if (history.some(tree => canonical(tree) === canonical(snapshot))) return false;
-  history.push(snapshot);
-  await writeFile(baselineFile, JSON.stringify(encodeMainBaselines(history), null, 2) + '\n');
+  const packed = Array.isArray(data) ? encodeMainBaselines(history) : data;
+  const previous = history.at(-1) ?? {};
+  const delta = encodeMainBaselines([previous, snapshot]).snapshots[1];
+  packed.snapshots.push(delta);
+  await writeFile(baselineFile, `${JSON.stringify(packed)}\n`, 'utf8');
+
   return true;
 }
 
