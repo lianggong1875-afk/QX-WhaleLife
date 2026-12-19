@@ -39,4 +39,3 @@ export function leanRequest(req, text) {
   };
   return { ...req, messages };
 }
-

@@ -712,4 +712,3 @@ export function createLifeScheduler(engine, {
     close() { stopped = true; clear(); unsubscribe(); },
   };
 }
-

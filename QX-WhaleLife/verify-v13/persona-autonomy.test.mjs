@@ -107,7 +107,8 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const {mountPrivate}=await import(pathToFileURL(join(hostDir,'plugins','qx-life','private-native.ts')).href);
   const world=createLifeEngine(join(data,'qx-world-v06.sqlite'));
   const vault=openAssetVault(data,'native-desktop-owner');
-  const book=openNotebook({db:vault.db,vault});
+  let bookClock = 1_700_000_000_000;
+  const book = openNotebook({ db: vault.db, vault, now: () => (bookClock += 1000) });
   const sessionId='web_'+'a'.repeat(32);
   const tools=new Map(),cleanups=[];
   const ctx={

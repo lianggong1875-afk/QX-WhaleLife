@@ -225,11 +225,11 @@ test('P1-6: delayed hippocampus commitment cancellation triggers unified onSeman
   const world = createLifeEngine(join(dir, 'world.sqlite'));
   try {
     const ledger = bindOwnerLedger(arbiter, 'owner');
-    const dueAt = Date.now() + 24 * 3600 * 1000;
+    const now = Date.now();
+    const tomorrowDay = new Date(now + 8 * 3600 * 1000 + 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const dueAt = cstMinute(`${tomorrowDay} 15:00`);
     world.schedule({ id: 'appt-1', title: '喝水', dueAt });
     assert.equal(world.snapshot().activities.find(a => a.title === '喝水')?.state, 'scheduled');
-
-    const now = Date.now();
     const mkTurn = (id, extId, text, at) => ({ id, type: 'message', role: 'user', channel: 'web', account: 'local', persona_id: 'qx', origin: { channel: 'web', plugin: 'core', platform: '控制台' }, session: 'web_11111111111111111111111111111111', external_message_id: extId, text, ts: new Date(at).toISOString() });
     ledger.stage(admitOwnerTurn(mkTurn('n-c1', 'web_msg_c1', '明天下午三点提醒我喝水', now), 'owner', now));
     const src1 = ledger.openSource('web', 'web_11111111111111111111111111111111', 'n-c1', '明天下午三点提醒我喝水');

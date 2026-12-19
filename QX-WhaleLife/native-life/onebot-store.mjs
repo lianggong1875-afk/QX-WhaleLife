@@ -206,4 +206,3 @@ export function clearQQHistory(database) {
     if (hasTable(db, "qq_avatar")) db.exec("DELETE FROM qq_avatar;");
   } finally { db.close(); }
 }
-

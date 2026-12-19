@@ -14,7 +14,7 @@ $script:RequiredProfileFiles = @(
 )
 $script:ProfileTrees = @(
     'host/memory/sessions', 'host/memory/summaries', 'host/memory/personas',
-    'host/memory/uploads', 'qx-novel-library-v1'
+    'host/memory/uploads', 'qx-novel-library-v1', 'skills'
 )
 $script:ProfileMaxItems = 40000
 $script:ProfileMaxBytes = 64GB
@@ -46,7 +46,7 @@ function Test-ProfileName([string]$Name) {
     if ($Name -cin $script:ProfileFiles) {
         return $true
     }
-    return $Name -cmatch '^host/memory/(?:sessions|summaries)/.+\.(?:md|json|jsonl)$|^host/memory/personas/.+\.md$|^host/memory/uploads/[A-Za-z0-9_-]+/[0-9]+-[a-f0-9]+-[0-9]+\.(?:png|jpg|webp)$|^qx-novel-library-v1/.+\.(?:json|md|txt)$|^qx-qq-tide-[0-9a-f]{24}\.json$'
+    return $Name -cmatch '^host/memory/(?:sessions|summaries)/.+\.(?:md|json|jsonl)$|^host/memory/personas/.+\.md$|^host/memory/uploads/[A-Za-z0-9_-]+/[0-9]+-[a-f0-9]+-[0-9]+\.(?:png|jpg|webp)$|^qx-novel-library-v1/.+\.(?:json|md|txt)$|^qx-qq-tide-[0-9a-f]{24}\.json$|^skills/(?:\.retired/)?[^/]+\.md$'
 }
 
 function Get-ProfileFile([string]$Path) {

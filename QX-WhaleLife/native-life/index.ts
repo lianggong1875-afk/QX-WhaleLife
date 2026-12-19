@@ -293,7 +293,7 @@ export function apply(ctx: any) {
     });
 
     const localSwitches = (id: string) => tools.switches({ kind: "private", id });
-    mountV07(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences);
+    mountV07(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences, normal.turnUserText);
     mountNovelArt(ctx, dataRoot, localSwitches);
 
     const qq = mountQQConsole(ctx, dataRoot, {

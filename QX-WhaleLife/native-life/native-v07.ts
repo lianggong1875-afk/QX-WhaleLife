@@ -104,6 +104,7 @@ export function mountV07(
   localSwitches: (id: string) => { bili: boolean; revision: number },
   readCottage: (id?: string) => any,
   projectExperiences: any,
+  turnUserText?: (id: string) => string | null,
 ) {
   const prefsPath = localPath('qx-planner-models-v07.sqlite');
   const plannerPath = localPath('qx-planner-v07.sqlite');
@@ -418,6 +419,7 @@ export function mountV07(
     publicLookup,
     localSwitches,
     projectExperiences,
+    turnUserText,
   });
 
   ctx.web.api(BASE + 'planner', async (req: any, res: any, { signal }: any) => {

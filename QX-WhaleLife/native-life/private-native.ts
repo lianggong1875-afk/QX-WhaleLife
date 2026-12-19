@@ -300,7 +300,7 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  recallRefsValid, ownerRead, context }: any) {
+  recallRefsValid, ownerRead, context, turnUserText }: any) {
   return {
     semantic,
     sessionNotes: memory.sessionNotes,
@@ -318,6 +318,7 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
     qqRecall,
     recallRefsValid,
     ownerRead,
+    turnUserText,
     registerWorldReceipt(id: string) {
       return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
     },
@@ -386,12 +387,14 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     toolTurns, trusted, webSession, warn, letterShelf, readLetter, notebookRead, galleryList,
     galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });
+  const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
   registerAgentTools({
     ctx, dataRoot, memory, cycle, skills, trusted, webSession, lifePermission,
     // Do not call selection.clear() mid-turn; keep the active continuation slot valid.
     changed: () => { selfKnowledge.invalidate(); background(); },
     turnSourceId: (sessionId: string) =>
       liveMeaning.get(sessionId)?.source?.id ?? turnSources.get(sessionId) ?? null,
+    turnUserText,
     biliReader: createBiliReader({ enabled: true, timeoutMs: 8000 }),
   });
   wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, warn });
@@ -413,6 +416,6 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText,
   });
 }

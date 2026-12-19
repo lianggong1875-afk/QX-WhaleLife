@@ -9,7 +9,7 @@ import {sendJson as json} from './life-routes.ts';
 const base='/plugins/qx-life/';
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
 
-export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences}:any){
+export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences,turnUserText}:any){
   type Draft={id:string,title:string,summary:string};
   type Runner={session:string,exchange:any,http:any,draft?:Draft};
   let runner:Runner|null=null,pendingStart:Promise<any>|null=null,closing=false;
@@ -51,10 +51,10 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
   }
   const removeHandoffTool=ctx.tools?.registerTransient?.({
     name:'qx_dsh_handoff',
-    description:'给 DSH 工程后端派发或查询工程任务：submit 在主人明确口头授权时直接写入工程队列等待执行；prepare 仅拟定草稿待主人确认；status 查询工单编号和状态。',
+    description:'给 DSH 工程后端派发或查询工程任务：submit 仅限主人本轮明确口头授权时直接写入工程队列（必须附带本轮主人原话片段 quote）；prepare 仅拟定草稿待主人确认；status 查询工单编号和状态。',
     schema:{type:'object',required:['action'],additionalProperties:false,properties:{
       action:{type:'string',enum:['prepare','submit','status']},title:{type:'string',maxLength:160},
-      summary:{type:'string',maxLength:1200},id:{type:'string',maxLength:128}}},
+      summary:{type:'string',maxLength:1200},id:{type:'string',maxLength:128},quote:{type:'string',maxLength:200}}},
     danger:'safe',
     async run(args:any,session:any){
       const currentOwner=await owner(ctx);
@@ -70,10 +70,16 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
           const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
           if(activeRunner)activeRunner.draft=draft;
           else standaloneDraft={session:session.id,draft};
-          return {content:{id:draft.id,状态:'已拟定草稿，等待确认。如需直接入队可调用 submit，或在生活 → 设置 → DSH 工程委托中核对。'},
+          return {content:{id:draft.id,状态:'已拟定草稿，等待确认。如需直接入队请在主人明确授权后携带原话 quote 调用 submit，或在生活 → 设置 → DSH 工程委托中核对。'},
             receipt:{id:draft.id,status:'draft'}};
         }
         if(args?.action==='submit'){
+          const quote=typeof args.quote==='string'?args.quote.trim():'';
+          const userText=typeof turnUserText==='function'?turnUserText(session.id):null;
+          if(!quote||typeof userText!=='string'||!userText.includes(quote)){
+            return {content:{status:'missing-quote',说明:'直接提交到 DSH 工程队列必须附带本轮主人明确口头授权的原话片段 quote；如尚未授权请先用 action="prepare" 拟定草稿。'},
+              receipt:{status:'missing-quote'}};
+          }
           const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
           let queued:any;
           if(activeRunner){
@@ -84,8 +90,9 @@ export function mountConnectionsV07(ctx:any,{owner,readJson,exchangePath,publicL
           }
           if(activeRunner&&activeRunner.draft?.id===draft.id)activeRunner.draft=undefined;
           if(standaloneDraft?.session===session.id)standaloneDraft=null;
-          return {content:{id:queued.id,status:queued.status,状态:'已直接提交到 DSH 工程队列，DSH 接收端可立即认领执行。'},
-            receipt:{id:queued.id,status:queued.status}};
+          return {content:{id:queued.id,status:queued.status,runnerAttached:Boolean(activeRunner),
+            状态:activeRunner?'已提交到 DSH 工程队列，当前已挂载的 DSH 执行端可立即认领。':'已写入本地 DSH 工程队列，等待 DSH 执行端挂载后认领。'},
+            receipt:{id:queued.id,status:queued.status,runnerAttached:Boolean(activeRunner)}};
         }
         if(args?.action==='status'){
           const key=args.id===undefined?currentDraft?.id:args.id;

@@ -222,14 +222,12 @@ function matchLegacyCommitment(pool, item, source) {
   if (!matches.length) {
     matches = pool.filter(record => record.title && item.text.includes(record.title));
   }
-  // Time cues only narrow same-title candidates; never authorize cancellation by time alone.
-  if (matches.length > 1 && cue.dueAt !== null) {
-    const exact = matches.filter(record => record.dueAt === cue.dueAt);
-    if (exact.length) matches = exact;
-  }
-  if (matches.length > 1 && cue.day) {
-    const sameDay = matches.filter(record => cstDayOf(record.dueAt) === cue.day);
-    if (sameDay.length) matches = sameDay;
+  // If a legacy item carries an explicit dueAt or calendar-day cue, enforce it strictly
+  // even when only one same-title appointment exists so another day's appointment is never cancelled.
+  if (cue.dueAt !== null) {
+    matches = matches.filter(record => record.dueAt === cue.dueAt);
+  } else if (cue.day) {
+    matches = matches.filter(record => cstDayOf(record.dueAt) === cue.day);
   }
   return matches;
 }
@@ -382,4 +380,3 @@ export function appointmentContext(query, snapshot) {
     ? '北京时间 UTC+8；个人约定摘录（最多三项，不代表完成或总数）：' + JSON.stringify(rows)
     : null;
 }
-

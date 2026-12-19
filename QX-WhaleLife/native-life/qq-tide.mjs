@@ -275,4 +275,3 @@ export function openTide(root, account, owner, clock = Date.now) {
     },
   };
 }
-

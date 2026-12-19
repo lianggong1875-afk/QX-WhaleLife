@@ -200,6 +200,12 @@ async function runSkillTool(deps, args, session) {
   }
 }
 
+function hasVerifiedOwnerQuote(turnUserText, sessionId, rawQuote) {
+  const quote = typeof rawQuote === 'string' ? rawQuote.trim() : '';
+  const userText = typeof turnUserText === 'function' ? turnUserText(sessionId) : null;
+  return !!quote && typeof userText === 'string' && userText.includes(quote);
+}
+
 async function runCandidateReview(deps, args, session) {
   const denied = await ensureOwnerFullAccess(deps, session);
   if (denied) return denied;
@@ -217,6 +223,9 @@ async function runCandidateReview(deps, args, session) {
   }
   if (action !== 'approve' && action !== 'reject') {
     return noAccess('invalid-action', 'action 仅支持 list、approve、reject。');
+  }
+  if (!hasVerifiedOwnerQuote(deps.turnUserText, session.id, args.quote)) {
+    return noAccess('missing-quote', '审核或转正候选记忆必须附带本轮主人明确口头授权的原话片段 quote。');
   }
   const ids = Array.isArray(args.ids) ? [...new Set(args.ids.filter(x => typeof x === 'string' && x.trim()))].slice(0, 20) : [];
   if (!ids.length) return noAccess('invalid-ids', '请提供至少一个候选条目的 id（先用 action="list" 获取）。');
@@ -301,12 +310,13 @@ export function registerAgentTools(deps) {
   ctx.tools.registerTransient({
     name: 'qx_review_candidates',
     description:
-      '查看或按千夏口头授权直接审核记忆库中的 candidate 候选条目：list 列出全部待确认候选及 id，approve 将指定 id 转正生效，reject 将过时或无用候选拒绝不启用。',
+      '查看或按千夏本轮明确口头授权审核记忆库中的 candidate 候选条目：list 列出全部待确认候选及 id；approve/reject 仅限千夏本轮明确授权时调用，必须附带本轮主人原话片段 quote 与指定 ids。',
     schema: {
       type: 'object', required: ['action'], additionalProperties: false,
       properties: {
         action: { type: 'string', enum: ['list', 'approve', 'reject'] },
         ids: { type: 'array', items: { type: 'string', maxLength: 160 }, maxItems: 20 },
+        quote: { type: 'string', maxLength: 200 },
       },
     },
     danger: 'safe',
