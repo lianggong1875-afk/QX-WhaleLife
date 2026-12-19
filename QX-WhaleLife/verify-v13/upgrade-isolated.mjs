@@ -7,6 +7,7 @@ import {dirname,isAbsolute,join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {deployManagedLife} from '../native-runtime/plugin-deploy.mjs';
+import {historicalProgramTree} from './historical-program-fixture.mjs';
 import {fingerprintReviewedText} from '../native-runtime/program-integrity.mjs';
 import {HOST_PIN as pin,RELEASE} from '../native-runtime/host-release.mjs';
 
@@ -73,12 +74,12 @@ async function seed(source,destination){
   const hashes=[];
   for(const file of launcher)hashes.push([file,await verifiedCopy(source,destination,file)]);
   assert.equal(sha(JSON.stringify(hashes)),baselines[version].launcher);
-  const files=JSON.parse(await readFile(join(project,'native-runtime/qx-life-v'+version+'-files.json'),'utf8'));
+  const files=historicalProgramTree(version);
   for(const [relative,expected] of Object.entries(files)){
     const file=relative.includes('/')?relative:'native-life/'+relative;
     assert.equal(await verifiedCopy(source,destination,file,Boolean(expected?.lf)),expected.lf??expected.raw??expected);
   }
-  return Object.keys(files).length;
+  return files;
 }
 async function fingerprint(dir,prefix=''){
   const rows=[];
@@ -166,7 +167,9 @@ async function run(){
     await mkdir(home,{mode:0o700});
     done();
     phase='verify-program';
-    status.baselineFiles=await seed(resolve(base),old);
+    const baseline=await seed(resolve(base),old);
+    const previous=()=>baseline;
+    status.baselineFiles=Object.keys(baseline).length;
     const release=RELEASE;
     assert.equal(release.updateChannel,'main');
     assert.equal(release.whaleLifeCommit,pin);
@@ -183,10 +186,10 @@ async function run(){
     const before=await stable();
     done();
     phase='resume-and-rollback';
-    assert.equal((await deployManagedLife(life,project,'read',{preview:true})).status,'recognized-baseline');
-    assert.ok(await deployManagedLife(life,project,'apply'));
-    assert.equal((await deployManagedLife(life,project,'interrupted',{preview:true})).status,'managed-interruption');
-    const resumed=await deployManagedLife(life,project,'resume');
+    assert.equal((await deployManagedLife(life,project,'read',{preview:true,previous})).status,'recognized-baseline');
+    assert.ok(await deployManagedLife(life,project,'apply',{previous}));
+    assert.equal((await deployManagedLife(life,project,'interrupted',{preview:true,previous})).status,'managed-interruption');
+    const resumed=await deployManagedLife(life,project,'resume',{previous});
     await resumed.rollback();
     assert.deepEqual(await fingerprint(target),original);
     assert.deepEqual(await stable(),before);
@@ -195,6 +198,10 @@ async function run(){
     phase='reopen-'+version;
     await runNative(old,host,data,home,appointment);
     done();
+    // This fixture explicitly verifies archival data, not a supported direct
+    // upgrade from a repository whose last successful version is unknown.
+    const prepared = await deployManagedLife(life, project, 'historical-fixture', { previous });
+    await prepared.commit();
     for(const name of ['native-upgrade','native-restart']){
       phase=name;
       await runNative(project,host,data,home,appointment);

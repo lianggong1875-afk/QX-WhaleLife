@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createTrialTransport } from '../move/trial-transport.mjs';
 import { installRequestAudit, summarizeRequest, contextComposition } from './request-audit.mjs';
 import { deployManagedLife } from './plugin-deploy.mjs';
+import { previousDesktopProgram } from './previous-program.mjs';
 import { isMoveDataRoot, createTrialOutbound } from '../move/trial-gate.mjs';
 import {openPromptStudio,promptDefaults} from './qx-prompts.mjs';
 import { HOST_PIN } from './host-release.mjs';
@@ -202,7 +203,10 @@ async function bootstrap(root, data, settings, instance) {
   }
   const source=settings['life-plugin'];
   if(source)await installExplicitLife(host,source,instance);
-  const pluginTxn=source?null:await deployManagedLife(host,resolve(moduleDir,'..'),instance).catch(()=>{
+  const project = resolve(moduleDir, '..');
+  const pluginTxn = source ? null : await deployManagedLife(host, project, instance, {
+    previous: () => previousDesktopProgram(data, project),
+  }).catch(() => {
     throw new StartError(3,'Native Life plugin could not be safely updated; custom files and data were not overwritten.');
   });
   return {host,pluginTxn,qqPersona:config.personas?.qx?resolve(host,config.personas.qx.file):''};

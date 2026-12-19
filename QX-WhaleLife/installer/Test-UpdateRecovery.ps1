@@ -189,26 +189,29 @@ try {
         if($phase -eq 'completed'){
             Check ($result -ceq 'cleaned-committed-update' -and (Confirm-Checkout $L $git).commit -ceq $target -and (Get-AppFingerprint $L.App) -ceq $tx.candidate) 'Committed version did not survive.'
             $current=Confirm-Checkout $L $git
-            Confirm-PreviousUpdate $L $current $old
+            $fixturePin = 'a' * 40
+            MustRefuse { Confirm-PreviousUpdate $L $current $old $fixturePin $fixturePin } 'unpinned recovery journal'
             $tx.schema=1; $tx.Remove('sourceBranch'); $tx.Remove('targetBranch'); $tx.Remove('targetBefore')
             Utf8 $files.done ($tx|ConvertTo-Json -Compress)
             Check ((Resolve-UpdateState $L $git) -ceq 'cleaned-committed-update') 'A completed schema 1 journal could not be finalized.'
-            Confirm-PreviousUpdate $L $current $old
-            $passes+='schema1-committed-proof'
+            MustRefuse { Confirm-PreviousUpdate $L $current $old $fixturePin $fixturePin } 'unpinned schema 1 journal'
+            $passes+='schema1-recovery-only'
 
             $withoutJournal=Join-Path $L.Managed 'fixture-saved-proof.json'
             [IO.File]::Move($files.committed,$withoutJournal)
             $success=Join-Path $L.Report 'install.json'
             [void][IO.Directory]::CreateDirectory($L.Report)
-            $report=@{operation='install';exitCode=0;facts=@{previous=$old;commit=$target;committed=$true;upstream=$script:Pin}}
+            $report=@{operation='install';exitCode=0;facts=@{previous=$old;commit=$target;committed=$true;upstream=$fixturePin}}
             Utf8 $success ($report|ConvertTo-Json -Compress)
-            Confirm-PreviousUpdate $L $current $old
-            $report.exitCode=10
-            Utf8 $success ($report|ConvertTo-Json -Compress)
-            MustRefuse {Confirm-PreviousUpdate $L $current $old} 'failed legacy report cannot authorize a retreat'
+            MustRefuse { Confirm-PreviousUpdate $L $current $old $fixturePin $fixturePin } 'legacy success report only'
             [IO.File]::Move($withoutJournal,$files.committed)
-            Confirm-PreviousUpdate $L $current $old
-            $passes+='legacy-success-report-only'
+            $record=Read-UpdateRecord $L $files.committed
+            $record.oldPin=$fixturePin
+            $record.targetPin=$fixturePin
+            Write-UpdateRecord $files.committed $record
+            Confirm-PreviousUpdate $L $current $old $fixturePin $fixturePin
+            MustRefuse { Confirm-PreviousUpdate $L $current $old $fixturePin ('b' * 40) } 'wrong previous host pin'
+            $passes+='one-pinned-previous-proof'
         }else{
             Check ($result -ceq 'rolled-back-incomplete-update' -and (Confirm-Checkout $L $git).commit -ceq $old -and (Get-AppFingerprint $L.App) -ceq $oldHash) ("Incorrect rollback: "+$phase)
         }
@@ -317,7 +320,7 @@ try {
         Commit-UpdateState $L @{Git=$git;Node='fixture-node.exe'} $tx
         Check ($tx.prior -cne $tx.candidate) 'Fixture did not change the program fingerprint.'
         Check ((Resolve-UpdateState $L $git) -ceq 'cleaned-committed-update') 'Reinstall could not finalize.'
-        Confirm-PreviousUpdate $L (Confirm-Checkout $L $git) $old
+        Confirm-PreviousUpdate $L (Confirm-Checkout $L $git) $old $fixturePin $fixturePin
         $passes+=if($active.branch -ceq $destinationBranch){'same-sha-reinstall-keeps-proof'}else{'same-sha-channel-switch-keeps-proof'}
     }
     $confirmed=[IO.File]::ReadAllText($files.committed)
@@ -329,7 +332,7 @@ try {
     Commit-UpdateState $L @{Git=$git;Node='fixture-node.exe'} $tx
     Check ((Resolve-UpdateState $L $git) -ceq 'cleaned-committed-update') 'Reinstall of altered app did not finalize.'
     Check ([IO.File]::ReadAllText($files.committed) -ceq $confirmed) 'An altered app was adopted as the previous verified install.'
-    MustRefuse {Confirm-PreviousUpdate $L $current $old} 'fingerprint mismatch must not be waived by subsequent rebuilding'
+    MustRefuse {Confirm-PreviousUpdate $L $current $old $fixturePin $fixturePin} 'fingerprint mismatch must not be waived by subsequent rebuilding'
     $passes+='same-sha-unverified-app-keeps-old-proof'
     $cacheRoot=Join-Path $L.Native 'webview-profile/EBWebView/Default'
     $cache=Join-Path $cacheRoot 'Cache'

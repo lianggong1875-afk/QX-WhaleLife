@@ -80,16 +80,17 @@ test('independent: Windows lifecycle review rejects missing inputs and cannot st
       scriptEntry=join(root,'Invoke-QX-Acceptance-ps51.ps1');
       writeFileSync(scriptEntry,'\uFEFF'+body,'utf8');
     }
-    const report=join(root,'not-created'),attachment=join(source,'合成夹具.patch');
-    writeFileSync(attachment,'Uses preflight only.');
-    const partial=['-Commit','0'.repeat(40),'-Chromium',join(source,'unused-browser.exe')];
+    const report=join(root,'not-created');
+    const current='0'.repeat(40);
+    const partial=['-Commit',current,'-Chromium',join(source,'unused-browser.exe')];
+    const previous=['-PreviousCommit','1'.repeat(40)];
     const cases=[
-      {args:['-LifecycleReview'],error:/-TidePatch/u},
-      {args:['-LifecycleReview','-TidePatch',source],error:/-TidePatch/u},
-      {args:['-ReleaseReview','-TidePatch',attachment],error:/-LifecycleReview/u},
-      {args:['-LifecycleReview','-TidePatch',attachment,'-InstallTrial',...partial],error:/-InstallTrial/u},
+      {args:['-LifecycleReview',...partial],error:/-PreviousCommit/u},
+      {args:['-LifecycleReview','-PreviousCommit','invalid',...partial],error:/-PreviousCommit/u},
+      {args:['-ReleaseReview','-PreviousCommit',current,...partial],error:/-PreviousCommit/u},
+      {args:['-LifecycleReview','-InstallTrial',...previous,...partial],error:/-InstallTrial/u},
       {args:['-ReleaseReview'],error:/-Chromium/u},
-      {args:['-LifecycleReview','-TidePatch',attachment,'-DshElectron',entry,...partial],error:/-DshCoreArchive/u},
+      {args:['-LifecycleReview','-DshElectron',entry,...previous,...partial],error:/-DshCoreArchive/u},
     ];
     for(const {args,error} of cases){
       const result=spawnSync(shell.exe,['-NoProfile','-NonInteractive','-File',scriptEntry,'-WhaleLife',source,'-ReportDir',report,...args],

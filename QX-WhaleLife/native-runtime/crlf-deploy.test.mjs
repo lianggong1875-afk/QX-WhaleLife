@@ -6,6 +6,7 @@ import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import {deployManagedLife} from './plugin-deploy.mjs';
+import {historicalProgramTree} from '../verify-v13/historical-program-fixture.mjs';
 import {fingerprintProgramFile,sameProgramTree} from './program-integrity.mjs';
 
 const project=process.env.QX_CRLF_CANDIDATE??fileURLToPath(new URL('..',import.meta.url));
@@ -35,14 +36,14 @@ test('unsafe text bytes and unknown paths must match raw exactly; special keys a
   }
 });
 
-for(const v of ['05','06','07','08','091','091post','010','011','012','013','0131','0133','0134','0135','0136'])test(`pinned QX baseline ${v} CRLF tree, upgrade/rollback and independent data checks`,
+for(const v of ['05','06','07','08','091','091post','010','011','012','013','0131','0133','0134','0135','0136'])test(`explicit historical test fixture ${v} CRLF tree, upgrade/rollback and independent data checks`,
   {skip:!process.env[`QX${v.toUpperCase()}_CHECKOUT`]},async t=>{
     const source=process.env[`QX${v.toUpperCase()}_CHECKOUT`];
     const host=await mkdtemp(join(tmpdir(),'qx-crlf-matrix-'));
     t.after(()=>rm(host,{recursive:true,force:true}));
     const target=join(host,'plugins','qx-life');
     await mkdir(target,{recursive:true});
-    const baseline=JSON.parse(await readFile(new URL('./qx-life-v'+v+'-files.json',import.meta.url),'utf8'));
+    const baseline=historicalProgramTree(v);
     const prior=new Map();
     for(const [rel,pinned] of Object.entries(baseline)){
       const raw=await readFile(join(source,rel.includes('/')?rel:join('native-life',rel)));
@@ -54,14 +55,14 @@ for(const v of ['05','06','07','08','091','091post','010','011','012','013','013
     }
     const nativeMarker=join(host,'qx-world-v06.sqlite'),settings=join(host,'config.json'),chat=join(host,'chat.sqlite');
     const data=Buffer.from([0,31,13,10,255,3]);await writeFile(nativeMarker,data);await writeFile(settings,data);await writeFile(chat,data);
-    assert.equal((await deployManagedLife(host,project,'preview-crlf',{preview:true})).status,'recognized-baseline');
+    assert.equal((await deployManagedLife(host,project,'preview-crlf',{preview:true,previous:()=>baseline})).status,'recognized-baseline');
     assert.equal(await readFile(join(target,'plugin.yaml'),'utf8'),String(prior.get('plugin.yaml')));
     assert.deepEqual(await readdir(join(host,'plugins')),['qx-life']);
-    const active=await deployManagedLife(host,project,'first-crlf');
+    const active=await deployManagedLife(host,project,'first-crlf',{previous:()=>baseline});
     assert.ok(active);
     await active.rollback();
     for(const [rel,before] of prior)assert.deepEqual(await readFile(join(target,rel)),before,`restore exact old CRLF: ${rel}`);
-    const second=await deployManagedLife(host,project,'second-crlf');
+    const second=await deployManagedLife(host,project,'second-crlf',{previous:()=>baseline});
     await second.commit();
     assert.equal(await deployManagedLife(host,project,'steady'),null);
     for(const record of [nativeMarker,settings,chat])assert.deepEqual(await readFile(record),data);
@@ -92,7 +93,7 @@ test('verified previous tree cannot be deleted after a conflicting local edit',{
   const target=join(host,'plugins','qx-life'),prev=join(host,'.qx-life-v05-restore');
   const seed=await deployManagedLife(host,project,'seed');
   await seed.commit();
-  const baseline=JSON.parse(await readFile(new URL('./qx-life-v08-files.json',import.meta.url),'utf8'));
+  const baseline=historicalProgramTree('08');
   await mkdir(prev);
   for(const [rel,digest] of Object.entries(baseline)){
     const source=await readFile(join(process.env.QX08_CHECKOUT,rel.includes('/')?rel:join('native-life',rel)));
@@ -100,7 +101,7 @@ test('verified previous tree cannot be deleted after a conflicting local edit',{
     await mkdir(dirname(join(prev,rel)),{recursive:true});
     await writeFile(join(prev,rel),crlf(source));
   }
-  const pending=await deployManagedLife(host,project,'resume-crlf');
+  const pending=await deployManagedLife(host,project,'resume-crlf',{previous:()=>baseline});
   assert.ok(pending);
   const before=await readFile(join(target,'plugin.yaml'));
   const changed=join(target,'unexpected-private-note');

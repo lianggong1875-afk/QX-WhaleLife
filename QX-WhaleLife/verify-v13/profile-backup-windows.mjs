@@ -13,18 +13,19 @@ import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openAssetVault} from '../assets/vault.mjs';
 
-const [upstreamRaw,pwsh='pwsh',mode,tideOption,tideInput,...extra]=process.argv.slice(2);
-assert.ok(!mode||mode==='--activated');
-const activated=mode==='--activated',oldSha='f1185b97c49a92789333bc72e0977942b2d551c4';
-assert.ok(!extra.length&&(!tideOption||(activated&&tideOption==='--tide-patch'&&isAbsolute(tideInput??''))));
-const tidePatch=tideOption?await realpath(tideInput):null;
+const [upstreamRaw, pwsh = 'pwsh', mode, oldSha, previousHost, ...extra] = process.argv.slice(2);
+assert.ok(!mode || mode === '--activated');
+const activated = mode === '--activated';
+assert.ok(!extra.length && (activated ? /^[a-f0-9]{40}$/u.test(oldSha) : !oldSha && !previousHost),
+  'Usage: profile-backup-windows.mjs HOST [pwsh --activated PREVIOUS_COMMIT [PREVIOUS_HOST]]');
 assert.equal(process.platform,'win32');
 assert.ok(isAbsolute(upstreamRaw??''));
+assert.ok(!previousHost || isAbsolute(previousHost));
 const upstream=await realpath(upstreamRaw),project=fileURLToPath(new URL('..',import.meta.url));
+const previousUpstream = previousHost ? await realpath(previousHost) : upstream;
 const temp=await realpath(tmpdir()),stage=await mkdtemp(join(temp,'qx-profile-backup-'));
 const root=join(stage,'千星 夹具'),native=join(root,'native-life'),managed=join(root,'.qx-desktop'),home=join(stage,'home');
 const installed=activated?join(root,'qx-workspace','QX-WhaleLife'):project;
-const tideProgram=tidePatch?join(root,'tide-program-source','QX-WhaleLife'):null;
 const restored=join(stage,'恢复的千星'),config='host/config/config.json';
 const P=(...entry)=>join(native,...entry);
 await mkdir(managed,{recursive:true});await mkdir(home);
@@ -52,9 +53,9 @@ async function api(path,input){
   if(path==='/api/login')cookie=result.headers.get('set-cookie').split(';')[0];
   return result;
 }
-async function start(data,program=installed){
+async function start(data,program=installed,hostRoot=upstream){
   cookie=null;
-  host=spawn(process.execPath,[join(program,'native-runtime','start.mjs'),'--upstream',upstream,'--data',data],
+  host=spawn(process.execPath,[join(program,'native-runtime','start.mjs'),'--upstream',hostRoot,'--data',data],
     {env,windowsHide:true,stdio:['pipe','pipe','ignore']});
   host.stdin.on('error',()=>{});
   closed=once(host,'exit').then(([code])=>code);
@@ -99,14 +100,13 @@ const tideBytes=Buffer.from(JSON.stringify({value:38,baseline:12,updatedAt:'2026
 const tideOther='qx-qq-tide-other.json';
 
 const notes=join(stage,'生活笔记'),baseline='合成旧版经历',query='紫色风铃',afterNote='升级之后的紫色风铃';
-let oldSession,oldAsset,oldCopy,rollback,recalledNote,linkedReply,repeatReply,unprovenReply,ordinaryReply,otherSession,oldTideBytes;
-let tideLifecycle;
+let oldSession,oldAsset,oldCopy,rollback,recalledNote,linkedReply,repeatReply,unprovenReply,ordinaryReply,otherSession,oldHistoryScope;
 const copiedReply='对应已撤回补记的合成回答';
 const ordinaryText='没有引用补记的合成往来';
 const otherText='独立旁支对话的合成回答';
 function install(mode){
   const out=spawnSync(pwsh,['-NoProfile','-NonInteractive','-File',join(project,'verify-v13','activate-profile.ps1'),
-    '-Root',root,'-Upstream',upstream,'-Mode',mode,...(mode==='Baseline'&&tidePatch?['-TidePatch',tidePatch]:[])],
+    '-Root',root,'-Upstream',upstream,'-Mode',mode,'-PreviousCommit',oldSha,'-PreviousHost',previousUpstream],
     {env,windowsHide:true,timeout:180000});
   assert.equal(out.status,0,decode(out.stdout)+' '+decode(out.stderr)+(out.error?.message??''));
 }
@@ -132,11 +132,11 @@ async function verifyWorkspace(session,text){
   assert.equal(workspace.items[0]?.text,text);
 }
 async function activate(){
-  step='old-f1185b9-desktop-and-records';
+  step='previous-desktop-and-records';
   env.NUGET_PACKAGES=process.env.NUGET_PACKAGES||join(process.env.USERPROFILE,'.nuget','packages');
   env.GIT_ALLOW_PROTOCOL='file';
   install('Baseline');
-  oldSession=await start(native,tideProgram??installed);
+  oldSession=await start(native,installed,previousUpstream);
   for(const text of [retireText,keepText]){
     await api(reviewPath,{action:'candidate',session:oldSession,text,origin:'合成补记'});
     assert.equal(await reviewNote(oldSession,text,'approve'),'candidate');
@@ -146,36 +146,19 @@ async function activate(){
   await mount(oldSession);await verifyWorkspace(oldSession,query);
   await stop();
   oldAsset=await attach(oldSession,'旧版附件');
-  if(tideProgram){
-    step='old-tide-prepare-and-interrupt';
-    const {openTide}=await import(pathToFileURL(join(tideProgram,'native-life','qq-tide.mjs')));
-    const tide=openTide(native,'10001','20002',()=>Date.parse('2026-12-17T04:00:00.000Z'));
-    tide.set('value',47);tide.set('actions',true);
-    oldTideBytes=await readFile(P(tideFile));
-    const preflight=join(project,'native-runtime','preflight-plugin.mjs');
-    const inspect=()=>spawnSync(process.execPath,[preflight,native,project],{env,windowsHide:true});
-    assert.equal(JSON.parse(inspect().stdout).baseline,'f1185b9-tide');
-    const oldCss=P('host','plugins','qx-life','qq.css'),original=await readFile(oldCss);
-    await writeFile(oldCss,Buffer.concat([original,Buffer.from('\n/* unknown local edit */')]));
-    assert.equal(inspect().status,1);
-    assert.notDeepEqual(await readFile(oldCss),original);
-    await writeFile(oldCss,original);
-    oldCopy=command('Backup',['-BackupDirectory',join(stage,'升级之前')],0,project);
-    const exe=join(managed,'app','QX.WhaleLife.Desktop.exe'),before=await readFile(exe);
-    install('Interrupt');
-    await assert.rejects(readFile(exe),{code:'ENOENT'});
-    assert.match(command('Recover',[],0,project),/已撤销中断的版本更换/u);
-    assert.deepEqual(await readFile(exe),before);
-    assert.deepEqual(await readFile(oldCss),original);
-    assert.deepEqual(await readFile(P(tideFile)),oldTideBytes);
-    assert.equal(await start(native,tideProgram),oldSession);await stop();
-  }else oldCopy=command('Backup',['-BackupDirectory',join(stage,'升级之前')]);
-  step='local-fast-forward-and-committed-activation';
+  oldHistoryScope = JSON.parse(await readFile(P(config), 'utf8')).memory.history_scope ?? 'session';
+  oldCopy = command('Backup', ['-BackupDirectory', join(stage, '升级之前')], 0, project);
+  step = 'interrupted-before-swap';
+  const exe = join(managed, 'app', 'QX.WhaleLife.Desktop.exe');
+  const before = await readFile(exe);
+  install('Interrupt');
+  await assert.rejects(readFile(exe), { code: 'ENOENT' });
+  assert.match(command('Recover', [], 0, project), /已撤销中断的版本更换/u);
+  assert.deepEqual(await readFile(exe), before);
+  assert.equal(await start(native, installed, previousUpstream), oldSession);
+  await stop();
+  step = 'local-fast-forward-and-committed-activation';
   install('Upgrade');
-  if(tideProgram)assert.deepEqual(await readFile(P(tideFile)),oldTideBytes);
-  const before=tideProgram??join(root,'baseline','QX-WhaleLife');
-  const {deployManagedLife}=await import(pathToFileURL(join(before,'native-runtime','plugin-deploy.mjs')));
-  await assert.rejects(deployManagedLife(P('host'),before,'old-preview',{preview:true}),/当前生活插件不是可识别/);
   step='recover-before-success-receipt';
   const reports=join(managed,'reports'),success=join(reports,'install.json'),existing=join(managed,'update-committed.json');
   const pending=join(managed,'update-cleanup.json');
@@ -186,6 +169,14 @@ async function activate(){
   await assert.rejects(readFile(pending),{code:'ENOENT'});
   await assert.rejects(readFile(success),{code:'ENOENT'});
   assert.deepEqual(await readFile(existing),commitProof);
+  // The official installer finishes the update receipt before opening the desktop.
+  const smoke = spawnSync(exe, ['--smoke'], { env, windowsHide: true, timeout: 70000 });
+  assert.equal(smoke.status, 0, decode(smoke.stderr) + (smoke.error?.message ?? ''));
+  assert.equal(await start(native), oldSession);
+  await stop();
+  const oldSource = join(root, 'baseline', 'QX-WhaleLife');
+  const {deployManagedLife} = await import(pathToFileURL(join(oldSource, 'native-runtime/plugin-deploy.mjs')));
+  await assert.rejects(deployManagedLife(P('host'), oldSource, 'old-preview', { preview: true }), /保留不覆盖/u);
   step='offline-update-attempt-after-success';
   const fake='1'.repeat(40);
   assert.match(command('Update',['-Channel','Candidate','-Commit',fake,'-NoShortcut'],10),/Failed at fetch fixed target/u);
@@ -342,22 +333,14 @@ try{
   assert.ok(privateRead.records.items.some(row=>row.text.includes(sentinel)));
   const letters=await (await api(note,{action:'notebook',session,query:{kind:'letter'}})).json();
   assert.ok(letters.items.some(item=>item.body===letter));
-  async function verifyRestoredWorld(previous=false){
+  async function verifyRestoredWorld(){
     const w=await world();
     assert.equal(w.activities.find(row=>row.id===pending.id)?.state,'scheduled');
     const record=w.activities.find(row=>row.id===completed.id);
     assert.equal(record.state,completed.state);
     const events=w.events.filter(event=>event.activityId===completed.id);
-    if(previous){
-      // f1185b9 predates nextAction/actionOutcome; its event list still contains the authorization and result.
-      assert.equal(record.actionOutcome,undefined);assert.equal(record.nextAction,undefined);
-      assert.equal(events.filter(e=>e.type==='owner-authorized-review').length,1);
-      assert.deepEqual(events.filter(e=>e.type!=='owner-authorized-review'),completedEvents);
-      assert.ok(events.some(e=>e.type===completed.actionOutcome));
-    }else{
-      assert.equal(record.actionOutcome,completed.actionOutcome);
-      assert.deepEqual(events,completedEvents);
-    }
+    assert.equal(record.actionOutcome,completed.actionOutcome);
+    assert.deepEqual(events,completedEvents);
     assert.deepEqual(w.policy,policy);
     const diaries=await (await api(note,{action:'notebook',session,query:{kind:'diary'}})).json();
     assert.ok(diaries.items.some(item=>item.body===diaryBody));
@@ -403,18 +386,17 @@ try{
   if(activated){
     step='actual-pre-upgrade-profile';
     const saved=join(stage,'升级前冷备份核对');
-    command('RestoreBackup',['-Archive',oldCopy.archive,'-RestoreTo',saved,'-ArchiveSha256',oldCopy.sha256]);
-    assert.equal(JSON.parse(await readFile(join(saved,config),'utf8')).memory.history_scope,'session');
-    if(tideProgram)assert.deepEqual(await readFile(join(saved,tideFile)),oldTideBytes);
-    assert.equal(await start(saved),oldSession);
+    const oldSource = join(root, 'baseline', 'QX-WhaleLife');
+    command('RestoreBackup',['-Archive',oldCopy.archive,'-RestoreTo',saved,'-ArchiveSha256',oldCopy.sha256],0,oldSource);
+    assert.equal(JSON.parse(await readFile(join(saved,config),'utf8')).memory.history_scope,oldHistoryScope);
+    assert.equal(await start(saved,oldSource,previousUpstream),oldSession);
     const original=await (await api(privatePath,{action:'read',view:'memory'})).json();
     assert.ok(original.records.items.some(row=>row.text.includes(baseline)));
     assert.ok(!original.records.items.some(row=>row.text.includes(sentinel)));
     await stop();
     oldArchiveReadable=true;
     step='isolated-downgrade-after-activation';
-    const target=join(stage,'上版副本'),parameters=['-Commit',oldSha,'-RestoreTo',target,
-      ...(tideProgram?['-PreviousTideCheckout',tideProgram]:[])];
+    const target=join(stage,'上版副本'),parameters=['-Commit',oldSha,'-RestoreTo',target];
     const appChange=join(managed,'app','local-change.txt');
     await writeFile(appChange,'local-change',{flag:'wx'});
     assert.match(command('RestorePrevious',parameters,28),/成功更新记录与当前程序/u);
@@ -429,26 +411,8 @@ try{
     const hashes=async(dir,items)=>Promise.all(items.map(async file=>sha(await readFile(join(dir,file)))));
     const primary=[...files,tideFile,'qx-workspace-notes.json',config,'host/plugins/qx-life/index.ts'];
     const before=await hashes(native,primary);
-    const tideScripts=['native-life/qq-native.ts','native-life/qq-tide.mjs','native-life/qq-tide-engine.mjs','native-life/qq.html',
-      'native-life/qq.css','native-life/qq.js','native-runtime/plugin-deploy.mjs','native-runtime/program-integrity.mjs',
-      'native-runtime/qx-life-v01310-files.json'];
-    let tideBefore;
-    if(tideProgram){
-      tideBefore=await hashes(tideProgram,tideScripts);
-      const extra=join(tideProgram,'unrelated-local-code.js');
-      await writeFile(extra,'// unrelated synthetic local code',{flag:'wx'});
-      assert.match(command('RestorePrevious',parameters,28),/没有找到固定 f1185b9 的已核对潮汐源码/u);
-      await assert.rejects(readdir(target),{code:'ENOENT'});
-      assert.equal(await readFile(extra,'utf8'),'// unrelated synthetic local code');
-      await rm(extra);
-      const checked=join(tideProgram,tideScripts[1]),bytes=await readFile(checked);
-      await writeFile(checked,Buffer.concat([bytes,Buffer.from('\n// different local program')]));
-      assert.match(command('RestorePrevious',parameters,28),/没有找到固定 f1185b9 的已核对潮汐源码/u);
-      await assert.rejects(readdir(target),{code:'ENOENT'});
-      await writeFile(checked,bytes);
-    }
     rollback=command('RestorePrevious',parameters);
-    assert.equal(rollback.previousProgramVariant,tideProgram?'f1185b9-tide':'fixed-git');
+    assert.equal(rollback.previousProgramVariant,'fixed-git');
     assert.equal(rollback.commit,oldSha);
     assert.equal(rollback.withdrawnSessionNotes,1);
     assert.equal(rollback.hiddenSessionReplies,2);
@@ -458,12 +422,7 @@ try{
     command('RestoreBackup',['-Archive',rollback.archive,'-RestoreTo',cold,'-ArchiveSha256',rollback.sha256]);
     assert.deepEqual(await hashes(cold,files),before.slice(0,files.length));
     const prior=join(target,'qx-workspace','QX-WhaleLife'),data=join(target,'native-life');
-    if(tideProgram){
-      assert.deepEqual(await hashes(prior,tideScripts),tideBefore);
-      const {openTide}=await import(pathToFileURL(join(prior,'native-life','qq-tide.mjs')));
-      const restored=openTide(data,'10001','20002',()=>Date.parse('2026-12-17T04:00:00.000Z')).snapshot();
-      assert.equal(restored.current,JSON.parse(tideBytes).value);assert.equal(restored.actions,true);
-    }
+    const restoredHost = join(target, 'whalelife-pinned');
     const conflict=join(cold,'host','qx-reviewed-memory.sqlite');
     const db=new DatabaseSync(conflict);
     try{
@@ -472,7 +431,7 @@ try{
       assert.equal(result.changes,1);
     }finally{db.close();}
     const conflictHash=sha(await readFile(conflict));
-    const refused=spawnSync(process.execPath,[join(installed,'installer','restore-reviewed-notes.mjs'),cold,prior,upstream],
+    const refused=spawnSync(process.execPath,[join(installed,'installer','restore-reviewed-notes.mjs'),cold,prior,restoredHost],
       {env,windowsHide:true,timeout:10000});
     assert.equal(refused.status,1,decode(refused.stderr));
     assert.equal(sha(await readFile(conflict)),conflictHash,'a mismatched archive revision must not be changed');
@@ -483,7 +442,7 @@ try{
     assert.equal(JSON.parse(await readFile(join(data,config),'utf8')).memory.history_scope,'persona');
     assert.equal(rollback.desktop,join(target,'.qx-desktop','app','QX.WhaleLife.Desktop.exe'));
     await assert.rejects(readFile(join(data,'qx-workspace-notes.json')),{code:'ENOENT'});
-    assert.equal(await start(data,prior),session);
+    assert.equal(await start(data,prior,restoredHost),session);
     step='old-app-honors-withdrawn-session-note';
     assert.equal(await reviewNote(session,retireText),'forgotten','the older runtime must not reactivate an explicitly withdrawn note');
     assert.equal(await reviewNote(session,keepText),'approved','the unrelated original note is not a withdrawal');
@@ -498,10 +457,6 @@ try{
             JSON.stringify(text)+')&&e.textContent.includes('+JSON.stringify(state)+'))';
           await expect(note(retireText,'已撤回'));
           await expect(note(keepText,'已批准'));
-          if(tideProgram){
-            await cdp('Page.navigate',{url:url+'/plugins/qx-life/qq.html'});
-            await expect('Boolean(document.querySelector("#tide")?.textContent.includes("潮汐"))');
-          }
         });
     }
     const records=await (await api(privatePath,{action:'read',view:'memory'})).json();
@@ -523,44 +478,27 @@ try{
       const media=await api('/api/media?path='+encodeURIComponent(file));
       assert.deepEqual(Buffer.from(await media.arrayBuffer()),PNG);
     }
-    await verifyRestoredWorld(true);
+    await verifyRestoredWorld();
     const letters=await (await api(note,{action:'notebook',session,query:{kind:'letter'}})).json();
     assert.ok(letters.items.some(item=>item.body===letter));
     const image=await api('/plugins/qx-life/gallery',{action:'media',session,id:picture.hash,ref:picture.id});
     assert.deepEqual(Buffer.from(await image.arrayBuffer()),PNG);
     await mount(session);await verifyWorkspace(session,afterNote);
     await stop();
-    assert.equal(await start(data,prior),session);
+    assert.equal(await start(data,prior,restoredHost),session);
     await verifyWorkspace(session,afterNote);
     assert.equal(await reviewNote(session,retireText),'forgotten');
-    await verifyRestoredWorld(true);
+    await verifyRestoredWorld();
     await stop();
-    if(tideProgram){
-      step='re-upgrade-restored-tide-managed-profile';
-      assert.equal(await start(data,installed),session);
-      const renewed=await (await api(privatePath,{action:'read',view:'memory'})).json();
-      for(const sample of [baseline,sentinel])assert.ok(renewed.records.items.some(row=>row.text.includes(sample)),sample);
-      await verifyRestoredWorld();
-      await stop();
-      const preflight=join(installed,'native-runtime','preflight-plugin.mjs');
-      const after=spawnSync(process.execPath,[preflight,data,installed],{env,windowsHide:true});
-      assert.equal(after.status,0,decode(after.stderr));
-      assert.equal(JSON.parse(after.stdout).status,'already-current');
-      assert.deepEqual(await readFile(join(data,tideFile)),tideBytes);
-      assert.deepEqual(await hashes(tideProgram,tideScripts),tideBefore);
-      tideLifecycle={verifiedBaseline:true,unknownEditsRefused:true,interruptedAppRestored:true,wholeUpdateRetried:true,
-        exactOlderProgramRestored:true,oldTideSettingsReadable:true,bothColdCopies:true,
-        restoredProfileManagedReupgrade:true,oldCheckoutUnchanged:true};
-    }
     assert.deepEqual(await hashes(native,primary),before);
   }
   await writeFile(P(config),cfgBytes);
   assert.equal(await start(native),session);
   await stop();
-  console.log(JSON.stringify({ok:true,syntheticOnly:true,realWindowsHost:true,offlineOnly:true,interactiveMenu:true,tideLifecycle,
-    activatedRecovery:activated?{from:oldSha,candidate:rollback.source,offlineFastForward:true,desktopSmoke:4,sameShaReinstall:true,
+  console.log(JSON.stringify({ok:true,syntheticOnly:true,realWindowsHost:true,offlineOnly:true,interactiveMenu:true,
+    activatedRecovery:activated?{from:oldSha,candidate:rollback.source,offlineFastForward:true,baselineDesktopSmoke:true,candidateDesktopSmoke:true,sameShaReinstall:true,
       oldRejectedInPlace:true,recoveredBeforeSuccessReceipt:true,failedAttemptPreservedCommittedProof:true,changedAppRefused:true,unknownPluginRefused:true,oldAndNewMemoryAndAttachments:true,reauthorizedNotes:true,
-      bothArchivesVerified:true,samePrimary:true,oldRestart:true,withdrawnSessionNoteStayedHidden:true,onlyLinkedHistoryMasked:true,exactRepeatMasked:true,unprovenReplyPreserved:true,conflictingNoteRefused:true,worldReview:'event retained; f1185b9 lacks actionOutcome/nextAction'}:null,
+      bothArchivesVerified:true,samePrimary:true,oldRestart:true,withdrawnSessionNoteStayedHidden:true,onlyLinkedHistoryMasked:true,exactRepeatMasked:true,unprovenReplyPreserved:true,conflictingNoteRefused:true,worldReview:'event and action result retained'}:null,
     liveRefusal:true,keep1And2:true,retentionBlockedReported:true,corruptRefusal:true,sidecarRefusal:true,freshRestore:true,
     menuRestore:true,historyScopePreserved:true,oldArchiveReadable,restoredEdge:Boolean(process.env.QX_EDGE),diary:true,pendingActivity:true,completedNotReplayed:true,worldSettings:true,sameMemory:true,chat:true,chatMedia:true,letters:true,album:true,tideProfilePreserved:true,noCredentials:true,sourceUnchanged:true,sourceReopens:true}));
 }catch(error){

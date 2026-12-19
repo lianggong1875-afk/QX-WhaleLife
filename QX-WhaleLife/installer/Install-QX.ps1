@@ -82,7 +82,7 @@ try {
     $guard = [IO.File]::Open($guardPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     $files = Get-UpdateFiles $L
     if ((Test-Path -LiteralPath $files.pending) -or (Test-Path -LiteralPath $files.done) -or
-        (Test-Path -LiteralPath $L.Stage) -or (Test-Path -LiteralPath $L.Previous)) {
+        (Test-Path -LiteralPath $L.Stage)) {
         throw 'A prior installation left recovery files; inspect them before retrying.'
     }
 
