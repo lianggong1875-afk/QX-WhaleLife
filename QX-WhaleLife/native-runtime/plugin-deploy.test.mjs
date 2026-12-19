@@ -6,9 +6,9 @@ import {dirname,join} from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {deployManagedLife} from './native-runtime/plugin-deploy.mjs';
+import {deployManagedLife} from './plugin-deploy.mjs';
 
-const project=fileURLToPath(new URL('.',import.meta.url));
+const project=fileURLToPath(new URL('..',import.meta.url));
 const {version}=JSON.parse(await readFile(join(project,'desktop-release.json'),'utf8'));
 const installedVersion=async plugin=>/^version:[ \t]*(\S+)/mu.exec(await readFile(join(plugin,'plugin.yaml'),'utf8'))?.[1];
 

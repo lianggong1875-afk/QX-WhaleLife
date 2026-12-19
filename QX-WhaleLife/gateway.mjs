@@ -1,4 +1,4 @@
-/** 试验网关主进程，管理按房间隔离的 worker 子进程池、HTTP/QQ 入口、生活世界与任务调度；不直接运行模型推理，依赖 policy.mjs、worker.mjs、jobs.mjs、notes.mjs 与 onebot.mjs。 */
+/** 旧试验网关（不用于日用桌面启动）主进程，管理按房间隔离的 worker 子进程池、HTTP/QQ 入口、生活世界与任务调度；不直接运行模型推理，依赖 policy.mjs、worker.mjs、jobs.mjs、notes.mjs 与 onebot.mjs。 */
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { fork, execFileSync } from 'node:child_process';

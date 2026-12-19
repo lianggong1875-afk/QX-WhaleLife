@@ -1,0 +1,89 @@
+name: Draft QX source release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "已由维护者选定、合入 main 的三段产品版本，例如 0.13.11"
+        type: string
+        required: true
+
+run-name: Prepare source release v${{ inputs.version }}
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: qx-source-release
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check version and write release notes
+        env:
+          QX_RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const version = process.env.QX_RELEASE_VERSION;
+          if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(version)) {
+            throw Error('Enter a three-part product version (without v or an RC suffix).');
+          }
+          const read = path => readFileSync(path, 'utf8');
+          const manifest = JSON.parse(read('QX-WhaleLife/desktop-release.json'));
+          const pkg = JSON.parse(read('QX-WhaleLife/package.json'));
+          const plugin = /^version:\s*["']?([\d.]+)["']?\s*$/mu.exec(read('QX-WhaleLife/native-life/plugin.yaml'));
+          if (pkg.version !== version || manifest.version !== version || plugin?.[1] !== version) {
+            throw Error('The selected version must match package.json, desktop-release.json and native-life/plugin.yaml.');
+          }
+          const sections = read('CHANGELOG.md').split(/^## /mu);
+          const body = section => section?.split('\n').slice(1).join('\n').trim();
+          const unreleased = sections.find(section => section.startsWith('[Unreleased]'));
+          const firstVersion = sections.find(section => /^\[\d+\.\d+\.\d+\]/u.test(section));
+          if (body(unreleased) || !firstVersion?.startsWith('[' + version + ']') || !body(firstVersion)) {
+            throw Error('Move Unreleased notes into a non-empty latest CHANGELOG section for this version.');
+          }
+          const changes = body(firstVersion);
+          writeFileSync(join(process.env.RUNNER_TEMP, 'qx-release-notes.md'), [
+            '本次为源码发行，不包含 Windows 安装包，也不会安装到现有日用环境。',
+            '', '产品提交：`' + process.env.GITHUB_SHA + '`',
+            '配对宿主：`' + manifest.whaleLifeCommit + '`', '', changes, '',
+          ].join('\n'));
+          NODE
+      - name: Confirm paired checks on this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push \
+            --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          test -n "$run" || { echo "No successful paired CI run for $GITHUB_SHA"; exit 1; }
+          gh run view "$run" --repo "$GITHUB_REPOSITORY" --json jobs --jq \
+            '[.jobs[] | select((.name == "verify-pair" or .name == "verify-desktop-windows") and .conclusion == "success")] | length' \
+            | grep -x 2
+      - name: Create an annotated tag and draft source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QX_RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          tag="v$QX_RELEASE_VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git cat-file -t "refs/tags/$tag")" = tag
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
+          else
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a "$tag" "$GITHUB_SHA" -m "QX-WhaleLife $tag"
+            git push origin "refs/tags/$tag"
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --latest=false \
+            --title "QX-WhaleLife $tag" --notes-file "$RUNNER_TEMP/qx-release-notes.md"

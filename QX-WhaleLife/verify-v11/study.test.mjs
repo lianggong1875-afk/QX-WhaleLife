@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {assess,loadPlan,main} from './lab.mjs';
 import {makeBlind,reveal} from './blind.mjs';
-import {COUNT,guard,paidPermission,paidTurn,readStream,validateStudy} from './transport.mjs';
+import {COUNT,guard,paidPermission,paidTurn,readStream,validateStudy} from '../continuity/cache-transport.mjs';
 import {responseIndicators} from './measures.mjs';
 import {MOCK_DIARY,SENTINEL,BLOCKED} from './stimuli.mjs';
 

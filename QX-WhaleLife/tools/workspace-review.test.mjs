@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const scripts=fileURLToPath(new URL('tools/',import.meta.url));
+const scripts=fileURLToPath(new URL('./',import.meta.url));
 const ps=process.env.PWSH || 'pwsh';
 const noShell=!!spawnSync(ps,['-NoProfile','-Command','exit 0'],{stdio:'ignore'}).error;
 function temp(t){const d=mkdtempSync(join(tmpdir(),'QX 中文 [review] '));t.after(()=>rmSync(d,{recursive:true,force:true}));return d}

@@ -5,10 +5,10 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {deployManagedLife} from './native-runtime/plugin-deploy.mjs';
-import {fingerprintProgramFile,sameProgramTree} from './native-runtime/program-integrity.mjs';
+import {deployManagedLife} from './plugin-deploy.mjs';
+import {fingerprintProgramFile,sameProgramTree} from './program-integrity.mjs';
 
-const project=process.env.QX_CRLF_CANDIDATE??fileURLToPath(new URL('.',import.meta.url));
+const project=process.env.QX_CRLF_CANDIDATE??fileURLToPath(new URL('..',import.meta.url));
 const utf8=s=>Buffer.from(s,'utf8');
 const crlf=bytes=>utf8(bytes.toString('utf8').replace(/\r?\n/gu,'\r\n'));
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -42,7 +42,7 @@ for(const v of ['05','06','07','08','091','091post','010','011','012','013','013
     t.after(()=>rm(host,{recursive:true,force:true}));
     const target=join(host,'plugins','qx-life');
     await mkdir(target,{recursive:true});
-    const baseline=JSON.parse(await readFile(new URL('./native-runtime/qx-life-v'+v+'-files.json',import.meta.url),'utf8'));
+    const baseline=JSON.parse(await readFile(new URL('./qx-life-v'+v+'-files.json',import.meta.url),'utf8'));
     const prior=new Map();
     for(const [rel,pinned] of Object.entries(baseline)){
       const raw=await readFile(join(source,rel.includes('/')?rel:join('native-life',rel)));
@@ -92,7 +92,7 @@ test('verified previous tree cannot be deleted after a conflicting local edit',{
   const target=join(host,'plugins','qx-life'),prev=join(host,'.qx-life-v05-restore');
   const seed=await deployManagedLife(host,project,'seed');
   await seed.commit();
-  const baseline=JSON.parse(await readFile(new URL('./native-runtime/qx-life-v08-files.json',import.meta.url),'utf8'));
+  const baseline=JSON.parse(await readFile(new URL('./qx-life-v08-files.json',import.meta.url),'utf8'));
   await mkdir(prev);
   for(const [rel,digest] of Object.entries(baseline)){
     const source=await readFile(join(process.env.QX08_CHECKOUT,rel.includes('/')?rel:join('native-life',rel)));

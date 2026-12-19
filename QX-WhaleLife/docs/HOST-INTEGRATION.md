@@ -23,7 +23,7 @@
 | `qx-model-host.mjs` | 模型回执 | 宿主模型请求 |
 | `qx-prompt-host.mjs` | 提示组装 | 宿主上下文 |
 
-旧审计中的 202 条是过去针对 `5bd86346` 的替换操作数，反映 8 个覆盖模块、32 个分组的历史实现；它不是 202 个独立业务接口，也不是当前启动步骤。对应记录只保留在 [历史架构审计](archive/ARCHITECTURE-AUDIT.md) 和 [旧责任地图](archive/RESPONSIBILITY-MAP.md)。
+旧审计中的 202 条是过去针对 `5bd86346` 的替换操作数，反映 8 个覆盖模块、32 个分组的历史实现；它不是 202 个独立业务接口，也不是当前启动步骤。对应记录只保留在 [历史架构审计](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/7f014ef4237beeced90465b60e7b56b8ed6d6ab0/QX-WhaleLife/docs/archive/ARCHITECTURE-AUDIT.md) 和 [旧责任地图](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/7f014ef4237beeced90465b60e7b56b8ed6d6ab0/QX-WhaleLife/docs/archive/RESPONSIBILITY-MAP.md)。
 
 ## 当前启动链与桥接
 

@@ -11,7 +11,7 @@
 | 怎么改、怎么验、哪些不能做 | [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md)、[DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) |
 | 数据在哪、谁是唯一写入方 | [DATA-OWNERSHIP.md](DATA-OWNERSHIP.md)、[INTERFACES.md](../INTERFACES.md) |
 | 出故障从哪查 | [TROUBLESHOOTING.md](../TROUBLESHOOTING.md)、[DIAGNOSTICS.md](DIAGNOSTICS.md) |
-| 哪些旧文档仍可溯源 | [archive/README.md](archive/README.md) |
+| 以前的版本做了什么 | [CHANGELOG](../../CHANGELOG.md)；细节从相应 Git 提交查 |
 
 ## 仓库两层
 
@@ -27,7 +27,7 @@ QX-WhaleLife（公开仓根）
    ├─ memory* / services* / planner / ...     已按能力拆分、仍带历史版本名的模块
    ├─ installer/                               当前 Windows 安装、启停与验收脚本
    ├─ verify-v*/、tests/                       合成夹具验收、回归驱动与证据
-   └─ docs/                                    活跃文档；archive/ 只存历史快照
+   └─ docs/                                    活跃文档
 ```
 
 公开仓不包含运行中的宿主检出、`node_modules`、真实数据根、会话数据库、桌面构建输出或私人 Git 历史。
@@ -76,11 +76,13 @@ Windows 桌面壳 / 命令行
 
 ### 离线工具与验收
 
+`gateway.mjs` 与 `npm run diagnostics` 属于旧试验网关。Windows 日用、独立的现代宿主验证都从 `native-runtime/start.mjs` 进入；旧网关继续支持回归和原位切换，不是另一条日用发布线。
+
 | 路径 | 职责 |
 | --- | --- |
 | `tools/`、`benchmarks/` | 仓库开发工具：`check-docs.mjs`、`host-anchors.mjs`、`arch-audit.mjs`、`language-audit/`、`context-audit/` 与 `benchmarks/memory/`，不是宿主插件。 |
 | `migration-v07/`、`migration-v10/`、`move/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
-| `verify-v05/` … `verify-v13/` | 各轮验收脚本、合成夹具与证据摘要；不是通用运行时依赖。旧套件若不接当前 `npm test` 或文档入口，冻结保留。 |
+| `verify-v10/` … `verify-v13/` | 各轮验收脚本、合成夹具与证据摘要；不是通用运行时依赖。旧套件若不接当前 `npm test` 或文档入口，冻结保留。 |
 | `tests/`、`*.test.mjs` | 紧邻实现的 Node 内置测试与模拟宿主夹具。 |
 
 ### 安装、发布与历史
@@ -88,7 +90,7 @@ Windows 桌面壳 / 命令行
 - `installer/`：当前 Windows 安装、启动、停止、验收与回退脚本；实际路径以脚本参数为准。
 - `install-v05/`、`install-v06/`：历史安装器与兼容验证材料，当前启动链不导入。冻结，不继续加功能。
 - `native-runtime/qx-life-v*-files.json`：各发布基线的受管文件指纹，用于识别升级与回退，不应当作当代码清单随意改写。
-- `docs/archive/`：旧架构、验收、交接与专项评审，只作历史溯源，不代表当前行为。
+- 旧架构、验收与交接保留在 Git 历史，不进入当前产品树；版本变化看 [CHANGELOG](../../CHANGELOG.md)。
 
 ## 该改哪一层
 
@@ -98,6 +100,6 @@ Windows 桌面壳 / 命令行
 | 千星专属策略、生活插件、渠道与页面 | QX 对应能力模块；通用能力稳定后再进入宿主。 |
 | 新增受管文件 | 同时更新源码、`program-integrity.mjs`、部署测试和迁移/回退说明。 |
 | 新能力包 | `capabilities/<name>/` 按现有契约接入，不新建版本号目录。 |
-| 文档与链接 | 活跃内容放 `docs/` 或对应主题根文档；历史材料只进 `docs/archive/`。 |
+| 文档与链接 | 活跃内容放 `docs/` 或对应主题根文档；历史材料通过版本标签和 Git 提交查阅。 |
 
 无法判断归属时先看 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) 的边界，再查实际 import 与部署清单，不要仅凭目录名猜。
