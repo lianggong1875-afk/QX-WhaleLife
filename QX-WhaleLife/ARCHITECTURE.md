@@ -8,7 +8,7 @@
 2. [turn-scope](continuity/turn-scope.mjs) 建立当前私聊范围。[native-bridge](continuity/native-bridge.mjs) 接入历史策略、交接、引用和生活插件。部分本地直答不调用模型。
 3. 可用的历史和工具经过宿主组装。[request-audit](native-runtime/request-audit.mjs) 在适配器边界按请求统计组成与用量。一次回复经过工具后可再发多次请求。
 4. [cache-dashboard](continuity/cache-dashboard.mjs) 按回合汇总请求，沿用 qx_cache_metrics。用库内密钥、会话和回复 ID 计算 HMAC，保存在原有 JSON 中。界面按当前会话和选中回复精确查找，重启后仍可使用。不会按时间猜测归属。
-5. [上下文界面](native-runtime/qx-context-console.mjs) 从已有桌面接口读取统计。查看详情不触发生成、记忆重排或补记，不把调试信息加回对话。历史关闭时不提供记录。
+5. 配对宿主 `core/ui/app.js` 的上下文界面从已有桌面接口读取统计。查看详情不触发生成、记忆重排或补记，不把调试信息加回对话。历史关闭时不提供记录。
 
 ## 责任分区
 

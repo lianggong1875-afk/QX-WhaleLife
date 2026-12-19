@@ -33,7 +33,7 @@ Windows 更新和恢复使用同一个构建入口，补丁和发布清单读取
 - 通用、稳定、跨渠道的聊天回合和展示能力直接留在宿主 `core/`、`core/ui/` 源码。QX 不再通过字符串替换模拟宿主功能，也不重新引入 `hostEditGroups`。
 - QX 自有策略留在 QX：`continuity/cache.mjs`、`daily-budget.mjs`、`handoff-host.mjs`、`extract.mjs`、`native-runtime/qx-chat-documents.mjs` 由宿主 `core/qx-bridge.ts` 在 `QX_RUNTIME_ROOT` 存在时动态加载；没有该变量时宿主使用中性默认行为。
 - `native-runtime/qx-chat-documents.mjs` 只保留宿主与 `continuity/native-bridge.mjs` 共用的纯编解码／内存绑定辅助，不加 UI 或宿主补丁。
-- `native-runtime/qx-context-console.mjs` 等只用于已发生的诊断取证展示，不是启动覆盖层；检查引用后再决定扩改范围。
+- 上下文统计和「本轮详情」界面由宿主 `core/ui/app.js` 维护；QX 提供匿名统计数据，不维护第二份界面。
 
 ## 修改宿主的流程
 
