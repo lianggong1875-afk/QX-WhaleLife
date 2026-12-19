@@ -15,9 +15,19 @@ const hostCandidates = [resolve(root, '..', 'whalelife-owned'), resolve(root, '.
 const hostRoot = selectedHost ? resolve(selectedHost)
   : hostCandidates.find(candidate => existsSync(join(candidate, '.git'))) ?? hostCandidates[0];
 let pin = null;
-try { pin = JSON.parse(readFileSync(join(root, 'desktop-release.json'), 'utf8')).whaleLifeCommit ?? null; } catch {}
+let pinError = null;
+try {
+  pin = JSON.parse(readFileSync(join(root, 'desktop-release.json'), 'utf8')).whaleLifeCommit ?? null;
+} catch (error) {
+  pinError = error.message;
+}
 let hostHead = null;
-try { hostHead = execFileSync('git', ['-C', hostRoot, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim(); } catch {}
+let hostHeadError = null;
+try {
+  hostHead = execFileSync('git', ['-C', hostRoot, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+} catch (error) {
+  hostHeadError = error.message;
+}
 
 const retiredModules = ['memory-authority','tool-activity','shell-console','prompt-console',
   'archive-console','chat-rewind','model-host','prompt-host'].map(name=>'qx-'+name+'.mjs');
@@ -42,10 +52,12 @@ for (const file of ['core/index.ts','core/qx-bridge.ts','core/session.ts','core/
 const pinMatchesHost = /^[a-f0-9]{40}$/.test(pin) && pin === hostHead;
 const summary = {legacyOverlayModules, startupRewriteTokens, missing};
 const ok = pinMatchesHost && !legacyOverlayModules.length && !startupRewriteTokens.length && !missing.length;
-const report = {ok,pin,hostRoot,hostHead,pinMatchesHost,summary};
+const report = {ok,pin,hostRoot,hostHead,pinMatchesHost,pinError,hostHeadError,summary};
 if (args.includes('--json')) console.log(JSON.stringify(report,null,2));
 else {
   console.log('Host',hostRoot,'@',hostHead,'pin',pin,'match',pinMatchesHost);
+  if (pinError) console.log('pinError',pinError);
+  if (hostHeadError) console.log('hostHeadError',hostHeadError);
   for (const [key,values] of Object.entries(summary)) console.log(key,values.join(', ') || 'none');
 }
 if (!ok) process.exitCode = 1;

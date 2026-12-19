@@ -236,3 +236,25 @@ test('a late channel binding discovered during host composition blocks handoff a
   assert.equal(await local.contextRows(session,original),original);
   assert.equal(turn.handoff,undefined);
 });
+test('handoff metrics callback failures are observable without changing projection',async()=>{
+  const warnings=[];
+  const originalWarn=console.warn;
+  console.warn=(...args)=>warnings.push(args.join(' '));
+  try{
+    for(const record of [()=>{throw Error('private contents');},async()=>{throw Error('private contents');}]){
+      const {turn,original,sessions,policy}=setup();
+      const db=new DatabaseSync(':memory:');
+      try{
+        const h=openHandoffs(db,scope);
+        const local=createHandoffDecorator({read:()=>policy,build:h.build,preview:h.preview,record})(sessions,turn).services.memoryEngine;
+        const projected=await local.contextRows(session,original);
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.equal(projected.length,9);
+        assert.equal(turn.handoff.valid(),true);
+      }finally{db.close();}
+    }
+    assert.equal(warnings.length,2);
+    assert.ok(warnings.every(message=>message.includes('handoff metrics callback failed')));
+    assert.ok(warnings.every(message=>!message.includes('private contents')));
+  }finally{console.warn=originalWarn;}
+});

@@ -96,7 +96,8 @@ export function summarizeWire(body,observe,inputFromEnd){
     toolCount:tools.length,toolArrayBytes:bytes(JSON.stringify(tools)),buckets,images,messageCount,personaSeparated};
 }
 function record(publish, row){
-  try { void Promise.resolve(publish(row)).catch(()=>{}); } catch { /* never retry */ }
+  const warn=()=>console.warn('[request-audit] publisher failed');
+  try { void Promise.resolve(publish(row)).catch(warn); } catch { warn(); }
 }
 
 export function installRequestAudit(llm,publish=()=>{}, {wire=false,dashboard,activePlugins,privateOnly=false}={}){
@@ -185,7 +186,7 @@ export function installRequestAudit(llm,publish=()=>{}, {wire=false,dashboard,ac
     }
     const state={identity,scope,open:true,marker,attempts:0,dispatch:trusted,capture,inputFromEnd:req?.qxPrompt?.inputFromEnd};
     const startMs=performance.now(),at=Date.now();
-    let firstMs,firstVisibleMs,kind=null,reply,ok=false;
+    let firstMs,firstVisibleMs,kind=null,reply,ok=false,deltaMeasurementFailed=false;
     // Pinned LLM already parses SSE; no Response.clone, stream tee or parsing of
     // a second raw response. Ignore role-only and usage-only deltas.
     const consume=req?.onProtocolDelta;
@@ -199,7 +200,12 @@ export function installRequestAudit(llm,publish=()=>{}, {wire=false,dashboard,ac
             content?"text":Array.isArray(delta?.tool_calls)&&delta.tool_calls.length?"tool":null;
           if(kind)firstMs=now;
         }
-      }catch{}
+      }catch{
+        if(!deltaMeasurementFailed){
+          deltaMeasurementFailed=true;
+          console.warn('[request-audit] delta measurement failed');
+        }
+      }
       return consume?.call(this,delta);
     }};
     try{

@@ -14,7 +14,8 @@ const measured=records=>units(JSON.stringify(records.map(r=>({role:r.role,conten
 const safeIds=rows=>rows.every(r=>typeof r.id==='string'&&r.id.length>0&&r.id.length<193)&&
   new Set(rows.map(r=>r.id)).size===rows.length;
 function publish(record,value){
-  try{void Promise.resolve(record?.(value)).catch(()=>{});}catch{}
+  const warn=()=>console.warn('[continuity] handoff metrics callback failed');
+  try{void Promise.resolve(record?.(value)).catch(warn);}catch{warn();}
 }
 
 function pick(rows,classified){

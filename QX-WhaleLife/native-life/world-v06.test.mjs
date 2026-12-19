@@ -6,7 +6,7 @@ import {linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync}
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync,StatementSync} from 'node:sqlite';
-import {createLifeEngine,createLifeScheduler} from './native-life/world-v06.mjs';
+import {createLifeEngine,createLifeScheduler} from './world-v06.mjs';
 
 const at=s=>Date.parse(s+'Z');
 function caseAt(t,start,zone='UTC'){
@@ -299,7 +299,7 @@ test('multiple real Node processes produce exactly one due receipt and diary at 
   const f=caseAt(t,'2026-01-01T16:00'), a=f.open();
   const dueAt=at('2026-01-01T19:00'),now=at('2026-01-01T21:00');
   a.schedule({id:'processes',title:'跨进程测试',dueAt});
-  const module=new URL('./native-life/world-v06.mjs',import.meta.url).href;
+  const module=new URL('./world-v06.mjs',import.meta.url).href;
   const code='import {createLifeEngine} from '+JSON.stringify(module)+';'+
     'const e=createLifeEngine(process.argv[1],{timeZone:"UTC",now:()=>Number(process.argv[2])});'+
     'try{console.log(JSON.stringify(e.tick()));}finally{e.close();}';

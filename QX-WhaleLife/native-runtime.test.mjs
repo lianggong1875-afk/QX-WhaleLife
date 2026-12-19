@@ -41,7 +41,7 @@ function launch(data,{entry=runner,upstream=root,preload=[],env=process.env}={})
 }
 const req=(url,path,opts={})=>fetch(url+path,{...opts,signal:AbortSignal.timeout(10000)});
 test("native host preserves stock layout and styles, provides QX memory navigation, and releases an owned lock",{timeout:45000},async t=>{
-  const stage=await mkdtemp(join(tmpdir(),"qx-host-check-"));
+  const stage=await mkdtemp(join(await realpath(tmpdir()),"qx-host-check-"));
   const a=launch(stage);
   t.after(async()=>{await a.stop().catch(()=>{});await rm(stage,{recursive:true,force:true});});
   const ep=await a.ready;
@@ -70,6 +70,13 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   };
   const {value:opened}=await call("/api/session/current",{});
   const prior=opened.id;
+  const stars = new URL("./starmap/", import.meta.url);
+  for (const file of (await readdir(stars)).filter(name => name.endsWith(".js"))) {
+    const actual = await req(ep.url, "/plugins/qx-life/starmap/" + file, { headers: { Cookie: cookie } });
+    assert.equal(actual.status, 200, file);
+    assert.match(actual.headers.get("content-type"), /^text\/javascript\b/u, file);
+    assert.deepEqual(Buffer.from(await actual.arrayBuffer()), await readFile(new URL(file, stars)), file);
+  }
   assert.equal((await call("/plugins/qx-life/world",{action:"read"})).status,200);
   assert.equal((await call("/plugins/qx-life/world",{action:"plan",title:"Synthetic task",dueAt:Date.now()+3600_000})).status,200);
   const reviewed=body=>call("/plugins/qx-life/memory",body);

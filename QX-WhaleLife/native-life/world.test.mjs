@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createWorld } from './native-life/world.mjs';
+import { createWorld } from './world.mjs';
 
 const a = { kind:'private', partition:'qq:100:200' };
 const b = { kind:'private', partition:'qq:100:201' };

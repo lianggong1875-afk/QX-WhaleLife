@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {installRequestAudit,summarizeRequest} from "./native-runtime/request-audit.mjs";
+import {installRequestAudit,summarizeRequest} from "./request-audit.mjs";
 test("audit counts scoped material without retaining any request bodies or credentials",async()=>{
   const captured=[],calls=[];
   const host={async chat(...args){calls.push(args);return {text:"ok"};}};
@@ -59,4 +59,42 @@ test("wire mode captures actual serialized bytes for that chat only; no request 
   assert.equal(outputs[1].toolCount,1);
   assert.equal(forwarded[1].opts.body,body);
   assert.doesNotMatch(JSON.stringify(outputs),/PRIVATE|SECRET|example\.invalid/);
+});
+
+test('publisher failures are observable without exposing errors or retrying chat', async () => {
+  for (const publish of [() => { throw Error('PRIVATE'); }, async () => { throw Error('PRIVATE'); }]) {
+    const warnings = [];
+    const warn = console.warn;
+    let calls = 0;
+    const host = { chat: async () => { calls++; return 'ok'; } };
+    console.warn = message => warnings.push(message);
+    const restore = installRequestAudit(host, publish);
+    try {
+      assert.equal(await host.chat({ messages: [] }), 'ok');
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(calls, 1);
+      assert.deepEqual(warnings, ['[request-audit] publisher failed']);
+    } finally {
+      restore();
+      console.warn = warn;
+    }
+  }
+});
+
+test('malformed delta measurement warns but forwards the original delta', async () => {
+  const warnings = [];
+  const warn = console.warn;
+  const delta = { get content() { throw Error('PRIVATE'); } };
+  let forwarded;
+  const host = { chat: async req => { req.onProtocolDelta(delta); req.onProtocolDelta(delta); return 'ok'; } };
+  console.warn = message => warnings.push(message);
+  const restore = installRequestAudit(host, () => {}, { wire: true });
+  try {
+    assert.equal(await host.chat({ messages: [], onProtocolDelta: value => { forwarded = value; } }), 'ok');
+    assert.equal(forwarded, delta);
+    assert.deepEqual(warnings, ['[request-audit] delta measurement failed']);
+  } finally {
+    restore();
+    console.warn = warn;
+  }
 });

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createTrialOutbound,installTrialBinding,readTrialBinding,signMoveTurn} from './trial-gate.mjs';
 
-test('synthetic provider boundary strips all history and tools, rechecks reviewed batches, and will not replay a signed turn',t=>{
+test('synthetic provider boundary strips all history and tools, rechecks reviewed batches, and will not replay a signed turn',async t=>{
  const root=mkdtempSync(join(tmpdir(),'qx-move-gate-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const data=join(root,'qx-move-native-case'),target=join(root,'qx-move-trial-case');
  mkdirSync(data);mkdirSync(target);
@@ -32,7 +32,15 @@ test('synthetic provider boundary strips all history and tools, rechecks reviewe
  assert.equal(audit[0].selected,1);
  assert.doesNotMatch(JSON.stringify(audit),/周六|session-a/);
  assert.throws(()=>normalize(a),/未发送/);
- const beforeRestart=request();
+ const warnings=[];
+for(const publish of [()=>{throw new Error('sensitive')},async()=>{throw new Error('sensitive')}]){
+ const guarded=createTrialOutbound({data,snapshot:()=>records,publish,warn:(...args)=>warnings.push(args)});
+ assert.equal(guarded(request('session-a')).privateTaskData,true);
+}
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(warnings.length,2);
+assert.doesNotMatch(JSON.stringify(warnings),/sensitive/);
+const beforeRestart=request();
  writeFileSync(join(data,'native-runtime.lock'),JSON.stringify({pid:2,instance:'b'.repeat(32)}));
  assert.throws(()=>normalize(beforeRestart),/未发送/);
  assert.doesNotMatch(JSON.stringify(normalize(request('session-b')).messages),/周六/);
