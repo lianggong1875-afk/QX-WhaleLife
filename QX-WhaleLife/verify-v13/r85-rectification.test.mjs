@@ -396,6 +396,7 @@ test('R3c-1: deployed private-context.mjs inventoryOnly returns count without ç›
       selfKnowledge: { brief: () => null, contextValue: () => ({}) },
       selection: new Map(),
       toolTurns: new Map(),
+      letterPolicy: { access: async (_session, turn) => turn },
       recallLimit: () => 6,
       pendingTargets: () => new Set(),
       trusted: async () => sessionId,

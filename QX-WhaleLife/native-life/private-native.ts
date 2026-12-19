@@ -15,6 +15,7 @@ import { registerPrivateTools } from './private-tools.mjs';
 import { openSkillLibrary } from './agent-skills.mjs';
 import { registerAgentTools } from './agent-tools.mjs';
 import { lifePermission } from './migration/workspace-notes.mjs';
+import { createLetterPolicy, letterTurnAccess } from './migration/letter-access.mjs';
 import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
@@ -255,7 +256,7 @@ function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
   return cycle;
 }
 
-function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, warn }: any) {
+function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, letterPolicy, warn }: any) {
   ctx.on('channel/reply', (row: any) => {
     if (row.role === 'assistant') {
       toolTurns.delete(row.session);
@@ -265,6 +266,11 @@ function wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, ta
   });
   ctx.on('channel/message', (row: any) => {
     toolTurns.delete(row.session);
+    if (row.type === 'message' && row.role === 'user' && row.channel === 'web' && row.account === 'local' &&
+        row.persona_id === 'qx' && !row.context_scope && webSession(row.session) && row.peer === row.session &&
+        row.origin?.plugin === 'core' && row.origin?.channel === 'web') {
+      letterPolicy.record(row.session, letterTurnAccess(row.text).changes);
+    }
     const admitted = admitOwnerTurn(row, owner, Date.now());
     if (admitted?.id) {
       turnSources.set(row.session, admitted.id);
@@ -352,6 +358,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const previews = new Map<string, any>();
   const selection = new Map<string, unknown>();
   const toolTurns = new Map<string, any>();
+  const letterPolicy = createLetterPolicy({ memory: ctx.memory, letterShelf, warn });
   const liveMeaning = new Map<string, any>();
   const turnSources = new Map<string, string>();
   const background = () => {
@@ -384,7 +391,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const skills = openSkillLibrary(dataRoot);
   registerPrivateTools({
     ctx, dataRoot, world, memory, settings, cycle, hip, selfKnowledge, recallLimit, pendingTargets, originalIds,
-    toolTurns, trusted, webSession, warn, letterShelf, readLetter, notebookRead, galleryList,
+    toolTurns, trusted, webSession, warn, letterPolicy, letterShelf, readLetter, notebookRead, galleryList,
     galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
@@ -397,7 +404,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     turnUserText,
     biliReader: createBiliReader({ enabled: true, timeoutMs: 8000 }),
   });
-  wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, warn });
+  wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, letterPolicy, warn });
   const reviewLoop = startPrivateReview({
     ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
   });
@@ -412,7 +419,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   });
   const { qqRecall, recallRefsValid, ownerRead, context } = createPrivateContext({
     ctx, dataRoot, world, memory, settings, rankSessionNotes, cycle, hip, selfKnowledge, selection,
-    toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, assetSummary, letterShelf,
+    toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, letterPolicy, assetSummary, letterShelf,
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
