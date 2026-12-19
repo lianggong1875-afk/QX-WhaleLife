@@ -9,7 +9,7 @@
 - 首次只听。房间列表选择任一群，点「另开分窗」，可同时查看多群。默认每窗只保留本次连接最近 100 条文字。勾选本机留存后，正文、已确认的答复与群草稿才写入原回执库的可选记录；以 OneBot 端点、登录号、私聊/群、对端分别读取。重启不会自动连接或恢复授权。「消息 → 本机留存」可在无连接时明确选读此前保存的记录，不交给模型；相同绑定重连且再次勾选才在当前连接加载对应记录，换端点或账号不读旧的。软件不保存令牌；断开保留已经明确保存的正文，点「清除留存」才断开并清除本机所有 QQ 正文。清除不删除去重回执、不撤回外部消息、不影响备份。
 - 回复须选模型、确认数据范围并设置调用上限。只有指定好友的普通私聊能自动发送，使用原生指定的千星人设，可另选参考生效记忆。仅在同一绑定、模型、人格修订和回忆模式下，才会衔接最近三轮已收到发送回执、未使用本机记忆的私聊。引用本机记忆的已发回复仍可作本机档案查看，但不会再用作模型上下文。发送前若撤回、修订这轮所用记忆，或暂停召回，千星不会把该答复发到 QQ，也不自动重试；这无法撤回模型已经收到的输入。群聊使用公开介绍，只指定群的结构化 @ 会拟稿；群历史不交给模型。未确认投递不续接，不自动重发。额度用尽、模型停用或模型接收方变更后继续只听；重新授权前不自动换路。
 - 连接与私聊投递前核对 OneBot v11 的 [登录号和运行状态](https://github.com/botuniverse/onebot-11/blob/master/api/public.md)，要求协议端报告 online 与 good 均为 true。收到可信账号的离线心跳或停用事件会立即停止；只是连接短时中断时可重新核对同一账号。服务商登录、上游离线状态的准确性由协议端提供，不能只凭名字判断。
-- 验收：设置 `WHALELIFE_ROOT` 后运行 `node --test onebot.test.mjs native-runtime.test.mjs`。固定 WhaleLife 的干净数据根，用两群、测试账号和环回模型测试重连、重启幂等、未知回执不重发、分窗隔离和静默。另于 2026-12-16 在 Windows 通过实际 SnowCat 和真实 DeepSeek 验过一条授权私聊往返，原 DSH 也答了一条，未切换日用或测试真实群。
+- 验收：设置 `WHALELIFE_ROOT` 后运行 `node --test native-life/onebot.test.mjs native-runtime/tests/native-runtime.test.mjs`。固定 WhaleLife 的干净数据根，用两群、测试账号和环回模型测试重连、重启幂等、未知回执不重发、分窗隔离和静默。另于 2026-12-16 在 Windows 通过实际 SnowCat 和真实 DeepSeek 验过一条授权私聊往返，原 DSH 也答了一条，未切换日用或测试真实群。
 - 对照 [dsh-world 0.8.10 QQ 路由](https://github.com/chenkezhen480/dsh-world/tree/4be0c3715fd6839ea2d55c3e602f1c3a1ae512e2/src/ecosystem/qq-native/)。仅本人好友可选用私有记忆，不采用群和家共用会话模式。
 
 ### 主人私聊的潮汐
@@ -18,7 +18,7 @@
 
 「QQ 回复动作描写」和「面板互动明细」相互独立，初始都关。仅剩动作、没有正文的回复会显示未发原因，不发空消息。睡醒按北京时间每天一次，默认 08:00，可提前手动记录；手调与重置取消待回涨。曲线从实际记录和清醒时间推算，不补造首次记录前的数据。
 
-- Node 24：用 `WHALELIFE_ROOT` 指定固定宿主，`TEMP`（Windows）或 `TMPDIR`（其他系统）指定现有临时目录；运行 `node --test verify-v13/qq-tide.test.mjs onebot.test.mjs` 和 `node --test --test-name-pattern "QQ native" native-runtime.test.mjs`。使用模拟 OneBot 和本机 HTTP 接收器，检查真实请求、回复文本、重投、断线和重启。
+- Node 24：用 `WHALELIFE_ROOT` 指定固定宿主，`TEMP`（Windows）或 `TMPDIR`（其他系统）指定现有临时目录；运行 `node --test verify-v13/qq-tide.test.mjs native-life/onebot.test.mjs` 和 `node --test --test-name-pattern "QQ native" native-runtime/tests/native-runtime.test.mjs`。使用模拟 OneBot 和本机 HTTP 接收器，检查真实请求、回复文本、重投、断线和重启。
 - Windows 截图：设 `QX_EDGE` 为 Edge 路径，运行 `node verify-v13/channel-ui-edge.mjs <固定宿主> <截图目录> <临时目录>`。均用绝对路径，临时目录所在盘根不要有现装 SnowCat.Portable。两张潮汐图是隔离宿主的合成记录，不代表真人 QQ 或付费模型验收。
 - 参考 [固定版本的交互设定](https://github.com/amtoki520/dsh-libido-panel/tree/e899f31478edc632b57ae4ead5724a53364a55e4)。依行为另写；未获通用再分发许可，不附上游引擎和旧机补丁。
 

@@ -19,7 +19,7 @@ capture(){ local label="$1"; shift; local rc=0; "$@" >"$p/$label.log" 2>&1 || rc
 (
   capture world-differential node assets/tests/world-upstream.mjs "$DSH_WORLD_ROOT"
   capture life-365d node assets/tests/life-simulation.mjs
-  capture world-calendar node world-v06.sim.mjs
+  capture world-calendar node benchmarks/world-v06.sim.mjs
   capture vault-412mb node assets/tests/vault-volume.mjs
   capture dsh-cordis node services/verify-dsh.mjs "$DSH_RC2_ROOT"
 ) & modules=$!

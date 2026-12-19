@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | 单元／模块 | 纯函数、账本、授权过滤、协议解析 | `memory/core/memory.test.mjs`、`services/novel/novel-art.test.mjs` |
 | 集成 / 回环 | 真实模块＋临时 SQLite／本机 HTTP／合成 provider | `continuity/tests/*.test.mjs`、`verify-v13/e2e-continuity-smoke.test.mjs` |
-| 部署与宿主 | 受管清单、真实暂存目录、配对宿主加载 | `native-runtime/plugin-deploy.test.mjs`、`native-runtime.test.mjs`、`verify-v10/test-native-private.mjs` |
+| 部署与宿主 | 受管清单、真实暂存目录、配对宿主加载 | `native-runtime/plugin-deploy.test.mjs`、`native-runtime/tests/native-runtime.test.mjs`、`verify-v10/test-native-private.mjs` |
 | 浏览器／桌面 | 真实 Chromium 或 WebView2 界面链 | `*-edge.mjs`、`desktop/tests/GatewaySmoke.csproj`；缺环境时只记为未验证 |
 
 常用定向命令（在 QX 目录，先按构建指南设置 `WHALELIFE_ROOT` 与 `QX_BASE`）：
@@ -49,7 +49,7 @@
 ```powershell
 node --test --test-concurrency=1 .\memory\core\memory.test.mjs
 node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuity\tests\hippocampus.test.mjs
-node --test --test-concurrency=1 .\native-runtime.test.mjs .\native-runtime\plugin-deploy.test.mjs
+node --test --test-concurrency=1 .\native-runtime\tests\native-runtime.test.mjs .\native-runtime\plugin-deploy.test.mjs
 node --test --test-concurrency=1 .\verify-v13\independent.test.mjs
 ```
 
