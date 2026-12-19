@@ -120,7 +120,7 @@ node .\native-runtime\start.mjs --upstream $env:WHALELIFE_ROOT --data C:\path\to
 
 | 现象 | 检查 |
 | --- | --- |
-| `host-anchors` 报 `pinMatchesHost: false` | `git -C <HOST> rev-parse HEAD` 是否等于 `desktop-release.json` 的 `whaleLifeCommit`；是否漏了 bundle `fetch` 与 `switch --detach`。 |
+| `host-anchors` 报 `pinMatchesHost: false` | `git -C <HOST> rev-parse HEAD` 是否等于 `desktop-release.json` 的 `whaleLifeCommit`；是否按 `host/whalelife.patch` 用 `node host/prepare.mjs` 重新重建并核对。 |
 | 宿主检查缺模块（如 `undici`、`typescript`、`ws`） | 在宿主目录执行 `npm ci`；QX 自己不提供宿主依赖。 |
 | QX 测试找不到宿主或扩展注册失败 | `WHALELIFE_ROOT` 指宿主、`QX_BASE` 指 QX 源目录；两者不是同一个目录。 |
 | 中文/空格路径下旧盘点器 `ENOENT` | 使用本快照已改用 `fileURLToPath` 的 `tools/host-anchors.mjs`，不要运行旧副本。 |

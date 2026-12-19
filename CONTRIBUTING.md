@@ -49,15 +49,16 @@ $preview = & $tool -Repository $publicRoot -Commit $sha -SourceZip $sourceZip | 
 
 ## 提交前
 
-1. 读 [构建指南](QX-WhaleLife/docs/BUILDING.md)，在配对宿主上运行与改动相关的检查；改宿主或部署清单时另按 [宿主维护手册](QX-WhaleLife/docs/HOST-MAINTENANCE.md) 做完整回归与回退核对。
-2. 文档改动运行：
+1. 每个合入 `main` 的 PR 须通过离线必检工作流 `verify-pair`（`.github/workflows/ci.yml`，干净检出 `node host/prepare.mjs` 重建宿主、核对配对 SHA、宿主 `tsc` 与回归、QX 回归、文档链接与空白卫生）。默认 CI 不连接真实付费模型或真实 QQ；Windows 实机「升级 → 写新资料 → 回退」在发布前按同一组 `(产品 SHA, 宿主 SHA)` 验，不必每个 PR 都跑，也不能用旧版本绿灯顶替。
+2. 读 [构建指南](QX-WhaleLife/docs/BUILDING.md)，在配对宿主上运行与改动相关的检查；改宿主或部署清单时另按 [宿主维护手册](QX-WhaleLife/docs/HOST-MAINTENANCE.md) 核对重建与回退。
+3. 文档改动运行：
 
    ```powershell
    node .\QX-WhaleLife\tools\check-docs.mjs
    ```
 
-3. 核对 `git status --short` 与 `git diff --check`，确认只有预期文件，没有本机配置、真实路径、凭据、构建产物或临时文件。
-4. 在提交或 PR 里列出：改动范围、复跑命令及实际结果、已知失败/跳过、未验证项、回退方法；涉及宿主配对时写 QX 与宿主两个 SHA。
+4. 核对 `git status --short` 与 `git diff --check`，确认只有预期文件，没有本机配置、真实路径、凭据、构建产物或临时文件。
+5. 在提交或 PR 里列出：改动范围、复跑命令及实际结果、已知失败/跳过、未验证项、回退方法；涉及宿主配对时写 QX 与宿主两个精确 SHA。真实模型完整报文只留在隔离本机，公开仓与 PR 只放脱敏证据。
 
 ## 设计与评审
 
