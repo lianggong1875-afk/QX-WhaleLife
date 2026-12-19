@@ -68,4 +68,4 @@
    - `【当轮记忆整理】` 保持一句轻提醒，避免普通闲聊吐槽误触发记忆工具；
    - 非缓存前缀专用渠道在工具续轮后不得强插伪造 `role: "user"` 的 `【WhaleLife 时间更新】`。
 5. **真模型实测必须复刻真实日用配置与失败分支**：不能用魔改过的短上下文或短问短答冒充真实日用验收；必须用隔离快照的真实 `config.json` 与真实迁移数据（含多条记忆与候选），专门覆盖长思考翻记忆、闲聊吐槽、预约/闹钟、工具校验失败分支，并亲眼审阅模型回复原文。
-6. **发布配对与相邻版本升级**：凡改动宿主，须同步 `host/whalelife.patch`、`desktop-release.json` 和 `verify-v11/native-frames.mjs`。托管插件文件以 `managedProgramFiles` 为准，在发布前实测从上次成功安装的版本升级和退回。不提交历史指纹副本。
+6. **发布配对与相邻版本升级**：凡改动宿主，须同步 `host/patches`、`desktop-release.json` 和 `verify-v11/native-frames.mjs`。托管插件文件以 `managedProgramFiles` 为准，在发布前实测从上次成功安装的版本升级和退回。不提交历史指纹副本。

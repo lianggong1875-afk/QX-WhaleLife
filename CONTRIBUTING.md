@@ -26,7 +26,7 @@ $preview = & $tool -Repository $publicRoot -Commit $sha -SourceZip $sourceZip | 
 - 不在公开仓提交密钥、Cookie、令牌、账号文件、真实聊天/信件/记忆、私人绝对路径或本机日志。示例写 `C:\path\to\...`、`<HOST_DIR>`、`<DATA_DIR>` 或 `TEMP`。
 - 测试只用合成资料、临时目录和本机回环；不连接真实 QQ、付费模型或日用数据根。不要为了通过而删除断言、扩大超时或跳过有效用例。
 - 不提交依赖、构建产物或运行状态：`node_modules/`、宿主检出、`desktop/bin/`、`desktop/obj/`、`desktop/publish/`、数据根、数据库与导出包都不入 Git。
-- 保留上游署名、许可证、附加条款和第三方声明。宿主改动与 QX pin 必须成对交付，公开仓通过 [host/whalelife.patch](host/whalelife.patch) 交付受管宿主，不搬运私人 Git 历史。
+- 保留上游署名、许可证、附加条款和第三方声明。宿主改动与 QX pin 必须成对交付，公开仓通过 [host/patches](host/patches) 交付受管宿主，不搬运私人 Git 历史。
 - 不复用历史 `memory-v05`、`services-v08` 式版本名新建目录；新代码按能力命名。已有目录的迁移见 [版本目录迁移计划](QX-WhaleLife/docs/VERSION-DIRECTORY-MIGRATION.md)。
 
 ## 分支与提交
