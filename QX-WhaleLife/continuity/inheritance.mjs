@@ -246,106 +246,83 @@ function suggest(role, raw, sourceId, index, structuredKv = null) {
  * [{name,text}]. `existing` is an optional read snapshot of qx_memories, never
  * a live service. This function cannot write or approve anything.
  */
-export function preflightInheritance(files, { existing = [] } = {}) {
-  if (!Array.isArray(files) || !files.length) throw Error('请选择待预检的继承材料');
-  const items = [];
-  const filesSummary = [];
+function parseJsonlInheritanceFile(lines, role, sourceId, items) {
+  let accepted = 0;
+  let index = 0;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    index++;
+    let value;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      items.push({ category: 'unsupported', action: 'skip', reason: 'JSON 行无法解析', sourceId, index });
+      continue;
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const suggestion = suggest(role, '', sourceId, index, value);
+      if (suggestion.migration && value.id) suggestion.migration.id = String(value.id);
+      items.push(suggestion);
+      if (suggestion.category !== 'unsupported') accepted++;
+    }
+  }
+  return { index, accepted };
+}
+
+function parseTextInheritanceFile(lines, role, sourceId, items) {
+  const logical = [];
+  for (let k = 0; k < lines.length; k++) {
+    let line = lines[k].trim();
+    if (!line) continue;
+    if (
+      /^[-*•]\s+/u.test(line)
+      && /[:：]/u.test(line)
+      && k + 1 < lines.length
+      && /^(?:内容|text|content)\s*[:：]/iu.test(lines[k + 1].trim())
+    ) {
+      line += '；' + lines[++k].trim();
+    }
+    logical.push(line);
+  }
+  let accepted = 0;
+  let index = 0;
+  for (const raw of logical) {
+    const line = raw.trim();
+    if (!line || /^#+\s*$/u.test(line)) continue;
+    index++;
+    if (/^#{1,6}\s+/u.test(line)) {
+      items.push({
+        category: 'raw_archive',
+        action: 'reference_only',
+        text: clean(line.replace(/^#+\s*/u, '')),
+        sourceId,
+        index,
+        sectionHeading: true,
+      });
+      continue;
+    }
+    // Unstructured prose remains an archive reference. Only explicit
+    // labeled/bulleted entries are suggested as memory candidates.
+    const looksStructured = isLabel(line) && (/[:：]/u.test(line) || /^[-*•]\s+/u.test(line));
+    if (looksStructured) {
+      const suggestion = suggest(role, line, sourceId, index);
+      items.push(suggestion);
+      if (suggestion.category !== 'unsupported') accepted++;
+      continue;
+    }
+    items.push({ category: 'raw_archive', action: 'reference_only', text: clean(line), sourceId, index });
+  }
+  return { index, accepted };
+}
+
+function reconcileInheritanceItems(items, existing) {
   const byText = new Map();
   const byExternal = new Map();
   const existingText = new Map();
-  const existingId = new Map();
-
-  for (const x of existing) {
-    if (typeof x?.id === 'string') existingId.set(x.id, x);
-    if (typeof x?.text === 'string') existingText.set(key(x.text), x);
-    if (typeof x?.externalId === 'string') byExternal.set(x.externalId, x);
-  }
-
-  for (const file of files) {
-    if (typeof file?.name !== 'string' || typeof file?.text !== 'string') {
-      throw Error('预检材料格式不正确');
-    }
-    const role = fileRole(file.name);
-    const sourceLabel = typeof file.path === 'string' && file.path ? file.path : file.name;
-    const sourceId = 'file-' + hash([sourceLabel, file.text]).slice(0, 12);
-    const lines = file.text.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n').split('\n');
-    let accepted = 0;
-    let index = 0;
-    let structured = false;
-
-    if (/\.jsonl?$/iu.test(file.name)) {
-      structured = true;
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
-        index++;
-        let value;
-        try {
-          value = JSON.parse(line);
-        } catch {
-          items.push({ category: 'unsupported', action: 'skip', reason: 'JSON 行无法解析', sourceId, index });
-          continue;
-        }
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-          const s = suggest(role, '', sourceId, index, value);
-          if (s.migration && value.id) s.migration.id = String(value.id);
-          items.push(s);
-          if (s.category !== 'unsupported') accepted++;
-        }
-      }
-    } else {
-      const logical = [];
-      for (let k = 0; k < lines.length; k++) {
-        let line = lines[k].trim();
-        if (!line) continue;
-        if (
-          /^[-*•]\s+/u.test(line)
-          && /[:：]/u.test(line)
-          && k + 1 < lines.length
-          && /^(?:内容|text|content)\s*[:：]/iu.test(lines[k + 1].trim())
-        ) {
-          line += '；' + lines[++k].trim();
-        }
-        logical.push(line);
-      }
-      for (const raw of logical) {
-        const line = raw.trim();
-        if (!line || /^#+\s*$/u.test(line)) continue;
-        index++;
-        if (/^#{1,6}\s+/u.test(line)) {
-          items.push({
-            category: 'raw_archive',
-            action: 'reference_only',
-            text: clean(line.replace(/^#+\s*/u, '')),
-            sourceId,
-            index,
-            sectionHeading: true,
-          });
-          continue;
-        }
-        // Unstructured prose remains an archive reference. Only explicit
-        // labeled/bulleted entries are suggested as memory candidates.
-        const looksStructured = isLabel(line) && (/[:：]/u.test(line) || /^[-*•]\s+/u.test(line));
-        if (looksStructured) {
-          const s = suggest(role, line, sourceId, index);
-          items.push(s);
-          if (s.category !== 'unsupported') accepted++;
-          continue;
-        }
-        items.push({ category: 'raw_archive', action: 'reference_only', text: clean(line), sourceId, index });
-      }
-    }
-
-    filesSummary.push({
-      name: file.name,
-      ...(typeof file.path === 'string' && file.path ? { path: file.path } : {}),
-      sourceId,
-      role,
-      structured,
-      items: index,
-      accepted,
-      sha256: hash(file.text),
-    });
+  for (const record of existing) {
+    if (typeof record?.text === 'string') existingText.set(key(record.text), record);
+    if (typeof record?.externalId === 'string') byExternal.set(record.externalId, record);
   }
 
   const counts = {};
@@ -367,10 +344,10 @@ export function preflightInheritance(files, { existing = [] } = {}) {
     if (item.missingSource) {
       missingSource.push({ id: item.migration?.id ?? null, text: item.text });
     }
-    const k = item.text ? key(item.text) : '';
-    if (k) {
-      if (byText.has(k)) {
-        const first = byText.get(k);
+    const normalizedKey = item.text ? key(item.text) : '';
+    if (normalizedKey) {
+      if (byText.has(normalizedKey)) {
+        const first = byText.get(normalizedKey);
         possibleDuplicates.push({
           first: first.sourceId + '#' + (first.index ?? ''),
           again: item.sourceId + '#' + item.index,
@@ -385,14 +362,13 @@ export function preflightInheritance(files, { existing = [] } = {}) {
         counts.duplicate = (counts.duplicate ?? 0) + 1;
         continue;
       }
-      byText.set(k, item);
+      byText.set(normalizedKey, item);
 
-      const old = existingText.get(k);
+      const old = existingText.get(normalizedKey);
       if (old) {
         if (old.status === 'current') {
           existingCurrent.push({ item: item.sourceId + '#' + item.index, existing: old.id, text: item.text });
-        }
-        if (old.status !== 'current') {
+        } else {
           existingHistory.push({
             item: item.sourceId + '#' + item.index,
             existing: old.id,
@@ -411,55 +387,37 @@ export function preflightInheritance(files, { existing = [] } = {}) {
       }
     }
 
-    const m = item.migration;
-    if (m) {
-      m.canonical ??= true;
-      const priorExternal = byExternal.get(m.id);
-      if (priorExternal && priorExternal !== item && fold(priorExternal.text) !== fold(m.text)) {
-        conflicts.push({
-          item: m.id,
-          existing: priorExternal.duplicateOf ?? priorExternal.migration?.id ?? priorExternal.id,
-          reason: '来源编号相同但正文不同',
-        });
-        counts[item.action]--;
-        item.action = 'conflict';
-        item.migration = null;
-        counts.conflict = (counts.conflict ?? 0) + 1;
-        continue;
-      }
-      if (!priorExternal) byExternal.set(m.id, item);
-      if (m.status === 'candidate' || item.action === 'needs_confirmation') {
-        needsConfirmation.push({
-          id: m.id,
-          category: item.category,
-          text: m.text,
-          reason: confirmationReason(item),
-        });
-      }
-      scoped++;
+    const migration = item.migration;
+    if (!migration) continue;
+    migration.canonical ??= true;
+    const priorExternal = byExternal.get(migration.id);
+    if (priorExternal && priorExternal !== item && fold(priorExternal.text) !== fold(migration.text)) {
+      conflicts.push({
+        item: migration.id,
+        existing: priorExternal.duplicateOf ?? priorExternal.migration?.id ?? priorExternal.id,
+        reason: '来源编号相同但正文不同',
+      });
+      counts[item.action]--;
+      item.action = 'conflict';
+      item.migration = null;
+      counts.conflict = (counts.conflict ?? 0) + 1;
+      continue;
     }
+    if (!priorExternal) byExternal.set(migration.id, item);
+    if (migration.status === 'candidate' || item.action === 'needs_confirmation') {
+      needsConfirmation.push({
+        id: migration.id,
+        category: item.category,
+        text: migration.text,
+        reason: confirmationReason(item),
+      });
+    }
+    scoped++;
   }
 
   return {
-    version: 1,
-    dryRun: true,
-    writes: 0,
-    scope: 'owner-private',
-    files: filesSummary,
     counts,
-    summary: {
-      items: items.length,
-      inheritable: scoped,
-      needsConfirmation: needsConfirmation.length,
-      duplicates: possibleDuplicates.length,
-      missingSource: missingSource.length,
-      conflicts: conflicts.length,
-      unsupported: unsupported.length,
-      existingCurrent: existingCurrent.length,
-      existingHistory: existingHistory.length,
-    },
-    categories: [...new Set(items.map((x) => x.category))],
-    items,
+    scoped,
     needsConfirmation,
     possibleDuplicates,
     conflicts,
@@ -467,6 +425,67 @@ export function preflightInheritance(files, { existing = [] } = {}) {
     unsupported,
     existingCurrent,
     existingHistory,
+  };
+}
+
+export function preflightInheritance(files, { existing = [] } = {}) {
+  if (!Array.isArray(files) || !files.length) throw Error('请选择待预检的继承材料');
+  const items = [];
+  const filesSummary = [];
+
+  for (const file of files) {
+    if (typeof file?.name !== 'string' || typeof file?.text !== 'string') {
+      throw Error('预检材料格式不正确');
+    }
+    const role = fileRole(file.name);
+    const sourceLabel = typeof file.path === 'string' && file.path ? file.path : file.name;
+    const sourceId = 'file-' + hash([sourceLabel, file.text]).slice(0, 12);
+    const lines = file.text.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n').split('\n');
+    const structured = /\.jsonl?$/iu.test(file.name);
+    const { index, accepted } = structured
+      ? parseJsonlInheritanceFile(lines, role, sourceId, items)
+      : parseTextInheritanceFile(lines, role, sourceId, items);
+
+    filesSummary.push({
+      name: file.name,
+      ...(typeof file.path === 'string' && file.path ? { path: file.path } : {}),
+      sourceId,
+      role,
+      structured,
+      items: index,
+      accepted,
+      sha256: hash(file.text),
+    });
+  }
+
+  const reconciled = reconcileInheritanceItems(items, existing);
+  return {
+    version: 1,
+    dryRun: true,
+    writes: 0,
+    scope: 'owner-private',
+    files: filesSummary,
+    counts: reconciled.counts,
+    summary: {
+      items: items.length,
+      inheritable: reconciled.scoped,
+      needsConfirmation: reconciled.needsConfirmation.length,
+      duplicates: reconciled.possibleDuplicates.length,
+      missingSource: reconciled.missingSource.length,
+      conflicts: reconciled.conflicts.length,
+      unsupported: reconciled.unsupported.length,
+      existingCurrent: reconciled.existingCurrent.length,
+      existingHistory: reconciled.existingHistory.length,
+    },
+    categories: [...new Set(items.map((x) => x.category))],
+    items,
+    needsConfirmation: reconciled.needsConfirmation,
+    possibleDuplicates: reconciled.possibleDuplicates,
+    conflicts: reconciled.conflicts,
+    missingSource: reconciled.missingSource,
+    unsupported: reconciled.unsupported,
+    existingCurrent: reconciled.existingCurrent,
+    existingHistory: reconciled.existingHistory,
   };
 }
 

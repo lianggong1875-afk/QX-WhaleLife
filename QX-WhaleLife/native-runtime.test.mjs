@@ -485,9 +485,24 @@ test('QQ native console isolates durable room history, owner identity, current m
   let host=launch(stage),peer,auth,connection=null,activeAccount=99,online=true,endpoints=0,release,holdStatus=false,releaseStatus;
   const requests=[],urls=[],sends=[];
   let onOpportunity,worldReply,loseAck=false;
+  const qqCloudAsk = '请查找记忆：拂晓的气息藏在哪儿？';
+  const qqCloudRecord = '灰陶铃铛收进蓝花缎匣。';
+  const cloudWire = [];
   const thoughtReasoning='ISOLATED_THOUGHT_REASONING_'+crypto.randomUUID()+'\n仅属本轮。';
   const dbFile=join(stage,'qx-qq-receipts.sqlite');
   const chat=createServer(async(req,res)=>{
+    if (req.url === '/v1/embeddings' || req.url === '/v1/rerank') {
+      const body = JSON.parse(Buffer.concat(await Array.fromAsync(req)).toString('utf8'));
+      cloudWire.push({ path: req.url, body, auth: req.headers.authorization });
+      const result = body.input
+        ? { data: body.input.map((text, index) => {
+          const embedding = Array(4096).fill(0);
+          embedding[text === qqCloudAsk.normalize('NFKC') || text === qqCloudRecord ? 0 : 1] = 1;
+          return { index, embedding };
+        }) }
+        : { results: body.documents.map((text, index) => ({ index, relevance_score: text === qqCloudRecord ? 0.95 : 0 })) };
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
+    }
     if(!req.url.endsWith('/chat/completions'))return res.writeHead(404).end();
     urls.push(req.url);
     if(req.url!=='/v1/chat/completions')return res.writeHead(404).end();
@@ -501,6 +516,14 @@ test('QQ native console isolates durable room history, owner identity, current m
       const delta=worldReply??{content:'{"say":"**番茄那朵花开了**\n\n\n看，窗台上那一朵。"}'.replace(/\n/g,'\\n')};
       return res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+
         JSON.stringify({choices:[{index:0,delta,finish_reason:delta.tool_calls?'tool_calls':'stop'}]})+'\n\ndata: [DONE]\n\n');
+    }
+    if (latest === qqCloudAsk && data.tools?.some(t => t.function.name === 'qx_read_shared_memory')) {
+      const args = { query: '晨风收在哪里 TOOL_ARGUMENT_NOT_OWNER_TEXT', period: 'current' };
+      const delta = { tool_calls: ['qx_read_shared_memory', 'qx_read_owner_life'].map((name, index) => ({
+        index, id: 'cloud-'+index, type: 'function', function: { name, arguments: JSON.stringify(args) },
+      })) };
+      return res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end('data: ' +
+        JSON.stringify({ choices: [{ index: 0, delta, finish_reason: 'tool_calls' }] }) + '\n\ndata: [DONE]\n\n');
     }
     const tool=typeof latest==='string'&&latest.match(/(NOTE_QQ|NOTE_BODY|NOTE_GROUP|NOTE_LIST|NOTE_REVISE|NOTE_WEB|NOTE_PRIVATE|NOTE_BLOOM)/u)?.[1];
     if(tool){
@@ -1283,6 +1306,37 @@ test('QQ native console isolates durable room history, owner identity, current m
     recovery={...missed,freshRequests:requests.length-afterChat.requests,freshFrames:sends.length-afterChat.frames,preserved:true};
     assert.deepEqual(recovery,{staleRequests:0,staleFrames:0,freshRequests:2,freshFrames:1,preserved:true});
     worldReply=null;
+    await stop();
+  });
+  await t.test('only opted-in QQ owner tools can resolve a cloud-only fact, once per turn', async () => {
+    const state = await call({ action: 'read', session }, 'private');
+    const { revision, enabled, autoMemory, modelId, dailyAt } = state.life;
+    await call({ action: 'lifeSettings', session, settings: {
+      revision, enabled, autoMemory, recallPaused: false, modelId, dailyAt,
+    } }, 'private');
+    await remember('cloud-only-memory', qqCloudRecord);
+    const allowed = await call({ action: 'configure', session, revision: state.semantic.revision, settings: {
+      enabled: true, autoSync: false, baseUrl: 'http://127.0.0.1:'+chat.address().port+'/v1',
+      apiKey: 'qq-cloud-fixture',
+    } }, 'private');
+    await call({ action: 'sync', session, revision: allowed.semantic.revision }, 'private');
+    assert.ok(cloudWire.some(r => r.body.input?.includes(qqCloudRecord)));
+    cloudWire.length = 0;
+    await start('reply', { calls: 4, keepHistory: true });
+    emit(710, 222, qqCloudAsk);
+    await until(async () => (await rows('group:222')).some(row => row.id === '710' && row.status === 'draft'));
+    assert.equal(cloudWire.length, 0, 'a group using the same text never reaches cloud memory');
+    assert.ok(!requests.at(-1).tools?.length);
+    assert.ok(!JSON.stringify(requests.at(-1).messages).includes(qqCloudRecord));
+    emit(711, undefined, qqCloudAsk);
+    assert.equal((await completed('711')).status, 'sent');
+    const receipts = requests.at(-1).messages.filter(msg => msg.role === 'tool');
+    assert.equal(receipts.length, 2);
+    assert.ok(receipts.every(msg => msg.content.includes(qqCloudRecord)), 'each owner tool gets the cloud-only fact');
+    assert.deepEqual(cloudWire.map(r => r.path), ['/v1/embeddings', '/v1/rerank']);
+    assert.deepEqual(cloudWire[0].body.input, [qqCloudAsk.normalize('NFKC')]);
+    assert.deepEqual(cloudWire[1].body.documents, [qqCloudRecord]);
+    assert.ok(cloudWire.every(r => r.auth === 'Bearer qq-cloud-fixture'));
     await stop();
   });
   const opportunities=requests.filter(r=>r.messages.some(m=>String(m.content).includes('生活片刻 · 不是千夏的新消息')));

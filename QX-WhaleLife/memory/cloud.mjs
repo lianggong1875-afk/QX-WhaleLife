@@ -440,7 +440,7 @@ async function cloudRerank(context, currentConfig, ordered, text, signal, deadli
   return { warning, ordered: reranked };
 }
 
-async function cloudLookup(context, currentConfig, text, signal, limit, deadlineAt, criteria, report = {}) {
+async function cloudLookup(context, currentConfig, text, signal, deadlineAt, criteria, report = {}) {
   const { statements } = context;
   if (!cloudCurrent(context, currentConfig) ||
       (statements.used.get(context.sid, day(context.now()))?.count ?? 0) >= currentConfig.cfg.dailyLimit) {
@@ -482,7 +482,6 @@ async function cloudLookup(context, currentConfig, text, signal, limit, deadline
     cloudRememberError(context, currentConfig, warning);
     return ordered
       .filter(item => sameSource(latest.get(item.fingerprint), item))
-      .slice(0, limit)
       .map(({ id, score, part }) => part ? { id, score, part } : { id, score });
   } catch (error) {
     const code = errorCode(error);
@@ -492,7 +491,9 @@ async function cloudLookup(context, currentConfig, text, signal, limit, deadline
   }
 }
 
-function cloudSearch(context, text, { signal, limit = 4, deadlineAt = Infinity, criteria = {}, report = {} } = {}) {
+function cloudSearch(context, text, {
+  signal, limit = 4, deadlineAt = Infinity, criteria = {}, report = {}, turnLookups,
+} = {}) {
   if (signal?.aborted ||
       !(deadlineAt === Infinity || (Number.isFinite(deadlineAt) && deadlineAt > Date.now())) ||
       typeof text !== 'string' || !text.trim() || text.length > 8000 ||
@@ -501,22 +502,33 @@ function cloudSearch(context, text, { signal, limit = 4, deadlineAt = Infinity, 
     return Promise.resolve([]);
   }
   const currentConfig = cloudConfig(context);
-  const hash = digest(currentConfig.generation, text, limit,
+  const hash = digest(currentConfig.generation, text,
     criteria.subject, criteria.world, criteria.certainty);
-  if (context.lookups.has(hash)) {
-    return context.lookups.get(hash).promise.then(rows => {
-      Object.assign(report, context.lookups.get(hash)?.report ?? {});
-      return signal?.aborted || !cloudCurrent(context, currentConfig) ? [] : rows;
-    });
+  let lookup = turnLookups?.get(hash) ?? context.lookups.get(hash);
+  if (!lookup) {
+    const combined = AbortSignal.any([context.controller.signal, ...(signal ? [signal] : [])]);
+    const outcome = {};
+    const promise = cloudLookup(context, currentConfig, text, combined, deadlineAt, criteria, outcome)
+      .finally(() => { if (context.lookups.get(hash) === lookup) context.lookups.delete(hash); });
+    lookup = { promise, report: outcome };
+    context.lookups.set(hash, lookup);
   }
-  const combined = AbortSignal.any([context.controller.signal, ...(signal ? [signal] : [])]);
-  const outcome = {};
-  let entry;
-  const promise = cloudLookup(context, currentConfig, text, combined, limit, deadlineAt, criteria, outcome)
-    .finally(() => { if (context.lookups.get(hash) === entry) context.lookups.delete(hash); });
-  entry = { promise, report: outcome };
-  context.lookups.set(hash, entry);
-  return promise.then(rows => { Object.assign(report, outcome); return rows; });
+  turnLookups?.set(hash, lookup);
+  return lookup.promise.then(rows => {
+    Object.assign(report, lookup.report);
+    return signal?.aborted || !cloudCurrent(context, currentConfig) ? [] : rows.slice(0, limit);
+  });
+}
+
+export function searchCurrentMemory(settings, turn, criteria, signal) {
+  if (!turn?.cloudQuery || criteria?.period === 'history' || !settings.enabled()) return null;
+  const deadline = AbortSignal.timeout(4000);
+  return settings.search(turn.cloudQuery, {
+    criteria,
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    deadlineAt: Date.now() + 3950,
+    turnLookups: turn.cloudLookups ??= new Map(),
+  });
 }
 
 function cloudClose(context) {

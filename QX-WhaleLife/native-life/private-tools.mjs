@@ -1,12 +1,13 @@
 
 /** Transient read/plan tools (qx_read_local_memory, qx_life_plan) for mountPrivate. */
 import { createHash } from 'node:crypto';
-import { recallValue } from './memory/cloud.mjs';
+import { recallValue, searchCurrentMemory } from './memory/cloud.mjs';
 import { recallQuery, recallSchema } from './migration/recall.mjs';
 import {
   readWorkspaceNotes, readWorkspaceNote, listWorkspaceNotes, lifePermission, workspaceQuery,
-  letterPage, parseLetterRef,
+  parseLetterRef,
 } from './migration/workspace-notes.mjs';
+import { letterPage, readLetterPage } from './migration/letter-access.mjs';
 import { cstMinute, readWhen } from './chat-appointments.mjs';
 
 const noRead = (status, detail) => ({
@@ -136,15 +137,34 @@ async function readMemoryView(deps, { lookup, query, turn, session, signal }) {
   else if (turn.topic) workspace = await readWorkspaceNotes(dataRoot, turn.topic, signal, 'topic');
   workspace ??= { status: '本轮未查到工作区材料', items: [] };
   const count = Math.max(1, Math.min(5, lookup.limit ?? (recallLimit() || 3)));
-  const hits = hip.recall(query, {
-    ...lookup.criteria, explicitTopic: true, limit: count, session: session.id,
-  });
+  const options = { ...lookup.criteria, explicitTopic: true, limit: count, session: session.id };
+  let hits = hip.recall(query, options);
+  let semanticHits;
+  if (!hits.length) {
+    const cloud = searchCurrentMemory(deps.settings, turn, lookup.criteria, signal);
+    if (cloud) {
+      const remote = await cloud;
+      const [route, access] = await Promise.all([
+        ctx.memory.localFacts(session.id, { scopeOnly: true }),
+        lifePermission(dataRoot, signal),
+      ]);
+      signal.throwIfAborted();
+      if (access === 'workspace') return noRead('workspace-mode', '当前只开放已指定的生活工作区。');
+      if (!route.current || route.binding !== turn.binding || deps.toolTurns.get(session.id) !== turn) {
+        return supersededRead();
+      }
+      if (cycle.recallPaused()) return noRead('recall-paused', '记忆召回当前已暂停。');
+      semanticHits = new Map(remote.map(hit => [hit.id, hit]));
+      hits = hip.recall(query, { ...options, rankedIds: [...semanticHits.keys()] });
+    }
+  }
   const pending = pendingTargets({
     channel: 'web', scope: session.id, nativeId: session.qxMemoryTurn,
   });
   const items = hits.map(row => ({
     ...recallValue(row, {
       max: row.claim ? 480 : 240,
+      hit: semanticHits?.get(row.id),
       originals: true,
       originalIds: originalIds(row.claim, { channel: 'web', scope: session.id }),
       pendingAt: pending?.get(row.id),
@@ -175,9 +195,8 @@ export function readLettersView(
     return noRead('unavailable', '信匣接口尚未接入；不表示信不存在。');
   }
   if (lookup.ordinal !== undefined) {
-    const pageQuery = '第' + lookup.ordinal + '封信' + (lookup.page ? '第' + lookup.page + '页' : '');
-    const page = letterPage(pageQuery, turn.letters, readLetter, turn.selfRead, turn.letterAccess);
-    if (page) return page;
+    return readLetterPage({ number: lookup.ordinal, page: lookup.page ?? 1 },
+      turn.letters, readLetter, turn.selfRead, turn.letterAccess);
   }
   if (query) {
     const page = letterPage(query, turn.letters, readLetter, turn.selfRead, turn.letterAccess);
@@ -565,7 +584,7 @@ async function runLifePlan(deps, args, session) {
 }
 const readLocalMemoryDescription =
   '按需查阅自己的记忆、旧聊天、私人信匣、日记、工作区笔记、手记愿望、相册画作、生活安排与自我目录。' +
-  '按需传 view（读信传 view=letter + ordinal + page；看笔记传 view=workspace + id）。';
+  '读信传 view=letter、ordinal（第几封）、page（页码，只读结尾传 last）；看笔记传 view=workspace + id。';
 const lifePlanDescription =
   '查看或管理本机生活日程与定时提醒（写入后到点会自动触发提醒）。' +
   'action=read 看当前时间与日程；plan 记自己的计划；appointment 记千夏本轮明确提出的提醒或约定' +

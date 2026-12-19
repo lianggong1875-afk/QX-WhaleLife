@@ -27,6 +27,12 @@ const reviseAsk='我现在改口味了，更喜欢草莓味吐司。';
 const chatAsk='今晚窗外的月亮怎么样？';
 const followAsk='现在呢？折腾了很久了，可以看了吗？';
 const recallAsk='你还记得我现在喜欢什么口味吗？';
+const cloudAsk='请查找记忆：拂晓的气息藏在哪儿？';
+const cloudInput=cloudAsk.normalize('NFKC');
+const cloudToolQuery='晨风收在哪里 TOOL_ARGUMENT_NOT_OWNER_TEXT';
+const cloudRecord='灰陶铃铛收进蓝花缎匣。';
+const cloudAck='找到了，QX_CLOUD_ACK。';
+const vectorRequests=[];
 const prefOldText='千夏平时喜欢蓝莓藤图案。';
 const prefNewText='千夏现在更喜欢草莓味吐司。';
 const plainChatReply='千星的合成月亮回答 QX_MOON_REPLY：今晚的月亮像一枚被擦亮的银扣子，挂在槐树梢上。';
@@ -34,8 +40,8 @@ const createAck='记下啦，QX_CREATE_ACK：千夏平时喜欢蓝莓藤图案�
 const readAck='翻到了，QX_READ_ACK：千夏平时喜欢蓝莓藤图案。';
 const reviseAck='改好了，QX_REVISE_ACK：千夏现在更喜欢草莓味吐司。';
 const recallAck='记得呢，QX_RECALL_ACK：千夏现在更喜欢草莓味吐司。';
-const expectedFinalByAsk=new Map([[createAsk,createAck],[chatAsk,plainChatReply],[followAsk,readAck],[reviseAsk,reviseAck],[recallAsk,recallAck]]);
-const turnLabelByAsk=new Map([[createAsk,'create'],[chatAsk,'chat'],[followAsk,'follow'],[reviseAsk,'revise'],[recallAsk,'recall-after-restart']]);
+const expectedFinalByAsk=new Map([[createAsk,createAck],[chatAsk,plainChatReply],[followAsk,readAck],[reviseAsk,reviseAck],[recallAsk,recallAck],[cloudAsk,cloudAck]]);
+const turnLabelByAsk=new Map([[createAsk,'create'],[chatAsk,'chat'],[followAsk,'follow'],[reviseAsk,'revise'],[recallAsk,'recall-after-restart'],[cloudAsk,'cloud-tool']]);
 const normalize=value=>{
   if(typeof value!=='string')return value;
   const prefix=value.match(/^【历史来源 [^\n]*】\n/u);
@@ -49,7 +55,9 @@ const toolReceipts=[];
 const failures=[];
 const sse=(delta,finish_reason=null)=>'data: '+JSON.stringify({choices:[{index:0,delta,finish_reason}]})+'\n\n';
 const answerFrame=content=>sse({content})+sse({},'stop')+'data: [DONE]\n\n';
-const toolFrame=(name,args)=>sse({tool_calls:[{index:0,id:'call_'+randomUUID(),type:'function',function:{name,arguments:JSON.stringify(args)}}]})+sse({},'tool_calls')+'data: [DONE]\n\n';
+const toolFrame=(name,...args)=>sse({tool_calls:args.map((value,index)=>({
+  index,id:'call_'+randomUUID(),type:'function',function:{name,arguments:JSON.stringify(value)},
+}))})+sse({},'tool_calls')+'data: [DONE]\n\n';
 function semanticFrame(messages){
   const frame=messages.find(m=>m.role==='system'&&typeof m.content==='string'&&m.content.startsWith('【当轮记忆整理】'));
   if(!frame)return null;
@@ -69,10 +77,34 @@ const server=createServer(async(req,res)=>{
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({object:'list',data:[{id:'fixture-chat',object:'model'}]}));
     }
     assert.equal(req.method,'POST','unexpected request '+req.method+' '+req.url.split('?')[0]);
-    assert.equal(req.url,'/v1/chat/completions');
     phase='body';
     let raw='';for await(const chunk of req)raw+=chunk;
     const body=JSON.parse(raw);
+    if(req.url==='/v1/embeddings'||req.url==='/v1/rerank'){
+      assert.equal(req.headers.authorization,'Bearer synthetic-cloud-fixture');
+      vectorRequests.push({route:req.url,body});
+      let result;
+      if(req.url==='/v1/embeddings'){
+        assert.equal(body.model,'Qwen/Qwen3-Embedding-8B');
+        assert.equal(body.dimensions,4096);
+        assert.equal(body.encoding_format,'float');
+        if(body.input.includes(cloudInput))await delay(700);
+        result={data:body.input.map((text,index)=>{
+          const embedding=Array(4096).fill(0);
+          embedding[text===cloudInput||text===cloudRecord?0:1]=1;
+          return {index,embedding};
+        })};
+      }else{
+        assert.equal(body.model,'Qwen/Qwen3-Reranker-8B');
+        assert.equal(body.return_documents,false);
+        assert.equal(body.top_n,body.documents.length);
+        if(body.query===cloudInput)assert.deepEqual(body.documents,[cloudRecord]);
+        result={results:body.documents.map((text,index)=>({index,relevance_score:text===cloudRecord?0.96:0}))};
+      }
+      if(!res.destroyed)res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
+      return;
+    }
+    assert.equal(req.url,'/v1/chat/completions');
     assert.equal(body.stream,true);
     assert.equal(body.model,'fixture-chat');
     const messages=Array.isArray(body.messages)?body.messages:[];
@@ -116,6 +148,14 @@ const server=createServer(async(req,res)=>{
         const query=activeTurn.label==='follow'?'蓝莓藤图案':'草莓味吐司';
         return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_read_local_memory',{query}));
       }
+      if(activeTurn.label==='cloud-tool'){
+        const references=messages.filter(m=>String(m.content).startsWith('【本轮插件参考资料】'));
+        assert.doesNotMatch(JSON.stringify(references),new RegExp(cloudRecord,'u'),'no initial semantic reference');
+        return res.writeHead(200,{'Content-Type':'text/event-stream'})
+          .end(toolFrame('qx_read_local_memory',...[1,4].map(limit=>({
+            view:'memory',query:cloudToolQuery,period:'current',limit,
+          }))));
+      }
       if(activeTurn.label==='chat')return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(answerFrame(plainChatReply));
       assert.fail('unexpected first-request turn '+activeTurn.label);
     }
@@ -133,6 +173,10 @@ const server=createServer(async(req,res)=>{
     }else if(activeTurn.label==='recall-after-restart'){
       assert.ok(receipt.includes('草莓味吐司'),'post-restart read receipt lacks the revised preference: '+receipt.slice(0,500));
       assert.ok(!receipt.includes(prefOldText),'post-restart default recall still returned the superseded preference');
+    }else if(activeTurn.label==='cloud-tool'){
+      const receipts=messages.slice(-2);
+      assert.ok(receipts.every(m=>m.role==='tool'&&m.content.includes(cloudRecord)),
+        'each actual desktop tool receipt must contain the embedding-only memory');
     }
     return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(answerFrame(ack));
   }catch(error){
@@ -329,6 +373,26 @@ try{
   assert.equal(recallFirst.priorAssistantResident,true,'previous assistant reply missing from restarted session context');
   assert.equal(trace.filter(x=>x.turn==='recall-after-restart').length,2,'post-restart recall should be request + tool continuation');
   summary.steps.push({turn:'restart-second-window-recall',requests:2,priorUserResident:recallFirst.priorUserResident,priorAssistantResident:recallFirst.priorAssistantResident,answer:reply});
+  const preview=await q('preview',{files:[{name:'记忆合成.jsonl',text:JSON.stringify({
+    id:'cloud-fixture',kind:'event',status:'current',text:cloudRecord,
+  })+'\n'}]});
+  await q('import',{previewId:preview.previewId});
+  const configured=await q('configure',{revision:(await q('read')).semantic.revision,settings:{
+    enabled:true,baseUrl:'http://127.0.0.1:'+modelPort+'/v1',apiKey:'synthetic-cloud-fixture',autoSync:false,
+  }});
+  assert.equal((await q('sync',{revision:configured.semantic.revision})).semantic.remaining,0);
+  const continuity=(action,more={})=>api('/plugins/qx-life/continuity',{action,session,...more});
+  const {cache}=await continuity('cacheView');
+  const {policy}=await continuity('cachePolicy',{policy:{...cache.policy,mode:'custom',recallCount:0}});
+  assert.equal(policy.recallCount,0,'explicit retrieval must not depend on the automatic recall count');
+  const vectorStart=vectorRequests.length;
+  assert.equal(await windowC.send(cloudAsk),cloudAck);
+  const cloudWire=vectorRequests.slice(vectorStart);
+  assert.deepEqual(cloudWire.map(req=>req.route),['/v1/embeddings','/v1/rerank']);
+  assert.equal(cloudWire.at(-1).body.query,cloudInput);
+  assert.ok(cloudWire.filter(req=>req.route==='/v1/embeddings').every(req=>req.body.input[0]===cloudInput),
+    'only trusted owner wording can leave for semantic lookup');
+  summary.cloud={embedding:cloudWire.length-1,rerank:1,privateToolReceipt:true};
   windowC.close();
   // Public session archive: no tool receipt stored as user/assistant dialogue.
   const archRes=await fetch(url+'/api/session?id='+session+'&limit=120',{headers:{Cookie:cookie}});

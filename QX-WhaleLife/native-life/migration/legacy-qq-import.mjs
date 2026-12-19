@@ -302,14 +302,38 @@ export function importArchive({dataRoot,sessionsRoot,out,owner}={}){
   const target=assertArchivePath(out);if(fs.existsSync(target))throw Error('archive exists; use incremental or choose a new --out');
   const scan=scanAll({dataRoot,sessionsRoot});const agg=aggregate(scan.sessions,owner);const at=now(),tmp=target+'.tmp-'+randomUUID();
   fs.mkdirSync(path.dirname(target),{recursive:true});
-  let count=0;
-  try{
-    const db=connect(tmp);db.exec(SCHEMA);db.exec('BEGIN IMMEDIATE');
-    count=0;for(const s of scan.sessions){aggregate([s],agg.owner);count+=writeSession(db,s,at);}
-    setMeta(db,'schema_version','1');setMeta(db,'created_at',at);setMeta(db,'updated_at',at);setMeta(db,'owner',agg.owner??'');setMeta(db,'source_format','DSH v4 raw session + attachments');
-    db.prepare('INSERT INTO sync_audit(at,action,changed_sessions,messages_affected,detail) VALUES (?,?,?,?,?)').run(at,'import',scan.sessions.length,count,JSON.stringify({incoming:agg.incomingTotal,media:agg.missingAttachments}));
-    db.exec('COMMIT');db.close();fs.renameSync(tmp,target);
-  }catch(error){try{fs.rmSync(tmp,{force:true});}catch{}throw error;}
+  let count = 0;
+  try {
+    const db = connect(tmp);
+    try {
+      db.exec(SCHEMA);
+      db.exec('BEGIN IMMEDIATE');
+      for (const session of scan.sessions) {
+        aggregate([session], agg.owner);
+        count += writeSession(db, session, at);
+      }
+      setMeta(db, 'schema_version', '1');
+      setMeta(db, 'created_at', at);
+      setMeta(db, 'updated_at', at);
+      setMeta(db, 'owner', agg.owner ?? '');
+      setMeta(db, 'source_format', 'DSH v4 raw session + attachments');
+      db.prepare('INSERT INTO sync_audit(at,action,changed_sessions,messages_affected,detail) VALUES (?,?,?,?,?)')
+        .run(at, 'import', scan.sessions.length, count,
+          JSON.stringify({ incoming: agg.incomingTotal, media: agg.missingAttachments }));
+      db.exec('COMMIT');
+    } finally {
+      // Close rolls back an unfinished transaction and releases its journal before cleanup.
+      db.close();
+    }
+    fs.renameSync(tmp, target);
+  } catch (error) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      console.warn('[legacy-qq-import] staged archive cleanup failed');
+    }
+    throw error;
+  }
   const {media,...safe}=agg;return {ok:true,out:target,...safe,changedSessions:scan.sessions.length,messagesAffected:count,reportAt:at};
 }
 

@@ -15,7 +15,7 @@
 
 ## 工具与状态
 
-- `qx_read_local_memory` 是只读入口。`view=memory` 查记忆；`letters`/`letter` 读信匣与指定页；`diary` 查日记；`workspace` 列工作区并打开指定原文；`notebook` 查手记与愿望；`gallery`/`artwork` 查相册画作；`world` 查当前生活与计划；`self` 查自我认识；`models` 查本机记录的当前与历史模型；`chat` 查当前千星私人会话的旧聊天。参数由 `migration/recall.mjs` 的 schema 校验，不再要求某个自然语言正则先匹配成功。
+- `qx_read_local_memory` 是只读入口。`view=memory` 查记忆；`letters`/`letter` 读信匣与指定页（`page=last` 直接读末页，页码无效不代表信件缺失）；`diary` 查日记；`workspace` 列工作区并打开指定原文；`notebook` 查手记与愿望；`gallery`/`artwork` 查相册画作；`world` 查当前生活与计划；`self` 查自我认识；`models` 查本机记录的当前与历史模型；`chat` 查当前千星私人会话的旧聊天。参数由 `migration/recall.mjs` 的 schema 校验，不再要求某个自然语言正则先匹配成功。
 - `qx_thought` 自主增改、延期、归档和合并自己的念头；完全权限下不要求主人本轮点名，也沿用原有撤回、私有范围与计划依赖规则。
 - `qx_life_plan` 在完全权限下可 `read`、`plan`、`appointment`（需本轮主人原话 `quote` 依据，用于将自然语言日程请求结构化写入主人约定）、`reschedule`、`cancel`、`complete`；只能调整自己创建的计划，主人发起的约定与暂停规则仍受保护不可自行改删。
 - 短回复「嗯」「哈哈哈」只跳过自动召回，不关闭按需工具。模型主动调用资料工具时不因主人本轮没有说出特定词而被拒绝。

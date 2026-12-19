@@ -156,23 +156,38 @@ export function parseLetterRef(query){
   return {number,page};
 }
 
-export function letterPage(query,pins,readLetter,selfRead=false,access=null){
-  const ref=parseLetterRef(query);
-  if(!ref)return null;
-  const {number,page}=ref;
-  const 来源='私人信匣 · 第'+number+'封信';
-  const notRead=(status,说明)=>({content:{来源,状态:'没有读取正文',说明},receipt:{status}});
-  if(access?.stop)return notRead('owner-opt-out','本轮不展开这封信。主人明确拒绝了当轮读信。');
-  if(access?.inventoryOnly)return notRead('owner-opt-out','本轮只查看信匣目录，不展开信件正文。');
-  if(access?.blocked?.has(number))return notRead('owner-opt-out','本轮不展开这封信。主人明确拒绝了这一封。');
-  if(access?.allowed&&!access.allowed.has(number))return notRead('letter-not-selected','本轮不展开这封信。');
-  const pin=pins.get(number);
-  if(!pin&&!selfRead)return notRead('letter-not-selected','本轮不展开这封信。');
-  const item=selectedLetter(number,readLetter,pin);
-  if(!item)return notRead('letter-unavailable','这封信已变动或暂时无法读取。');
-  if(!pin)pins.set(number,{id:item.id,rev:item.rev});
-  const chars=[...item.body],pages=Math.ceil(chars.length/3000);
-  if(page>pages)return notRead('letter-page-not-found','没有这一页。这封信共有 '+pages+' 页。');
-  return {content:{来源,页码:page,总页数:pages,信件原文:chars.slice((page-1)*3000,page*3000).join('')},
-    receipt:{letterPages:1}};
+export function letterPage(query, pins, readLetter, selfRead = false, access = null) {
+  const ref = parseLetterRef(query);
+  return ref ? readLetterPage(ref, pins, readLetter, selfRead, access) : null;
+}
+
+export function readLetterPage({ number, page }, pins, readLetter, selfRead, access) {
+  const 来源 = '私人信匣 · 第' + number + '封信';
+  const notRead = (status, 说明) => ({
+    content: { 来源, 状态: '没有读取正文', 说明 },
+    receipt: { status },
+  });
+  if (access?.stop) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了当轮读信。');
+  if (access?.inventoryOnly) return notRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
+  if (access?.blocked?.has(number)) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了这一封。');
+  if (access?.allowed && !access.allowed.has(number)) return notRead('letter-not-selected', '本轮不展开这封信。');
+  const pin = pins.get(number);
+  if (!pin && !selfRead) return notRead('letter-not-selected', '本轮不展开这封信。');
+  const item = selectedLetter(number, readLetter, pin);
+  if (!item) return notRead('letter-unavailable', '这封信已变动或暂时无法读取。');
+  if (!pin) pins.set(number, { id: item.id, rev: item.rev });
+  const chars = [...item.body];
+  const pages = Math.ceil(chars.length / 3000);
+  const pageNumber = page === 'last' ? pages : page;
+  if (pageNumber > pages) {
+    return {
+      content: { 来源, 状态: '页码超出范围', 总页数: pages, 说明: '没有这一页，信件仍在。' },
+      receipt: { status: 'letter-page-not-found' },
+    };
+  }
+  return {
+    content: { 来源, 页码: pageNumber, 总页数: pages,
+      信件原文: chars.slice((pageNumber - 1) * 3000, pageNumber * 3000).join('') },
+    receipt: { letterPages: 1 },
+  };
 }

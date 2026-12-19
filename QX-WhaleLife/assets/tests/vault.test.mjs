@@ -548,9 +548,21 @@ async function deployed(t){
     return reply;
   };
   const post=route=>(action,fields={})=>call(route,{'content-type':'application/json'},[Buffer.from(JSON.stringify({action,session,...fields}))]);
-  mountLifeAssets(ctx,{dataRoot:target,world:{snapshot:()=>({activities:[]})}});
-  return {open,call,session,state:post('assets-state'),gallery:post('gallery')};
+  const { chatSummary } = mountLifeAssets(ctx,{dataRoot:target,world:{snapshot:()=>({activities:[]})}});
+  return {open,call,session,state:post('assets-state'),gallery:post('gallery'),chatSummary};
 }
+
+test('a failed letter inventory is not reported as an empty shelf', async t => {
+  const { open, chatSummary, state } = await deployed(t);
+  const { db } = open();
+  const change = { action: 'create', kind: 'letter', title: '合成信', body: '合成正文' };
+  assert.equal((await state('notebookWrite', { change })).code, 200);
+  assert.equal(chatSummary().私人信件, 1);
+  db.exec('ALTER TABLE qx_notebook_entry RENAME TO fixture_unavailable');
+  assert.equal(chatSummary().私人信件, '暂不可读');
+  db.exec('ALTER TABLE fixture_unavailable RENAME TO qx_notebook_entry');
+  assert.equal(chatSummary().私人信件, 1);
+});
 
 test('deployed World reads distinguish oversize, malformed JSON and corrupt originals without hiding a healthy home',async t=>{
   const {open,state}=await deployed(t),v=open(),{db,owner}=v;

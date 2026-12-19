@@ -154,7 +154,10 @@ const recallFields = {
   view: { type: "string", enum: recallViews, description: "生活资料类型：memory 记忆、letters 信匣、diary 日记、workspace 工作区、notebook 手记/愿望、gallery 相册画作、artwork 单件作品、world 当前生活与计划、self 自我认识、models 当前/历史模型、chat 聊天记录。" },
   id: { type: "string", maxLength: 160, description: "作品、计划或手记的标识。" },
   ordinal: { type: "integer", minimum: 1, maximum: 4096, description: "信匣顺序或相册偏移。" },
-  page: { type: "integer", minimum: 1, maximum: 999, description: "第几页。" },
+  page: {
+    anyOf: [{ type: "integer", minimum: 1, maximum: 999 }, { type: "string", enum: ["last"] }],
+    description: "信件页码；只读结尾时传 last，直接读最后一页。",
+  },
   offset: { type: "integer", minimum: 0, maximum: 4096 },
   limit: { type: "integer", minimum: 1, maximum: 50 },
   before: { type: "string", maxLength: 20, description: "翻页游标或日期。" },
@@ -163,7 +166,12 @@ export const recallSchema = { type: "object", required: [], additionalProperties
 export function recallQuery(args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   for (const [key, value] of Object.entries(args)) {
-    const field = Object.hasOwn(recallFields, key) && recallFields[key];
+    if (key === "page" && value === "last") {
+      if ((args.view !== "letter" && args.view !== "letters") || args.ordinal === undefined) return null;
+      continue;
+    }
+    const schema = Object.hasOwn(recallFields, key) && recallFields[key];
+    const field = key === "page" ? schema.anyOf[0] : schema;
     if (!field) return null;
     if (value === undefined) continue;
     if (field.enum && !field.enum.includes(value)) return null;

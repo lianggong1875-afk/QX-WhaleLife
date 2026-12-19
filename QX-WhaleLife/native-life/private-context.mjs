@@ -1,7 +1,7 @@
 
 /** Private chat context assembly, QQ recall, and on-demand ownerRead for mountPrivate. */
 import { noteTurnEvidence } from './continuity/turn-scope.mjs';
-import { appendRecallItems } from './memory/cloud.mjs';
+import { appendRecallItems, searchCurrentMemory } from './memory/cloud.mjs';
 import { estimatedReferenceTokens } from './memory/core/select.mjs';
 import { appointmentContext } from './chat-appointments.mjs';
 import { evaluateAutoRecall, raceWithSignal } from './memory/auto-recall.mjs';
@@ -18,15 +18,16 @@ function toOwnerResult(kind, res) {
   if (res.receipt?.status) return { ok: false, kind, error: res.content.说明 };
   return { ok: true, kind, ...res.content };
 }
-async function runCloudSearch(settings, query, limit, inputSignal, recallSeen, warn) {
+async function runCloudSearch(settings, turn, limit, inputSignal, recallSeen, warn) {
   const semanticHits = new Map();
   recallSeen.semanticStatus = 'attempted';
   const remoteStats = { semantic: 'disabled', rerank: 'disabled' };
   const small = AbortSignal.timeout(385);
   const signal = inputSignal ? AbortSignal.any([small, inputSignal]) : small;
   try {
-    const remote = await raceWithSignal(signal, () => settings.search(query, {
-      signal, limit: Math.min(4, limit), deadlineAt: Date.now() + 355, report: remoteStats,
+    const remote = await raceWithSignal(signal, () => settings.search(turn.cloudQuery, {
+      signal, limit: Math.min(4, limit), deadlineAt: Date.now() + 355,
+      report: remoteStats, turnLookups: turn.cloudLookups ??= new Map(),
     }));
     if (signal.aborted) return semanticHits;
     for (const hit of remote) semanticHits.set(hit.id, hit);
@@ -348,7 +349,7 @@ function evaluateTurnSignals(deps, input, paused) {
   const refuseAll = recallOptOut && !letterAccess.stop && !letterAccess.inventoryOnly &&
     !letterAccess.blocked.size;
   const noRecall = refuseAll || letterAccess.stop;
-  const workspaceTerm = eligible && permitted.allowed && limit ? workspaceQuery(gate.query) : null;
+  const workspaceTerm = eligible && permitted.allowed ? workspaceQuery(gate.query) : null;
   const topicAllowed = eligible && permitted.allowed && limit && !letters && !overview &&
     !inventory.memory && !inventory.assets &&
     (gate.mode !== 'ambient' || /^还记得/u.test(gate.query));
@@ -380,19 +381,32 @@ async function qqRecallOwner(deps, query, criteria, turn, explicit = false, sign
   const { cycle, dataRoot, memory, hip, pendingTargets } = deps;
   if (cycle.recallPaused()) return null;
   if ((await lifePermission(dataRoot, signal)) === 'workspace') return null;
-  const gate = explicit
-    ? { enabled: true, query }
-    : evaluateAutoRecall({
-      input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: query },
-      scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
-      options: { webChannel: 'qq' },
-    });
-  if (!gate.enabled) return null;
-  const precise = explicit || !!criteria;
-  const picks = recallOwner(memory, hip, gate.query, {
-    ...criteria, explicitTopic: explicit, limit: explicit ? 6 : (precise ? 3 : 2),
+  const gate = evaluateAutoRecall({
+    input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: explicit ? turn?.text : query },
+    scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
+    options: { webChannel: 'qq' },
   });
+  if (!explicit && !gate.enabled) return null;
+  const topic = explicit ? query : gate.query;
+  const precise = explicit || !!criteria;
+  const options = { ...criteria, explicitTopic: explicit, limit: explicit ? 6 : (precise ? 3 : 2) };
+  let picks = recallOwner(memory, hip, topic, options);
+  let semanticHits;
+  if (explicit && gate.enabled && !gate.historyOverview && !picks.length) {
+    turn.cloudQuery = gate.query;
+    const cloud = searchCurrentMemory(deps.settings, turn, criteria, signal);
+    if (cloud) {
+      const remote = await cloud;
+      signal?.throwIfAborted();
+      if (cycle.recallPaused() || (await lifePermission(dataRoot, signal)) === 'workspace') return null;
+      semanticHits = new Map(remote.map(hit => [hit.id, hit]));
+      if (semanticHits.size) {
+        picks = recallOwner(memory, hip, topic, { ...options, rankedIds: [...semanticHits.keys()] });
+      }
+    }
+  }
   const selected = appendRecallItems([], picks, {
+    semanticHits,
     mode: precise ? 'explicit' : 'ambient',
     max: precise ? 480 : 230,
     pendingTargets: pendingTargets(turn && { ...turn, channel: 'qq' }),
@@ -522,22 +536,22 @@ function storePrivateTurn(deps, { input, sig, permission, route, paused }) {
   return turn;
 }
 async function loadTurnWorkspace(dataRoot, input, sig) {
-  if (!sig.workspaceTerm && !sig.topic) return null;
+  if (!sig.limit || (!sig.workspaceTerm && !sig.topic)) return null;
   const term = sig.workspaceTerm || sig.topic;
   return await readWorkspaceNotes(dataRoot, term, input.signal, sig.workspaceTerm ? 'local' : 'topic');
 }
 async function isCurrentPrivateTurn(deps, input, turn) {
   return input.sessionId === await deps.trusted() && turn === deps.toolTurns.get(input.sessionId);
 }
-async function collectSemanticHits(deps, { input, query, limit, recallSeen, search }) {
+async function collectSemanticHits(deps, { input, turn, gate, limit, recallSeen, search }) {
   const semanticHits = new Map();
   if (!search) return semanticHits;
   const { settings, rankSessionNotes, warn } = deps;
   const [cloudHits, noteIds] = await Promise.all([
-    settings.enabled()
-      ? runCloudSearch(settings, query, limit, input.signal, recallSeen, warn)
+    settings.enabled() && gate.mode !== 'explicit'
+      ? runCloudSearch(settings, turn, limit, input.signal, recallSeen, warn)
       : new Map(),
-    rankSessionNotes ? rankSessionNotes(input.sessionId, query, limit, input.signal) : [],
+    rankSessionNotes ? rankSessionNotes(input.sessionId, gate.query, limit, input.signal) : [],
   ]);
   for (const [key, value] of cloudHits) semanticHits.set(key, value);
   for (const noteId of noteIds) semanticHits.set(noteId, null);
@@ -550,9 +564,9 @@ function planTurnRecall(deps, { input, sig, workspace }) {
   const limit = sig.limit;
   const diary = sig.eligible ? cycle.lookupDiary(input.text) : null;
   const appointments = sig.eligible ? appointmentContext(input.text, world.snapshot) : null;
-  const search = limit > 0 && !sig.overview && !workspace && !sig.inventory.memory &&
-    !sig.inventory.assets && !sig.letters && !diary && !appointments;
-  return { limit, diary, appointments, search };
+  const search = sig.eligible && !sig.overview && !workspace && !sig.workspaceTerm &&
+    !sig.inventory.memory && !sig.inventory.assets && !sig.letters && !diary && !appointments;
+  return { limit, diary, appointments, search: limit > 0 && search, cloudQuery: search ? sig.gate.query : null };
 }
 function adjustRecallAfterSearch(deps, { input, search, workspace, planned }) {
   const { cycle, world, recallLimit } = deps;
@@ -601,8 +615,9 @@ async function buildPrivateContext(deps, input) {
   if ((workspace || sig.letters) && !(await isCurrentPrivateTurn(deps, input, turn))) return null;
   input.signal?.throwIfAborted();
   const planned = planTurnRecall(deps, { input, sig, workspace });
+  turn.cloudQuery = planned.cloudQuery;
   const semanticHits = await collectSemanticHits(deps, {
-    input, query: sig.gate.query, limit: planned.limit, recallSeen, search: planned.search,
+    input, turn, gate: sig.gate, limit: planned.limit, recallSeen, search: planned.search,
   });
   const adjusted = adjustRecallAfterSearch(deps, {
     input, search: planned.search, workspace, planned,
