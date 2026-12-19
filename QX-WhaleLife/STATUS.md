@@ -2,11 +2,11 @@
 
 [五阶段开发目标与验收条件](docs/ROADMAP.md) · [编码规范](docs/CODING-STANDARDS.md) · [开发进度](docs/DEVELOPMENT-PROGRESS.md)
 
-**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `ca7e1e5d71c24a4cb90d86354b70620c51e3c7d7`（源码树 `1b60d7b7034ef1367f3b72c543742b2f488cf051`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 与 `node host/prepare.mjs` 从上游基线 `1e68207` 确定性重建（单提交 SHA 完全一致）。历史临时与研究分支已全部清理。
+**当前公开快照**：单一主干 `main`，自主宿主零热替换架构（`0` 处源码热替换）。[desktop-release.json](desktop-release.json) 配对宿主 `d1527dd28f9e6c60296d196a3ec7bc02aa1362bb`（源码树 `764b5aaa44874214a63d7ce93d3ec7a4009db785`），公开仓通过 [host/whalelife.patch](../host/whalelife.patch) 与 `node host/prepare.mjs` 从上游基线 `1e68207` 确定性重建（单提交 SHA 完全一致）。历史临时与研究分支已全部清理。
 
 ## 本次候选改动
 
-- 日记默认 20,000 正文 token/日，每篇目标 120–200 字；思考沿用模型配置，输入和推理不进正文账。
+- 日记默认 20,000 正文 token/日，每篇目标 120–200 字；思考沿用模型配置，输入和推理不进正文账。状态页从同一正文余额读取。
 - 技能导入按最终 ID 原子检查，默认不覆盖现行编辑。
 - 下方实测矩阵为此前配对宿主的证据，不作为本候选的 Windows 发布签收。
 
