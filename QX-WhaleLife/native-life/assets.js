@@ -2,66 +2,20 @@
  * 本机生活状态面板：渲染小屋、作息与私人记录，并通过同源接口读写 assets-state。
  * 仅做确定性的界面呈现与请求编排，不在此处推断自然语言意图。
  */
+import { $, node, button, run, nice, bytes, status, replaceList } from './assets-dom.js';
+import { mountCottage } from './cottage-ui.js';
 import { mountGalleryPanel } from './gallery-ui.js';
 import { portraitChanged } from './portrait-ui.js';
 import { mountNotebook } from './notebook-ui.js';
 
-const $ = id => document.getElementById(id);
-
-function node(tag, text) {
-  const el = document.createElement(tag);
-  if (text !== undefined) el.textContent = String(text);
-  return el;
-}
-
-function run(fn) {
-  void Promise.resolve().then(fn).catch(e => status(e?.message ?? '没有完成操作。'));
-}
-
-function button(label, fn) {
-  const buttonEl = node('button', label);
-  buttonEl.type = 'button';
-  buttonEl.onclick = () => run(fn);
-  return buttonEl;
-}
-
-const zone = 'Asia/Shanghai';
-const fmt = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-
-function nice(value) {
-  const d = new Date(value);
-  if (value == null || !Number.isFinite(d.getTime())) return '原始时间未知';
-  return fmt.format(d) + ' 北京时间';
-}
-
-function bytes(n) {
-  if (!Number.isFinite(n)) return '未知';
-  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
-  if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
-  return n + ' B';
-}
-
-let noticeTimer;
-
-function status(text, brief = false) {
-  clearTimeout(noticeTimer);
-  $('status').textContent = text;
-  if (brief) noticeTimer = setTimeout(() => status(''), 3500);
-}
-
 let session = null;
-let space = null;
 let tab = 'today';
+let activation = 0;
 
-const room = document.querySelector('[data-panel=room]');
 const rhythm = $('rhythm-plan').closest('section');
 
 let readNumber = 0;
 let batchReads = 0;
-let worldNumber = 0;
 let rhythmRevision = 0;
 
 async function api(route, payload = {}) {
@@ -85,11 +39,9 @@ async function response(res) {
 
 const op = (action, rest = {}) => api('assets-state', { action, ...rest });
 const gallery = mountGalleryPanel(api);
-const notebook = mountNotebook({ $, node, button, run, op, status, nice, bytes, sessionReady: () => !!session });
-
-function replaceList(target, items, empty, render = item => node('li', item)) {
-  target.replaceChildren(...(items.length ? items.map(render) : [node('li', empty)]));
-}
+const sessionReady = () => !!session;
+const notebook = mountNotebook({ op, sessionReady });
+const cottage = mountCottage({ op, sessionReady, refresh });
 
 function artworkOf(code) {
   const pair = code.match(/^art=([0-9a-f]{64})\.([0-9a-f]{64})$/u);
@@ -100,304 +52,6 @@ function openArtwork(artwork) {
   const fragment = '#art=' + artwork.id + '.' + artwork.ref;
   if (location.hash === fragment) run(() => activate('gallery', artwork));
   else location.hash = fragment;
-}
-
-const moveVal = {
-  go: 'world-where', weather: 'world-weather', sow: 'world-species', cook: 'world-dish',
-  store: 'world-item', use: 'world-item', decorate: 'world-item',
-};
-const weatherNames = { sunny: '晴', cloudy: '阴', rain: '雨' };
-const lightNames = { dawn: '清晨', day: '白天', dusk: '黄昏', night: '夜间' };
-const growthPhases = { sprout: '发芽期', growing: '成长期', ripe: '已成熟' };
-let worldPage = 0;
-
-function mountRoomView() {
-  const host = $('asset-room-frame');
-  const worldId = tab === 'room' && space?.cottage ? space.worldId : null;
-  if (!worldId) {
-    host.replaceChildren();
-    return;
-  }
-  if (host.firstElementChild?.dataset.world === worldId) {
-    host.firstElementChild.contentWindow.postMessage('qx-room-refresh', location.origin);
-    return;
-  }
-  $('world-location-row').hidden = false;
-  const frame = node('iframe');
-  frame.title = '千星的三维小屋';
-  frame.dataset.world = worldId;
-  frame.src = './room/room.html?world=' + encodeURIComponent(worldId) + '&controls=1';
-  host.replaceChildren(frame);
-}
-
-function paintWorldSelector(view, available) {
-  const select = $('world-select');
-  select.replaceChildren();
-  if (view.selectionMissing && view.worlds.length) {
-    const prompt = node('option', '请选择小屋');
-    prompt.value = '';
-    prompt.disabled = true;
-    select.append(prompt);
-  }
-  for (const world of view.worlds ?? []) {
-    const row = node('option', world.name + (world.needsReview ? ' · 有重名文件' : ''));
-    row.value = world.id;
-    select.append(row);
-  }
-  select.value = view.worldId ?? '';
-  select.disabled = select.options.length <= 1;
-  document.querySelector('[data-world=create]').hidden = !view.canCreate;
-  $('world-source').textContent = available
-    ? (view.mode === 'imported' ? '沿用已有小屋的存档' : '本机建立的小屋')
-    : '未打开小屋';
-}
-
-function worldEmptyReason(view, available, cottageIssue) {
-  if (view.selectionMissing) {
-    return view.worlds.length
-      ? '原选小屋已不在当前资料中，请重新选择。'
-      : '原选小屋已不在当前资料中。';
-  }
-  if (view.issues?.some(i => i.code === 'ambiguous-world-file')) {
-    return '这个家的存档有重名文件，未自动选用。可在小屋活动中核对来源，原件没有改动。';
-  }
-  if (cottageIssue?.message) return cottageIssue.message;
-  return view.canCreate
-    ? '可查看已有的本机资料，或创建一间新小屋。'
-    : '已保留现有原件，请先核对下方的存档提示。';
-}
-
-function todayCropText(view, c, crop) {
-  if (crop) {
-    return crop.name + ' · ' + growthPhases[crop.stage] + (crop.thirsty ? '，该浇水了。' : '。');
-  }
-  if (c) return '菜圃空着，想种点什么？';
-  return view.worldId ? '这间小屋暂未打开。' : '还没有选择小屋。';
-}
-
-function historyStatusText(item) {
-  if (item.disposition === 'review-only') return '待复核';
-  if (item.status === 'ok') return '';
-  return item.status ?? '';
-}
-
-function worldHistoryText(item) {
-  return [item.title, item.beijing ?? nice(item.utc ?? item.at), historyStatusText(item)]
-    .filter(Boolean).join(' · ');
-}
-
-function worldIssueText(item) {
-  if (typeof item === 'string') return item;
-  if (item.message != null) return item.message;
-  if (item.reason != null) return item.reason;
-  return [item.code, item.source?.name].filter(Boolean).join(' · ');
-}
-
-function paintWorldLists(view, offset) {
-  replaceList($('world-plans'), view.life?.plans ?? [], '没有从旧家继承的安排。', item => {
-    const created = item.beijing ?? nice(item.at);
-    const delivery = item.wakeDelivered ? '曾发送提醒，待核对' : '待复核';
-    return node('li', item.title + ' · ' + created + ' · ' + delivery);
-  });
-  replaceList($('world-history'), view.history ?? [], '还没有活动凭证。', item =>
-    node('li', worldHistoryText(item)),
-  );
-  replaceList($('world-issues'), view.issues ?? [], '没有需要显示的格式提示。', item =>
-    node('li', worldIssueText(item)),
-  );
-  $('world-history-prev').hidden = offset === 0;
-  $('world-history-next').hidden = view.nextOffset == null;
-}
-
-function clearWorldCottage() {
-  const scene = $('world-scene');
-  for (const id of [
-    'room-spot', 'room-since', 'room-weather', 'crop-name', 'crop-start',
-    'plant-art', 'crop-growth', 'crop-help', 'world-pot', 'world-laundry',
-    'world-sky', 'world-inventory',
-  ]) {
-    $(id).replaceChildren();
-  }
-  $('crop-start').title = '';
-  $('crop-progress').value = 0;
-  delete scene.dataset.place;
-}
-
-function cropHelpText(c, crop) {
-  if (c.clockBehind) return '本机时间早于存档，当前只读。';
-  if (!crop) return '空地可以播种。';
-  if (crop.stage === 'ripe') return '已经成熟，可以收获。';
-  if (c.weather.kind === 'rain') return '雨中持续补水。';
-  if (crop.thirsty) return '需要浇水才会继续生长。';
-  return '土壤湿润至 ' + nice(crop.wateredUntil) + '。';
-}
-
-function paintWorldActions(c, crop) {
-  const atGarden = c.at === 'garden';
-  const ripe = crop?.stage === 'ripe';
-  for (const destinationButton of room.querySelectorAll('[data-world-destination]')) {
-    destinationButton.hidden = c.at === destinationButton.dataset.worldDestination || c.clockBehind;
-  }
-  room.querySelector('[data-world=water]').hidden = !atGarden || !crop || ripe;
-  room.querySelector('[data-world=harvest]').hidden = !atGarden || !ripe;
-  $('crop-sow').hidden = Boolean(crop) || !atGarden;
-}
-
-function potText(pot) {
-  if (!pot?.dish) return '灶台空着';
-  return pot.dish + ' · ' + (pot.ready ? '已烹好' : '烹饪中');
-}
-
-function laundryText(laundry) {
-  if (!laundry) return '没有正在晾晒的衣服';
-  if (laundry.dry) return '衣物已晾干';
-  if (laundry.dryAt) return '衣物晾晒中';
-  return '雨天可收回湿衣';
-}
-
-function potHelpText(c) {
-  const pot = c.pot;
-  if (pot) return pot.ready ? '在厨房或餐桌可以用餐。' : nice(pot.readyAt) + ' 出锅。';
-  return c.at === 'kitchen' ? '做好一道菜需要 25 分钟。' : '到厨房后就可以做菜。';
-}
-
-function laundryHelpText(c) {
-  const laundry = c.laundry;
-  if (laundry?.dryAt && !laundry.dry) return nice(laundry.dryAt) + ' 晾干。';
-  if (laundry) return '到晾衣绳旁收衣。';
-  if (c.weather.kind === 'rain') return '下雨了，等雨停了再晾。';
-  return '晴天或阴天，晾晒需要 3 小时。';
-}
-
-function paintWorldPotAndLaundry(c) {
-  const pot = c.pot;
-  const laundry = c.laundry;
-  $('world-pot').textContent = potText(pot);
-  $('world-laundry').textContent = laundryText(laundry);
-  $('cook-row').hidden = !!pot;
-  room.querySelector('[data-world=eat]').hidden = !pot;
-  $('pot-help').textContent = potHelpText(c);
-  room.querySelector('[data-world=hang]').hidden = !!laundry;
-  room.querySelector('[data-world=collect]').hidden = !laundry;
-  $('laundry-help').textContent = laundryHelpText(c);
-}
-
-function paintWorldInventory(view) {
-  const items = [...view.inventory, ...view.furniture];
-  $('inventory-count').textContent = view.inventory.length + ' 种物品 · '
-    + view.furniture.length + ' 件家具';
-  replaceList($('world-inventory'), items, '还没有物品。', entry => {
-    const li = node('li');
-    const label = entry.name + (
-      'count' in entry
-        ? ' ×' + entry.count
-        : '（' + (view.places[entry.at] ?? '已摆放') + '）'
-    );
-    li.append(button(label, () => {
-      $('world-item').value = entry.name;
-      syncRoomControls();
-      $('world-item').focus();
-    }));
-    return li;
-  });
-}
-
-function paintWorldCottage(view, c, crop) {
-  const scene = $('world-scene');
-  const plant = $('plant-art');
-  $('crop-panel').dataset.stage = plant.dataset.stage;
-  $('crop-panel').dataset.sky = c.weather.kind;
-  scene.dataset.sky = c.weather.kind;
-  scene.dataset.light = c.light;
-  scene.dataset.place = c.at;
-  $('room-spot').textContent = '位置：' + c.placeName;
-  $('room-since').textContent = '记录于 ' + nice(c.since);
-  $('room-weather').textContent = lightNames[c.light] + ' · ' + weatherNames[c.weather.kind];
-  $('crop-name').textContent = crop?.name ?? '暂无植物';
-  plant.textContent = crop ? growthPhases[crop.stage] : '空地';
-  $('crop-start').textContent = crop ? '原种植时间 · ' + nice(crop.sownAt) : '';
-  $('crop-start').title = crop?.sownAt ?? '';
-  $('crop-progress').hidden = !crop;
-  $('crop-progress').value = crop?.growth ?? 0;
-  const growth = crop
-    ? '累计生长 ' + Math.floor(crop.growth * 10) / 10
-      + ' / 48 小时 · 株龄 ' + crop.ageHours.toFixed(1) + ' 小时'
-    : '';
-  $('crop-growth').textContent = growth;
-  $('crop-help').textContent = cropHelpText(c, crop);
-  paintWorldActions(c, crop);
-  paintWorldPotAndLaundry(c);
-  $('world-sky').textContent = weatherNames[c.weather.kind];
-  const spots = $('world-where');
-  spots.replaceChildren(...Object.entries(view.places).map(([value, label]) => {
-    const option = node('option', label);
-    option.value = value;
-    return option;
-  }));
-  spots.value = c.at;
-  $('world-weather').value = c.weather.kind;
-  paintWorldInventory(view);
-  syncRoomControls();
-}
-
-function showWorld(view, offset = 0) {
-  space = view;
-  worldPage = offset;
-  const c = view.cottage;
-  const crop = c?.crop;
-  const available = Boolean(c);
-  $('world-empty').hidden = available;
-  $('world-present').hidden = !available;
-  paintWorldSelector(view, available);
-  const cottageIssue = !available && view.issues?.find(
-    i => i.code !== 'unmapped' && /(?:^|\/)cottage\.json$/iu.test(i.source?.name ?? ''),
-  );
-  $('world-empty-reason').textContent = worldEmptyReason(view, available, cottageIssue);
-  $('today-crop').textContent = todayCropText(view, c, crop);
-  const scene = $('world-scene');
-  const plant = $('plant-art');
-  scene.hidden = !available;
-  paintWorldLists(view, offset);
-  plant.dataset.stage = crop?.stage ?? 'empty';
-  plant.dataset.thirsty = String(Boolean(crop?.thirsty));
-  mountRoomView();
-  if (!available) {
-    clearWorldCottage();
-    return;
-  }
-  paintWorldCottage(view, c, crop);
-}
-
-function syncRoomControls() {
-  const c = space?.cottage;
-  if (!c) return;
-  const crop = c.crop;
-  const atGarden = c.at === 'garden';
-  const ripe = crop?.stage === 'ripe';
-  const rain = c.weather.kind === 'rain';
-  const itemName = $('world-item').value.trim();
-  const hasItem = Boolean(itemName);
-  const options = {
-    go: $('world-where').value !== c.at,
-    weather: $('world-weather').value !== c.weather.kind,
-    sow: atGarden && !crop && Boolean($('world-species').value.trim()),
-    water: atGarden && crop && !ripe && !rain,
-    harvest: atGarden && ripe,
-    cook: c.at === 'kitchen' && !c.pot && Boolean($('world-dish').value.trim()),
-    eat: ['kitchen', 'table'].includes(c.at) && c.pot?.ready,
-    hang: c.at === 'line' && !c.laundry && !rain,
-    collect: c.at === 'line' && c.laundry && (!c.laundry.dryAt || c.laundry.dry),
-    store: hasItem,
-    use: space.inventory.some(item => item.name === itemName),
-    decorate: hasItem && !space.furniture.some(x => x.at === c.at && x.name === itemName),
-  };
-  for (const [action, allowed] of Object.entries(options)) {
-    room.querySelector('[data-world=' + action + ']').disabled = c.clockBehind || !allowed;
-  }
-}
-
-for (const id of Object.values(moveVal)) {
-  $(id).addEventListener('input', syncRoomControls);
 }
 
 const rhythmLabels = {
@@ -517,26 +171,25 @@ function lifeStateText(state) {
 async function refresh() {
   const current = ++readNumber;
   const batchRead = ++batchReads;
-  const at = worldNumber;
+  const selected = cottage.readSelection();
   const rev = rhythmRevision;
-  const worldId = space?.selectionMissing ? null : space?.worldId ?? undefined;
-  let offset = worldPage;
+  let offset = selected.query.offset ?? 0;
   let s;
   try {
-    s = await op('read', worldId === undefined ? {} : { worldId, offset });
+    s = await op('read', selected.query);
   } catch (error) {
-    if (worldId === undefined || error.cause !== 'session-changed') throw error;
-    if (current !== readNumber || at !== worldNumber) return;
+    if (selected.query.worldId === undefined || error.cause !== 'session-changed') throw error;
+    if (current !== readNumber || !selected.current()) return;
     session = null;
     offset = 0;
-    showWorld({ worlds: [], canCreate: false });
+    cottage.show({ worlds: [], canCreate: false });
     status('');
     s = await op('read');
   }
   if (current !== readNumber) return;
   session = s.session;
-  if (s.world && at === worldNumber && !room.inert) {
-    showWorld(s.world, s.world.worldId ? offset : 0);
+  if (s.world && selected.current()) {
+    cottage.show(s.world, s.world.worldId ? offset : 0);
   }
   if (s.rhythm && rev === rhythmRevision && !rhythm.inert) showRhythm(s.rhythm);
   $('today-state').textContent = lifeStateText(s.life?.state);
@@ -654,84 +307,6 @@ $('rhythm-cue-form').onsubmit = e => {
   e.preventDefault();
   run(() => sendRhythm({ action: 'cue', note: $('rhythm-cue').value }));
 };
-
-async function updateWorld(request, offset = 0) {
-  if (room.inert) return;
-  if (!session) throw Error('请先刷新生活状态。');
-  room.inert = true;
-  worldNumber++;
-  try {
-    const saved = (await op(request.change ? 'worldWrite' : 'world', request)).world;
-    const harvested = request.change?.action === 'harvest' && space?.cottage?.crop?.name;
-    showWorld(saved, offset);
-    if (request.change && tab === 'room') {
-      if (request.change.action === 'cook') $('world-dish').value = '';
-      status(harvested ? '已保存，' + harvested + ' 已收入物品柜。' : '小屋状态已保存。', true);
-    }
-  } finally {
-    $('world-select').value = space?.worldId ?? '';
-    room.inert = false;
-  }
-}
-
-$('world-select').onchange = e => run(() => updateWorld({ worldId: e.target.value, offset: 0 }));
-for (const direction of ['prev', 'next']) {
-  $('world-history-' + direction).onclick = () => run(() => {
-    const offset = direction === 'next' ? space?.nextOffset : Math.max(0, worldPage - 100);
-    if (space?.worldId && Number.isSafeInteger(offset)) {
-      return updateWorld({ worldId: space.worldId, offset }, offset);
-    }
-  });
-}
-
-function changeWorld(action, value) {
-  return updateWorld({
-    change: {
-      action,
-      revision: space?.revision ?? 0,
-      ...(space?.worldId ? { worldId: space.worldId } : {}),
-      ...(value === undefined ? {} : { value }),
-    },
-  });
-}
-
-$('world-refresh').onclick = () => run(refresh);
-
-window.addEventListener('message', e => {
-  const frame = $('asset-room-frame').firstElementChild;
-  const fromRoom = tab === 'room'
-    && e.origin === location.origin
-    && frame
-    && e.source === frame.contentWindow
-    && frame.dataset.world === space?.worldId;
-  if (!fromRoom) return;
-  if (e.data?.type === 'qx-room-controls' && typeof e.data.ready === 'boolean') {
-    $('world-location-row').hidden = e.data.ready;
-    return;
-  }
-  if (e.data?.type !== 'qx-room-go' || !space?.cottage || space.cottage.clockBehind) return;
-  const place = e.data.place;
-  if (
-    typeof place === 'string'
-    && Object.hasOwn(space.places, place)
-    && place !== space.cottage.at
-  ) {
-    run(() => changeWorld('go', place));
-  }
-});
-
-room.querySelectorAll('[data-world-destination]').forEach(destinationButton => {
-  destinationButton.onclick = () => run(() => {
-    changeWorld('go', destinationButton.dataset.worldDestination);
-  });
-});
-
-document.querySelectorAll('[data-world]').forEach(control => {
-  control.onclick = () => run(() => {
-    const action = control.dataset.world;
-    return changeWorld(action, moveVal[action] ? $(moveVal[action]).value.trim() : undefined);
-  });
-});
 
 let resumeId = null;
 let upload = null;
@@ -1042,14 +617,15 @@ $('asset-confirm').onclick = () => run(() => batchAction(async () => {
 $('asset-cancel').onclick = () => run(() => batchAction(() => preview && cancelBatch(preview.batchId)));
 
 async function activate(nextTab, artwork) {
+  const visit = ++activation;
   const change = nextTab !== tab;
   if (change && tab === 'notebook') notebook.close();
+  if (change && tab === 'room') cottage.close();
   tab = nextTab;
   document.body.dataset.tab = tab;
   if (change) {
     status('');
     window.scrollTo({ top: 0, behavior: 'instant' });
-    if (tab !== 'room') mountRoomView();
   }
   for (const panel of document.querySelectorAll('[data-panel]')) {
     panel.hidden = panel.dataset.panel !== tab;
@@ -1059,16 +635,15 @@ async function activate(nextTab, artwork) {
     else link.removeAttribute('aria-current');
   }
   if (change && tab !== 'gallery') gallery.reset();
-  if (artwork) {
-    await gallery.open(artwork);
-    return;
+  if (artwork) return gallery.open(artwork);
+  if (!session) {
+    await refresh();
+    if (visit !== activation) return;
+  } else if (change && nextTab === 'room') {
+    return cottage.open();
   }
-  if (!session) await refresh();
-  else if (change && tab === 'room' && space?.worldId) {
-    await updateWorld({ worldId: space.worldId, offset: 0 });
-  }
-  if (tab === 'gallery') await gallery.open();
-  if (tab === 'notebook') await notebook.open();
+  if (nextTab === 'gallery') return gallery.open();
+  if (nextTab === 'notebook') return notebook.open();
 }
 
 document.querySelectorAll('[data-tab]').forEach(control => {

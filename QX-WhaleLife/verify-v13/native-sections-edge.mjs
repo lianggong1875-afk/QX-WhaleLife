@@ -141,7 +141,7 @@ try {
     const link="Array.from(document.querySelectorAll('#extension-nav a')).find(a=>a.textContent.includes('千星生活'))";
     await expect('Boolean('+link+')');
     await evaluate(link+'.click();true');
-    await see("visible('#go-private')");
+    await see("visible('#go-private') && typeof q('[data-view=memory]')?.onclick==='function'");
     for(const width of [1280,640,320]){
       stageName='memory-'+width;
       await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
@@ -243,7 +243,7 @@ try {
     await cdp('Page.navigate',{url:restarted.url+'/#chat'});
     const link="Array.from(document.querySelectorAll('#extension-nav a')).find(a=>a.textContent.includes('千星生活'))";
     await expect('Boolean('+link+')');await evaluate(link+'.click();true');
-    await expect(script("Boolean(q('[data-view=memory]'))"));
+    await expect(script("typeof q('[data-view=memory]')?.onclick==='function'"));
     await evaluate(script("q('[data-view=memory]').click(),true"));
     await expect(script("!q('#private-content').hidden"));
     await evaluate(script("q('[data-qx-nav=memory] [data-qx-select=quotes]').click(),true"));

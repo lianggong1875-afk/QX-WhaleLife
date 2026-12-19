@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const prepare = fileURLToPath(new URL('../../host/prepare.mjs', import.meta.url));
+const prepare = fileURLToPath(new URL('./prepare-host.mjs', import.meta.url));
 
 test('release snapshot selects patch data; the prepared host matches the exact tree and commit', t => {
   const root = mkdtempSync(join(tmpdir(), 'qx host 配对 '));

@@ -20,6 +20,33 @@ if args.screenshots:
 def snap(page,fn):
     if args.screenshots: page.screenshot(path=str(args.screenshots/f'{args.width}-{fn}.png'),animations='disabled')
 
+def visit_gallery_while_room_loads(page, panel, url):
+    panel.locator('nav [data-tab=today]').click()
+    held = []
+    listings = []
+    def hold_world(route):
+        assert route.request.post_data_json['action'] == 'world'
+        response = route.fetch()
+        assert response.ok
+        held.append((route, response))
+    def count_lists(request):
+        if request.url.endswith('/gallery') and request.post_data_json['action'] == 'list':
+            listings.append(request)
+    page.route(url+'/plugins/qx-life/assets-state', hold_world, times=1)
+    page.on('request', count_lists)
+    panel.locator('nav [data-tab=room]').click()
+    room = panel.locator('[data-panel=room]')
+    expect(room).to_have_js_property('inert', True)
+    panel.locator('nav [data-tab=gallery]').click()
+    search = panel.locator('#gallery-panel input[type=search]')
+    search.fill('相册里未提交的检索词')
+    (route, response), = held
+    route.fulfill(response=response)
+    expect(room).to_have_js_property('inert', False)
+    expect(search).to_have_value('相册里未提交的检索词')
+    assert len(listings) == 1, 'a late cottage read reopened the gallery'
+    page.remove_listener('request', count_lists)
+
 dt=datetime.now(timezone.utc)
 def stamp(hours):
     return (dt+timedelta(hours=hours)).isoformat(timespec='milliseconds').replace('+00:00','Z')
@@ -126,7 +153,7 @@ with tempfile.TemporaryDirectory(prefix='qx-life-assets-ui-') as td,sync_playwri
         expect(panel.locator('#world-history')).to_contain_text('旧屋记录 000')
         panel.locator('#world-history').locator('..').locator('summary').click()
         snap(page,'02-tomato')
-        panel.locator('nav [data-tab="gallery"]').click()
+        visit_gallery_while_room_loads(page, panel, ref[0])
         expect(panel.locator('#gallery-panel')).to_contain_text('番茄')
         cover=panel.locator('.qg-preview img').first
         expect(cover).to_be_visible()

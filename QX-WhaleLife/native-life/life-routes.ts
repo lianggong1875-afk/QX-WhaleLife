@@ -45,7 +45,7 @@ export async function ownerSession(ctx:any){
 export function registerLifePages(ctx:any,isolatedMove:boolean){
   const assets:[string,string][]=[
     ["life.html","text/html"],["life.js","text/javascript"],["thought-ui.js","text/javascript"],
-    ["dispatch-ui.js", "text/javascript"],
+    ["dispatch-ui.js", "text/javascript"], ["life-page-ui.js", "text/javascript"], ["studio-ui.js", "text/javascript"],
     ["private-ui.js","text/javascript"],["novel-ui.js","text/javascript"],["life.css","text/css"],
     ["registry-ui.js","text/javascript"],["continuity-ui.js","text/javascript"],["continuity-tools-ui.js","text/javascript"],
   ];
