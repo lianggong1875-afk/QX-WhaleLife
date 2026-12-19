@@ -30,8 +30,20 @@ const samples={
   repeat:'嗯，先陪我坐一会儿，没别的事。',
   missingBody:'灯先不开，我就待一会儿。',
   userVisible:'这句话是假回复：千夏已经拿到了奥运金牌，绝不能当作原话。',
+  livePlan:'我们约好了，下次去河堤看燕尾蝶。',
+  liveCancel:'那个去河堤看燕尾蝶的约定取消吧。',
+  liveCoffee:'我平时一直喝单品咖啡。',
+  tempTea:'今天只是临时改喝一杯茶。',
+  liveFix:'请更正刚记的习惯：现在我平时改喝茶了，咖啡早就不喝了。',
 };
 const decisions=new Map(),wire=[];
+const livePlan='千夏与千星约好去河堤看燕尾蝶。';
+const liveCoffee='千夏平时喝单品咖啡。';
+const tempTea='千夏今天临时喝茶。';
+const liveTea='千夏平时喝茶，这是长期习惯；咖啡早就不喝了。';
+const terminalMetadata={subject:'joint',world:'real',kind:'commitment',persistence:'lasting'};
+const liveQuote='现在我平时改喝茶了，咖啡早就不喝了';
+let readLiveMemory;
 const own=(quote,text,kind,subject='owner',world='real',certainty='stated')=>({action:'create',quote,text,kind,subject,world,certainty});
 const remember=(key,build)=>decisions.set(samples[key],build);
 remember('plan',()=>own('下周去湖边看白鹭','千夏和千星约好下周去湖边看白鹭。','commitment','joint'));
@@ -59,6 +71,18 @@ remember('precise',({可改对象:targets,同一会话前文:prior})=>{
   return {action:'cancel',quote:'那就不去了',target:targets.find(row=>row.text.includes('鱼汤')).slot};
 });
 remember('priorityPlan',()=>own('到折霞湾看潮','千夏与千星周三约好去折霞湾看潮。','commitment','joint'));
+remember('livePlan',()=>own('下次去河堤看燕尾蝶',livePlan,'commitment','joint'));
+remember('liveCancel',({可改对象})=>({action:'cancel',quote:'去河堤看燕尾蝶的约定取消',
+  target:可改对象.find(row=>row.text===livePlan).slot,...terminalMetadata}));
+remember('liveCoffee',()=>({...own('我平时一直喝单品咖啡',liveCoffee,'preference'),persistence:'lasting'}));
+remember('tempTea',()=>({...own('今天只是临时改喝一杯茶',tempTea,'state'),persistence:'temporary'}));
+function liveOperations({可改对象},repair){
+  const revise={...own(liveQuote,liveTea,'preference'),action:'revise',persistence:'lasting',
+    target:可改对象.find(row=>row.text===liveCoffee).slot};
+  const invalid={action:'cancel',quote:liveQuote,kind:'state',subject:'owner',world:'real',
+    target:可改对象.find(row=>row.text===tempTea).slot};
+  return repair?[revise]:[revise,invalid];
+}
 function sse(res,delta,finish_reason){
   res.writeHead(200,{'Content-Type':'text/event-stream'}).end(
     'data: '+JSON.stringify({model:'synthetic-fixture',choices:[{index:0,delta,finish_reason}]})+'\n\ndata: [DONE]\n\n');
@@ -96,10 +120,18 @@ export function capture(body,res){
     assert.equal(meta.原话.内容,user.content);
     return proposal(res,[decision(meta)]);
   }
+  if(user?.content===samples.liveFix&&last.role!=='tool')return proposal(res,liveOperations(meta,false));
   if(last.role==='tool'){
-    const result=JSON.parse(last.content).result;
+    const packet=JSON.parse(last.content),{result}=packet;
     assert.ok(result&&typeof result.status==='string','status-only receipt');
     wire.at(-1).receipt=result.status;
+    if(user?.content===samples.liveFix){
+      wire.at(-1).outcome=packet;
+      if(result.status==='rejected'){
+        wire.at(-1).statesBeforeCorrection=readLiveMemory();
+        if(toolNames.includes(tool))return proposal(res,liveOperations(meta,true));
+      }
+    }
   }
   // A provider can keep offering only the optional one-shot tool instead of talking.
   // Keep returning tool-only across the one plain-text recovery request so missingBody verifies fail-closed termination.
@@ -266,7 +298,27 @@ export async function exercise({data,q,privateSession,get,post,send,restart,edge
     assert.equal(receipt('withdrawn'),2);
     await send('你还记得梅子口令吗？',newId);
     assert.doesNotMatch(JSON.stringify(wire.at(-1).messages),/完全独立的梅子口令|可单独撤回的梅子口令/u);
-    return {semanticMemory:true,nativeArchive:true,modelProposal:true,canceledPlan:true,revisedPreference:true,
+    await sendCase('livePlan');
+    assert.equal(state(livePlan),'current');
+    await sendCase('liveCancel');
+    const cancelState={ledger:state(livePlan),receipt:wire.at(-1).receipt};
+    await sendCase('liveCoffee');
+    await sendCase('tempTea');
+    readLiveMemory=()=>[state(liveCoffee),state(tempTea),state(liveTea)];
+    await sendCase('liveFix');
+    const [started,rejected,corrected]=wire.filter(row=>row.user===samples.liveFix);
+    assert.deepEqual({cancel:cancelState,before:rejected.statesBeforeCorrection,after:readLiveMemory(),
+      explanation:rejected.outcome.result.rejection?.code,reportedOk:rejected.outcome.ok,
+      correctionOffered:rejected.tool,accepted:corrected?.receipt,offeredAfterSuccess:corrected?.tool},
+      {cancel:{ledger:'superseded',receipt:'applied'},before:['current','current',undefined],
+        after:['superseded','current','current'],explanation:'cancel-kind',reportedOk:false,
+        correctionOffered:true,accepted:'applied',offeredAfterSuccess:false});
+    assert.deepEqual(rejected.meta,started.meta,'correction must keep exactly the original owner evidence and slots');
+    const resolved=(await post('/api/session/current',{create:true})).body.id;
+    await send('我平时喜欢喝什么？',resolved);
+    assert.match(references(wire.at(-1)),/千夏平时喝茶，这是长期习惯/u);
+    assert.doesNotMatch(references(wire.at(-1)),/千夏平时喝单品咖啡/u);
+    return {liveTypedCancel:true,liveMixedBatchAtomic:true,oneCorrection:true,crossSessionPreference:true,semanticMemory:true,nativeArchive:true,modelProposal:true,canceledPlan:true,revisedPreference:true,
       exactEvidence:true,unknownPending:true,dreamRealitySeparated:true,thirdPartyTagged:true,assistantNotEvidence:true,
       reaffirmationEvidenceUnion:true,renewedIdenticalPlan:true,ambiguousReferenceDeferred:true,priorContextDisambiguated:true,
       busyQueuePrioritized:true,busyQueueDeferred:batch.pending,emptyAndDailyLimitDistinguished:true,

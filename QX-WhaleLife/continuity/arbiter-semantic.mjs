@@ -237,11 +237,9 @@ export function createSemanticController(ctx,views,ops){
     return null;
   }
   function applySemantics(source,targets,args){
-    const planned=meaningOperations(args,source,targets);
+    const {operations:planned,rejection,reason}=meaningOperations(args,source,targets);
     const reply=(status,changed=false,extra)=>({status,changed,...extra});
-    if(!planned)return reply('rejected',false,{
-      reason:'校验未通过且本轮记忆整理已结束（每轮最多调用一次，请勿再次调用）：仅支持对「可改对象」整数槽位做修订/取消，不能转正候选条目（候选条目需主人在「千星生活 → 记忆」页面确认）。请直接用自然语言回复主人。',
-    });
+    if(rejection)return reply('rejected',false,{rejection,reason:'整批未写入记忆，原话仍保留。'+reason});
     return tx(()=>{
       const saved=stmts.sourceAt.get(owner,source.id);
       if(!sameSource(saved,source)||saved.state==='withdrawn')return reply('withdrawn');
