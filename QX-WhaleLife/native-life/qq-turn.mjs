@@ -2,6 +2,8 @@
 /** QQ private/group turn runner, history projection, and tool-call dispatch. */
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { quotePattern } from './migration/letter-access.mjs';
+import { qqVisibleText } from './initiative.mjs';
 import { thoughtTool } from './thoughts.mjs';
 import { recallQuery, recallSchema } from './migration/recall.mjs';
 import { withoutActions } from './qq-tide.mjs';
@@ -150,11 +152,11 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
     function: {
       name: 'qx_owner_appointment',
       description: '仅当主人在 QQ 私聊中明确要求记录真实提醒或约定时，把这件事记入生活日程；' +
-        '不要用于假设、玩笑、引用或转述。必须给出原话 quote。',
+        '不要用于假设、玩笑、引用或转述。quote 请完整抄录本轮请求，不能截取片段。',
       parameters: {
         type: 'object', required: ['title', 'quote'], additionalProperties: false,
         properties: {
-          title: { type: 'string', maxLength: 120 }, when: { type: 'string', maxLength: 80 },
+          title: { type: 'string', maxLength: 120, description: '使用原话中的事项' }, when: { type: 'string', maxLength: 80 },
           dueAt: { type: 'integer', minimum: 0 }, quote: { type: 'string', maxLength: 200 },
         },
       },
@@ -168,21 +170,6 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
     ...(lifeTool ? [lifeTool] : []),
   ];
   return { noteTools, readTool, lifeTool, appointmentTool, tools };
-}
-
-function toolGuard(result, { call, same, recall }, canSpend, needSpend = true) {
-  return result.toolCalls.length === 1 && result.finish_reason !== 'length' && !!call.id && same() &&
-    (!needSpend || canSpend()) && (!recall?.stillActive || recall.stillActive());
-}
-
-function finishToolReply(next, t, refs, current, requireText = false) {
-  if (!current() || next.finish_reason === 'length' || next.toolCalls?.length) return done();
-  const text = t.visibleText(next);
-  if (requireText && !text) return done();
-  return done({
-    status: 'generated', text, modelVersion: t.modelVersion,
-    context: t.receipt(next, mergeRefs(t.recall?.refs, refs)), recallCurrent: current,
-  });
 }
 
 function privateHistory(voice, budgetTokens = QQ_HISTORY_DEFAULT_BUDGET, env) {
@@ -227,7 +214,8 @@ function privateHistory(voice, budgetTokens = QQ_HISTORY_DEFAULT_BUDGET, env) {
 
 function buildTurnMessages({ voice, evidence, privateChat, history, selected, msg, room, recallTurn }, env) {
   const { normal, shared, ownerScope, s, organize, canSpend, owner } = env;
-  const messages = [{ role: 'system', content: voice }];
+  const style = '在 QQ 上聊天，日常回一两句就好，想换个话头就换行。对方想听细节时再展开。';
+  const messages = [{ role: 'system', content: voice }, { role: 'system', content: style }];
   const recalled = evidence?.length ? memoryMessage(evidence) : null;
   if (recalled) messages.push(recalled);
   if (privateChat && shared && ownerScope && typeof normal.ownerRead === 'function') {
@@ -240,14 +228,16 @@ function buildTurnMessages({ voice, evidence, privateChat, history, selected, ms
       content: `现在是 ${nowText}（QQ 私聊）。你和桌面是同一个千星，记忆、信件、日记和生活日程都互通。` +
         '需要查往事、信、日记或生活资料时按需调用 qx_read_owner_life；' +
         '千夏让你记提醒或约定时调用 qx_owner_appointment（带 title、when 和千夏原话 quote）。' +
-        '直接像发 QQ 一样自然聊，少用报告腔和列表，别念系统字段名或工具参数。',
+        '别念系统字段名或工具参数。',
     });
   }
   const earlier = [];
   if (history) {
     for (const turn of history.entries) {
+      const answer = qqVisibleText(turn.answer);
+      if (!answer) continue;
       if (!turn.id.startsWith('life:')) earlier.push({ role: 'user', content: turn.text });
-      earlier.push({ role: 'assistant', content: turn.answer });
+      earlier.push({ role: 'assistant', content: answer });
     }
     messages.push(...earlier);
     const background = modelBackground(dialogueModel(selected, history.receipts), msg.text);
@@ -278,42 +268,19 @@ async function readOwnerLifeTool(normal, call, signal, recallTurn) {
   }
 }
 
-async function dispatchLifeTool(result, t, env) {
-  const { call, same, recall, recallTurn, signal, messages, afterTool } = t;
-  if (!toolGuard(result, t, env.canSpend)) return done();
-  const found = await readOwnerLifeTool(env.normal, call, signal, recallTurn);
-  signal.throwIfAborted();
-  const { stillActive, refs: toolRefs, ...content } = found;
-  const current = () => same() && (!recall?.stillActive || recall.stillActive()) && (!stillActive || stillActive());
-  if (!current()) return done();
-  const next = await afterTool(result, call, content, [], messages);
-  return finishToolReply(next, t, toolRefs, current, true);
-}
-
-async function dispatchRecallTool(result, t, env) {
-  const { call, semantic, same, recall, recallTurn, signal, messages, afterTool } = t;
-  if (!toolGuard(result, t, env.canSpend) || !recall.stillActive()) return done();
-  const parsed = parseArgs(call.arguments);
-  const request = parsed ? recallQuery(parsed) : null;
-  const selected = request
-    ? await env.normal.qqRecall(request.query, request.criteria, recallTurn, true, signal)
-    : null;
-  const current = () => recall.stillActive() && (!selected || selected.stillActive());
-  const next = await afterTool(result, call, { 状态: selected ? '已查询' : '未查询', 记忆条目: selected?.items ?? [] }, [],
-    messages.filter((message) => message !== semantic?.prompt));
-  return finishToolReply(next, t, selected?.refs, () => same() && current());
+async function applySemantic(semantic, call, signal, ctx) {
+  try {
+    return await semantic.apply(JSON.parse(call.arguments), signal);
+  } catch {
+    ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');
+    return { status: 'pending', changed: false };
+  }
 }
 
 async function dispatchSemanticTool(result, t, env) {
   const { call, semantic, same, recall, recallTurn, msg, signal, messages, recalled,
-    afterTool, visibleText, receipt, modelVersion } = t;
-  if (result.toolCalls.length !== 1 || result.finish_reason === 'length' || !call.id || !same()) return done();
-  let status = 'pending', changed = false;
-  try {
-    ({ status, changed } = await semantic.apply(JSON.parse(call.arguments), signal));
-  } catch {
-    env.ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');
-  }
+    visibleText, receipt, modelVersion } = t;
+  const { status, changed } = await applySemantic(semantic, call, signal, env.ctx);
   signal.throwIfAborted();
   if (!same()) return done();
   const current = await env.normal.qqRecall(msg.text, undefined, recallTurn, false, signal);
@@ -327,41 +294,11 @@ async function dispatchSemanticTool(result, t, env) {
   if (!env.hasBudget()) return done();
   const continuation = messages.filter((message) => message !== semantic.prompt && message !== recalled);
   if (current?.texts.length) continuation.splice(1, 0, memoryMessage(current.texts));
-  const next = await afterTool(result, call, { status }, [], continuation);
+  const next = await continueTools(t, result, [{ status }], [], continuation);
   if (next.finish_reason === 'length' || next.toolCalls?.length) return done();
   return done({
     status: 'generated', text: visibleText(next), modelVersion,
     context: receipt(next, mergeRefs(current?.refs)), recallCurrent: current?.stillActive,
-  });
-}
-
-async function dispatchThoughtTool(result, t, env) {
-  const { call, semantic, noteTools, canNote, recall, messages, afterTool, visibleText, receipt, modelVersion } = t;
-  if (!canNote || result.toolCalls.length !== 1 || call.name !== thoughtTool.name ||
-      result.finish_reason === 'length') return done();
-  const note = parseArgs(call.arguments);
-  if (!note) return done();
-  if (note.action !== 'list') return { done: false, note };
-  if (!toolGuard(result, t, env.canSpend)) return done();
-  const visible = env.normal.thoughts.ready(env.ownerScope);
-  const next = await afterTool(result, call, { items: visible }, noteTools,
-    messages.filter((message) => message !== semantic?.prompt));
-  if (next.finish_reason === 'length') return done();
-  let decision;
-  if (next.toolCalls?.length) {
-    const [update] = next.toolCalls;
-    if (next.toolCalls.length !== 1 || update.name !== thoughtTool.name) return done();
-    decision = parseArgs(update.arguments);
-    const supplied = (id) => visible.some((entry) => entry.id === id);
-    if (!supplied(decision?.id) || decision.action === 'list' || decision.action === 'add' ||
-        (decision.action === 'merge' && !supplied(decision.mergeId))) return done();
-  }
-  const text = visibleText(next);
-  return done({
-    status: 'generated', text, note: decision, modelVersion,
-    context: text ? receipt(next, mergeRefs(recall?.refs)) : null,
-    recallCurrent: () => (!recall?.stillActive || recall.stillActive()) &&
-      JSON.stringify(visible) === JSON.stringify(env.normal.thoughts.ready(env.ownerScope)),
   });
 }
 
@@ -371,11 +308,13 @@ function executeAppointmentCall(call, msg, env) {
     return { ok: false, error: '当前渠道不允许写入主人日程' };
   }
   const quote = typeof args.quote === 'string' && args.quote.length <= 200 ? args.quote.trim() : '';
-  if (!quote || typeof msg.text !== 'string' || !msg.text.includes(quote)) {
+  const request = msg.text.trim();
+  const intent = quote.replace(quotePattern, ' ').trim();
+  if (!quote || !request.startsWith(quote) || !/^[呀吧啊呢啦。！! ]*$/u.test(request.slice(quote.length))) {
     return { ok: false, error: '写入主人约定需要提供来自本轮主人原话的有效 quote' };
   }
   const title = typeof args.title === 'string' && args.title.length <= 120 ? args.title.trim() : '';
-  if (!title) return { ok: false, error: '缺少有效日程标题' };
+  if (!title || !intent.includes(title)) return { ok: false, error: '请提供本轮请求里要提醒的原事项' };
   const when = typeof args.when === 'string' && args.when.length <= 80 ? args.when.trim() : '';
   const snapshot = env.normal.world.snapshot?.();
   const worldNow = Number.isSafeInteger(snapshot?.now) ? snapshot.now : Date.now();
@@ -397,87 +336,104 @@ function executeAppointmentCall(call, msg, env) {
   return { ok: true, id, title, dueAt };
 }
 
-async function dispatchAppointmentTool(result, t, env) {
-  const { call, same, recall, msg, messages, afterTool } = t;
-  if (!toolGuard(result, t, env.canSpend)) return done();
-  const outcome = executeAppointmentCall(call, msg, env);
-  const current = () => same() && (!recall?.stillActive || recall.stillActive());
-  if (!current()) return done();
-  const next = await afterTool(result, call, outcome, [], messages);
-  return finishToolReply(next, t, [], current, true);
-}
-
-async function handleParallelToolCalls(result, t, env) {
-  const { same, recall, recallTurn, msg, signal, messages, semantic, lifeTool, readTool, appointmentTool } = t;
+function continueTools(turn, result, replies, tools, messages) {
   const calls = result.toolCalls;
-  if (calls.length < 2 || calls.length > 4 || result.finish_reason === 'length' || !same() || !env.canSpend() ||
-      (recall?.stillActive && !recall.stillActive()) || calls.some((c) => !c.id)) {
-    return done();
-  }
-  const toolMessages = [];
-  const collectedRefs = [];
-  const activeChecks = [];
-  for (const call of calls) {
-    let payload = { ok: false, error: '当前渠道不支持该并发工具调用' };
-    if (appointmentTool && call.name === appointmentTool.function.name) {
-      payload = executeAppointmentCall(call, msg, env);
-    } else if (semantic && call.name === semantic.tool.name) {
-      try {
-        const applied = await semantic.apply(JSON.parse(call.arguments), signal);
-        payload = { status: applied?.status ?? 'pending' };
-      } catch {
-        env.ctx.logger.warn('本条 QQ 原话已保留，记忆没有更新。');
-        payload = { status: 'pending' };
-      }
-    } else if (lifeTool && call.name === lifeTool.function.name) {
-      const found = await readOwnerLifeTool(env.normal, call, signal, recallTurn);
-      const { stillActive, refs: toolRefs, ...content } = found;
-      if (Array.isArray(toolRefs)) collectedRefs.push(...toolRefs);
-      if (typeof stillActive === 'function') activeChecks.push(stillActive);
-      payload = content;
-    } else if (readTool && call.name === readTool.function.name && (!recall?.stillActive || recall.stillActive())) {
-      const parsed = parseArgs(call.arguments);
-      const req = parsed ? recallQuery(parsed) : null;
-      const selected = req ? await env.normal.qqRecall(req.query, req.criteria, recallTurn, true, signal) : null;
-      if (selected?.refs) collectedRefs.push(...selected.refs);
-      if (selected?.stillActive) activeChecks.push(selected.stillActive);
-      payload = { 状态: selected ? '已查询' : '未查询', 记忆条目: selected?.items ?? [] };
-    }
-    signal.throwIfAborted();
-    toolMessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(payload) });
-  }
-  const current = () => same() && (!recall?.stillActive || recall.stillActive()) && activeChecks.every((fn) => fn());
-  if (!current()) return done();
-  const reasoning = result.reasoning_content;
-  const next = await t.ask([
-    ...messages.filter((m) => m !== semantic?.prompt),
+  return turn.ask([
+    ...messages,
     {
       role: 'assistant',
       content: result.text || null,
-      tool_calls: calls.map((c) => ({
-        id: c.id, type: 'function',
-        function: { name: c.name, arguments: c.arguments },
-        extra_content: c.extra_content,
+      tool_calls: calls.map(call => ({
+        id: call.id, type: 'function',
+        function: { name: call.name, arguments: call.arguments },
+        extra_content: call.extra_content,
       })),
-      ...(typeof reasoning === 'string' ? { reasoning_content: reasoning } : {}),
+      ...(typeof result.reasoning_content === 'string' ? { reasoning_content: result.reasoning_content } : {}),
     },
-    ...toolMessages,
-  ], []);
-  return finishToolReply(next, t, collectedRefs, current, true);
+    ...replies.map((reply, i) => ({
+      role: 'tool', tool_call_id: calls[i].id, content: JSON.stringify(reply),
+    })),
+  ], tools);
 }
 
-const TOOL_DISPATCH = [
-  [(t) => t.lifeTool?.function.name, dispatchLifeTool],
-  [(t) => t.readTool?.function.name, dispatchRecallTool],
-  [(t) => t.semantic?.tool.name, dispatchSemanticTool],
-  [(t) => t.appointmentTool?.function.name, dispatchAppointmentTool],
-  [(t) => (t.noteTools?.length ? thoughtTool.name : null), dispatchThoughtTool],
-];
+const readsThought = note => ['get', 'list', 'ready'].includes(note?.action);
+
+async function toolResult(call, t, env) {
+  const { normal } = env;
+  const { signal, recallTurn } = t;
+  if (t.canNote && call.name === thoughtTool.name) {
+    const note = parseArgs(call.arguments);
+    if (!readsThought(note)) return { ok: false, error: '请单独提交念头修改' };
+    const read = () => normal.thoughts.read(env.ownerScope, note, { privateText: false });
+    const data = read();
+    const snapshot = JSON.stringify(data);
+    return { ...data, stillActive: () => JSON.stringify(read()) === snapshot };
+  }
+  if (call.name === t.appointmentTool?.function.name) return executeAppointmentCall(call, t.msg, env);
+  if (call.name === t.semantic?.tool.name) {
+    const { status } = await applySemantic(t.semantic, call, signal, env.ctx);
+    return { status };
+  }
+  if (call.name === t.lifeTool?.function.name) return readOwnerLifeTool(normal, call, signal, recallTurn);
+  if (call.name === t.readTool?.function.name) {
+    const args = parseArgs(call.arguments);
+    const req = args && recallQuery(args);
+    const result = req && await normal.qqRecall(req.query, req.criteria, recallTurn, true, signal);
+    return {
+      状态: result ? '已查询' : '未查询', 记忆条目: result?.items ?? [],
+      refs: result?.refs, stillActive: result?.stillActive,
+    };
+  }
+}
 
 async function handleToolCall(result, t, env) {
-  if (result.toolCalls.length > 1) return handleParallelToolCalls(result, t, env);
-  const entry = TOOL_DISPATCH.find(([nameOf]) => nameOf(t) === t.call.name);
-  return entry ? entry[1](result, t, env) : done();
+  const { same, recall, signal, messages, semantic } = t;
+  const calls = result.toolCalls;
+  const single = calls.length === 1;
+  if (calls.length > 4 || result.finish_reason === 'length' || !same() ||
+      calls.some(call => !call.id || !t.tools.some(tool => tool.function.name === call.name))) return done();
+  if (single && t.call.name === semantic?.tool.name) return dispatchSemanticTool(result, t, env);
+
+  const isThought = call => t.canNote && call.name === thoughtTool.name;
+  if (single && isThought(t.call)) {
+    const note = parseArgs(t.call.arguments);
+    if (note && !readsThought(note)) return { done: false, note };
+  }
+  if (!env.canSpend()) return done();
+  const replies = [];
+  const collectedRefs = [];
+  const checks = recall?.stillActive ? [recall.stillActive] : [];
+  const current = () => same() && checks.every(check => check());
+  for (const call of calls) {
+    if (!current()) return done();
+    const { refs, stillActive, ...data } = await toolResult(call, t, env);
+    signal.throwIfAborted();
+    if (refs) collectedRefs.push(...refs);
+    if (stillActive) checks.push(stillActive);
+    replies.push(data);
+  }
+  if (!current()) return done();
+  const visible = single && isThought(t.call)
+    ? replies[0].items ?? (replies[0].item ? [replies[0].item] : []) : null;
+  const next = await continueTools(t, result, replies, visible ? t.noteTools : [],
+    messages.filter(message => message !== semantic?.prompt));
+  if (!current() || next.finish_reason === 'length') return done();
+  let note;
+  if (next.toolCalls?.length) {
+    const [update] = next.toolCalls;
+    if (!visible || next.toolCalls.length !== 1 || !isThought(update)) return done();
+    note = parseArgs(update.arguments);
+    const supplied = id => visible.some(item => item.id === id);
+    if (!supplied(note?.id) || readsThought(note) || note.action === 'add' ||
+        (note.action === 'merge' && !supplied(note.mergeId))) return done();
+  }
+  const text = t.visibleText(next);
+  if (!text && !note) return done();
+  return done({
+    status: 'generated', text, note, modelVersion: t.modelVersion,
+    context: text ? t.receipt(next, mergeRefs(recall?.refs, collectedRefs)) : null,
+    recallCurrent: current,
+  });
 }
 
 async function runTurn(msg, env) {
@@ -528,7 +484,7 @@ async function runTurn(msg, env) {
     ? (contextWindow >= 32768 ? undefined : Math.min(8192, Math.max(2048, Math.floor(contextWindow * 0.25))))
     : 480;
 
-  async function ask(input, callTools) {
+  async function ask(input, callTools, retry = true) {
     signal.throwIfAborted();
     if (s.remaining !== null) s.remaining--;
     const start = earlier.length ? input.indexOf(earlier[0]) : -1;
@@ -544,58 +500,28 @@ async function runTurn(msg, env) {
       ...(qqMaxTokens !== undefined ? { max_tokens: qqMaxTokens } : {}),
     });
     signal.throwIfAborted();
-    return result;
+    const text = qqVisibleText(result.text ?? '');
+    if (retry && !text && result.text?.trim() && !result.toolCalls?.length && same() && canSpend()) {
+      return ask(input.filter(message => message !== semantic?.prompt), [], false);
+    }
+    return { ...result, text };
   }
 
-  const afterTool = (res, call, content, callTools, input = messages) => {
-    const reasoning = res.reasoning_content;
-    return ask([
-      ...input,
-      {
-        role: 'assistant',
-        content: res.text || null,
-        tool_calls: [{
-          id: call.id, type: 'function',
-          function: { name: call.name, arguments: call.arguments },
-          extra_content: call.extra_content,
-        }],
-        ...(typeof reasoning === 'string'
-          ? { reasoning_content: reasoning }
-          : {}),
-      },
-      { role: 'tool', tool_call_id: call.id, content: JSON.stringify(content) },
-    ], callTools);
-  };
-
-  const stripLeakedProtocol = (text) => text
-    .replace(/<[｜|]{1,3}\s*DSML\s*[｜|]{1,3}[\s\S]*?(?:<\/[｜|]{1,3}\s*DSML\s*[｜|]{1,3}[^>]*>|$)/giu, '')
-    .replace(/<\|(?:tool_calls?_begin|tool_call|function_call|im_end|end_of_turn)[\s\S]*$/iu, '')
-    .trim();
   const stripActions = mood && !s.tide?.actions;
-  const visibleText = (value) => {
-    const cleaned = stripLeakedProtocol(value.text?.trim() ?? '');
-    return stripActions ? withoutActions(cleaned) : cleaned;
-  };
-  let result = await ask(messages, tools);
+  const visibleText = value => stripActions ? withoutActions(value.text) : value.text;
+  const result = await ask(messages, tools);
   let note;
   if (result.toolCalls?.length) {
     const handled = await handleToolCall(result, {
-      call: result.toolCalls[0], lifeTool, readTool, appointmentTool, semantic, noteTools, canNote,
-      same, recall, recallTurn, msg, signal, messages, recalled, ask, afterTool, visibleText, receipt, modelVersion,
+      call: result.toolCalls[0], tools, lifeTool, readTool, appointmentTool, semantic, noteTools, canNote,
+      same, recall, recallTurn, msg, signal, messages, recalled, ask, visibleText, receipt, modelVersion,
     }, env);
     if (handled.done) return handled.value;
     note = handled.note;
   }
-  let raw = stripLeakedProtocol(result.text?.trim() ?? '');
-  // If model leaked pure protocol XML without structured tool_calls, retry once without tools.
-  if (!raw && !note && result.text?.trim() && same() && canSpend()) {
-    result = await ask(messages.filter((m) => m !== semantic?.prompt), []);
-    raw = stripLeakedProtocol(result.text?.trim() ?? '');
-  }
-  if (!raw && !note) return null;
-  const answer = stripActions ? withoutActions(raw) : raw;
+  if (!result.text && !note) return null;
+  const answer = visibleText(result);
   if (!answer && !note) return { status: 'actions_only' };
-  if (answer.length > 1800) return null;
   // Keep visible dialogue continuous while tagging any recalled memory refs so
   // withdrawn/superseded memories are excluded from future history projections.
   return {

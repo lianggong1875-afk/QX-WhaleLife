@@ -8,4 +8,4 @@
 
 新增星图前端模块时，在[受管清单](../native-runtime/program-integrity.mjs)登记一次即可。星图目录直属的受管 HTML、CSS、JS 在原相对 URL 提供；服务端路由、许可证和未登记文件不对浏览器开放。
 
-复测：设置环境变量 QX_EDGE 为 Windows 的 Edge 可执行文件，运行 node verify-v10/test-native-private.mjs <QX-WhaleLife 绝对路径> <固定上游绝对路径>。验证同一批合成记忆在聊天请求和星图中都可读，也验证切层、原文和撤回。
+复测：设置环境变量 QX_EDGE 为 Windows 的 Edge 可执行文件，运行 node host-trials/test-native-private.mjs <QX-WhaleLife 绝对路径> <固定上游绝对路径>。验证同一批合成记忆在聊天请求和星图中都可读，也验证切层、原文和撤回。

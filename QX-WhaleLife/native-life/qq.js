@@ -31,6 +31,7 @@ const states = {
 };
 const receipts = {
   recalled: '已撤回',
+  answer_recalled: '千星的回复已撤回',
   noted: '念头已记下 · 未发送',
   actions_only: '回复只有动作描写，按设置未发送',
   accepted: '正在准备',
@@ -145,6 +146,23 @@ function layout() {
   stop.hidden = !connection;
 }
 
+function quotedMessage(bubbles, id) {
+  const original = bubbles.get(id);
+  if (!original) {
+    return node('span', original === null ? '引用的消息已撤回' : '引用的原消息不在本会话记录中', 'quote');
+  }
+  const excerpt = Array.from(original.textContent);
+  const link = node('button', '引用：' + excerpt.slice(0, 56).join('') + (excerpt.length > 56 ? '…' : ''), 'quote');
+  link.type = 'button';
+  link.title = '定位原消息';
+  link.addEventListener('click', () => {
+    original.tabIndex = -1;
+    original.focus({ preventScroll: true });
+    original.scrollIntoView({ block: 'nearest' });
+  });
+  return link;
+}
+
 function draw(room) {
   if (!room || !Array.isArray(room.rows) || room.key !== current()?.key) return;
 
@@ -154,6 +172,7 @@ function draw(room) {
   if (source === 'live') revision = room.revision;
 
   const content = document.createDocumentFragment();
+  const bubbles = new Map();
   let lastDay = '';
   if (!room.rows.length) {
     const emptyText = source === 'saved'
@@ -177,15 +196,22 @@ function draw(room) {
     if (row.id?.startsWith('life:')) {
       item.append(node('small', '千星 · 主动联系' + timeText));
     } else {
-      item.append(
-        node('small', row.sender + timeText),
-        node('p', row.status === 'recalled' ? '已撤回' : row.text),
-      );
+      const recalled = row.status === 'recalled';
+      const body = node('p', recalled ? '已撤回' : row.text);
+      item.append(node('small', row.sender + timeText));
+      if (row.replyTo && !recalled) item.append(quotedMessage(bubbles, row.replyTo));
+      item.append(body);
+      bubbles.set(row.id, recalled ? null : body);
     }
     if (row.status !== 'observed') {
       item.append(node('small', receipts[row.status] ?? '未确认', 'receipt'));
-      if (row.answer && row.status !== 'recalled') {
-        item.append(node('p', row.answer, row.status === 'draft' ? 'answer draft' : 'answer'));
+      const withdrawn = row.status === 'recalled' || row.status === 'answer_recalled';
+      if (row.answer && !withdrawn) {
+        const answer = node('p', row.answer, row.status === 'draft' ? 'answer draft' : 'answer');
+        item.append(answer);
+        for (const id of row.answerId?.split(',') ?? []) bubbles.set(id, answer);
+      } else if (row.answerId && withdrawn) {
+        for (const id of row.answerId.split(',')) bubbles.set(id, null);
       }
     }
     content.append(item);

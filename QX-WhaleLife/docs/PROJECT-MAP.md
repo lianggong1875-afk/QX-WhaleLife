@@ -72,7 +72,7 @@ Windows 桌面壳 / 命令行
 | `services/tasks/`、`services/novel/` | 任务交换／传输／B 站读取（原 `services-v07/`）；NovelAI 协议、图库与独立操作器（原 `services-v08/`） | 现役；并非目录里每个测试/旧适配器都发货 |
 | `home/`、`registry/` | “想做的事”账本页面（原 `home-v10/`）、受限能力注册表（原 `registry-v10/`） | 现役 |
 
-现役运行时目录已全部完成语义目录迁移；仅历史验收目录 `verify-v*`、冻结安装器 `install-v05/v06` 与 SQLite 数据文件名保留原名以保障兼容。精确分类见 [模块生命周期](MODULE-LIFECYCLE.md)。
+插件按职责命名。数据库的文件名由 `native-life/data-files.mjs` 统一定位，旧名字对应已有数据。安装器通过上一份已安装提交的清单识别改名前的插件文件。
 
 ### 离线工具与验收
 
@@ -81,8 +81,11 @@ Windows 桌面壳 / 命令行
 | 路径 | 职责 |
 | --- | --- |
 | `tools/`、`benchmarks/` | 仓库开发工具：`check-docs.mjs`、`host-anchors.mjs`、`arch-audit.mjs`、`language-audit/`、`context-audit/` 与 `benchmarks/memory/`，不是宿主插件。 |
-| `migration-v07/`、`migration-v10/`、`move/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
-| `verify-v10/` … `verify-v13/` | 各轮验收脚本、合成夹具与证据摘要；不是通用运行时依赖。旧套件若不接当前 `npm test` 或文档入口，冻结保留。 |
+| `migration/`、`migration/windows/`、`move/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
+| `acceptance/` | 默认产品回归、日用长聊、QQ、真实宿主、桌面与隔离升级验收。运行 `npm run test:host` 可单独检查三条宿主链路。 |
+| `host-trials/` | 私聊、迁移、扩展与 Windows 宿主试运行。 |
+| `dialogue-study/` | 对话样本、盲评与模型请求捕获。 |
+| `performance-lab/` | 缓存增长、长对话成本、配置矩阵比较。 |
 | `tests/`、`*.test.mjs` | 紧邻实现的 Node 内置测试与模拟宿主夹具。 |
 
 ### 安装、发布与历史

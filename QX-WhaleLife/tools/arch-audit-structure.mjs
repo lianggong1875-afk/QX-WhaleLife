@@ -11,14 +11,14 @@ export function classify(path, scope = 'product') {
   if (/(^|\/)(?:dist|build|obj|bin\/(?:Debug|Release)|generated|coverage|__pycache__)\//i.test(path) ||
       /(?:\.bundle|\.min)\.[cm]?[jt]s$|\.map$|\.tsbuildinfo$/i.test(base)) return 'generated';
   if (/\.(md|txt|rst)$/i.test(base) || /^licen[sc]e\b/i.test(base)) return 'doc';
-  if (/^(verify-v\d+\/)|(?:^|\/)(?:e2e|acceptance)\//i.test(path) || /^(?:accept-|Invoke-QX-Acceptance|Test-QX-(?:Tray|Desktop))/i.test(base)) return 'acceptance';
+  if (/^(?:verify-v\d+|host-trials|dialogue-study|performance-lab)\/|(?:^|\/)(?:e2e|acceptance)\//i.test(path) || /^(?:accept-|Invoke-QX-Acceptance|Test-QX-(?:Tray|Desktop))/i.test(base)) return 'acceptance';
   if (/(^|\/)(?:integration|fixtures?|__fixtures__)\//i.test(path) || /(?:^|[.-])(?:probe|fixture|sim|smoke)(?:[.-]|$)/i.test(base) ||
       /^(?:fake-|verify-|stress-)|(?:browser|render)-test\./i.test(base)) return 'integration-test';
   if (/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(base)) return 'unit-test';
   if (/(^|\/)(?:tests?|__tests__)\//i.test(path) || /^test[-_]/i.test(base)) return 'integration-test';
   if (/(^|\/)(?:tools|benchmarks|context-audit-v\d+|memory-bench-v\d+|language-v\d+)\//i.test(path) || /^rebuild\.[mc]?js$/i.test(base)) return 'tool';
   if (/^(?:installer|scripts)\//i.test(path) || /^(?:Install|Deploy|Start|Open|Update)-.*\.ps1$/i.test(base)) return 'installer';
-  if (/^migration-v\d+\//.test(path) || /(?:^|\/)(?:migrations\/|migration\/.*(?:import|dry-run)|Import-[^/]+\.ps1$)/i.test(path)) return 'migration';
+  if (/^migration(?:-v\d+|\/windows)\//.test(path) || /(?:^|\/)(?:migrations\/|migration\/.*(?:import|dry-run)|Import-[^/]+\.ps1$)/i.test(path)) return 'migration';
   if (/\.(?:jsonl?|ya?ml|toml|csproj)$/i.test(base) || base.startsWith('.')) return 'config';
   if (isSource(path) || /\.(?:cs|xaml|html|css|ps1|sh|py)$/i.test(base)) return scope === 'host' ? 'production-host' : 'production';
   if (/\.(?:png|jpe?g|gif|webp|svg|ico|woff2?|glb|wasm|zip|exe|dll)$/i.test(base)) return 'asset';

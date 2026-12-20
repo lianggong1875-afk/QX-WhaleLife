@@ -177,3 +177,23 @@ test('桌面私聊可主动翻信，仅拒读与“只读第N封”才会挡正�
  assert.equal(open('好','打开第1封信第2页').content.信件原文,'尾页');
  assert.equal(open('好','第1封信第2页').content.信件原文,'尾页','no verb prefix required for autonomous pagination');
 });
+
+test('信匣只接受完整的恢复指令，写入失败不阻塞后续读取', async () => {
+  const { createLetterPolicy, letterTurnAccess } = await import('./letter-access.mjs');
+  let reads = 0;
+  const memory = {
+    localFacts: async () => ({ binding: 1 }),
+    readDocument: async () => { reads++; return { revision: null }; },
+    saveDocument: async () => { throw Error('write failed'); },
+  };
+  const policy = createLetterPolicy({ memory, warn() {} });
+  policy.record('test', letterTurnAccess('以后不要再读信').changes);
+  for (const text of ['可以读第一封信了没', '请读第一封信的标题，不要读正文', '现在呢']) {
+    const turn = letterTurnAccess(text);
+    assert.deepEqual(turn.changes, []);
+    assert.equal((await policy.access('test', turn)).hold.all, true);
+  }
+  assert.equal(reads, 4);
+  assert.ok(letterTurnAccess('只读第一封信的标题').inventoryOnly);
+  assert.equal(letterTurnAccess('现在可以读第一封信了').changes[0].block, false);
+});

@@ -59,7 +59,7 @@
 
 以下 6 条均来自真实日用故障的直接根因，优先级高于一切“测试数字好看”的判断：
 
-1. **改前端必过 AST + 真浏览器全页全标签**：凡改动任何浏览器端 `.js`/`.html`（尤其是瘦身重构、将闭包函数提到顶层），合并前**必须**同时通过 `verify-v13/ui-undeclared-globals.test.mjs`（AST 未声明自由变量检查）与无头 Edge 实际加载（`life.html` 全部 8 个标签页、`assets.html`、`qq.html`、`starmap/starmap.html`），确认 `Runtime.exceptionThrown === 0`。禁止只跑后端单测就交付前端改动。
+1. **改前端必过 AST + 真浏览器全页全标签**：凡改动任何浏览器端 `.js`/`.html`（尤其是瘦身重构、将闭包函数提到顶层），合并前**必须**同时通过 `acceptance/ui-undeclared-globals.test.mjs`（AST 未声明自由变量检查）与无头 Edge 实际加载（`life.html` 全部 8 个标签页、`assets.html`、`qq.html`、`starmap/starmap.html`），确认 `Runtime.exceptionThrown === 0`。禁止只跑后端单测就交付前端改动。
 2. **严禁对大窗口思考模型强塞小 `max_tokens`**：DeepSeek、GLM-5、Gemini 思考模型的 `reasoning_tokens` 计入 `max_tokens`。未由用户显式设置输出上限时，大窗口（`>= 16k`）思考模型**禁止**默认压到 `2048` 或 `480`（会因思考占满上限直接 `EmptyModelResponseError` 截断正文）；日常聊天保持用户配置的 `reasoning_effort`（默认 `low`），不得擅自改 `max`。
 3. **工具校验失败绝不静默吞回复**：桌面或 QQ 工具在参数、时间或 `quote` 校验不通过时，必须把明确的结构化 `{ ok: false, error }` 回传给模型继续向用户答复，**严禁**直接 `return null` / `done()` 导致消息石沉大海。
 4. **「去鱼味」必须抓真实 Wire 报文逐字核查，不靠猜**：凡修改提示词、常驻上下文、工具描述/回包或宿主 `contextFrame`，必须打印真实发给模型的 `messages` + `tools` 全文并对照真实回复验证：
@@ -68,4 +68,4 @@
    - `【当轮记忆整理】` 保持一句轻提醒，避免普通闲聊吐槽误触发记忆工具；
    - 非缓存前缀专用渠道在工具续轮后不得强插伪造 `role: "user"` 的 `【WhaleLife 时间更新】`。
 5. **真模型实测必须复刻真实日用配置与失败分支**：不能用魔改过的短上下文或短问短答冒充真实日用验收；必须用隔离快照的真实 `config.json` 与真实迁移数据（含多条记忆与候选），专门覆盖长思考翻记忆、闲聊吐槽、预约/闹钟、工具校验失败分支，并亲眼审阅模型回复原文。
-6. **发布配对与相邻版本升级**：凡改动宿主，须同步 `host/patches`、`desktop-release.json` 和 `verify-v11/native-frames.mjs`。托管插件文件以 `managedProgramFiles` 为准，在发布前实测从上次成功安装的版本升级和退回。不提交历史指纹副本。
+6. **发布配对与相邻版本升级**：凡改动宿主，须同步 `host/patches`、`desktop-release.json` 和 `dialogue-study/native-frames.mjs`。托管插件文件以 `managedProgramFiles` 为准，在发布前实测从上次成功安装的版本升级和退回。不提交历史指纹副本。

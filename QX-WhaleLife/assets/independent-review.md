@@ -5,10 +5,10 @@
 ## 证据与限制
 
 - 源程序：[0.12 固定提交](https://github.com/lianggong1875-afk/QX-WhaleLife/tree/fdd25b62872c9a058ccfd267ae28888378aab6f5/QX-WhaleLife)，旧渠道 `feat/qx-whalelife-acceptance` 保持原状。0.13 独立渠道 `feat/qx-life-assets-v013`。宿主固定 [WhaleLife 1e68207c](https://github.com/iinukami/whalelife/tree/1e68207c3e7322013bb1d575ffbcf9e8471091aa)。完整性依赖可信候选、只读基线和已核实依赖；不是代码签名或反恶意管理员隔离。
-- [独立执行记录](../verify-v13/independent-evidence.json)：Linux、PowerShell 7.4.19、Node 24.24.0 x64，开发冻结副本 12 个测试文件 79/79 三轮，无跳过。另跑 30/90/365 天模拟，91–150 日暂停期间被测节律 SQL 变更为零；本地 Git 安装事务恢复 11 项（POSIX 特定链接检查不算 Windows 通过）。这部分与总测试集存在交集，勿相加。不是图形界面测量或真实运行一年。
+- [独立执行记录](../acceptance/independent-evidence.json)：Linux、PowerShell 7.4.19、Node 24.24.0 x64，开发冻结副本 12 个测试文件 79/79 三轮，无跳过。另跑 30/90/365 天模拟，91–150 日暂停期间被测节律 SQL 变更为零；本地 Git 安装事务恢复 11 项（POSIX 特定链接检查不算 Windows 通过）。这部分与总测试集存在交集，勿相加。不是图形界面测量或真实运行一年。
 - 真宿主循环：18 个白名单启动文件按组合摘要核验，68 个插件文件逐一核 SHA-256。只复制这些程序文件；同一**全新合成**数据根执行旧版新建预约 → 模拟插件替换后未提交 → 识别并恢复事务、回退 → 旧版重开 → 升新 → 新版重启。回退时旧插件逐文件、配置及旧预约数据库字节一致，回退清单摘要见 `rollbackSHA256`；重开后对照逻辑记录完全一致，无重复。新版还检查登录后的资产页状态与无凭证拒绝，退出核对进程、收据和锁。中断模拟不是物理断电，未证明所有历史插件都能降级。
 - 开发时曾在另一进程改动候选文件期间碰到「已安装插件包含未知或修改过的文件」拒绝。冻结副本后完整通过；不要删除目录、放宽摘要或在有人编辑源码时执行升级。结果只属于当次副本，最终提交需重跑。
-- [独立用例](../verify-v13/independent.test.mjs)：路径冒名、中文与保留名、凭据别名、长空白输入、活动 WAL 中已提交与未提交数据、硬链接旁文件、跨批撤回、旧番茄干旱与复浇后收获。Linux 的 Windows 逻辑名测试不等于 NTFS 长路径、junction、大小写冲突或磁盘写满已验。
+- [独立用例](../acceptance/independent.test.mjs)：路径冒名、中文与保留名、凭据别名、长空白输入、活动 WAL 中已提交与未提交数据、硬链接旁文件、跨批撤回、旧番茄干旱与复浇后收获。Linux 的 Windows 逻辑名测试不等于 NTFS 长路径、junction、大小写冲突或磁盘写满已验。
 
 ## 原项目对照与边界
 
@@ -33,7 +33,7 @@
 ```powershell
 $old = 'C:\path\to\baselines\012\QX-WhaleLife'
 $up = 'C:\path\to\qx-013-trial\whalelife-pinned'
-pwsh -NoProfile -File .\verify-v13\Test-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'C:\path\to\reports\life-013-01' -Runs 3
+pwsh -NoProfile -File .\acceptance\Test-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'C:\path\to\reports\life-013-01' -Runs 3
 if ($LASTEXITCODE -ne 0) { throw '停止。查新报告目录中的 validation.json 和 upgrade\upgrade.json。' }
 ```
 
@@ -45,7 +45,7 @@ if ($LASTEXITCODE -ne 0) { throw '停止。查新报告目录中的 validation.j
 $trial = 'C:\path\to\qx-013-trial'
 $sha = Read-Host '输入本次已审核的候选完整 40 位提交，不要填旧版或通配版本'
 Set-Location -LiteralPath "$trial\qx-workspace\QX-WhaleLife"
-pwsh -NoProfile -File .\verify-v13\Upgrade-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'C:\path\to\reports\desktop-013-01' -InstallDesktop -TrialRoot $trial -Commit $sha
+pwsh -NoProfile -File .\acceptance\Upgrade-QX-LifeAssets.ps1 -Baseline012 $old -Upstream $up -Out 'C:\path\to\reports\desktop-013-01' -InstallDesktop -TrialRoot $trial -Commit $sha
 if ($LASTEXITCODE -ne 0) { throw '只检查新试验根和报告，不向原安装重试。' }
 ```
 

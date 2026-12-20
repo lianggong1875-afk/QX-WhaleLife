@@ -18,8 +18,8 @@
 
 「QQ 回复动作描写」和「面板互动明细」相互独立，初始都关。仅剩动作、没有正文的回复会显示未发原因，不发空消息。睡醒按北京时间每天一次，默认 08:00，可提前手动记录；手调与重置取消待回涨。曲线从实际记录和清醒时间推算，不补造首次记录前的数据。
 
-- Node 24：用 `WHALELIFE_ROOT` 指定固定宿主，`TEMP`（Windows）或 `TMPDIR`（其他系统）指定现有临时目录；运行 `node --test verify-v13/qq-tide.test.mjs native-life/onebot.test.mjs` 和 `node --test --test-name-pattern "QQ native" native-runtime/tests/native-runtime.test.mjs`。使用模拟 OneBot 和本机 HTTP 接收器，检查真实请求、回复文本、重投、断线和重启。
-- Windows 截图：设 `QX_EDGE` 为 Edge 路径，运行 `node verify-v13/channel-ui-edge.mjs <固定宿主> <截图目录> <临时目录>`。均用绝对路径，临时目录所在盘根不要有现装 SnowCat.Portable。两张潮汐图是隔离宿主的合成记录，不代表真人 QQ 或付费模型验收。
+- Node 24：用 `WHALELIFE_ROOT` 指定固定宿主，`TEMP`（Windows）或 `TMPDIR`（其他系统）指定现有临时目录；运行 `node --test acceptance/qq-tide.test.mjs native-life/onebot.test.mjs` 和 `node --test --test-name-pattern "QQ native" native-runtime/tests/native-runtime.test.mjs`。使用模拟 OneBot 和本机 HTTP 接收器，检查真实请求、回复文本、重投、断线和重启。
+- Windows 截图：设 `QX_EDGE` 为 Edge 路径，运行 `node acceptance/channel-ui-edge.mjs <固定宿主> <截图目录> <临时目录>`。均用绝对路径，临时目录所在盘根不要有现装 SnowCat.Portable。两张潮汐图是隔离宿主的合成记录，不代表真人 QQ 或付费模型验收。
 - 参考 [固定版本的交互设定](https://github.com/amtoki520/dsh-libido-panel/tree/e899f31478edc632b57ae4ead5724a53364a55e4)。依行为另写；未获通用再分发许可，不附上游引擎和旧机补丁。
 
 ### 从 DSH 切换时只保留一个回复入口
@@ -34,6 +34,14 @@
 ### 宿主插件对接选择
 
 [官方 QQ 0.28.0](https://github.com/iinukami/whalelife-plugin-qq/blob/83aca6c2205b3117155a64f1d38e03f3964c7b69/README.md) 已提供白名单私聊、连接状态、媒体和确认回执；[社区 qq/group 0.6.10](https://github.com/FelixTaXk/whalelife-community-qq-group/blob/e84f673d2a24ab3e97ef8efabecf8b9c82519995/README.md) 通过父插件的群事件接口共用账号连接，按群设置会话，普通群消息只作短期缓存。它们不是千星已授权留存的读取接口；官方私聊跟随宿主当前对话，社区群聊可自动发言，与千星固定好友、群只拟稿和默认不存正文的授权不同。本页直接使用原有千星 OneBot 会话与同一个回执库，不启动第二个插件、不导入别的插件的历史。若另行采用官方插件，先关闭千星 QQ 接入，不能同账号双开回复。
+
+### 聊天气泡
+
+短回复只发一次。长回复优先按段落和句末分开，最多六个气泡。只有第一条引用原消息，后续气泡间隔约 450 毫秒。历史中一轮只保存一次，引用任一条会定位到完整回答。任一气泡撤回后，该轮回答整体停止展示和续用。发送途中未获回执会停止，不自动重发。
+
+### 查看 QQ 引用
+
+私聊或群聊收到带原生引用的文字时，可以在当前窗口点引用跳到原消息。只查该接入点、账号与会话最近 100 条已有记录，包括千星有送达回执的回复。目标已撤回或不在记录里时只显示原因，不到别的窗口或 QQ 取原文。开启本机留存才保存引用关系；旧留存仍可查看，不会凭空补出引用。这是窗口阅读功能，不把引用正文另外发给模型。
 
 ### 会话头像
 

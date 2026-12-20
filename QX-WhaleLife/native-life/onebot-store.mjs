@@ -82,7 +82,9 @@ export function messageEvent(m, config) {
   const text = partText(m.message);
   if (!text || text.length > 4000) return null;
   const kind = group ? "group" : "private";
-  return { kind, sender, message, peer, text,
+  const quotes = m.message.filter((segment) => segment?.type === "reply");
+  const replyTo = quotes.length === 1 ? actionId(quotes[0].data?.id) : null;
+  return { kind, sender, message, peer, text, replyTo,
     shouldReply: config.reply && (!group || (config.groups.get(peer) === "mention" && addressed)) };
 }
 
@@ -149,8 +151,15 @@ export function writeQQPicture(database, key, image, archived) {
   } finally { db.close(); }
 }
 
-const readBodyRoom = (db) => db.prepare("SELECT b.id,b.at,b.sender,b.text,b.answer,b.revision AS context,r.status FROM qq_bodies b " +
-  "JOIN qq_receipts r USING(account,kind,peer,id) WHERE b.binding=? AND b.account=? AND b.kind=? AND b.peer=? ORDER BY b.rowid DESC LIMIT ?");
+const hasReplyColumn = (db) => db.prepare("SELECT 1 FROM pragma_table_info('qq_bodies') WHERE name='replyTo'").get();
+
+function readBodyRoom(db) {
+  // Opening an older archive just to read it must not perform a migration.
+  const reply = hasReplyColumn(db) ? "b.replyTo" : "NULL";
+  return db.prepare(`SELECT b.id,b.at,b.sender,b.text,b.answer,b.revision AS context,r.status,r.receipt AS answerId,${reply} AS replyTo
+    FROM qq_bodies b JOIN qq_receipts r USING(account,kind,peer,id)
+    WHERE b.binding=? AND b.account=? AND b.kind=? AND b.peer=? ORDER BY b.rowid DESC LIMIT ?`);
+}
 
 export function readSavedQQ(database, key) {
   const match = typeof key === "string" ? archiveKey.exec(key) : null;
@@ -176,12 +185,13 @@ export function readSavedQQ(database, key) {
 export function openBodyLedger(db, config) {
   db.exec("PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS qq_bodies (" +
     "binding TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL," +
-    "at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT," +
+    "at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT, replyTo TEXT," +
     "PRIMARY KEY(account,kind,peer,id), FOREIGN KEY(account,kind,peer,id) REFERENCES qq_receipts(account,kind,peer,id));" +
     "CREATE INDEX IF NOT EXISTS qq_body_room ON qq_bodies(binding,account,kind,peer)");
+  if (!hasReplyColumn(db)) db.exec("ALTER TABLE qq_bodies ADD COLUMN replyTo TEXT");
   const binding = bindingOf(config), prefix = [binding, config.account];
   const room = "binding=? AND account=? AND kind=? AND peer=?";
-  const insert = db.prepare("INSERT INTO qq_bodies(binding,account,kind,peer,id,at,sender,text) VALUES(?,?,?,?,?,?,?,?)");
+  const insert = db.prepare("INSERT INTO qq_bodies(binding,account,kind,peer,id,at,sender,text,replyTo) VALUES(?,?,?,?,?,?,?,?,?)");
   const answer = db.prepare("UPDATE qq_bodies SET answer=?,revision=? WHERE " + room + " AND id=?");
   const trim = db.prepare("DELETE FROM qq_bodies WHERE rowid IN (SELECT rowid FROM qq_bodies WHERE " + room +
     " ORDER BY rowid DESC LIMIT -1 OFFSET ?) RETURNING id,sender");
@@ -189,7 +199,7 @@ export function openBodyLedger(db, config) {
   return {
     add(msg, at) {
       const scope = [...prefix, msg.kind, msg.peer];
-      insert.run(...scope, msg.message, at, msg.sender, msg.text);
+      insert.run(...scope, msg.message, at, msg.sender, msg.text, msg.replyTo ?? null);
       return trim.all(...scope, QQ_HISTORY_LIMIT);
     },
     answer(msg, result) { answer.run(result.text, result.context ?? null, ...prefix, msg.kind, msg.peer, msg.message); },

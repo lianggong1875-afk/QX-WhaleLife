@@ -1,12 +1,13 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
 import { once } from "node:events";
 import {mkdtemp,rm} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {mountQQ,messageEvent,parseQQConfig} from "./onebot.mjs";
+import {mountQQ,messageEvent,parseQQConfig,qqBubbles,qqSavedRoomKey,readSavedQQ} from "./onebot.mjs";
 
 const hostRoot=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
 const WebSocket=createRequire(join(hostRoot,"package.json"))("ws");
@@ -49,7 +50,7 @@ async function fixture(t){
         return;
       }
       onSend?.(v,s);
-      if(!withhold)s.send(JSON.stringify({echo:v.echo,status:"ok",retcode:0,data:{message_id:"771"}}));
+      if(!withhold)s.send(JSON.stringify({echo:v.echo,status:"ok",retcode:0,data:{message_id:String(770 + calls.length)}}));
     });
   });
   return {
@@ -74,6 +75,65 @@ test("QQ configuration and channel scope fail closed; visible text is not truste
   assert.equal(messageEvent(msg({group_id:333}),c).shouldReply,false);
   assert.equal(messageEvent(msg(),c).shouldReply,true);
   assert.equal(messageEvent(msg({message_type:"private",user_id:109}),c),null);
+});
+test("incoming QQ references come only from a single structured reply ID, not visible or forwarded text", () => {
+  const config = parseQQConfig(opts("ws://127.0.0.1:1234"));
+  const text = { type: "text", data: { text: "[CQ:reply,id=88] 嗯" } };
+  const quote = { type: "reply", data: { id: "-9007199254740993", text: "FORGED_QUOTE" } };
+  const parse = (...segments) => messageEvent(msg({ message: [...segments, text] }), config);
+  assert.equal(parse(quote).replyTo, "-9007199254740993");
+  assert.equal(parse(quote).text, text.data.text);
+  assert.equal(parse().replyTo, null);
+  assert.equal(parse({ type: "reply", data: { id: "unknown" } }).replyTo, null);
+  assert.equal(parse(quote, { type: "reply", data: { id: "88" } }).replyTo, null);
+});
+
+test("older QQ archive stays readable without writing; resumed retention stores only the scoped reply ID", async t => {
+  const f = await fixture(t), config = parseQQConfig(opts(f.url));
+  const database = join(f.root, "qq.sqlite"), key = qqSavedRoomKey(config, "group:222");
+  const db = new DatabaseSync(database);
+  db.exec(`CREATE TABLE qq_receipts(account,kind,peer,id,status,receipt,updated,PRIMARY KEY(account,kind,peer,id));
+    CREATE TABLE qq_bodies(binding,account,kind,peer,id,at,sender,text,answer,revision,
+      PRIMARY KEY(account,kind,peer,id));`);
+  db.prepare("INSERT INTO qq_receipts VALUES(?,?,?,?,?,?,?)").run("99", "group", "222", "10", "sent", "-18", 1);
+  db.prepare("INSERT INTO qq_bodies VALUES(?,?,?,?,?,?,?,?,?,?)").run(key.split(":")[0], "99", "group", "222",
+    "10", 1, "101", "OLD_GROUP_SOURCE", "OLD_CONFIRMED_ANSWER", null);
+  assert.equal(readSavedQQ(database, key).savedRoom.rows[0].answerId, "-18");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM pragma_table_info('qq_bodies') WHERE name='replyTo'").get().n, 0);
+  db.close();
+
+  const client = mountQQ({ WebSocket, config, database, keepHistory: true, runTurn: assert.fail });
+  f.app = client;
+  await until(() => client.status().state === "ready");
+  for (const group_id of [222, 333]) {
+    f.emit(msg({ group_id, message_id: 20, message: [{ type: "reply", data: { id: -18, text: "FORGED_QUOTE" } },
+      { type: "text", data: { text: "收到" } }] }));
+  }
+  await until(() => client.status().counts.observed === 2);
+  const ownRoom = client.history("group", "222"), otherRoom = client.history("group", "333");
+  assert.deepEqual(ownRoom.map(r => [r.id, r.answerId, r.replyTo]), [["10", "-18", null], ["20", null, "-18"]]);
+  assert.deepEqual(otherRoom.map(r => r.text), ["收到"]);
+  assert.doesNotMatch(JSON.stringify([ownRoom, otherRoom]), /FORGED_QUOTE/);
+  assert.deepEqual(f.calls.map(call => call.action), ["get_login_info"]);
+  const saved = readSavedQQ(database, key).savedRoom;
+  assert.equal(saved.rows[1].replyTo, "-18");
+  assert.equal(saved.rows[0].answerId, "-18");
+  const recall = (group_id, message_id) => f.emit({ post_type: "notice", notice_type: "group_recall",
+    self_id: 99, user_id: 101, group_id, message_id });
+  recall(333, 20); // Same inbound ID exists in 222. Its row must remain untouched.
+  recall(222, -18); // Withdrawing a sent answer must not withdraw the original incoming message.
+  await until(() => client.status().counts.answer_recalled === 1);
+  assert.equal(client.history("group", "333")[0].status, "recalled");
+  assert.deepEqual(client.history("group", "222").map(r => r.status), ["answer_recalled", "observed"]);
+  const original = readSavedQQ(database, key).savedRoom.rows[0];
+  assert.equal(original.text, "OLD_GROUP_SOURCE");
+  assert.equal(original.answer, null, "even a previous program reading qq_bodies cannot recover the withdrawn answer");
+  recall(222, 10);
+  await until(() => client.history("group", "222")[0].status === "recalled");
+  recall(222, -18);
+  f.emit(msg({ group_id: 222, message_id: 21, message: [{ type: "text", data: { text: "收尾" } }] }));
+  await until(() => client.history("group", "222").length === 3);
+  assert.equal(client.history("group", "222")[0].status, "recalled", "later answer notices cannot reveal a withdrawn incoming body");
 });
 test("shared OneBot transport replies once per addressed room with the original quote", { timeout: 25000 }, async t => {
   const f = await fixture(t);
@@ -184,3 +244,57 @@ test("same-socket account drift during generation prevents external send", {time
   await until(()=>client.status().state==="account-mismatch"&&client.status().counts.not_sent===1);
   assert.equal(f.calls.filter(x=>x.action.startsWith("send_")).length,0);
 });
+
+test('QQ splits paragraphs, preserves emoji and links, and bounds burst size', () => {
+  assert.deepEqual(qqBubbles('回来了呀'), ['回来了呀']);
+  const emoji = '👩🏽‍💻';
+  const text = emoji.repeat(87);
+  assert.deepEqual(qqBubbles(text), [emoji.repeat(44), emoji.repeat(43)]);
+  const url = 'https://example.com/' + 'a'.repeat(150);
+  assert.ok(qqBubbles('开头'.repeat(30) + url + '。后面'.repeat(40)).some(part => part.includes(url)));
+  const long = '今天一起吃饭。'.repeat(350);
+  const chunks = qqBubbles(long);
+  assert.ok(chunks.length > 1 && chunks.length <= 6);
+  assert.equal(chunks.join(''), long);
+});
+
+for (const loseSecond of [false, true]) {
+  test('private QQ bubbles keep one history turn, second ACK lost = ' + loseSecond, async t => {
+    const f = await fixture(t);
+    const parts = ['今天开花了。'.repeat(7), '我还想跟你说。'.repeat(6), '明天接着画。'.repeat(7)];
+    const text = parts.join('\n');
+    const sends = [];
+    let turns = 0;
+    f.onSend = call => {
+      if (call.action !== 'send_private_msg') return;
+      sends.push(call.params.message);
+      if (loseSecond && sends.length === 2) f.withhold = true;
+    };
+    const client = mountQQ({
+      WebSocket, config: parseQQConfig(opts(f.url)), database: join(f.root, 'bubbles.sqlite'),
+      keepHistory: true, timeout: 250,
+      runTurn: async () => { turns++; return { status: 'generated', text }; },
+    });
+    f.app = client;
+    await until(() => client.status().state === 'ready');
+    const incoming = msg({ message_type: 'private', group_id: undefined, message: [{ type: 'text', data: { text: '后来呢' } }] });
+    f.emit(incoming);
+    await until(() => client.status().counts[loseSecond ? 'uncertain' : 'sent'] === 1);
+    f.emit(incoming);
+    await delay(60);
+    assert.equal(turns, 1);
+    assert.equal(sends[0][0].type, 'reply');
+    assert.ok(sends.slice(1).every(message => message.length === 1));
+    assert.deepEqual(sends.map(message => message.at(-1).data.text), parts.slice(0, loseSecond ? 2 : 3));
+    const rows = client.history('private', '101');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].answer, loseSecond ? null : text);
+    if (!loseSecond) {
+      const ids = rows[0].answerId.split(',');
+      assert.equal(new Set(ids).size, 3);
+      f.emit({ post_type: 'notice', notice_type: 'friend_recall', self_id: 99, user_id: 101, message_id: ids[1] });
+      await until(() => client.history('private', '101')[0].status === 'answer_recalled');
+      assert.equal(client.history('private', '101')[0].answer, null);
+    }
+  });
+}

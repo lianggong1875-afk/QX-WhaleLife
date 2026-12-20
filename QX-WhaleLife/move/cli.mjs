@@ -2,7 +2,7 @@
 import {writeFileSync,lstatSync,realpathSync,openSync,fstatSync,readFileSync,closeSync,constants} from "node:fs";
 import {resolve,isAbsolute} from "node:path";
 import {previewBundle,buildReview,createTrialTarget,importReviewed,setProjectionPaused,trialStatus,retractBatch,archiveSearch} from "./ledger.mjs";
-import {makeWorldReviewCandidate} from "../migration-v07/dry-run.mjs";
+import {makeWorldReviewCandidate} from "../migration/dry-run.mjs";
 import {installTrialBinding,trialPaths} from "./trial-gate.mjs";
 const fail=code=>{throw Error(code);};
 function read(path,max){

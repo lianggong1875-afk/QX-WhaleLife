@@ -49,9 +49,9 @@ pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\
 
 `node --test services-v08/novel-art.test.mjs assets/tests/gallery.test.mjs` 覆盖 V4.5 兼容、V5 真实本机回环流传输、失败不重发、回执与相册撤回；不会调用作画服务。Windows 还可设置 `$env:QX_TEST_NOVEL_WINDOWS='1'`，用同一测试跑真实 PowerShell 入口；使用真实 Windows DPAPI、合成令牌和回执；检查拒绝意外地址、非明示覆盖、解密失败及取消不发送，并验证一次确认后经实际操作者保存与导入，所有请求只到本机。
 
-`node verify-v13/novel-operator-desktop.mjs <固定上游目录> <已编译 Windows 桌面 exe>` 运行实际 WPF/WebView2 测试窗口，通过 Windows 无障碍操作点击出图链接，用一份独立预览复核同一草案哈希；不读取凭据或提交出图。
+`node acceptance/novel-operator-desktop.mjs <固定上游目录> <已编译 Windows 桌面 exe>` 运行实际 WPF/WebView2 测试窗口，通过 Windows 无障碍操作点击出图链接，用一份独立预览复核同一草案哈希；不读取凭据或提交出图。
 
-`verify-v10/test-native-private.mjs` 设置 `QX_EDGE` 后，用独立 Edge 真的打开桌面内页，检查预览、草案与拒绝桌面直付。用同一固定上游运行 `node verify-v13/art-readback-edge.mjs <上游绝对路径>`，可验证在线确认后打开本件、粘贴作品回执、错配与撤回；只用合成 PNG，不访问真实相册或供应商。
+`host-trials/test-native-private.mjs` 设置 `QX_EDGE` 后，用独立 Edge 真的打开桌面内页，检查预览、草案与拒绝桌面直付。用同一固定上游运行 `node acceptance/art-readback-edge.mjs <上游绝对路径>`，可验证在线确认后打开本件、粘贴作品回执、错配与撤回；只用合成 PNG，不访问真实相册或供应商。
 
 外层 Windows 操作者复用 `novel-operator.mjs`。其 JSON 标准输入入口为 `preview`、`status`、`image`、`export` 和 `submit`，账本固定为 `qx-novel-operator-v08.sqlite`。已有旧 V4.5 回执保留。`submit` 要求固定哈希、请求编号、本机限额与操作者输入的逐次确认；等候回执时不要换编号重发。`export` 只导出已存在的同私聊回执，并核对图片哈希，不需凭据。
 

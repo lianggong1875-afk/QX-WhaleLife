@@ -8,7 +8,7 @@ import {Worker} from 'node:worker_threads';
 import {once} from 'node:events';
 import {openMemory} from '../../migration/index.mjs';
 import {openCloudMemory} from '../../memory/cloud.mjs';
-import {createLifeEngine} from '../../native-life/world-v06.mjs';
+import {createLifeEngine} from '../../native-life/world.mjs';
 import {claim,semanticFixture} from './semantic-fixture.mjs';
 import {openArbiter} from '../arbiter.mjs';
 import {digest} from '../../migration/format.mjs';

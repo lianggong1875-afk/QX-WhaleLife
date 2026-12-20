@@ -30,6 +30,6 @@
 
 ## 维护与验收
 
-- 合成回归：`node --test verify-v13/persona-autonomy.test.mjs verify-v13/inheritance-preflight.test.mjs verify-v13/inheritance-offline.test.mjs verify-v13/self-cognition.test.mjs verify-v13/letter-capability.test.mjs verify-v13/thoughts-contract.test.mjs verify-v13/autonomous-thoughts.test.mjs migration/workspace-notes.test.mjs`
-- 固定宿主回环：`node verify-v10/test-native-private.mjs <QX-WhaleLife 项目目录> <固定的 WhaleLife 宿主目录>`。此验收不需要真实 QQ、真实模型或付费调用。
+- 合成回归：`node --test acceptance/persona-autonomy.test.mjs acceptance/inheritance-preflight.test.mjs acceptance/inheritance-offline.test.mjs acceptance/self-cognition.test.mjs acceptance/letter-capability.test.mjs acceptance/thoughts-contract.test.mjs acceptance/autonomous-thoughts.test.mjs migration/workspace-notes.test.mjs`
+- 固定宿主回环：`node host-trials/test-native-private.mjs <QX-WhaleLife 项目目录> <固定的 WhaleLife 宿主目录>`。此验收不需要真实 QQ、真实模型或付费调用。
 - 权限逻辑集中在 `migration/workspace-notes.mjs`、`native-life/private-native.ts`、`native-life/thought-native.ts` 与 `native-life/index.ts`；不要在各工具里重新堆关键词白名单。真实数据位置和离线/部署差别见 [数据归属](DATA-OWNERSHIP.md) 与 [宿主接入](HOST-INTEGRATION.md)。

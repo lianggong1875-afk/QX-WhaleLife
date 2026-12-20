@@ -1,8 +1,8 @@
+import { readJson } from './life-routes.ts';
 /** QQ console HTTP page and API routes for mountQQConsole. */
 import {readFile} from 'node:fs/promises';
 import {discoverQQ,selectedLocalQQ} from './qq-discovery.mjs';
 import {clearQQHistory,readSavedQQ,writeQQPicture} from './onebot.mjs';
-import {readJson} from './native-v07.ts';
 import {isPrivateWebId} from './continuity/settings.mjs';
 import {publicQQSettings,storedQQSettings} from './qq-settings.mjs';
 

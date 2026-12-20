@@ -123,11 +123,11 @@ test('实际连接路由拒绝群聊、错会话和其他人格，授权后无�
   const project=fileURLToPath(new URL('../',import.meta.url));
   const host=join(temp,'host');
   await (await deployManagedLife(host,project,'public-lookup')).commit();
-  const {mountV07}=await import(pathToFileURL(join(host,'plugins','qx-life','native-v07.ts')));
+  const {mountPlanner}=await import(pathToFileURL(join(host,'plugins','qx-life','planner-native.ts')));
   const routes=new Map();
   let session='group-123',persona='qx',nextSession;
   const cottageReads=[];
-  mountV07({
+  mountPlanner({
     signal:controller.signal,effect:fn=>cleanup.push(fn()),
     web:{api:(key,handler)=>routes.set(key,handler),page:()=>{}},
     models:{list:()=>[],connection:()=>({id:'local',type:'chat',protocol:'openai-compatible',base_url:'http://127.0.0.1:3001/v1'})},

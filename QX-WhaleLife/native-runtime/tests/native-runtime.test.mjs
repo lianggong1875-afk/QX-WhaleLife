@@ -107,9 +107,9 @@ test("native host preserves stock layout and styles, provides QX memory navigati
   assert.equal((await reviewed({action:"forget",session:prior,id:first.id,rev:first.rev+1})).status,200);
   assert.equal((await reviewed({action:"read",session:prior})).value.notes[0].state,"forgotten");
   if (process.env.QX_EDGE) {
-    const { withNativeEdge } = await import("../../verify-v13/starmap-edge.mjs");
-    const { verifyDispatchPanel } = await import("../../verify-v13/dispatch-edge.mjs");
-    const { verifyNotebookPanel } = await import("../../verify-v13/notebook-edge.mjs");
+    const { withNativeEdge } = await import("../../acceptance/starmap-edge.mjs");
+    const { verifyDispatchPanel } = await import("../../acceptance/dispatch-edge.mjs");
+    const { verifyNotebookPanel } = await import("../../acceptance/notebook-edge.mjs");
     const { WebSocket } = createRequire(join(root, "package.json"))("ws");
     await withNativeEdge({ edge: process.env.QX_EDGE, profile: join(stage, "edge"), url: ep.url, cookie, WebSocket },
       async browser => {
@@ -230,7 +230,7 @@ test("World's pending owner wake survives native restart exactly once; cancellat
   }
   const eventId=verify(world);
   if(process.env.QX_EDGE){
-    const {withNativeEdge}=await import("../../verify-v13/starmap-edge.mjs");
+    const {withNativeEdge}=await import("../../acceptance/starmap-edge.mjs");
     const {WebSocket}=createRequire(join(root,"package.json"))("ws");
     await withNativeEdge({edge:process.env.QX_EDGE,profile:join(stage,"edge-world-wake"),url:second.url,cookie:second.cookie,WebSocket},
       async({cdp,evaluate,expect})=>{
@@ -542,7 +542,7 @@ test('QQ native console isolates durable room history, owner identity, current m
       const follow=data.messages.some(m=>m.role==='tool'&&m.tool_call_id==='life-call');
       const revise=follow&&tool==='NOTE_REVISE';
       if(revise){
-        const item=JSON.parse(data.messages.at(-1).content).items.find(r=>r.text.includes('NOTE_QQ'));
+        const item=JSON.parse(data.messages.at(-1).content).items.find(r=>r.text?.includes('NOTE_QQ'));
         Object.assign(args,{action:'edit',id:item.id,text:'寄给夏天的自己'});
       }
       const delta=follow&&!revise?{content:'下次见面再接着聊。'}:{content:tool==='NOTE_BODY'?'晚安，明天见。':'',
@@ -1253,7 +1253,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     await writeFile(preload,`import {registerHooks} from 'node:module';
       registerHooks({load(url,context,next){
         const loaded=next(url,context);
-        if(!url.endsWith('/qx-life/world-v06.mjs'))return loaded;
+        if(!url.endsWith('/qx-life/world.mjs'))return loaded;
         const source=String(loaded.source),anchor=/\\{\\s*now\\s*=\\s*Date\\.now\\s*,\\s*timeZone\\s*=/;
         if(!anchor.test(source))throw Error('test clock injection lost its World dependency');
         return {...loaded,source:"import {readFileSync as fixtureRead} from 'node:fs';const fixtureNow=()=>Number(fixtureRead("+
@@ -1353,7 +1353,11 @@ test('QQ native console isolates durable room history, owner identity, current m
     await stop();
   });
   const opportunities=requests.filter(r=>r.messages.some(m=>String(m.content).includes('生活片刻 · 不是千夏的新消息')));
-  const initiated=sends.filter(r=>r.params.message.length===1&&r.params.message[0].type==='text');
+  // A continuation bubble has no reply segment either. Count logical proactive sends by their durable IDs.
+  const receipts = new DatabaseSync(dbFile, { readOnly: true });
+  const initiated = receipts.prepare("SELECT status FROM qq_receipts WHERE id LIKE 'life:%'").all();
+  receipts.close();
+  assert.deepEqual(initiated.map(row => row.status).sort(), ['sent', 'sent', 'uncertain']);
   assert.equal(opportunities.length,8);assert.equal(initiated.length,3);
   console.log(JSON.stringify({ok:true,scenario:'qx-autonomous-life',syntheticOnly:true,realQQ:false,paidRequests:0,platform:process.platform,
     pinnedHost:pin,loopbackRequests:requests.length,backgroundRequests:opportunities.length,qqProactiveAttempts:initiated.length,

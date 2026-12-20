@@ -42,10 +42,10 @@
 ```powershell
 node --test continuity/tests/cache.test.mjs native-runtime/request-audit.test.mjs
 node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
-.\verify-v11\Invoke-QX-Study.ps1 -Suite C -Upstream 'C:\path\to\test\whalelife-pinned' -Out 'C:\path\to\test\cache-new'
+.\dialogue-study\Invoke-QX-Study.ps1 -Suite C -Upstream 'C:\path\to\test\whalelife-pinned' -Out 'C:\path\to\test\cache-new'
 ```
 
-前两项分别验证单元边界和真实主干 + 本地 SSE 假服务：两个并发会话、三轮对话、四个基础 HTTP 请求、一次模型切换、一次流中断、一个合成只读工具、顺序变化后声明字节一致、分片与用量归属、敏感标记不出审计。第三项默认只组装。真实模型必须由本机所有者另外显式选择付费、设定预算、核对单价及范围并交互确认，详见 [本机实验脚本](../verify-v11/Invoke-QX-Study.ps1)。云端没有进行这一项。
+前两项分别验证单元边界和真实主干 + 本地 SSE 假服务：两个并发会话、三轮对话、四个基础 HTTP 请求、一次模型切换、一次流中断、一个合成只读工具、顺序变化后声明字节一致、分片与用量归属、敏感标记不出审计。第三项默认只组装。真实模型必须由本机所有者另外显式选择付费、设定预算、核对单价及范围并交互确认，详见 [本机实验脚本](../dialogue-study/Invoke-QX-Study.ps1)。云端没有进行这一项。
 
 C1 为主干当前合成请求；C2 稳定序列化；C3 尝试把**组装器明确指定**的动态 system 放在末次 user 前。不能安全移动即原位保留，当前主干本身已后置，因此 C2/C3 可能相同。C4 仅在实验中将四项合成能力缩到本轮所需的一项，工具执行关闭；不允许从实验推断主干工具授权已缩小。前两轮预热、后两轮观测，分组轮换，共 16 个请求。比较时任务、模拟历史、参数和模型一致。不同组仍可能共用服务端缓存，测量样本小且不能证明因果。不要拿离线前缀长度宣称节省金额或真实命中率。
 
@@ -102,8 +102,8 @@ node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
 先用两份干净的程序检出和同一份可信、已准备依赖的固定 WhaleLife 宿主。脚本为两组各建立一个全新的合成会话，通过普通桌面聊天入口发送相同的十轮问题；使用同一回环服务、同一模型标记和相同回执。不读任何日用档案，不加载真实模型凭据，无付费或网络重放选项。Node 至少 24；Windows 可加 `--edge <msedge.exe 绝对路径>`，验证真实 Edge 的原生表单路径（不是 WPF/WebView2 实机）。
 
 ```powershell
-node --test verify-v13/q12-cache-ab.test.mjs
-node verify-v13/q12-cache-ab.mjs --upstream $Pin --old $Baseline --new $Candidate
+node --test acceptance/q12-cache-ab.test.mjs
+node acceptance/q12-cache-ab.mjs --upstream $Pin --old $Baseline --new $Candidate
 ```
 
 `--old` 默认要求项目提交 `8d1571e68c957a386d40a377a0641d524d2dd7ac`。同一提交的 A/A 自检用 `--control`，不能当成进步。另可用 `--clock-regression`，把旧端固定在 `f1185b97c49a92789333bc72e0977942b2d551c4`，断言修复前两次工具追问都破坏历史前缀，候选都保留。两组各 12 个预定 POST（其中两个工具各多一条）。只为原生 `timeContext` 固定日期，运行时钟不快进，否则会触发真实的插件心跳保护。两组从本机保存重新打开并检查已记过的合成原话；无法观察到的行不补造。一次无缓存字段和一次确定 HTTP 失败都算已尝试，不重发、不从分母拿掉。输出仅为计数、结构偏移、不含原话的关键信息检查、模拟端的 token 回执和本机计时。无实际账单或 99% 达标结论。
@@ -118,11 +118,11 @@ node verify-v13/q12-cache-ab.mjs --upstream $Pin --old $Baseline --new $Candidat
 
 ### 第二阶段的发送次数护栏：本机预演，不是实付开关
 
-`verify-v13/q12-attempt-guard.mjs` 只接本测试启动的合成回环监听器与合成认证字样；真实模型连接、真实密钥和其他地址均不进入。每次合法 POST 先把一个名额落盘再发送。一臂仅六个，失败和显式重试都算已尝试；重开护栏不重置，第七次到不了网络。只统计数字和状态，不记录请求正文、认证头或路由配置。本轮用两份合成原生记忆目录验证：固定宿主实际序列化并写入原生日记，故每臂六次包含一次压缩、一次 HTTP 失败、一次刻意的夹具重试；不会为实际失败重发。两组均未接入 WB 或其他服务。已有 4 项汇总测试加这 2 项护栏测试，固定 Windows 宿主 6/6。
+`acceptance/q12-attempt-guard.mjs` 只接本测试启动的合成回环监听器与合成认证字样；真实模型连接、真实密钥和其他地址均不进入。每次合法 POST 先把一个名额落盘再发送。一臂仅六个，失败和显式重试都算已尝试；重开护栏不重置，第七次到不了网络。只统计数字和状态，不记录请求正文、认证头或路由配置。本轮用两份合成原生记忆目录验证：固定宿主实际序列化并写入原生日记，故每臂六次包含一次压缩、一次 HTTP 失败、一次刻意的夹具重试；不会为实际失败重发。两组均未接入 WB 或其他服务。已有 4 项汇总测试加这 2 项护栏测试，固定 Windows 宿主 6/6。
 
 ```powershell
 $env:QX_Q12_UPSTREAM = $Pin
-node --test verify-v13/q12-attempt-guard.test.mjs verify-v13/q12-cache-ab.test.mjs
+node --test acceptance/q12-attempt-guard.test.mjs acceptance/q12-cache-ab.test.mjs
 ```
 
 没有把此护栏装到生产启动器。若开始真实对照，先在独立试验界面保存同一已授权的 WB / DeepSeek V4.1 Flash 连接，只点「保存」而不点连接探测或付费诊断。固定宿主的模型设置接口只回传密钥存在状态，不需要导出或传送密钥。实际路由或是否固定到同一上游仍需从脱敏试验连接和账单单独核实。六次是请求数上限，不等于货币额度；WB 余额、费率、折扣和最终收费不从官方网址或截图推断。未具备完整、经用户同意的实际出站拦截和清晰扣费上界时，不运行第二阶段，不声称真实 99% 或费用下降。

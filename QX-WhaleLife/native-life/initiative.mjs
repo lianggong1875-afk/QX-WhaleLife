@@ -7,8 +7,21 @@ function inQuiet({quietFrom:a,quietTo:b},hour){
   if(a===b)return false;
   return a<b?hour>=a&&hour<b:hour>=a||hour<b;
 }
+// Only the provider's structured toolCalls are executable. Never replay text tags.
+export function qqVisibleText(text = '') {
+  const tags = /<\s*(\/?)\s*[｜|\s]+DSML[｜|\s]+([^<>]*)(?:>|$)/giu;
+  let start = 0, depth = 0, visible = '';
+  for (const tag of text.matchAll(tags)) {
+    if (!depth) visible += text.slice(start, tag.index);
+    depth = tag[1] ? Math.max(0, depth - 1) : depth + 1;
+    start = tag.index + tag[0].length;
+  }
+  if (!depth) visible += text.slice(start);
+  return visible.replace(/<\|(?:tool_calls?_begin|tool_call|function_call|im_end|end_of_turn)[\s\S]*$/iu, '').trim();
+}
+
 export function tidyForQq(text){
-  return String(text||'').replace(/```[\s\S]*?(?:```|$)/g,'')
+  return qqVisibleText(text).replace(/```[\s\S]*?(?:```|$)/g,'')
     .replace(/`([^`]*)`/g,'$1').replace(/\*\*([^*]+)\*\*/g,'$1')
     .replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/\n{3,}/g,'\n\n').trim();
 }

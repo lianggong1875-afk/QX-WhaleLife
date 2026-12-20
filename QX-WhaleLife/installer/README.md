@@ -12,7 +12,7 @@
 
 **已有安装**：使用已验收的新工具，指定现装根与候选的完整 SHA。新版须位于发布渠道，并能从当前提交快进。需仅检查本机时，用 `Install-QX.ps1` 而不传 `-Apply`；它不联网，也不证明 SHA 已发布。Git 若发现独立改动或文件冲突，不会重置或覆盖；核对后再重试。
 
-适用已有原生安装或已准备好同样 Git 布局的机器，不是免依赖安装包。默认沿用脚本内置的试装目录（可用 `-Root` 指向自己的位置），**目录名不决定运行模式**。其中 `qx-workspace` 是唯一千星 Git 工作区，`whalelife-pinned` 是已装依赖的固定宿主，`.qx-desktop\app` 是桌面程序，`native-life` 是主数据目录。运行所需 PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Desktop Runtime、WebView2 Evergreen、Git，以及对安装器所配置远端的访问权限。安装器只从所配置的验收渠道、固定宿主和 NuGet 获取程序，不发送个人资料。第一次准备全新隔离测试机见[Windows 验收](../verify-v10/windows-acceptance/README.md)。
+适用已有原生安装或已准备好同样 Git 布局的机器，不是免依赖安装包。默认沿用脚本内置的试装目录（可用 `-Root` 指向自己的位置），**目录名不决定运行模式**。其中 `qx-workspace` 是唯一千星 Git 工作区，`whalelife-pinned` 是已装依赖的固定宿主，`.qx-desktop\app` 是桌面程序，`native-life` 是主数据目录。运行所需 PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Desktop Runtime、WebView2 Evergreen、Git，以及对安装器所配置远端的访问权限。安装器只从所配置的验收渠道、固定宿主和 NuGet 获取程序，不发送个人资料。第一次准备全新隔离测试机见[Windows 验收](../host-trials/windows-acceptance/README.md)。
 
 ## 一个维护菜单
 
@@ -54,7 +54,7 @@ pwsh -NoProfile -File .\QianXing.ps1 -Action RestorePrevious -Root 'C:\path\to\q
 在候选源码目录运行离线演练（固定 Git HEAD、本机依赖、仅临时合成资料，不拉取或改动发布渠道）：
 
 ~~~powershell
-node .\verify-v13\profile-backup-windows.mjs 'C:\path\to\whalelife-pinned' pwsh --activated '<上次程序完整 SHA>' 'C:\path\to\previous-whalelife-pinned'
+node .\acceptance\profile-backup-windows.mjs 'C:\path\to\whalelife-pinned' pwsh --activated '<上次程序完整 SHA>' 'C:\path\to\previous-whalelife-pinned'
 ~~~
 
 ## 备份与恢复私人资料
@@ -75,7 +75,7 @@ pwsh -NoProfile -File .\QianXing.ps1 -Action RestoreBackup -Root 'C:\path\to\qx-
 node 'C:\path\to\qx-workspace\QX-WhaleLife\native-runtime\start.mjs' --upstream 'C:\path\to\qx-workspace\whalelife-pinned' --data 'C:\path\to\restored-qx'
 ~~~
 
-验证入口：node verify-v13/profile-backup-windows.mjs '<固定 WhaleLife 目录>'。全部使用合成资料；实测不会改动日用环境。
+验证入口：node acceptance/profile-backup-windows.mjs '<固定 WhaleLife 目录>'。全部使用合成资料；实测不会改动日用环境。
 
 ## 发布审查的本机离线验收
 

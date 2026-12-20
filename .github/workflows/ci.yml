@@ -59,7 +59,9 @@ jobs:
         env:
           WHALELIFE_ROOT: ${{ runner.temp }}/whalelife-host
           QX_BASE: ${{ github.workspace }}/QX-WhaleLife
-        run: npm --prefix QX-WhaleLife test
+        run: |
+          npm --prefix QX-WhaleLife test
+          npm --prefix QX-WhaleLife run test:host
 
   verify-desktop-windows:
     name: verify-desktop-windows

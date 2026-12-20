@@ -91,10 +91,8 @@ function qqOnEvict(rt: any, msg: any, evicted: { id: string; sender: string }[])
   if (ids.length) rt.normal.semantic?.evictQQ?.({ key: rt.pictureKey('private:' + rt.owner), ids });
 }
 
-function qqOnRecall(rt: any, message: string) {
-  if (!rt.owner) return;
-  const previous = rt.rooms.get('private:' + rt.owner).rows.find((row: any) => row.id === message);
-  if (previous) previous.recalled = true;
+function qqOnRecall(rt: any, message: string, peer: string) {
+  if (peer !== rt.owner) return;
   rt.normal.thoughts.retract(null, rt.friendSource(message));
   rt.normal.semantic?.retractQQ({ key: rt.pictureKey('private:' + rt.owner), id: message });
 }
@@ -113,6 +111,9 @@ function qqBeforeDeliver(rt: any, msg: any, result: any) {
     } catch { rt.ctx.logger.warn('QQ 念头未能保存。'); return false; }
     if (!result.text) return true;
   }
+  result.continueDelivery = () => !row?.recalled &&
+    rt.currentModel(msg.kind === 'private')?.version === result.modelVersion &&
+    (result.note || !result.recallCurrent || result.recallCurrent());
   if (row) { row.answer = result.text; row.context = result.context; }
   return true;
 }
@@ -129,7 +130,7 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
   if (msg.outbound) {
     if (status !== 'sent') return;
     room.rows.push({ id: msg.message, at, sender: msg.sender, text: '', answer: msg.text,
-      context: msg.context, status });
+      context: msg.context, answerId: msg.answerId, status });
     if (room.rows.length > QQ_HISTORY_LIMIT) room.rows.shift();
   } else if (status === 'accepted') {
     if (rt.audience && msg.kind === 'private') rt.normal.thoughts.contact.human(rt.audience);
@@ -145,11 +146,19 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
     }
     // Keep the hint on this verified envelope, never on the public row or in saved history.
     if (msg.kind === 'private') msg.tide = rt.s.tide?.accept(msg.text);
-    room.rows.push({ id: msg.message, at, sender: msg.sender, text: msg.text, status });
+    room.rows.push({ id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, status });
     if (room.rows.length > QQ_HISTORY_LIMIT) room.rows.shift();
   } else {
     const row = room.rows.find((entry: any) => entry.id === msg.message);
-    if (row) row.status = status;
+    if (row) {
+      row.status = status;
+      if (status === 'recalled') row.recalled = true;
+      if (status === 'recalled' || status === 'answer_recalled') {
+        row.answer = null;
+        row.context = null;
+      }
+      if (msg.answerId) row.answerId = msg.answerId;
+    }
   }
   room.revision++;
 }
@@ -267,7 +276,7 @@ function openQQ(ctx: any, database: string, normal: any, v: any, onRevoked: (inf
     config: { ...config, ownerOnly: true }, database, groupDrafts: true, keepHistory: rt.keepHistory,
     onRevoked, beforeReconnect, retryOffline: v.resilient === true,
     onEvict: (msg: any, evicted: { id: string; sender: string }[]) => qqOnEvict(rt, msg, evicted),
-    onRecall: (message: string) => qqOnRecall(rt, message),
+    onRecall: (message: string, peer: string) => qqOnRecall(rt, message, peer),
     beforeDeliver: (msg: any, result: any) => qqBeforeDeliver(rt, msg, result),
     onReady: () => qqOnReady(rt),
     roomEvent: (msg: any, status: string, at?: number) => qqRoomEvent(rt, msg, status, at),

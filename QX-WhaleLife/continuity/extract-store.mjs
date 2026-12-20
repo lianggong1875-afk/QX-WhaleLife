@@ -169,6 +169,7 @@ export function openDialogue(db,scope,extractFn){
     byId(id){const x=get.get(scope,requireKey(id));return x?JSON.parse(x.entry):null;},
     search:(query,options={})=>list({...options,query,eligible:true}),
     denied,
+    deniedRows: rows => transaction(db, () => rows.filter(denied)),
     revoke(id){
       if(typeof id!=='string'||!/^line-[a-f0-9]{64}$/u.test(id))throw Error('需要一条可追溯原话的标识');
       return {id,changed:hideId.run(scope,id).changes===1};

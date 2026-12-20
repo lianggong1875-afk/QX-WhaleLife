@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {leanRequest} from '../../verify-v11/native-frames.mjs';
+import {leanRequest} from '../../dialogue-study/native-frames.mjs';
 
 const exact='【工具执行】不设固定调用轮数。围绕当前任务高效推进，完成后及时答复；明确受阻或继续尝试没有新信息时，说明已确认结果和未完成原因后结束。复用已有结果，不重复查询；不要盲目重试结果不确定的外部动作。需要排查时可自行使用inspect_execution按需查档，不必等待用户提出。';
 test('only the exact host workflow shrinks; privilege, user data and tool protocol unchanged',()=>{

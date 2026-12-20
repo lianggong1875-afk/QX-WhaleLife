@@ -6,7 +6,7 @@
   "engines":{"node":">=24"},
   "scripts":{
     "test":"node --test --test-concurrency=2 \"**/*.test.mjs\"",
-    "test:host":"node --test --test-concurrency=1 verify-v13/real-host-memory-flow.mjs verify-v13/real-host-letter-flow.mjs verify-v13/real-host-failed-retry.mjs",
+    "test:host":"node --test --test-concurrency=1 acceptance/real-host-memory-flow.mjs acceptance/real-host-letter-flow.mjs acceptance/real-host-failed-retry.mjs",
     "start":"node native-runtime/start.mjs",
     "resources":"node tools/resources.mjs",
     "audit:arch":"node tools/arch-audit.mjs",

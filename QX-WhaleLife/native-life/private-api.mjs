@@ -1,7 +1,6 @@
 /** Private desktop HTTP API routes (/plugins/qx-life/private, /private-note). */
 import {randomUUID} from 'node:crypto';
-import {readJson} from './native-v07.ts';
-import {sendJson as response} from './life-routes.ts';
+import { readJson, sendJson as response} from './life-routes.ts';
 import {readWorkspaceNotes,lifePermission,configureLifePermission,workspaceNotesStatus,configureWorkspace} from './migration/workspace-notes.mjs';
 
 const url='/plugins/qx-life/private';
