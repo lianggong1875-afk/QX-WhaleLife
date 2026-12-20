@@ -126,17 +126,25 @@ function qqOnReady(rt: any) {
 
 function acceptOwnerText(rt: any, room: any, msg: any, at: number | undefined) {
   if (rt.audience) rt.normal.thoughts.contact.human(rt.audience);
+  const source = { key: rt.pictureKey(room.key), id: msg.message, at, text: msg.text };
   if (rt.organize) {
-    try { rt.organize.stageQQ({ key: rt.pictureKey(room.key), id: msg.message, at, text: msg.text }); }
+    try { rt.organize.stageQQ(source); }
     catch { rt.ctx.logger.warn('QQ 原话已按本次设置保留，记忆暂未整理。'); }
   }
   if (rt.normal.world && msg.shouldReply && !rt.s.paused) {
-    const cmd = readQQAppointment(msg, rt.pictureKey(room.key), at);
+    const cmd = readQQAppointment(msg, source.key, at);
     if (cmd && !cmd.nextAction) {
-      try { msg.appointment = appointmentReceipt(applyAppointment(rt.normal.world, cmd, false), cmd.action); }
-      catch {
+      let activity;
+      try {
+        activity = applyAppointment(rt.normal.world, cmd, false);
+        msg.appointment = appointmentReceipt(activity, cmd.action);
+      } catch {
         rt.ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。');
         msg.appointment = { ok: false, error: '日程操作未确认，请先查看当前日程。' };
+      }
+      if (activity?.state === 'cancelled' && cmd.action === 'cancel' && rt.organize) {
+        try { rt.organize.cancelQQAppointment({ ...source, activity }); }
+        catch { rt.ctx.logger.warn('QQ 日程已取消，关联记忆未能同步。'); }
       }
     }
   }

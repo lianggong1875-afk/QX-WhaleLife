@@ -261,6 +261,17 @@ export function qqEditableMemoryTargets(world, source, targets) {
   return targets.filter(item => item.kind !== 'commitment' || !matchingAppointments(world, active, item, source).length);
 }
 
+export function qqCancelledCommitment(world, source, targets, activity) {
+  // Match the committed World result, not the title guessed by the model.
+  const calendar = [...world.ownerAppointments(), activity];
+  const matches = targets.filter(item => {
+    if (item.kind !== 'commitment') return false;
+    const linked = matchingAppointments(world, calendar, item, source);
+    return linked.length === 1 && linked[0].id === activity.id;
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function syncCancelledCommitments(world, source, targets, args, warn) {
   const outcome = { synced: 0, failed: 0, warnings: [] };
   const canMutate = world &&

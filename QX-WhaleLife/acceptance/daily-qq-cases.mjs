@@ -91,11 +91,12 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
     };
     const before=await readWorld(),cancel='取消约定 '+appointment;
     const commitmentWasActive=(await pr({action:'search',query:appointment})).results.some(x=>x.status==='current'&&x.text===schedule);
-    const cancelled=await turn('qq','CROSS-CANCEL',cancel,organizer({action:'cancel',quote:cancel},appointment));
+    const cancelled=await turn('qq','CROSS-CANCEL',cancel);
     const after=await readWorld(),ledger=await pr({action:'search',query:appointment});
     const activeCommitment=ledger.results.some(x=>x.status==='current'&&x.text===schedule);
     record('CROSS-APPOINTMENT-CANCEL',before.states.length===1&&before.states[0]==='scheduled'&&
-      commitmentWasActive&&cancelled.frames===2&&!activeCommitment&&after.states.length===1&&after.states[0]==='cancelled',
+      commitmentWasActive&&cancelled.frames===0&&cancelled.sent===1&&cancelled.answer?.includes('已取消')&&
+      !activeCommitment&&after.states.length===1&&after.states[0]==='cancelled',
       {schedule,cancel,sourceFrames:initial.frames,cancelFrames:cancelled.frames,before,after,commitmentWasActive,activeCommitment,
         note:'Semantic cancellation and the actual scheduled World item are independent observations.'});
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLifeEngine} from './world.mjs';
-import { proposeQQAppointment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
+import { proposeQQAppointment, qqCancelledCommitment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
 const envelope={type:'message',role:'user',session:'web_test_session',channel:'web',account:'local',persona_id:'qx',
  origin:{plugin:'core',channel:'web',platform:'控制台'},external_message_id:'web_fixture01'};
 test('only one-line native owner commands admit deterministic replay-safe appointments',()=>{
@@ -240,6 +240,30 @@ test('a QQ draft checks the full calendar without claiming authority, and direct
     assert.equal(applyAppointment(world, authored('owner-cancel', cancellable.command), false)?.id, own.id);
     assert.equal(world.findByOrigin('self-task').state, 'scheduled', 'QQ cannot edit a same-name autonomous plan');
     assert.equal(world.findByOrigin('review').state, 'scheduled', 'QQ cannot cancel an authorized review');
+  } finally {
+    world.close();
+  }
+});
+
+test('a confirmed QQ cancellation touches only the uniquely linked commitment', () => {
+  const now = Date.parse('2026-12-18T04:00:00Z');
+  const world = createLifeEngine(':memory:', { now: () => now });
+  try {
+    const first = world.schedule({
+      id: 'paper-lantern', originRef: 'owner-paper-lantern', title: '纸灯检查', dueAt: now + 86_400_000,
+    });
+    const cancelled = world.cancel(first.id);
+    const source = { at: now };
+    const promise = {
+      kind: 'commitment', text: '明天约好做纸灯检查', observedAt: now,
+      originRef: 'owner-paper-lantern',
+    };
+    const preference = { kind: 'preference', text: promise.text };
+    assert.equal(qqCancelledCommitment(world, source, [preference, promise], cancelled), promise);
+    assert.equal(qqCancelledCommitment(world, source, [promise, { ...promise }], cancelled), null);
+    const other = world.schedule({ id: 'another-lantern', title: first.title, dueAt: first.dueAt });
+    assert.equal(qqCancelledCommitment(world, source, [{ ...promise, originRef: undefined }], cancelled), null);
+    assert.equal(world.snapshot().activities.find(row => row.id === other.id).state, 'scheduled');
   } finally {
     world.close();
   }

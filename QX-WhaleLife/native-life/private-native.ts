@@ -19,7 +19,7 @@ import { createLetterPolicy, letterTurnAccess } from './migration/letter-access.
 import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
-import { qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
+import { qqCancelledCommitment, qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
 
 function isCommitmentTarget(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
@@ -213,6 +213,19 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
     webPrompt: createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }),
     stageQQ: (input: any) => stageQQMessage({ ...input, takeMeaning, stage }),
     qqFrame: ({ key, id, text, recent }: any) => frameFor('qq', key, id, text, recent),
+    cancelQQAppointment({ key, id, text, activity }: any) {
+      if (!captureMeaning()) return;
+      const source = openSource('qq', key, id, text);
+      if (!source) return;
+      const candidates = enrichCommitmentTargets(semanticTargets(activity.title), source, originalIds);
+      const target = qqCancelledCommitment(world, source, candidates, activity);
+      if (!target) return;
+      const result = applySemantics(source, [target], {
+        operations: [{ action: 'cancel', target: 0, quote: source.text }],
+      });
+      if (result.changed) changed();
+      else if (result.status !== 'applied') warn('QQ 日程已取消，关联记忆未能同步。');
+    },
     retractQQ: ({ key, id }: any) => { if (retract('qq', key, id)) changed(); },
     clearQQ: () => { if (clearSemanticQQ()) changed(); },
     evictQQ: ({ key, ids }: any) => { if (evictQQ(key, ids)) changed(); },
