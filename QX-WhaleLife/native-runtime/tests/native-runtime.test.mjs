@@ -554,7 +554,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     }
     const markers=['OWNER_RECALL','QQ_RETRACT_REFERENCE','QQ_PAUSE_REFERENCE'].filter(tag=>submitted.includes(tag));
     const content=prompt==='潮汐格式验收'?'（动作：靠近你）你好（周五）':prompt==='潮汐纯动作验收'?'（动作：靠近你）':
-      prompt==='我刚才摸了一下你的尾巴，饿了吗？'?'（抱了抱你）（坐到你身边）我来晚了（周五）':
+      prompt==='我刚才摸了一下你的尾巴，饿了吗？'?'（动作：抱了抱你）（动作：坐到你身边）我来晚了（周五）':
       '答案:'+prompt+markers.map(tag=>'·'+tag).join('');
     if(prompt.endsWith('_IN_FLIGHT'))await new Promise(ok=>{release=ok;});
     if(res.destroyed)return;
