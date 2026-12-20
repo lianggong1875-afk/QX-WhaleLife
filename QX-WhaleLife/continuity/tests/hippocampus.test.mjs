@@ -124,6 +124,18 @@ test('a short promise can be understood, revised and cancelled without a diary o
   advance(-360);
   assert.equal(memory.records().length,0);
 });
+test('a semantic cancel cannot smuggle a replacement claim into the same operation', t => {
+  const { add, memory, writer } = boot(t);
+  const plan = add('我们说好周五看白鹭。', 'commitment', { subject: 'joint' });
+  const { source } = writer.prepare(make('周五的白鹭约定取消了。', 'cancel-with-extra-fields'));
+  const cancel = { action: 'cancel', record: plan.id };
+  const rejected = writer.decide(source, [{ ...cancel, text: '改成周六看白鹭。' }], [plan.id]);
+  assert.equal(rejected.status, 'rejected');
+  assert.deepEqual(rejected.rejection, { code: 'operation', operation: 0 });
+  assert.equal(memory.current(plan.id)?.text, '我们说好周五看白鹭。');
+  assert.equal(writer.decide(source, [cancel], [plan.id]).status, 'applied');
+  assert.equal(memory.current(plan.id), null);
+});
 test('one DB + one owner; rejects foreign transport, automation, hidden text and false confirmations',t=>{
   const {root,memory,hip,add,db}=boot(t);
   assert.deepEqual(readdirSync(root),['qx-memory.sqlite']);
