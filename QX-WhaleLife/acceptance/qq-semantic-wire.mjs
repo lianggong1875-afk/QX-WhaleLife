@@ -56,6 +56,10 @@ const qqPlan='我们说好周六去竹影巷。',qqCancel='竹影巷那一趟先
 const protectedTitle='合成纸灯复核',protectedPlan='我们说好做合成纸灯复核。',protectedCancel='我没说取消合成纸灯复核。';
 const unboundTitle='合成纸笔观影',unboundPlan='我们说好做合成纸笔观影。',unboundCancel='合成纸笔观影就取消吧。';
 const unboundReply='那就不看了。';
+const compoundTitle='合成青瓷观影',compoundPlan='我们说好做合成青瓷观影。';
+const compoundRead='说说合成青瓷观影那次约定。',compoundReadReply='我记得合成青瓷观影的约定。';
+const compoundCancel='合成青瓷观影就取消吧。';
+const compoundAsk=compoundCancel+'明天上午八点提醒我给绿萝浇水。';
 const draftTitle='给合成工作室窗边的薄荷和绿萝浇水并检查叶背'.repeat(4);
 const draftAsk='明天上午八点提醒我'+draftTitle+'。';
 
@@ -114,6 +118,8 @@ const classify=new Map([
   [protectedCancel,{action:'cancel',quote:protectedCancel,targetText:protectedTitle}],
   [unboundPlan,makeClaim(unboundPlan,'commitment','joint')],
   [unboundCancel,{action:'cancel',quote:unboundCancel,targetText:unboundTitle}],
+  [compoundPlan,makeClaim(compoundPlan,'commitment','joint')],
+  [compoundAsk,{action:'cancel',quote:compoundCancel,targetText:compoundTitle}],
   [qqRecalled,makeClaim(qqRecalled,'event')],
   [evictApplied,makeClaim(evictApplied,'event')],
   [mixedApplied,makeClaim(mixedApplied,'event')],
@@ -163,6 +169,10 @@ const loop=createServer(async(req,res)=>{
     const profile=classify.get(latest);
     const continuation=body.messages.at(-1)?.role==='tool';
     if(latest===qqPublicTurn)content=qqPublicReply;
+    if(latest===compoundRead){
+      assert.ok(memorySystem(body).some(row=>row.content.includes(compoundTitle)));
+      content=compoundReadReply;
+    }
     if(latest===strictQuestion)content=strictAnswer;
     if(latest===strictNext){
       if(body.messages.some(m=>m.role==='assistant'&&m.content===strictAnswer)){
@@ -199,6 +209,14 @@ const loop=createServer(async(req,res)=>{
       delta=toolDelta(semName,{operations:[operation]});finish_reason='tool_calls';
       if(latest===qqCancel){reasoning=thinking;delta.content=partial;}
       toolRounds.set(latest,{call:delta.tool_calls[0],position:posted.length-1});
+      if(latest===compoundAsk){
+        assert.ok(memorySystem(body).some(row=>row.content.includes(compoundTitle)));
+        assert.ok(body.messages.some(row=>row.role==='assistant'&&row.content===compoundReadReply));
+        const calendar=toolDelta('qx_owner_appointment', {
+          action:'create',title:'给绿萝浇水',when:'明天上午八点',quote:compoundAsk,
+        }).tool_calls[0];
+        delta.tool_calls.push({...calendar,index:1,id:'calendar_'+posted.length});
+      }
     }else if(candidate&&profile&&continuation){
       const result=JSON.parse(body.messages.at(-1).content);
       outgoingMemory.set(latest,{result,memory:memorySystem(body)});
@@ -570,10 +588,21 @@ try{
       assert.ok(!(await pr({action:'search',query:unboundTitle})).results.some(row=>row.text===unboundPlan&&row.status==='current'));
       assert.equal((await world({action:'read'})).world.activities.find(row=>row.id===active.id).state,'scheduled');
 
+      await sendQQ(compoundPlan);
+      await sendQQ(compoundRead);
+      const beforeCompound=posted.length;
+      await sendQQ(compoundAsk);
+      assert.equal(posted.length,beforeCompound+1);
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/还没改动日程。[^\n]*\n约定 .* 给绿萝浇水/u);
+      assert.ok(!(await pr({action:'search',query:compoundTitle})).results.some(row=>row.text===compoundPlan&&row.status==='current'));
+      assert.ok(!(await world({action:'read'})).world.activities.some(row=>row.title==='给绿萝浇水'));
+
       const beforeDraft=talk.length;
       const draftRequest=await sendQQ(draftAsk);
       assert.ok(draftRequest.messages.some(row=>row.role==='assistant'&&row.content.includes(directTitle)),
         'normal QQ follow-up receives the verified local receipt');
+      assert.ok(!draftRequest.messages.some(row=>row.role==='assistant'&&row.content===compoundReadReply),
+        'the stale recalled assistant text must not be retransmitted');
       assert.equal(talk.length,beforeDraft+1,'an entire copyable draft stays in a single QQ frame');
       const draftText=talk.at(-1).params.message.at(-1).data.text;
       assert.match(draftText,/还没改动日程/u);

@@ -93,7 +93,7 @@ function mergeRefs(...lists) {
   return output;
 }
 
-const done = (value = null) => ({ done: true, value });
+const done = (value = null, { local = false } = {}) => ({ done: true, value, local });
 const parseArgs = (raw) => {
   try {
     const parsed = JSON.parse(raw);
@@ -272,7 +272,7 @@ async function dispatchSemanticTool(result, t, env) {
   if (scheduleUnchanged) return done({
     status: 'generated', text: '没有改动实际日程。要改期或取消，请发明确命令，或在千星生活选中那项约定。',
     modelVersion, context: receipt(result, recall?.refs),
-  });
+  }, { local: true });
   const text = visibleText(result);
   if (text && !changed && (!recall?.stillActive || recall.stillActive())) {
     return done({
@@ -393,13 +393,13 @@ async function handleToolCall(result, t, env) {
       } else if (!appointments.includes(call)) companionsSkipped = true;
     }
     signal.throwIfAborted();
-    if (!current()) return done();
+    if (!same()) return done();
     return done({
       status: 'generated',
       text: (companionsSkipped ? '这轮没有运行其他查询，请分开问。' : '') + appointmentReply(appointment),
       singleBubble: !!appointment.command, modelVersion: t.modelVersion,
-      context: t.receipt(result, recall?.refs, appointment.ok), recallCurrent: current,
-    });
+      context: t.receipt(result, recall?.refs, appointment.ok),
+    }, { local: true });
   }
 
   if (!env.hasBudget()) return done();
@@ -549,7 +549,7 @@ async function runTurn(msg, env) {
       same, recall, recallTurn, msg, receivedAt, signal, messages,
       recalled, ask, visibleText, receipt, modelVersion,
     }, { ...env, shared });
-    if (handled.done) return withCurrentHistory(handled.value);
+    if (handled.done) return handled.local ? handled.value : withCurrentHistory(handled.value);
     note = handled.note;
   }
   if (!result.text && !note) return null;
