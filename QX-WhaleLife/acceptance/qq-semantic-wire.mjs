@@ -554,8 +554,8 @@ try{
       assert.ok((await pr({action:'search',query:protectedTitle})).results.some(row=>row.text===protectedPlan&&row.status==='current'));
 
       const beforeDraft=talk.length;
-      const draft=await sendQQ(draftAsk);
-      assert.ok(draft.messages.some(row=>row.role==='assistant'&&row.content.includes(directTitle)),
+      const draftRequest=await sendQQ(draftAsk);
+      assert.ok(draftRequest.messages.some(row=>row.role==='assistant'&&row.content.includes(directTitle)),
         'normal QQ follow-up receives the verified local receipt');
       assert.equal(talk.length,beforeDraft+1,'an entire copyable draft stays in a single QQ frame');
       const draftText=talk.at(-1).params.message.at(-1).data.text;

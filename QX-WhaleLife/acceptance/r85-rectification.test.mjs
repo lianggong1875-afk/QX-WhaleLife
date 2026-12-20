@@ -410,11 +410,11 @@ test('R3b: only a fresh, explicit QQ owner command can change real World schedul
     }
 
     const negated = '明天早上八点不要提醒我喝水';
-    await run({ ...message('negative-untyped'), text: negated }, [
+    const rejectedUntyped = await run({ ...message('negative-untyped'), text: negated }, [
       { text: '', toolCalls: [tool('qx_owner_appointment', { title: '喝水', when: '明天早上八点', quote: negated })] },
-      { text: '没有设提醒。' },
     ]);
-    assert.equal(llmCalls[1].results[0].ok, false);
+    assert.match(rejectedUntyped.text, /区分新增、改期和取消/u);
+    assert.equal(llmCalls.length, 1);
     assert.equal(world.snapshot().activities.length, 0);
 
     const fixtureRun = (key, text, ...responses) => run({ ...message(key), text }, responses);
