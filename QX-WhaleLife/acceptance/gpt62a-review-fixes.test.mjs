@@ -270,14 +270,14 @@ test('P1-6: delayed hippocampus commitment cancellation triggers unified onSeman
   }
 });
 
-test('P2: corrupted config fails closed to workspace permission; letterShelf metadata never reads vault bodies', async () => {
+test('P2: corrupted config fails closed to read-only permission; letterShelf metadata never reads vault bodies', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'qx-p2-review-'));
   try {
     // Missing config defaults to 'full'
     assert.equal(await lifePermission(dir), 'full');
     // Corrupted existing config fails closed to 'workspace'
     writeFileSync(join(dir, 'qx-workspace-notes.json'), '{broken json', 'utf8');
-    assert.equal(await lifePermission(dir), 'workspace');
+    assert.equal(await lifePermission(dir), 'read-only');
 
     // letterShelf() must return count + titles without calling vault.read()
     const vault = openAssetVault(dir, 'owner-p2');

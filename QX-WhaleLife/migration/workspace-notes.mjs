@@ -1,4 +1,4 @@
-/** 本地工作区 Markdown 笔记与生活权限（full/workspace）配置读写及检索门禁；拒绝符号链接与敏感路径，并在异步写入前复核 stillOwner，依赖 recall.mjs 与 letter-access.mjs。 */
+/** 本地工作区 Markdown 笔记与生活权限（只读、工作区、完全）配置读写及检索门禁；拒绝符号链接与敏感路径，并在异步写入前复核 stillOwner，依赖 recall.mjs 与 letter-access.mjs。 */
 import {open,lstat,realpath,opendir,rm,writeFile,rename} from 'node:fs/promises';
 import {join,dirname,isAbsolute,resolve,relative,sep} from 'node:path';
 import {homedir} from 'node:os';
@@ -124,23 +124,31 @@ export async function workspaceNotesStatus(dataRoot,signal){
   const configRead = loadConfig(dataRoot, signal);
   const { status, files, mode, root, partial } = await workspaceBinding(dataRoot, signal, 'local', configRead);
   return { status, files: files?.length ?? 0, mode, directory: root ?? '', partial: !!partial,
-    permission: await readLifePermission(configRead, signal) };
+    permission: await readLifePermission(configRead, signal),
+    externalDirectory: (await configRead.catch(() => ({}))).externalDirectory ?? '' };
 }
 
-const lifePermissions=Object.freeze(['full','workspace']);
+const lifePermissions = ['read-only', 'workspace', 'full'];
+export function lifePermissionAllows(mode, required) {
+  return lifePermissions.indexOf(mode) >= lifePermissions.indexOf(required);
+}
 export function lifePermission(dataRoot, signal) {
   return readLifePermission(loadConfig(dataRoot, signal), signal);
 }
 
+function configuredLifePermission(config) {
+  if (config.permission === undefined || config.permission === 'full') return 'full';
+  return config.permission === 'workspace' && config.readOnly !== true ? 'workspace' : 'read-only';
+}
+
 async function readLifePermission(configRead, signal) {
   try {
-    const config = await configRead;
-    return config.permission==='workspace'?'workspace':'full';
+    return configuredLifePermission(await configRead);
   }catch(error){
     signal?.throwIfAborted();
     // Missing config returns {} in loadConfig (-> 'full'). A corrupted/unreadable existing
-    // config must fail conservatively to 'workspace' rather than silently escalating to 'full'.
-    return 'workspace';
+    // config must fail conservatively rather than silently escalating to 'full'.
+    return 'read-only';
   }
 }
 
@@ -159,8 +167,24 @@ async function saveConfig(dataRoot,config,signal,stillOwner){
 export async function configureLifePermission(dataRoot,permission,signal,stillOwner){
   if(!lifePermissions.includes(permission))throw Error('invalid permission');
   const config=await loadConfig(dataRoot,signal);
-  config.permission=permission;
+  // The previous release reads 'workspace' as read-only; never let rollback grant full access.
+  config.permission = permission === 'read-only' ? 'workspace' : permission;
+  if (permission === 'read-only') config.readOnly = true;
+  else delete config.readOnly;
   await saveConfig(dataRoot,config,signal,stillOwner);
+}
+
+export async function externalFileRoot(dataRoot, signal) {
+  const config = await loadConfig(dataRoot, signal);
+  if (!config.externalDirectory || configuredLifePermission(config) !== 'full') return null;
+  return directoryOf(config.externalDirectory);
+}
+
+export async function configureExternalFileRoot(dataRoot, directory, signal, stillOwner) {
+  const config = await loadConfig(dataRoot, signal);
+  if (directory === '') delete config.externalDirectory;
+  else config.externalDirectory = await directoryOf(directory);
+  await saveConfig(dataRoot, config, signal, stillOwner);
 }
 
 export async function configureWorkspace(dataRoot,{directory,mode},signal,stillOwner){

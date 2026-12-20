@@ -5,7 +5,7 @@ import {mkdtemp,mkdir,realpath,rm,writeFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {letterTurnAccess,letterPage,configureWorkspace,configureLifePermission,lifePermission,listWorkspaceNotes,readWorkspaceNote,readWorkspaceNotes} from '../migration/workspace-notes.mjs';
+import {letterTurnAccess,letterPage,configureWorkspace,configureLifePermission,lifePermission,configureExternalFileRoot,externalFileRoot,listWorkspaceNotes,readWorkspaceNote,readWorkspaceNotes} from '../migration/workspace-notes.mjs';
 import {isNoRecallTurn,noRecallText,recallQuery,recallSchema} from '../migration/recall.mjs';
 import {deployManagedLife} from '../native-runtime/plugin-deploy.mjs';
 import {createLifeEngine} from '../native-life/world.mjs';
@@ -81,7 +81,7 @@ test('tool grammar exposes diary, gallery, world, self, models and workspace wit
   assert.equal(recallQuery({view:'world',action:'plan',title:'去晒被子',dueAt:Date.now()+3600000}),null);
 });
 
-test('full permission is the default and workspace mode preserves only its selected notes',async t=>{
+test('full is the default, all three permissions persist and keep the selected notes',async t=>{
   const data=await mkdtemp(join(tmpdir(),'qx-autonomy-'));
   t.after(()=>rm(data,{recursive:true,force:true}));
   const notes=await mkdir(join(data,'notes'),{recursive:true});
@@ -89,8 +89,15 @@ test('full permission is the default and workspace mode preserves only its selec
   await writeFile(note,'纸灯放在窗边。AUTONOMY_NOTE_CANARY\n');
   assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'full');
   await configureWorkspace(data,{directory:await realpath(notes),mode:'explicit'},undefined,async()=>true);
+  const external = await mkdir(join(data,'external'),{recursive:true});
+  assert.equal(await externalFileRoot(data),null,'old read-only mount never grants external writes');
+  await assert.rejects(configureExternalFileRoot(data,await realpath(external),undefined,async()=>false),/stale session/);
+  assert.equal(await externalFileRoot(data),null);
+  await configureExternalFileRoot(data,await realpath(external),undefined,async()=>true);
+  assert.equal(await externalFileRoot(data),await realpath(external));
   await configureLifePermission(data,'workspace',undefined,async()=>true);
   assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'workspace');
+  assert.equal(await externalFileRoot(data),null,'changing permission immediately removes outside access');
   const listed=await listWorkspaceNotes(data,AbortSignal.timeout(2000));
   assert.equal(listed.mode,'explicit');
   assert.deepEqual(listed.files,['纸灯.md']);
@@ -98,12 +105,20 @@ test('full permission is the default and workspace mode preserves only its selec
   assert.match((await readWorkspaceNotes(data,'纸灯',AbortSignal.timeout(2000))).items[0].text,/窗边/u);
   await configureWorkspace(data,{directory:await realpath(notes),mode:'topic'},undefined,async()=>true);
   assert.equal(JSON.parse(await readFile(join(data,'qx-workspace-notes.json'),'utf8')).permission,'workspace');
+  await configureLifePermission(data,'read-only',undefined,async()=>true);
+  assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'read-only');
+  const readOnly = JSON.parse(await readFile(join(data,'qx-workspace-notes.json'),'utf8'));
+  assert.equal(readOnly.permission,'workspace','previous release does not grant full on rollback');
+  assert.equal(readOnly.readOnly,true);
   await configureLifePermission(data,'full',undefined,async()=>true);
   assert.equal(await lifePermission(data,AbortSignal.timeout(2000)),'full');
+  assert.equal(await externalFileRoot(data),await realpath(external));
   assert.equal(JSON.parse(await readFile(join(data,'qx-workspace-notes.json'),'utf8')).folder.mode,'topic');
+  await configureExternalFileRoot(data,'',undefined,async()=>true);
+  assert.equal(await externalFileRoot(data),null);
 });
 
-test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2-char topics, scoped opt-out, and workspace mode',async t=>{
+test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2-char topics, scoped opt-out, and three desktop modes',async t=>{
   const data=await mkdtemp(join(tmpdir(),'qx-autonomy-live-'));
   const hostDir=join(data,'host');
   await mkdir(hostDir,{recursive:true});
@@ -220,30 +235,54 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   assert.equal((await runTool('qx_read_local_memory',{view:'world'})).receipt.world,true,'refusing old memory must not block current world/self views');
   assert.equal((await runTool('qx_read_local_memory',{view:'self'})).receipt.self,true);
 
-  // 3) Workspace mode blocks auto-injection of private memory/letters while keeping mounted workspace notes.
+  // 3) Read-only shares the normal browsing boundary, but cannot change a saved plan.
   const cont2=openContinuitySettings(data);
   try{
     const dash2=openCacheDashboard(cont2.db,'native-desktop-owner');
     dash2.updatePolicy({...dash2.policy(),mode:'custom',recallCount:5});
   }finally{cont2.close();}
-  await configureLifePermission(data,'workspace',undefined,async()=>true);
-  const wsMemoryRef=await runContext('还记得去年河湾吗？');
-  assert.equal(wsMemoryRef,null,'workspace mode must not auto-inject private memory or self-cognition');
+  await configureLifePermission(data,'read-only',undefined,async()=>true);
   const wsNoteRef=await runContext('查工作区笔记：薄荷');
-  assert.ok(wsNoteRef&&wsNoteRef.includes('WORKSPACE_ONLY_CANARY'),'workspace mode still surfaces mounted workspace notes');
-  assert.equal((await runTool('qx_read_local_memory',{query:'河湾'})).receipt.status,'workspace-mode');
-  assert.equal((await runTool('qx_life_plan',{action:'read'})).receipt.status,'workspace-mode');
-
-  // 4) Full permission restores autonomous qx_life_plan while still protecting owner appointments.
-  await configureLifePermission(data,'full',undefined,async()=>true);
+  assert.ok(wsNoteRef?.includes('WORKSPACE_ONLY_CANARY'),'read-only can still read mounted notes');
+  assert.equal((await runTool('qx_read_local_memory',{view:'self'})).receipt.self,true);
+  assert.equal((await runTool('qx_life_plan',{action:'read'})).receipt.world,true);
   const dueAt=Date.now()+3600_000;
+  const count = world.snapshot().activities.length;
+  assert.equal((await runTool('qx_life_plan',{action:'plan',title:'只读夹具不应落盘',dueAt})).receipt.status,'read-only');
+  assert.equal(world.snapshot().activities.length,count);
+  const external = join(data,'external-fixture');
+  await mkdir(external);
+  const fixture = join(external,'原件.txt');
+  await writeFile(fixture,'原文');
+  await configureExternalFileRoot(data,await realpath(external),undefined,async()=>true);
+  assert.equal((await runTool('qx_home',{ action:'write', path:'不能创建.md', text:'无' })).content.code,'read-only');
+  assert.equal((await runTool('qx_home',{ action:'read', space:'external', path:'原件.txt' })).content.ok,false);
+  assert.equal(await readFile(fixture,'utf8'),'原文');
+
+  // 4) Workspace permits personal plans without a fresh conversational grant.
+  await configureLifePermission(data,'workspace',undefined,async()=>true);
+  assert.equal((await runTool('qx_home',{ action:'write', path:'窗台.md', text:'浇水后' })).content.ok,true);
+  assert.equal(await readFile(join(data,'personal-space','窗台.md'),'utf8'),'浇水后');
+  assert.equal((await runTool('qx_home',{ action:'read', space:'external', path:'原件.txt' })).content.ok,false);
+  await configureLifePermission(data,'full',undefined,async()=>true);
+  const opened=await runTool('qx_home',{ action:'read', space:'external', path:'原件.txt' });
+  assert.equal(opened.content.text,'原文');
+  const updated=await runTool('qx_home',{ action:'write', space:'external', path:'原件.txt', text:'新版', revision:opened.content.revision });
+  assert.equal(updated.content.ok,true);
+  assert.equal(await readFile(fixture,'utf8'),'新版');
+  const foreign=await tools.get('qx_home').run({ action:'write', path:'越界.md',text:'无' },{
+    id:sessionId,channel:'qq',account:'local',personaId:'qx',origin:{channel:'qq'},
+  });
+  assert.equal(foreign.content.code,'scope');
+  // A switch back to workspace applies to the next action, including an own plan.
+  await configureLifePermission(data,'workspace',undefined,async()=>true);
   const created=await runTool('qx_life_plan',{action:'plan',title:'整理窗台薄荷',dueAt});
   assert.equal(created.receipt.changed,true);
   const ownerAppt=world.schedule({title:'和千夏一起散步',dueAt:dueAt+60_000,kind:'appointment',source:'owner'});
   assert.equal((await runTool('qx_life_plan',{action:'cancel',id:ownerAppt.id,rev:ownerAppt.rev})).receipt.status,'owner-agreement');
   assert.equal((await runTool('qx_life_plan',{action:'cancel',id:created.receipt.id,rev:created.content.计划.rev})).receipt.changed,true);
 
-  // 5) Unified QQ ownerRead parity: Chinese ordinals, page bounds, shelf listing, history period, works/life, and workspace mode symmetry.
+  // 5) Unified QQ ownerRead parity: Chinese ordinals, page bounds, shelf listing, history period, works/life, and three desktop modes symmetry.
   const letter2=await mounted.ownerRead({kind:'letter',query:'第二封信'},AbortSignal.timeout(5000),{text:'读第二封信'});
   assert.equal(letter2.ok,true,JSON.stringify(letter2));
   assert.match(letter2.信件原文??'',/FIRST_LETTER_HEAD/);
@@ -263,10 +302,10 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const worksRes=await mounted.ownerRead({kind:'works',query:''},AbortSignal.timeout(5000),{text:'看看相册作品'});
   assert.equal(worksRes.ok,false,'gallery not mounted in bare fixture -> unavailable, not falling into memory search');
   assert.match(worksRes.error??'',/相册作品接口/);
-  // Workspace mode symmetry: qqRecall must also respect workspace mode and return null.
-  await configureLifePermission(data,'workspace',undefined,async()=>true);
-  assert.equal(await mounted.qqRecall('河湾',undefined,undefined,false,AbortSignal.timeout(5000)),null);
-  assert.equal((await mounted.ownerRead({kind:'memory',query:'河湾'},AbortSignal.timeout(5000),{text:'河湾'})).ok,false);
+  // An owner QQ lane has its own sharing boundary and does not inherit desktop permission.
+  await configureLifePermission(data,'read-only',undefined,async()=>true);
+  assert.equal(mounted.qqShareAllowed(),true);
+  assert.equal((await mounted.ownerRead({kind:'memory',query:'河湾'},AbortSignal.timeout(5000),{text:'河湾'})).ok,true);
   const qqWs=await mounted.ownerRead({kind:'workspace',query:'薄荷'},AbortSignal.timeout(5000),{text:'查工作区薄荷'});
   assert.equal(qqWs.ok,true);
   assert.ok(JSON.stringify(qqWs).includes('WORKSPACE_ONLY_CANARY'));

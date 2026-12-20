@@ -159,17 +159,13 @@ function memoryStateMessage(data) {
   return '还没有迁入记忆。可以先查已挂载的工作区，或导入一批。';
 }
 
-const lifePermissionMessage = (permission) => (
-  permission === 'full'
-    ? '当前：完全权限。千星可自主使用自己的生活资料与工具。'
-    : '当前：工作区。只开放已指定的生活笔记目录。'
-);
-
-const savedLifePermissionMessage = (permission) => (
-  permission === 'full'
-    ? '已保存：完全权限。千星可自主使用自己的生活资料与工具。'
-    : '已保存：工作区。只开放已指定的生活笔记目录。'
-);
+const lifePermissionLabel = {
+  'read-only': '仅可查看。可阅读自己的资料，不修改个人文件。',
+  workspace: '工作区内修改。千星可整理自己的资料。',
+  full: '完全权限。千星可使用本机已开放的能力。',
+};
+const lifePermissionMessage = permission => '当前：' + lifePermissionLabel[permission];
+const savedLifePermissionMessage = permission => '已保存：' + lifePermissionLabel[permission];
 
 const workspaceModeLabel = (mode) => ({ topic: '相关话题', explicit: '明确点名' }[mode] ?? '原清单');
 
@@ -294,6 +290,7 @@ function paintMemoryView(data, ctx) {
   ctx.say('workspace-state', workspaceStatusMessage(workspace));
   ctx.say('workspace-current', workspaceDirectoryMessage(workspace));
   $('workspace-directory').value = folder ? workspace.directory : '';
+  $('external-directory').value = workspace?.externalDirectory ?? '';
   $('workspace-mode').value = folder ? workspace.mode : 'explicit';
   $('workspace-list').hidden = workspace?.mode === 'list';
   $('workspace-off').hidden = workspace?.mode === 'off';
@@ -715,6 +712,8 @@ function releasePanel(ctx) {
   ctx.continuityTools.reset();
   $('workspace-form').reset();
   $('life-permission-form').reset();
+  $('external-directory-form').reset();
+  ctx.say('external-directory-feedback', '');
   ctx.resetWorkspacePicker();
   for (const id of ['workspace-state', 'workspace-current', 'workspace-feedback']) {
     ctx.say(id, '');
@@ -883,6 +882,18 @@ function mountMemoryPanel(panel) {
   };
   $('workspace-off').onclick = () => {
     void setWorkspace('off');
+  };
+  $('external-directory-form').onsubmit = event => {
+    event.preventDefault();
+    const directory = $('external-directory').value.trim();
+    void panel.run('external-directory-feedback', async n => {
+      await panel.request('externalDirectory', { directory });
+      if (!panel.active(n)) return;
+      await panel.updateMemory(n);
+      if (panel.active(n)) {
+        panel.say('external-directory-feedback', directory ? '已保存外部目录。' : '已解除外部目录。');
+      }
+    });
   };
   const setLifePermission = (permission) => panel.run('life-permission-feedback', async (n) => {
     const saved = await panel.request('lifePermission', { permission });

@@ -108,6 +108,7 @@ export const managedProgramFiles=Object.freeze([
   'home/mount.mjs',
   'home/ledger.mjs',
   'home/native-api.mjs',
+  'home/personal-files.mjs',
   'home/home.html',
   'home/home.js',
   'home/home.css',

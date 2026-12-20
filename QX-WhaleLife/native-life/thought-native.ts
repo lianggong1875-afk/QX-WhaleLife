@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {isPrivateWebId} from './continuity/settings.mjs';
 import {thoughtTool,webThoughtScope} from './thoughts.mjs';
 import {isOwnerChat} from './chat-appointments.mjs';
-import {lifePermission} from './migration/workspace-notes.mjs';
+import {lifePermission,lifePermissionAllows} from './migration/workspace-notes.mjs';
 
 export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:string){
   const {thoughts}=world,{contact}=thoughts;
@@ -39,13 +39,16 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:
       try{
         if(session.channel!=='web'||session.account!=='local'||session.personaId!=='qx'||session.contextScope||
            session.peer!==session.id||session.origin?.plugin!=='core'||session.origin?.channel!=='web')return declined;
-        if(dataRoot&&await lifePermission(dataRoot,session.signal)!=='full')
-          return {content:{ok:false,状态:'workspace-mode',说明:'当前是工作区模式；私人念头只在完全权限下开放。'},receipt:null};
+        const reading = ['get', 'list', 'ready'].includes(op?.action);
+        if (!reading && dataRoot && !lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+          return { content: { ok: false, 状态: 'read-only', 说明: '当前仅可查看；未改动念头。' }, receipt: null };
+        }
         const rows=await ctx.memory.readSession(session.id,16,undefined,{life:true});
         const origin=rows.findLast(isOwnerChat);
         const scope=(await desktop(session.id))?.scope;
         if(!scope||!origin?.id||session.signal?.aborted)return declined;
-        const content=thoughts.change(scope,{author:'qx',origin:'web',ref:'web:'+origin.id},op);
+        const content = reading ? thoughts.read(scope, op)
+          : thoughts.change(scope, { author: 'qx', origin: 'web', ref: 'web:' + origin.id }, op);
         return {content,receipt:null};
       }catch{
         ctx.logger.warn('这条念头没有写入，生活资料未改。');

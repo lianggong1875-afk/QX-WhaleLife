@@ -7,7 +7,7 @@ import { appointmentContext } from './chat-appointments.mjs';
 import { evaluateAutoRecall, raceWithSignal } from './memory/auto-recall.mjs';
 import { isNoRecallTurn } from './migration/recall.mjs';
 import {
-  inventoryIntent, readWorkspaceNotes, lifePermission, workspaceQuery, mentionsLetters, letterPage,
+  inventoryIntent, readWorkspaceNotes, workspaceQuery, mentionsLetters, letterPage,
   letterTurnAccess, workspacePermission, parseOrdinal, parseLetterRef,
 } from './migration/workspace-notes.mjs';
 import {
@@ -377,12 +377,11 @@ function recallRefsValid(memory, refs) {
       (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null);
   });
 }
-const qqShareAllowed = async ({ cycle, dataRoot }, signal) =>
-  !cycle.recallPaused() && await lifePermission(dataRoot, signal) !== 'workspace';
+const qqShareAllowed = ({ cycle }) => !cycle.recallPaused();
 
 async function qqRecallOwner(deps, query, criteria, turn, explicit = false, signal) {
   const { cycle, memory, hip, pendingTargets } = deps;
-  if (!await qqShareAllowed(deps, signal)) return null;
+  if (!qqShareAllowed(deps)) return null;
   const gate = evaluateAutoRecall({
     input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: explicit ? turn?.text : query },
     scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
@@ -473,7 +472,7 @@ async function readOwnerMemory(deps, { rawKind, input, query, turn, signal }) {
   };
 }
 async function ownerReadLife(deps, input = {}, signal, turn) {
-  const { cycle, dataRoot } = deps;
+  const { cycle } = deps;
   const { rawKind, query, offset, limitArg, id } = normalizeOwnerReadInput(input);
   signal?.throwIfAborted();
   const refFromQuery = parseLetterRef(query);
@@ -483,9 +482,6 @@ async function ownerReadLife(deps, input = {}, signal, turn) {
       /(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query)));
   const workspace = workspaceQuery(query);
   const wantsWorkspace = !wantsLetter && (rawKind === 'workspace' || !!workspace);
-  if ((await lifePermission(dataRoot, signal)) === 'workspace' && !wantsWorkspace) {
-    return { ok: false, kind: rawKind, error: '当前只开放已指定的生活工作区。' };
-  }
   const turnText = typeof turn?.text === 'string' ? turn.text : '';
   const letterAccess = wantsLetter ? letterTurnAccess(turnText) : null;
   const recallView =
@@ -517,7 +513,7 @@ function isPrivateContextInput(input, webSession) {
     !input.contextScope && (!input.account || input.account === 'local') &&
     (!input.origin || input.origin.channel === 'web');
 }
-function storePrivateTurn(deps, { input, sig, permission, route, paused }) {
+function storePrivateTurn(deps, { input, sig, route, paused }) {
   const turn = {
     workspace: sig.permitted.allowed,
     explicitWorkspace: !!sig.workspaceTerm,
@@ -531,7 +527,6 @@ function storePrivateTurn(deps, { input, sig, permission, route, paused }) {
     noRecall: sig.noRecall,
     refuseAll: sig.refuseAll,
     paused,
-    permission,
   };
   deps.toolTurns.set(input.sessionId, turn);
   if (deps.toolTurns.size > 32) deps.toolTurns.delete(deps.toolTurns.keys().next().value);
@@ -604,18 +599,11 @@ async function buildPrivateContext(deps, input) {
     noteTurnEvidence({ recall: { ...recallSeen, policyOutcome: 'selection-unavailable' } });
     return null;
   }
-  const permission = await lifePermission(dataRoot, input.signal);
-  input.signal?.throwIfAborted();
   sig.letterAccess = await letterPolicy.access(input.sessionId, sig.letterAccess);
   input.signal?.throwIfAborted();
-  const turn = storePrivateTurn(deps, { input, sig, permission, route, paused });
+  const turn = storePrivateTurn(deps, { input, sig, route, paused });
   if (sig.refuseAll) return null;
   const workspace = await loadTurnWorkspace(dataRoot, input, sig);
-  if (permission === 'workspace') {
-    if (!workspace || !(await isCurrentPrivateTurn(deps, input, turn))) return null;
-    input.signal?.throwIfAborted();
-    return JSON.stringify([workspaceNoteValue(workspace)]);
-  }
   if ((workspace || sig.letters) && !(await isCurrentPrivateTurn(deps, input, turn))) return null;
   input.signal?.throwIfAborted();
   const planned = planTurnRecall(deps, { input, sig, workspace });
@@ -643,7 +631,7 @@ export function createPrivateContext(deps) {
   return {
     qqRecall: (query, criteria, turn, explicit, signal) =>
       qqRecallOwner(deps, query, criteria, turn, explicit, signal),
-    qqShareAllowed: signal => qqShareAllowed(deps, signal),
+    qqShareAllowed: () => qqShareAllowed(deps),
     recallRefsValid: refs => !deps.cycle.recallPaused() && recallRefsValid(deps.memory, refs),
     ownerRead: (input, signal, turn) => ownerReadLife(deps, input, signal, turn),
     context: input => buildPrivateContext(deps, input),
