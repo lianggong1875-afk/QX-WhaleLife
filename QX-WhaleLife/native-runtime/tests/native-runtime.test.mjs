@@ -553,7 +553,7 @@ test('QQ native console isolates durable room history, owner identity, current m
         emit(delta,follow&&!revise?'stop':'tool_calls')+'data: [DONE]\n\n');
     }
     const markers=['OWNER_RECALL','QQ_RETRACT_REFERENCE','QQ_PAUSE_REFERENCE'].filter(tag=>submitted.includes(tag));
-    const content=prompt==='潮汐格式验收'?'（靠近你）你好（周五）':prompt==='潮汐纯动作验收'?'（靠近你）':
+    const content=prompt==='潮汐格式验收'?'（动作：靠近你）你好（周五）':prompt==='潮汐纯动作验收'?'（动作：靠近你）':
       prompt==='我刚才摸了一下你的尾巴，饿了吗？'?'（抱了抱你）（坐到你身边）我来晚了（周五）':
       '答案:'+prompt+markers.map(tag=>'·'+tag).join('');
     if(prompt.endsWith('_IN_FLIGHT'))await new Promise(ok=>{release=ok;});
@@ -687,7 +687,8 @@ test('QQ native console isolates durable room history, owner identity, current m
   const owner=requests.filter(x=>x!==group);
   assert.match(JSON.stringify(owner[0]),/OWNER_VOICE/);
   assert.match(JSON.stringify(owner[0]),/OWNER_RECALL/);
-  assert.doesNotMatch(JSON.stringify(owner[1]),/OWNER_RECALL|琥珀色/);
+  assert.ok(owner[1].messages.some(row => row.role === 'user' && row.content === ownerQuestion));
+  assert.doesNotMatch(JSON.stringify(owner[1].messages.filter(row => row.role !== 'user')), /OWNER_RECALL|琥珀色/u);
   assert.doesNotMatch(JSON.stringify(owner),/NO_|ONLY_GROUP/);
   assert.ok(!group.tools?.length);
   assert.deepEqual((owner[0].tools??[]).map(t=>t.function.name).sort(),['qx_owner_appointment','qx_read_owner_life','qx_read_shared_memory','qx_thought']);
@@ -749,7 +750,8 @@ test('QQ native console isolates durable room history, owner identity, current m
   await until(async()=>(await rows('private:101')).some(r=>r.id==='11'&&r.status==='sent'));
   assert.equal(requests.length,4);
   assert.match(JSON.stringify(requests.at(-1).messages),/ONLY_PRIVATE/);
-  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages),/ONLY_GROUP|NO_REPLAY|OWNER_RECALL|琥珀色/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /ONLY_GROUP|NO_REPLAY|OWNER_RECALL/u);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages.filter(row => row.role !== 'user')), /琥珀色/u);
   await writeFile(file,'你是千星。NEW_VOICE');
   emit(12,undefined,'AFTER_REVISION');
   await until(async()=>(await rows('private:101')).some(r=>r.id==='12'&&r.status==='sent'));
@@ -918,7 +920,7 @@ test('QQ native console isolates durable room history, owner identity, current m
       const wire=requests.at(-1);
       assert.equal(wire.messages.filter(m=>m.role==='system'&&m.content.includes('此刻的潮汐')).length,1);
       assert.ok(wire.messages.some(m=>m.content.includes(show?'可以自然地带一点动作':'只说对话')));
-      assert.equal(sends.at(-1).params.message[1].data.text,(show?'（靠近你）':'')+'你好（周五）');
+      assert.equal(sends.at(-1).params.message[1].data.text,(show?'（动作：靠近你）':'')+'你好（周五）');
     }
     await tide('actions',false);
     emit(520,undefined,'潮汐纯动作验收');
