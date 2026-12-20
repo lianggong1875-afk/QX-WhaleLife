@@ -173,7 +173,7 @@ async function activate(){
   }
   oldAsset=await attach(oldSession,'旧版附件');
   oldHistoryScope = JSON.parse(await readFile(P(config), 'utf8')).memory.history_scope ?? 'session';
-  oldCopy = command('Backup', ['-BackupDirectory', join(stage, '升级之前')], 0, project);
+  oldCopy = command('Backup', ['-BackupDirectory', join(stage, '升级之前')], 0, oldSource);
   step = 'interrupted-before-swap';
   const exe = join(managed, 'app', 'QX.WhaleLife.Desktop.exe');
   const before = await readFile(exe);
