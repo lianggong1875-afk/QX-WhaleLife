@@ -219,9 +219,10 @@ export function createSemanticController(ctx,views,ops){
       // mainly") and general preferences, which otherwise fill the window
       // with newly written facts while their older versions are omitted.
       const ranked=rankTargets(options,query,recent,{limit:sharing?4:10});
+      if (sharing) return ranked;
       for(const row of [...ranked,...options]){
         if(!map.has(row.id))map.set(row.id,row);
-        if(map.size===(sharing?4:10))break;
+        if(map.size===10)break;
       }
       return [...map.values()];
     });

@@ -61,16 +61,49 @@ function stamp(value) {
       cstMinute(value.slice(0, 16)) === null) return null;
   return stamp(Date.parse(value));
 }
-export function readWhen(input, reference) {
+function readClock(input, hintedHour) {
+  const clock = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u
+    .exec(input);
+  if (!clock) return null;
+  const [, period, digitalHour, digitalMinute, spokenHour, part] = clock;
+  let hour = number(digitalHour ?? spokenHour);
+  let minute;
+  if (digitalMinute !== undefined) minute = Number(digitalMinute);
+  else if (!part || part === '钟') minute = 0;
+  else if (part === '半') minute = 30;
+  else if (part === '一刻') minute = 15;
+  else if (part === '三刻') minute = 45;
+  else minute = number(part.slice(0, -1));
+  if (!Number.isInteger(hour) || hour > 23 || !Number.isInteger(minute) || minute > 59) return null;
+  if (!period && spokenHour && hour >= 1 && hour <= 12) {
+    if (hintedHour % 12 !== hour % 12) return null;
+    hour = hintedHour;
+  }
+  if (period === '凌晨' && hour > 5) return null;
+  if ((period === '早上' || period === '上午') && (hour < 1 || hour > 11)) return null;
+  if (period === '中午' && hour !== 11 && hour !== 12) return null;
+  if (['下午', '傍晚', '晚上'].includes(period)) {
+    if (hour === 0 || hour === 12) return null;
+    if (hour < 12) hour += 12;
+    if ((period === '下午' && hour > 18) ||
+        (period === '傍晚' && (hour < 16 || hour > 19)) ||
+        (period === '晚上' && hour < 18)) return null;
+  }
+  return { hour, minute, rest: input.slice(clock[0].length).trim() };
+}
+export function readWhen(input, reference, { hintedHour, historical = false } = {}) {
   if (typeof input !== 'string') return null;
   const now = stamp(reference);
   const trimmed = input.trim();
-  const date = /^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])\s*/u
+  const date = /^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{1,2}[日号])\s*/u
     .exec(trimmed);
   if (!date) return null;
   let day = date[1];
   const fullDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/u.exec(day);
-  if (fullDate) {
+  if (/^\d{1,2}[日号]$/u.test(day)) {
+    if (now === null) return null;
+    day = cstDayOf(now).slice(0, 8) + pad(day.slice(0, -1));
+  } else if (fullDate) {
     if (!fullDate[1] && now === null) return null;
     const year = fullDate[1] ?? new Date(now + CST_OFFSET_MS).getUTCFullYear();
     day = year + '-' + pad(fullDate[2]) + '-' + pad(fullDate[3]);
@@ -85,38 +118,17 @@ export function readWhen(input, reference) {
     }
     day = new Date(shifted.getTime() + delta * DAY_MS).toISOString().slice(0, 10);
   }
-  const clock = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u
-    .exec(trimmed.slice(date[0].length));
+  const clock = readClock(trimmed.slice(date[0].length).replace(/^T/u, ''), hintedHour);
   if (!clock) return null;
-  const [, period, digitalHour, digitalMinute, spokenHour, part] = clock;
-  let hour = number(digitalHour ?? spokenHour);
-  let minute;
-  if (digitalMinute !== undefined) minute = Number(digitalMinute);
-  else if (!part || part === '钟') minute = 0;
-  else if (part === '半') minute = 30;
-  else if (part === '一刻') minute = 15;
-  else if (part === '三刻') minute = 45;
-  else minute = number(part.slice(0, -1));
-  if (!Number.isInteger(hour) || hour > 23 || !Number.isInteger(minute) || minute > 59) return null;
-  if (!period && spokenHour && hour >= 1 && hour <= 12) return null;
-  if (period === '凌晨' && hour > 5) return null;
-  if ((period === '早上' || period === '上午') && (hour < 1 || hour > 11)) return null;
-  if (period === '中午' && hour !== 11 && hour !== 12) return null;
-  if (['下午', '傍晚', '晚上'].includes(period)) {
-    if (hour === 0 || hour === 12) return null;
-    if (hour < 12) hour += 12;
-    if ((period === '下午' && hour > 18) ||
-        (period === '傍晚' && (hour < 16 || hour > 19)) ||
-        (period === '晚上' && hour < 18)) return null;
-  }
+  const { hour, minute, rest } = clock;
   let dueAt = cstMinute(day + ' ' + pad(hour) + ':' + pad(minute));
-  if (fullDate && !fullDate[1] && now !== null && (dueAt === null || dueAt <= now)) {
+  if (!historical && fullDate && !fullDate[1] && now !== null && (dueAt === null || dueAt <= now)) {
     const nextYear = (new Date(now + CST_OFFSET_MS).getUTCFullYear() + 1) + '-' +
       pad(fullDate[2]) + '-' + pad(fullDate[3]);
     dueAt = cstMinute(nextYear + ' ' + pad(hour) + ':' + pad(minute));
   }
-  if (dueAt === null || (now !== null && dueAt <= now)) return null;
-  return { dueAt, rest: trimmed.slice(date[0].length + clock[0].length).trim() };
+  if (dueAt === null || (!historical && now !== null && dueAt <= now)) return null;
+  return { dueAt, rest };
 }
 const cstDayOf = ms => new Date(ms + CST_OFFSET_MS).toISOString().slice(0, 10);
 function resolveDateCue(text, reference) {
@@ -300,6 +312,74 @@ export function readQQAppointment(msg, scopeKey, referenceTime = msg?.at) {
   const receiptId = 'qq-' + digest([scopeKey, msg.message], 48);
   return withScheduleOrigin(parseOwnerAppointment(msg.text, receiptId, referenceTime), receiptId);
 }
+export const ownerAppointmentTool = {
+  name: 'qx_owner_appointment',
+  description: '只有主人这句话实际要求新增、改期或取消真实提醒时才调用。不要把否定、讨论、假设、' +
+    '引用、转述或已收回的要求当作操作。quote 原样包含整句。标题、when、targetWhen 从原话复制；' +
+    '改期或取消需能指向唯一的旧日程。at 仅补足原话可确定的新日期和时间。',
+  parameters: {
+    type: 'object', required: ['action', 'quote'], additionalProperties: false,
+    properties: {
+      action: { type: 'string', enum: ['create', 'reschedule', 'cancel'] },
+      quote: { type: 'string', maxLength: 4000 },
+      title: { type: 'string', maxLength: 120 },
+      when: { type: 'string', maxLength: 80, description: '原话中新时间的完整片段' },
+      at: { type: 'string', maxLength: 16, description: '有依据时补北京时间 YYYY-MM-DD HH:mm' },
+      targetWhen: { type: 'string', maxLength: 80, description: '原话中指向旧日程的日期或时刻' },
+    },
+  },
+};
+
+function sourceTime(source, reference, hint, date, historical = false) {
+  const hintedHour = hint == null ? undefined : new Date(hint + CST_OFFSET_MS).getUTCHours();
+  const options = { hintedHour, historical };
+  const parsed = readWhen(source, reference, options) ??
+    (date ? readWhen(cstDayOf(date) + ' ' + source, reference, options) : null);
+  return parsed && !parsed.rest && (hint == null || parsed.dueAt === hint) ? parsed.dueAt : null;
+}
+
+export function appointmentReceipt(saved, action) {
+  return saved ? { ok: true, action, id: saved.id, title: saved.title, dueAt: saved.dueAt,
+    时间: new Date(saved.dueAt + CST_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ') } :
+    { ok: false, error: '没有找到唯一对应的生活日程，请核对原时间或事项。' };
+}
+
+export function applyQQAppointment(world, msg, request, scopeKey, receivedAt, proposal) {
+  const invalid = error => ({ ok: false, error });
+  const { action, quote, title, when, at, targetWhen } = proposal ?? {};
+  if (!['create', 'reschedule', 'cancel'].includes(action) || quote !== msg.text.trim()) {
+    return invalid('请按本轮实际要求区分新增、改期和取消，并提供完整主人原话。');
+  }
+  const fromRequest = (value, limit) =>
+    typeof value === 'string' && !!value.trim() && value.length <= limit && request.includes(value);
+  if ((title !== undefined && !fromRequest(title, 120)) ||
+      (targetWhen !== undefined && !fromRequest(targetWhen, 80)) ||
+      (action === 'create' ? !title : !title && !targetWhen)) {
+    return invalid('事项或旧时间需要对应本轮原话，引用中的内容不作为日程依据。');
+  }
+  const receiptId = 'qq-' + digest([scopeKey, msg.message], 48);
+  const hint = at === undefined ? null : cstMinute(at);
+  if (at !== undefined && hint === null) return invalid('新时间须是可核对的北京时间。');
+  if (action !== 'cancel' && !fromRequest(when, 80)) return invalid('请提供原话中的新时间片段。');
+  if (action === 'create') {
+    const dueAt = sourceTime(when, receivedAt, hint);
+    if (dueAt === null) return invalid('原话中的时间不足以确定这个提醒。');
+    return appointmentReceipt(applyAppointment(world, {
+      action: 'schedule', id: receiptId, originRef: receiptId, title, dueAt,
+    }, false), action);
+  }
+  const matches = world.snapshot().activities.filter(row => isActiveOwnerAppointment(row) &&
+    (!title || row.title === title) &&
+    (!targetWhen || sourceTime(targetWhen, receivedAt, row.dueAt, row.dueAt, true) !== null));
+  if (matches.length !== 1) return appointmentReceipt(null, action);
+  const [target] = matches;
+  const dueAt = action === 'reschedule' ? sourceTime(when, receivedAt, hint, target.dueAt) : null;
+  if (action === 'reschedule' && dueAt === null) return invalid('原话中的时间不足以确定新的提醒时间。');
+  return appointmentReceipt(world.changeById({
+    action, id: target.id, rev: target.rev, dueAt, receiptId,
+  }, false), action);
+}
+
 export function applyAppointment(world, command, allowReview = true) {
   if (!command) return null;
   const { action, title, dueAt, id } = command;

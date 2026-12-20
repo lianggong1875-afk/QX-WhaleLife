@@ -185,7 +185,7 @@ test('R3a: legacy World SQLite without origin_ref migrates cleanly and syncCance
   }
 });
 
-test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates quote, and writes traceable world appointment', async () => {
+test('R3b: QQ owner appointment tool validates original time and commits through World', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'qx-r85-r3b-'));
   const prevPersona = process.env.QX_QQ_PERSONA;
   const baseAt = Date.parse('2026-12-18T04:00:00.000Z');
@@ -220,6 +220,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
             llmCalls.push({
               results: req.messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content)),
               tools: (req.tools ?? []).map((entry) => entry.function.name),
+              messages: req.messages,
             });
             const next = scriptQueue.shift();
             return typeof next === 'function' ? next(req) : (next ?? { text: '好的' });
@@ -262,6 +263,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       const room = rooms.get(msg.kind + ':' + msg.peer);
       room.rows.push({
         id: msg.message,
+        at: msg.at,
         sender: msg.sender,
         text: msg.text,
         status: 'pending',
@@ -294,7 +296,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
         toolCalls: [{
           id: 'call-bad-1',
           name: 'qx_owner_appointment',
-          arguments: JSON.stringify({ title: '交电费', when: '2026-12-20 15:00' }),
+          arguments: JSON.stringify({ action: 'create', title: '交电费', when: '20号下午三点' }),
         }],
       }],
     );
@@ -311,8 +313,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
           id: 'call-bad-2',
           name: 'qx_owner_appointment',
           arguments: JSON.stringify({
-            title: '交电费',
-            when: '2026-12-20 15:00',
+            action: 'create', title: '交电费', when: '20号下午三点',
             quote: '完全不存在的原话',
           }),
         }],
@@ -336,11 +337,15 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     const shown = await run({ ...ask, message: 'protocol-example' }, [{ text: example }]);
     assert.equal(shown.text, example);
     const interrupted = await run({ ...ask, message: 'truncated-parameter' }, [
-      { text: '我记得。<||DSML||parameter name="model" 未结束参数' },
+      { text: '我记得。<||DSML||invoke name="model" <||DSML||parameter>未结束参数' },
     ]);
     assert.equal(interrupted.text, '我记得。');
     const ended = await run({ ...ask, message: 'end-marker' }, [{ text: '前一句。<|im_end|>后一句。' }]);
     assert.equal(ended.text, '前一句。后一句。');
+    const standalone = await run({ ...ask, message: 'standalone' }, [
+      { text: '前面。</||DSML||invoke>后面。<||DSML||invoke/><||DSML||calls><||DSML||parameter>不发送。</||DSML||calls>还有。' },
+    ]);
+    assert.equal(standalone.text, '前面。后面。还有。');
     const broken = await run({ ...ask, message: 'twice' }, [{ text: debris }, { text: debris }]);
     assert.equal(broken, null);
     assert.equal(llmCalls.length, 2);
@@ -362,6 +367,19 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       },
     ]);
     assert.equal(cleanedContinuation.text, example);
+    const thoughtRead = { id: 'ordinary-read', name: 'qx_thought', arguments: '{"action":"list"}' };
+    const recoveredAfterTool = await run({ ...ask, message: 'tool-blank' }, [
+      { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '查完了。' },
+    ]);
+    assert.equal(recoveredAfterTool.text, '查完了。');
+    assert.equal(llmCalls.length, 3);
+    assert.deepEqual(llmCalls[2].tools, []);
+    assert.equal(llmCalls[2].results.length, 1);
+    const stillBlank = await run({ ...ask, message: 'tool-still-blank' }, [
+      { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '' },
+    ]);
+    assert.equal(stillBlank, null);
+    assert.equal(llmCalls.length, 3);
 
     const source = { author: 'qx', origin: 'qq', ref: 'qq:delayed' };
     const { id } = world.thoughts.change('owner:' + owner, source, { action: 'add', text: '稍后画画', minutes: 90 });
@@ -380,7 +398,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     for (const quote of ['喝水', text]) {
       const toolCalls = [
         tool('qx_thought', { action: 'list' }),
-        tool('qx_owner_appointment', { title: '喝水', when: '明天早上八点', quote }),
+        tool('qx_owner_appointment', { action: 'create', title: '喝水', when: '明天早上八点', quote }),
       ];
       await run(message('pair' + quote.length), [{ text: '', toolCalls }, { text: '只聊小说' }]);
       const [list, appointment] = llmCalls[1].results;
@@ -389,6 +407,14 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       assert.equal(appointment.ok, false);
       assert.equal(world.snapshot().activities.length, 0);
     }
+
+    const negated = '明天早上八点不要提醒我喝水';
+    await run({ ...message('negative-untyped'), text: negated }, [
+      { text: '', toolCalls: [tool('qx_owner_appointment', { title: '喝水', when: '明天早上八点', quote: negated })] },
+      { text: '没有设提醒。' },
+    ]);
+    assert.equal(llmCalls[1].results[0].ok, false);
+    assert.equal(world.snapshot().activities.length, 0);
 
     // 5. Valid quote writes traceable owner appointment to world
     const okOut = await run(
@@ -400,9 +426,9 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
             id: 'call-ok-1',
             name: 'qx_owner_appointment',
             arguments: JSON.stringify({
-              title: '交电费',
-              when: '2026-12-20 15:00',
-              quote: '20号下午三点记得交电费',
+              action: 'create', title: '交电费',
+              when: '20号下午三点', at: '2026-12-20 15:00',
+              quote: '20号下午三点记得交电费呀',
             }),
           }],
         },
@@ -422,6 +448,70 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     assert.equal(saved.source, 'owner');
     assert.equal(saved.title, '交电费');
     assert.equal(saved.originRef, expectedOrigin);
+    const fixtureRun = (key, text, ...responses) => run({ ...message(key), text }, responses);
+    const propose = (text, args) => ({ text: '', toolCalls: [
+      tool('qx_owner_appointment', { quote: text, ...args }),
+    ] });
+    const regular = { action: 'create', title: '喝水', when: '明天八点', at: '2026-12-19 08:00' };
+    const unsupported = [
+      '明天八点不要提醒我喝水。', '我不是让你明天八点提醒我喝水。',
+      '小说里的人说明天八点提醒我喝水。', '如果我让你明天八点提醒我，你会怎么做？',
+      '明天八点提醒我喝水，算了，还是别提醒了。',
+    ];
+    for (const [index, request] of unsupported.entries()) {
+      await fixtureRun('no-op-' + index, request, { text: '没有新增提醒。' });
+      assert.equal(world.snapshot().activities.length, 1, request);
+    }
+    const positive = '明天八点提醒我喝水。';
+    const ambiguous = await fixtureRun('wrong-clock', positive,
+      propose(positive, { ...regular, at: '2026-12-19 07:00' }), { text: '' });
+    assert.match(ambiguous.text, /原话中的时间/);
+    assert.equal(world.snapshot().activities.length, 1, 'the normalized time cannot override the received phrase');
+    const lostResponse = () => { throw Error('simulated model disconnect after write'); };
+    const afterDisconnect = await fixtureRun('water', positive, propose(positive, regular), lostResponse);
+    assert.match(afterDisconnect.text, /已记下.*喝水.*2026-12-19 08:00/);
+    assert.equal(llmCalls.length, 2, 'the failed writing continuation is not retried');
+    await fixtureRun('water', positive, propose(positive, regular), { text: '好了' });
+    const atWater = () => world.snapshot().activities.filter(row => row.title === '喝水');
+    assert.equal(atWater().length, 1, 'the same source does not create a second reminder');
+    const reworded = '别忘了后天八点提醒我喝水。';
+    await fixtureRun('water-next', reworded, propose(reworded, {
+      ...regular, when: '后天八点', at: '2026-12-20 08:00',
+    }), { text: '好了' });
+    assert.equal(atWater().length, 2);
+    const conflicting = '取消之前那个喝水提醒。';
+    await fixtureRun('ambiguous-cancel', conflicting,
+      propose(conflicting, { action: 'cancel', title: '喝水' }), { text: '' });
+    assert.equal(llmCalls[1].results[0].ok, false);
+    assert.ok(atWater().every(row => row.state === 'scheduled'));
+    const cancel = '取消明天八点那个喝水提醒。';
+    await fixtureRun('real-cancel', cancel,
+      propose(cancel, { action: 'cancel', title: '喝水', targetWhen: '明天八点' }), { text: '好了' });
+    assert.equal(atWater().find(row => row.dueAt === cstMinute('2026-12-19 08:00')).state, 'cancelled');
+    const revise = '原来八点的提醒改成九点。';
+    await fixtureRun('real-reschedule', revise,
+      propose(revise, { action: 'reschedule', targetWhen: '八点', when: '九点', at: '2026-12-20 09:00' }),
+      { text: '好了' });
+    assert.equal(atWater().find(row => row.state === 'scheduled').dueAt, cstMinute('2026-12-20 09:00'));
+    const correction = '我要的是提醒，不是取消。明天八点提醒我喝水。';
+    const corrected = propose(correction, regular);
+    await fixtureRun('correction', correction,
+      { ...corrected, toolCalls: [...corrected.toolCalls, { ...corrected.toolCalls[0], id: 'parallel' }] },
+      { text: '没有改动。' });
+    assert.equal(llmCalls[1].results.filter(row => !row.ok).length, 2);
+    assert.equal(atWater().length, 2, 'parallel contradictory operations did not add another World row');
+    await fixtureRun('correction', correction, corrected, { text: '已重新设好。' });
+    assert.equal(atWater().filter(row => row.state === 'scheduled').length, 2, 'user correction is a real create');
+
+    await t.test('fully formed positive model proposal is not independent proof of intent', {
+      todo: 'One model can still misclassify unauthenticated natural-language intent; do not claim this protection.',
+    }, async () => {
+      const negative = '明天早上八点不要提醒我喝水';
+      const prior = atWater().length;
+      await fixtureRun('typed-model-error', negative,
+        propose(negative, { ...regular, when: '明天早上八点' }), { text: '' });
+      assert.equal(atWater().length, prior, 'a wrongly inferred intent remains an explicit limitation');
+    });
   } finally {
     control.abort();
     world.close();

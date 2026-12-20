@@ -10,7 +10,7 @@ import { modelSelection, dialogueModel } from './continuity/dialogue-model.mjs';
 import { loadQQSettings, saveQQSettings } from './qq-settings.mjs';
 import { createQQTurnRunner } from './qq-turn.mjs';
 import { registerQQConsoleRoutes } from './qq-api.mjs';
-import { applyAppointment, readQQAppointment } from './chat-appointments.mjs';
+import { applyAppointment, appointmentReceipt, readQQAppointment } from './chat-appointments.mjs';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -130,11 +130,15 @@ function acceptOwnerText(rt: any, room: any, msg: any, at: number | undefined) {
     try { rt.organize.stageQQ({ key: rt.pictureKey(room.key), id: msg.message, at, text: msg.text }); }
     catch { rt.ctx.logger.warn('QQ 原话已按本次设置保留，记忆暂未整理。'); }
   }
-  if (rt.normal.world) {
-    try {
-      const cmd = readQQAppointment(msg, rt.pictureKey(room.key), at ?? Date.now());
-      if (cmd && !cmd.nextAction) applyAppointment(rt.normal.world, cmd, false);
-    } catch { rt.ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。'); }
+  if (rt.normal.world && msg.shouldReply && !rt.s.paused) {
+    const cmd = readQQAppointment(msg, rt.pictureKey(room.key), at);
+    if (cmd && !cmd.nextAction) {
+      try { msg.appointment = appointmentReceipt(applyAppointment(rt.normal.world, cmd, false), cmd.action); }
+      catch {
+        rt.ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。');
+        msg.appointment = { ok: false, error: '日程操作未确认，请先查看当前日程。' };
+      }
+    }
   }
   // Keep the hint on the verified envelope, not the public or saved row.
   msg.tide = rt.s.tide?.accept(msg.text);
@@ -212,7 +216,7 @@ async function qqModelView(rt: any, signal: AbortSignal) {
   const voice = await readFile(process.env.QX_QQ_PERSONA!, { encoding: 'utf8', signal });
   const active = rt.currentModel();
   if (!active || !rt.rooms.size) return;
-  const history = rt.privateHistory(voice);
+  const history = rt.privateHistory(voice, active.selected.receiver);
   return { id: rt.s.modelId, choices: rt.crossModel ? chatModels(rt.ctx, rt.receiver) : [],
     ...dialogueModel(active.selected, history.receipts) };
 }
@@ -248,7 +252,7 @@ function createQQRuntime({ ctx, database, normal, v, config, talking, crossModel
     onRevoked, beforeReconnect,
   };
   rt.audience = rt.ownerScope;
-  rt.organize = rt.shared && rt.keepHistory ? normal.semantic : null;
+  rt.organize = rt.talking && rt.owner && rt.keepHistory ? normal.semantic : null;
   rt.roomOf = (msg: any) => rt.rooms.get(msg.kind + ':' + msg.peer);
   rt.pictureKey = qqPictureKey(config, rooms);
   rt.friendSource = (id: string) => 'qq:' + digest([rt.pictureKey('private:' + owner), id]);

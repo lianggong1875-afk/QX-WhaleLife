@@ -56,14 +56,16 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
   if ([...prompt.content].length > 1000) return null;
   return {
     source, prompt, tool: meaningFunction,
-    apply(args: any, signal?: AbortSignal) {
+    refs: channel === 'qq' ? targets.map(({ id, version, status }: any) => ({ id, version, status })) : [],
+    apply(args: any, signal?: AbortSignal, syncWorld = true) {
       if (signal?.aborted || !captureMeaning()) return { status: 'pending', changed: false };
       const result = applySemantics(source, targets, args);
       if (!result.changed) return result;
-      const enrichedTargets = enrichCommitmentTargets(targets, source, originalIds);
-      const worldSync = syncCancelledCommitments(world, source, enrichedTargets, args, warn);
+      const worldSync = syncWorld
+        ? syncCancelledCommitments(world, source, enrichCommitmentTargets(targets, source, originalIds), args, warn)
+        : null;
       changed();
-      return worldSync.synced > 0 || worldSync.failed > 0 ? { ...result, worldSync } : result;
+      return worldSync && (worldSync.synced || worldSync.failed) ? { ...result, worldSync } : result;
     },
   };
 }
@@ -308,7 +310,7 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
+  qqShareAllowed, ownerRead, context, turnUserText, registerWebLookup }: any) {
   return {
     semantic,
     registerWebLookup,
@@ -325,7 +327,7 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
     starReview() { return { memories: memory.records(), journal: cycle.journal() }; },
     invalidateSelf() { selfKnowledge.invalidate(); },
     qqRecall,
-    recallRefsValid,
+    qqShareAllowed,
     ownerRead,
     turnUserText,
     registerWorldReceipt(id: string) {
@@ -420,12 +422,12 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
     background, refreshMeaningTool, localArchivePreview,
   });
-  const { qqRecall, recallRefsValid, ownerRead, context } = createPrivateContext({
+  const { qqRecall, qqShareAllowed, ownerRead, context } = createPrivateContext({
     ctx, dataRoot, world, memory, settings, rankSessionNotes, cycle, hip, selfKnowledge, selection,
     toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, letterPolicy, assetSummary, letterShelf,
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, ownerRead, context, turnUserText, registerWebLookup,
   });
 }
