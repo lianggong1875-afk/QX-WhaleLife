@@ -2370,10 +2370,10 @@ index 80ae21e..3d179a3 100644
      { base_url: "https://open.bigmodel.cn/api/coding/paas/v4" }, { base_url: "https://relay.example/v1" },
 diff --git a/tests/inference-metrics-ui.test.ts b/tests/inference-metrics-ui.test.ts
 new file mode 100644
-index 0000000..40cbd1f
+index 0000000..de86312
 --- /dev/null
 +++ b/tests/inference-metrics-ui.test.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,98 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -2414,11 +2414,13 @@ index 0000000..40cbd1f
 +  assert.match(html, /0\.01 CNY/);
 +});
 +
-+test("chat mode only extends the tooltip and preserves cache, cost, navigation and one-line layout", () => {
++test("chat keeps costs and performance behind a compact button; only reported timings are displayed", () => {
 +  const old = renderContextMeter(previous, true);
 +  const current = renderContextMeter({ ...previous, performance }, true);
-+  const withoutTitle = (html: string) => html.replace(/title="[^"]*"/, "");
-+  assert.equal(withoutTitle(current), withoutTitle(old));
++  const trigger = (html: string) => html.slice(0, html.indexOf('<div id="context-summary"'));
++  assert.equal(trigger(current), trigger(old));
++  assert.match(old, /请求耗时：未报告/);
++  assert.match(current, /请求耗时：1,478 ms/);
 +  assert.match(current, /title="[^"]*后端实际复用 35,120 tokens[^"]*后端重新处理 26 tokens/);
 +  assert.match(current, /输入预处理 76\.25 ms.*首段正文 92 ms.*请求总耗时 1,478 ms/);
 +  assert.doesNotMatch(current, /<details|<br|<p>|<dl>/);
@@ -3094,6 +3096,171 @@ index 38d4e41..f7837c0 100644
    const saved = configWithDraft(h.app.configDraft(), h.draft);
    assert.equal(saved.models[0].reasoning_compatibility, null);
  });
+diff --git a/tests/model-reasoning-request.test.ts b/tests/model-reasoning-request.test.ts
+index df9c29b..b7a29f5 100644
+--- a/tests/model-reasoning-request.test.ts
++++ b/tests/model-reasoning-request.test.ts
+@@ -12,17 +12,27 @@ import { temporaryDirectory } from "./temporary-directory.ts";
+ import { ModelConfig, resolveChatModel } from "../core/model-config.ts";
+ import { Logger } from "../core/logger.ts";
+ import { LLM } from "../core/llm.ts";
++import { boot } from "../core/index.ts";
++import { WebSocket } from "ws";
+ 
+ const { renderModels, configWithDraft } = await import(new URL("../core/ui/models.js", import.meta.url).href);
+ 
+ async function requestFixture(t: TestContext) {
+   const requests: any[] = [];
+   const server = createServer(async (req, res) => {
++    if (req.method === "GET" && req.url === "/v1/models") {
++      res.setHeader("Content-Type", "application/json");
++      res.end(JSON.stringify({ data: [{ id: "mock-chat" },
++        { id: "second-chat", effort: { supported_levels: ["none", "low", "high"] } }] }));
++      return;
++    }
+     let body = "";
+     for await (const chunk of req) body += chunk;
+-    requests.push(JSON.parse(body));
++    const wire = JSON.parse(body);
++    requests.push(wire);
+     res.setHeader("Content-Type", "text/event-stream");
+-    res.end('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
++    const chunk = { model: wire.model + "-reported", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] };
++    res.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+   });
+   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+   server.listen(0, "127.0.0.1");
+@@ -137,3 +147,91 @@ test("reasoning language is opt-in per saved model and only changes the outgoing
+   assert.deepEqual(requests.at(-1).messages, original);
+   assert.equal(requests.length, 4);
+ });
++
++test("console selection switches the real desktop connection without replacing its history or persona", async t => {
++  const { root, file, requests, manager } = await requestFixture(t);
++  const previous = manager.snapshot();
++  const provider = previous.providers[0], first = previous.models[0];
++  const second = { ...first, id: "second", model: "second-chat", name: "Second", context_window: 32000,
++    parameters: { temperature: 0.25, thinking: { type: "disabled" } } };
++  await mkdir(join(root, "memory", "personas"), { recursive: true });
++  await writeFile(join(root, "memory", "personas", "qx.md"), "合成人格，名字是千星。");
++  await writeFile(file, JSON.stringify({
++    web: { host: "127.0.0.1", port: 0, password: "synthetic", open_browser_on_start: false }, log: { level: "error" },
++    providers: [provider], models: [{ ...first, context_window: 32000 }, second],
++    model_bindings: { chat: first.id }, memory: { root: "memory" },
++    personas: { qx: { name: "千星", file: "memory/personas/qx.md", permission: "off" } },
++    channels: { web: { persona: "qx", permission: "off" } },
++  }));
++  const app = await boot(root);
++  t.after(() => app.close());
++  const addr = app.web.server.address();
++  assert.ok(addr && typeof addr !== "string");
++  const base = "http://127.0.0.1:" + addr.port;
++  const login = await fetch(base + "/api/login", { method: "POST", body: JSON.stringify({ password: "synthetic" }) });
++  const cookie = login.headers.get("set-cookie")!.split(";")[0];
++  const post = (path: string, body: any) => fetch(base + "/api/model-config/" + path, {
++    method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify(body),
++  });
++  const config = () => fetch(base + "/api/model-config", { headers: { Cookie: cookie } }).then(r => r.json());
++  const session = await app.sessions.current();
++  const socket = new WebSocket(base.replace("http:", "ws:") + "/ws/chat", { headers: { Cookie: cookie } });
++  await once(socket, "open");
++  async function chat(text: string) {
++    let reply = "";
++    await new Promise<void>((yes, no) => {
++      const handle = (data: Buffer) => {
++        const frame = JSON.parse(String(data));
++        if (frame.type === "chunk") reply += frame.text;
++        if (frame.type === "done" || frame.type === "error") {
++          socket.off("message", handle);
++          frame.type === "done" ? yes() : no(Error(frame.error));
++        }
++      };
++      socket.on("message", handle);
++      socket.send(JSON.stringify({ session, expectedSession: session, text }));
++    });
++    assert.equal(reply, "ok");
++  }
++  try {
++    await chat("合成第一轮：记得这只纸船");
++    const initial = await config();
++    assert.deepEqual(initial.models[1].reasoning, { current: "none", options: [] });
++    assert.equal((await post("models", { providerId: provider.id })).status, 200);
++    const discovered = await config();
++    assert.deepEqual(discovered.models[1].reasoning.options, ["none", "low", "high"]);
++    const pick = (effort: string | null, revision = initial.revision, modelId = second.id) =>
++      post("chat-selection", { modelId, effort, revision });
++    assert.equal((await pick("max")).status, 400, "an unadvertised effort is rejected");
++    assert.equal((await pick("high", initial.revision, first.id)).status, 400, "one model's catalog cannot enable another");
++    const response = await pick("high");
++    assert.equal(response.status, 200);
++    const saved = await response.json();
++    assert.equal(saved.models[1].reasoning.current, "high");
++    assert.equal(saved.personas[0].model, second.id);
++    assert.equal(saved.bindings.chat, first.id, "switching the active persona does not reroute unrelated bindings");
++    assert.equal((await pick("low")).status, 409, "a stale window cannot overwrite the new selection");
++    await chat("合成第二轮：纸船还在吗");
++    const [before, after] = requests;
++    assert.equal(before.model, first.model);
++    assert.equal(after.model, second.model);
++    assert.equal(after.reasoning_effort, "high");
++    assert.equal(after.thinking.type, "enabled");
++    assert.equal(after.temperature, 0.25);
++    assert.match(JSON.stringify(after.messages), /合成第一轮：记得这只纸船/);
++    assert.match(JSON.stringify(after.messages), /合成人格，名字是千星/);
++    const receipts = (await app.memory.readSession(session)).filter((row: any) => row.role === "assistant")
++      .map((row: any) => [row.qx_dialogue_model?.requested, row.qx_dialogue_model?.reported]);
++    assert.deepEqual(receipts, [[first.model, first.model + "-reported"], [second.model, second.model + "-reported"]]);
++    const reloaded = new ModelConfig(root, app.config, app.logger);
++    assert.equal(resolveChatModel(reloaded.config, "qx").model, second.model);
++    assert.equal(resolveChatModel(reloaded.config, "qx").parameters.reasoning_effort, "high");
++    assert.deepEqual(reloaded.snapshot().models[1].reasoning.options, [], "no stale capability declaration survives a restart");
++    assert.equal((await pick(null, saved.revision)).status, 200);
++    await chat("合成第三轮：跟随服务默认");
++    assert.equal(requests.length, 3, "discovery and selection never generate a completion");
++    assert.ok(!("reasoning_effort" in requests[2]) && !("thinking" in requests[2]));
++  } finally {
++    socket.close();
++  }
++});
+diff --git a/tests/model-reasoning-ui.test.ts b/tests/model-reasoning-ui.test.ts
+index 190b8aa..2906ee0 100644
+--- a/tests/model-reasoning-ui.test.ts
++++ b/tests/model-reasoning-ui.test.ts
+@@ -20,7 +20,7 @@ function fixture(parameters: Record<string, unknown> = {}) {
+     ],
+     models: [
+       { id: "first", provider: "relay", type: "chat", model: "deepseek-vendor", name: "First",
+-        enabled: true, parameters, dimensions: null },
++        enabled: true, parameters, dimensions: null, reasoning: { current: null, options: ["low", "high", "max"] } },
+       { id: "second", provider: "relay", type: "chat", model: "second-chat", name: "Second",
+         enabled: true, parameters: { reasoning_effort: "vendor-level", thinking: { type: "adaptive", budget_tokens: 3000 } }, dimensions: null },
+       { id: "embedding", provider: "relay", type: "embedding", model: "vector", name: "Embedding",
+@@ -179,19 +179,17 @@ test("invalid and non-object advanced JSON survives attempted selection and cann
+   }
+ });
+ 
+-test("official DeepSeek levels follow the address without rewriting unknown or existing values", t => {
++test("only reported effort levels are selectable, and editing the route invalidates them", t => {
+   formData(t);
+-  const parameters = { reasoning_effort: "medium", thinking: { type: "adaptive", budget_tokens: 1000 } };
++  const parameters = { reasoning_effort: "vendor-existing" };
+   const h = harness(appFor(fixture(parameters)));
+-  assert.equal(h.node("[name=reasoningEffort]").value, "medium", "a DeepSeek-like model name does not identify the official API");
+-  assert.match(h.node("[name=reasoningEffort]").innerHTML, /value="minimal"/);
+-  assert.match(h.node("[name=reasoningEffort]").innerHTML, /value="xhigh"/);
+-  h.values.set("base_url", "https://api.deepseek.com/v1");
+-  h.form.oninput({ target: { name: "base_url" } });
+   const effort = h.node("[name=reasoningEffort]");
+-  assert.equal(effort.value, "custom");
++  assert.equal(effort.value, "custom", "an unreported existing value is preserved, not advertised");
+   assert.doesNotMatch(effort.innerHTML, /value="(?:minimal|medium|xhigh)"/);
+   for (const level of ["low", "high", "max"]) assert.ok(effort.innerHTML.includes(`value="${level}"`));
++  h.values.set("base_url", "https://api.deepseek.com/v1");
++  h.form.oninput({ target: { name: "base_url" } });
++  assert.doesNotMatch(effort.innerHTML, /value="(?:minimal|low|medium|high|xhigh|max)"/);
+   assert.deepEqual(configWithDraft(h.app.configDraft(), h.draft).models[0].parameters, parameters);
+ });
+ 
 diff --git a/tests/model-ui.test.ts b/tests/model-ui.test.ts
 index e17cde3..9ac4e52 100644
 --- a/tests/model-ui.test.ts
@@ -4874,10 +5041,10 @@ index 1effbeb..73c2ae4 100644
    await f.memory.saveSessionMeta("one", {
 diff --git a/tests/session-rename-ui.test.ts b/tests/session-rename-ui.test.ts
 new file mode 100644
-index 0000000..8cdabac
+index 0000000..336b0d2
 --- /dev/null
 +++ b/tests/session-rename-ui.test.ts
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,151 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -4933,7 +5100,8 @@ index 0000000..8cdabac
 +      status: { personaName: "助手", persona: "p1" },
 +      config: {
 +        personas: [{ id: "p1" }],
-+        models: [{ id: "m1", name: "M" }],
++        providers: [{ id: "provider", name: "Local", enabled: true }],
++        models: [{ id: "m1", name: "M", type: "chat", provider: "provider", enabled: true }],
 +        bindings: { chat: "m1" },
 +      },
 +      session: "s1",
@@ -4946,7 +5114,7 @@ index 0000000..8cdabac
 +  } as any);
 +  assert.match(html, /<button[^>]*id="rename-session"[^>]*>/);
 +  assert.match(html, /title="给这个会话改名"/);
-+  assert.match(html, /改名<\/button><a class="btn" href="#bindings">当前会话/);
++  assert.match(html, /改名<\/button><a class="btn" href="#bindings"><span[^>]*>当前会话/);
 +});
 +
 +test("bindChat 把改名按钮接到 app.renameSession", () => {
@@ -4954,6 +5122,7 @@ index 0000000..8cdabac
 +    "#chat-input": {},
 +    "#chat-form": {},
 +    "#rename-session": {},
++    "#composer-attachments": {querySelector: () => ({})},
 +  };
 +  const previous = (globalThis as any).document;
 +  (globalThis as any).document = { querySelector: (sel: string) => nodes[sel] ?? null };
@@ -4961,6 +5130,7 @@ index 0000000..8cdabac
 +    let called = 0;
 +    const app: any = {
 +      state: { chatDraft: "" },
++      content: document,
 +      refreshSessionContext() {},
 +      renderMessages() {},
 +      bindImageComposer() {},
