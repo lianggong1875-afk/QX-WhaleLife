@@ -91,27 +91,23 @@ function foldedText(row) {
 function memoTerms(row) {
   const id = row?.id;
   if (typeof id !== "string" || id.length > 128 || typeof row.text !== "string") {
-    return { terms: topicalTerms(row.text), set: null };
+    return new Set(topicalTerms(row.text));
   }
   const hit = termMemo.get(id);
   if (hit && hit.text === row.text) {
     termMemo.delete(id);
     termMemo.set(id, hit);
-    return hit;
+    return hit.terms;
   }
-  const terms = Object.freeze(topicalTerms(row.text));
-  const value = { text: row.text, terms, set: new Set(terms) };
+  const terms = new Set(topicalTerms(row.text));
   if (termMemo.size >= TERM_MEMO_MAX) termMemo.delete(termMemo.keys().next().value);
-  termMemo.set(id, value);
-  return value;
+  termMemo.set(id, { text: row.text, terms });
+  return terms;
 }
 // IDF is computed over the facts actually offered this turn; no stored
 // embeddings, synonym dictionary or extra model call is needed for this rank.
 export function rankTargets(rows, query, recent = [], { limit = 10 } = {}) {
-  const features = rows.map(row => {
-    const memo = memoTerms(row);
-    return memo.set ?? new Set(memo.terms);
-  });
+  const features = rows.map(memoTerms);
   const df = new Map();
   for (const set of features) {
     for (const term of set) df.set(term, (df.get(term) ?? 0) + 1);
@@ -120,7 +116,7 @@ export function rankTargets(rows, query, recent = [], { limit = 10 } = {}) {
   const queryWeights = new Map();
   const recentWeights = new Map();
   const add = (map, text, weight) => {
-    for (const term of new Set(topicalTerms(text))) map.set(term, Math.max(map.get(term) ?? 0, weight));
+    for (const term of topicalTerms(text)) map.set(term, Math.max(map.get(term) ?? 0, weight));
   };
   if (typeof query === "string") add(queryWeights, query, 1);
   for (const text of recent) if (typeof text === "string") add(recentWeights, text, 0.5);
