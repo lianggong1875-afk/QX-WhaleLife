@@ -82,6 +82,8 @@ export async function verifyStarmapWithEdge(options){
     await evaluate("document.querySelector('button[data-k=\"reset\"]').click(); StarMap.select("+JSON.stringify(memory.id)+"); document.querySelector('#readNode').click()");
     await expect("document.querySelector('#nodeSource').textContent.includes("+JSON.stringify(canary)+")");
     await (await import('./starmap-interaction.mjs')).verifyMapInteraction({cdp,evaluate,expect,memory,canary});
+    await evaluate("document.querySelector('#starmapReturn').click()");
+    await expect("location.pathname === '/' && location.hash === '#chat' && document.querySelector('#chat-input')");
     await cdp('Page.navigate',{url:url+'/#session-context'});
     await expect("document.querySelector('#qx-model-state:not([hidden]) span')?.textContent.includes("+
       JSON.stringify('请求 '+dialogueRequestModel)+") && document.querySelector('#qx-model-state span')?.textContent.includes("+
