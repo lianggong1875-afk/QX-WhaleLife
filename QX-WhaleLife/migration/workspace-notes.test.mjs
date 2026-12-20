@@ -197,3 +197,35 @@ test('信匣只接受完整的恢复指令，写入失败不阻塞后续读取',
   assert.ok(letterTurnAccess('只读第一封信的标题').inventoryOnly);
   assert.equal(letterTurnAccess('现在可以读第一封信了').changes[0].block, false);
 });
+
+test('会话文档恢复可写后，下一条普通原话补存拒读，重新打开仍生效', async () => {
+  const { createLetterPolicy, letterTurnAccess } = await import('./letter-access.mjs');
+  let writable = false;
+  let document = { revision: null, data: null };
+  let writes = 0;
+  const memory = {
+    localFacts: async () => ({ binding: 1 }),
+    readDocument: async () => document,
+    saveDocument: async (_session, { revision, data }) => {
+      writes++;
+      assert.equal(revision, document.revision);
+      if (!writable) throw Error('fixture document is read-only');
+      document = { revision: 'saved', data };
+    },
+  };
+  const open = () => createLetterPolicy({ memory, warn() {} });
+  const policy = open();
+  const session = 'test-private';
+  policy.record(session, letterTurnAccess('不要再帮我读信。').changes);
+  assert.equal((await policy.access(session)).hold.all, true);
+  assert.equal(document.revision, null);
+
+  writable = true;
+  const ordinary = letterTurnAccess('我们继续聊雨吧。');
+  assert.deepEqual(ordinary.changes, []);
+  policy.record(session, ordinary.changes);
+  await policy.access(session);
+  assert.deepEqual(document.data, { all: true, exceptions: [] });
+  assert.equal((await open().access(session, ordinary)).hold.all, true);
+  assert.equal(writes, 2, 'starts no background retries');
+});

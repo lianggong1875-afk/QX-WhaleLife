@@ -258,7 +258,8 @@ export function createLetterPolicy({ memory, letterShelf, warn }) {
     return document;
   }
   function record(session, changes) {
-    if (!changes.length) return;
+    // The next owner turn can save a refusal left pending by a transient write failure.
+    if (!changes.length && !unsaved.has(session)) return;
     changes = changes.map(({ block, ordinals }) => ({
       block, ordinals: ordinals?.map(n => letterShelf?.(n)?.ref?.id).filter(Boolean) ?? null,
     }));
