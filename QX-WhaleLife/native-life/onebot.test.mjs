@@ -62,6 +62,27 @@ async function fixture(t){
     drop:()=>ws.terminate(),
   };
 }
+test("a late QQ send acknowledgement remains valid after the shorter probe deadline", async t => {
+  const f = await fixture(t), config = parseQQConfig(opts(f.url));
+  f.withhold = true;
+  f.onSend = (request, socket) => {
+    setTimeout(() => socket.send(JSON.stringify({
+      echo: request.echo, status: "ok", retcode: 0, data: { message_id: 1337 },
+    })), 600);
+  };
+  const client = mountQQ({
+    WebSocket, config, database: join(f.root, "late-ack.sqlite"),
+    timeout: 300, deliveryTimeout: 1800,
+    runTurn: () => ({ status: "generated", text: "late acknowledgement" }),
+  });
+  f.app = client;
+  await until(() => client.status().state === "ready");
+  f.emit(msg({ message_id: 405 }));
+  await until(() => client.status().counts.sent === 1);
+  assert.equal(client.status().counts.uncertain ?? 0, 0);
+  assert.equal(f.calls.filter(call => call.action === "send_group_msg").length, 1);
+});
+
 test("QQ configuration and channel scope fail closed; visible text is not trusted mention metadata",()=>{
   assert.throws(()=>parseQQConfig(opts("ws://example.invalid:1234")),/loopback/);
   assert.throws(()=>parseQQConfig(opts("ws://127.0.0.1:1234",{confirmIsolatedTestAccount:false})),/acknowledgement/);

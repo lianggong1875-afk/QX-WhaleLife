@@ -108,6 +108,11 @@ const classify=new Map([
   [mixedApplied,makeClaim(mixedApplied,'event')],
 ]);
 const account=810,owner=811,talk=[];
+const actionOnly='合成测试：这会儿还醒着吗？';
+const actionReply='还醒着呢。';
+const actionAfterRead='合成测试：查完共享记忆还能接着说话吗？';
+const rejectedAsk='合成测试：桥明确拒绝。';
+const hiddenAsk='合成测试：这轮确实没有正文。';
 let peer;
 const gateway=new WebSocketServer({host:'127.0.0.1',port:0});
 gateway.on('connection',(socket,req)=>{
@@ -118,7 +123,15 @@ gateway.on('connection',(socket,req)=>{
     let data;
     if(r.action==='get_login_info')data={user_id:account,nickname:'合成千星'};
     else if(r.action==='get_status')data={online:true,good:true};
-    else {assert.equal(r.action,'send_private_msg');talk.push(r);data={message_id:800+talk.length};}
+    else {
+      assert.equal(r.action,'send_private_msg');
+      talk.push(r);
+      if (r.params.message.some(part => part.data.text === rejectedAsk)) {
+        socket.send(JSON.stringify({ echo: r.echo, status: 'failed', retcode: 1200, data: null }));
+        return;
+      }
+      data={message_id:800+talk.length};
+    }
     socket.send(JSON.stringify({echo:r.echo,status:'ok',retcode:0,data}));
   });
 });
@@ -151,6 +164,20 @@ const loop=createServer(async(req,res)=>{
     const offeredFns=body.tools?.map(t=>t.function.name)??[];
     const profile=classify.get(latest);
     const continuation=body.messages.at(-1)?.role==='tool';
+    if (latest === actionOnly) content = offeredFns.length ? '（动作：抬头）' : actionReply;
+    if (latest === actionAfterRead) {
+      if (!continuation) {
+        assert.ok(offeredFns.includes(readName));
+        delta = toolDelta(readName, { query: '合成风筝', subject: 'owner' });
+        finish_reason = 'tool_calls';
+      } else {
+        const calls = posted.filter(request => request.messages.some(
+          message => message.role === 'user' && message.content === actionAfterRead));
+        content = calls.length === 2 ? '（动作：抬头）' : actionReply;
+      }
+    }
+    if (latest === rejectedAsk) content = rejectedAsk;
+    if (latest === hiddenAsk) content = '<｜DSML｜function_calls>不应发送</｜DSML｜function_calls>';
     if(latest===strictQuestion)content=strictAnswer;
     if(latest===strictNext){
       if(body.messages.some(m=>m.role==='assistant'&&m.content===strictAnswer)){
@@ -640,6 +667,34 @@ try{
     assert.ok(noteWire.tools.some(t=>t.function.name==='qx_thought'));
     const panel=await plugin('thoughts',{action:'read',channel:'qq'});
     assert.ok(panel.items.some(x=>x.author==='qx'&&x.text===noise.thought));
+    await shutQQ();
+    await openQQ({ calls: null });
+    const beforeAction = posted.length, beforeTalk = talk.length;
+    await sendQQ(actionOnly);
+    assert.equal(posted.length, beforeAction + 2);
+    assert.ok(posted[beforeAction].tools?.length > 0);
+    assert.equal(posted.at(-1).tools?.length ?? 0, 0);
+    assert.equal(talk.length, beforeTalk + 1);
+    assert.equal(talk.at(-1).params.message.at(-1).data.text, actionReply);
+
+    const beforeRead = posted.length;
+    await sendQQ(actionAfterRead);
+    const readRequests = posted.slice(beforeRead);
+    assert.equal(readRequests.length, 3);
+    assert.equal(readRequests[1].messages.at(-1).role, 'tool');
+    assert.deepEqual(readRequests[2].messages.at(-1), readRequests[1].messages.at(-1),
+      'the text-only continuation must reuse the tool result rather than run the tool again');
+    assert.equal(talk.length, beforeTalk + 2);
+    assert.equal(talk.at(-1).params.message.at(-1).data.text, actionReply);
+
+    const beforeHidden = posted.length;
+    await sendQQ(hiddenAsk, { status: 'no_visible_reply' });
+    assert.equal(posted.length, beforeHidden + 2);
+    assert.equal(talk.length, beforeTalk + 2, 'never send hidden provider content');
+
+    await sendQQ(rejectedAsk, { status: 'send_rejected' });
+    assert.equal(talk.length, beforeTalk + 3, 'one OneBot submission even when explicitly rejected');
+
     await plugin('thoughts',{action:'contact',channel:'qq',scope:panel.scope,rev:panel.contact.rev,
       settings:{...panel.contact.settings,enabled:true,warmupMinutes:0,cooldownMinutes:0,quietFrom:0,quietTo:0}});
     qqProof={cancelledFromRealQQ:true,withdrawnInObserve:true,neutralModelCalls:1,tideInToneOnly:true,qxThoughtOnly:true,

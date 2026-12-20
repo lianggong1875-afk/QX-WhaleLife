@@ -283,6 +283,8 @@ function openQQ(ctx: any, database: string, normal: any, v: any, onRevoked: (inf
   rt.client = mountQQ({
     WebSocket: createRequire(import.meta.url)(process.env.QX_ONEBOT_WS!),
     config: { ...config, ownerOnly: true }, database, groupDrafts: true, keepHistory: rt.keepHistory,
+    // Real QQ send acknowledgements can take several seconds; keep binding probes on the shorter deadline.
+    deliveryTimeout: 8000,
     onRevoked, beforeReconnect, retryOffline: v.resilient === true,
     onEvict: (msg: any, evicted: { id: string; sender: string }[]) => qqOnEvict(rt, msg, evicted),
     onRecall: (message: string, peer: string) => qqOnRecall(rt, message, peer),

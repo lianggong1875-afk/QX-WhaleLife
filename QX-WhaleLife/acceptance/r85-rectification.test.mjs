@@ -220,6 +220,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
             llmCalls.push({
               results: req.messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content)),
               tools: (req.tools ?? []).map((entry) => entry.function.name),
+              replyOnly: req.messages.some(m => m.role === 'system' && m.content.startsWith('刚才没有可发送的正文。')),
             });
             const next = scriptQueue.shift();
             return typeof next === 'function' ? next(req) : (next ?? { text: '好的' });
@@ -327,6 +328,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     assert.equal(recovered.text, '我记得');
     assert.equal(llmCalls.length, 2);
     assert.deepEqual(llmCalls[1].tools, []);
+    assert.equal(llmCalls[1].replyOnly, true);
     const mixed = await run({ ...ask, message: 'mixed' }, [{ text:
       '我记得<||DSML||calls><||DSML||invoke><||DSML||parameter>private</||DSML||parameter></||DSML||invoke></||DSML||calls>呀'
     }]);
@@ -342,7 +344,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     const ended = await run({ ...ask, message: 'end-marker' }, [{ text: '前一句。<|im_end|>后一句。' }]);
     assert.equal(ended.text, '前一句。后一句。');
     const broken = await run({ ...ask, message: 'twice' }, [{ text: debris }, { text: debris }]);
-    assert.equal(broken, null);
+    assert.deepEqual(broken, { status: 'no_visible_reply' });
     assert.equal(llmCalls.length, 2);
 
     const oldBody = '记得<||DSML||parameter>历史协议内容</||DSML||parameter>。'+example;

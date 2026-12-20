@@ -94,6 +94,7 @@ function mergeRefs(...lists) {
 }
 
 const done = (value = null) => ({ done: true, value });
+const noVisibleReply = { status: 'no_visible_reply' };
 const parseArgs = (raw) => {
   try {
     const parsed = JSON.parse(raw);
@@ -296,8 +297,10 @@ async function dispatchSemanticTool(result, t, env) {
   if (current?.texts.length) continuation.splice(1, 0, memoryMessage(current.texts));
   const next = await continueTools(t, result, [{ status }], [], continuation);
   if (next.finish_reason === 'length' || next.toolCalls?.length) return done();
+  const answer = visibleText(next);
+  if (!answer) return done(noVisibleReply);
   return done({
-    status: 'generated', text: visibleText(next), modelVersion,
+    status: 'generated', text: answer, modelVersion,
     context: receipt(next, mergeRefs(current?.refs)), recallCurrent: current?.stillActive,
   });
 }
@@ -428,7 +431,7 @@ async function handleToolCall(result, t, env) {
         (note.action === 'merge' && !supplied(note.mergeId))) return done();
   }
   const text = t.visibleText(next);
-  if (!text && !note) return done();
+  if (!text && !note) return done(noVisibleReply);
   return done({
     status: 'generated', text, note, modelVersion: t.modelVersion,
     context: text ? t.receipt(next, mergeRefs(recall?.refs, collectedRefs)) : null,
@@ -484,6 +487,9 @@ async function runTurn(msg, env) {
     ? (contextWindow >= 32768 ? undefined : Math.min(8192, Math.max(2048, Math.floor(contextWindow * 0.25))))
     : 480;
 
+  const stripActions = mood && !s.tide?.actions;
+  const visibleText = value => stripActions ? withoutActions(value.text) : value.text;
+
   async function ask(input, callTools, retry = true) {
     signal.throwIfAborted();
     if (s.remaining !== null) s.remaining--;
@@ -501,14 +507,19 @@ async function runTurn(msg, env) {
     });
     signal.throwIfAborted();
     const text = qqVisibleText(result.text ?? '');
-    if (retry && !text && result.text?.trim() && !result.toolCalls?.length && same() && canSpend()) {
-      return ask(input.filter(message => message !== semantic?.prompt), [], false);
+    const completed = !result.finish_reason || result.finish_reason === 'stop';
+    if (retry && completed && !result.toolCalls?.length && !visibleText({ text }) && same() && hasBudget()) {
+      const replyOnly = input.filter(message => message !== semantic?.prompt);
+      const userTurn = replyOnly.findLastIndex(message => message.role === 'user');
+      replyOnly.splice(userTurn, 0, {
+        role: 'system',
+        content: '刚才没有可发送的正文。现在请直接用自然语言回答，不要输出工具调用标记或动作旁白。已有工具结果就按结果如实回答。',
+      });
+      return ask(replyOnly, [], false);
     }
     return { ...result, text };
   }
 
-  const stripActions = mood && !s.tide?.actions;
-  const visibleText = value => stripActions ? withoutActions(value.text) : value.text;
   const result = await ask(messages, tools);
   let note;
   if (result.toolCalls?.length) {
@@ -519,7 +530,9 @@ async function runTurn(msg, env) {
     if (handled.done) return handled.value;
     note = handled.note;
   }
-  if (!result.text && !note) return null;
+  if (!result.text && !note) {
+    return !result.finish_reason || result.finish_reason === 'stop' ? noVisibleReply : null;
+  }
   const answer = visibleText(result);
   if (!answer && !note) return { status: 'actions_only' };
   // Keep visible dialogue continuous while tagging any recalled memory refs so

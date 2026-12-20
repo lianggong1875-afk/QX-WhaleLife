@@ -37,9 +37,11 @@ const receipts = {
   actions_only: '回复只有动作描写，按设置未发送',
   accepted: '正在准备',
   draft: '千星的拟稿 · 未发送',
-  generation_failed: '没有生成回复',
+  generation_failed: '回复生成出错',
+  no_visible_reply: '没有可发送的正文',
   interrupted: '连接已结束 · 未发送',
-  not_sent: '未发送',
+  not_sent: '发送前中止 · 未提交给 QQ',
+  send_rejected: 'QQ 桥拒绝发送',
   submitting: '发送中',
   uncertain: '送达未确认 · 不重发',
   sent: '千星 · 已发送',
@@ -239,7 +241,10 @@ function modeLabel() {
   if (status.ledgerFull) return '去重回执已满，停止接收。';
   if (status.modelChanged) return '模型已停用或接收方已变化。当前只听，断开后可重新选择。';
   const keepNote = status.keepHistory ? '本机保留' : '不保存正文';
-  if (status.talking) return '余 ' + status.remaining + ' 次 · 群只拟稿 · ' + keepNote;
+  if (status.talking) {
+    const budget = status.remaining === null ? '不限调用次数' : '余 ' + status.remaining + ' 次';
+    return budget + ' · 群只拟稿 · ' + keepNote;
+  }
   return '仅监听 · 不调用模型 · ' + keepNote;
 }
 
@@ -556,7 +561,7 @@ function paintTide(tide) {
     tideStatus = '已暂停，不再随私聊或时间变化。';
   } else {
     const prefix = tide.waking ? '刚睡醒。' : '';
-    const suffix = status.talking && status.remaining
+    const suffix = status.talking && status.remaining !== 0
       ? '只影响本次私聊语气，群聊不参与。'
       : '只听时记录互动，不会自动回复。';
     tideStatus = prefix + suffix;

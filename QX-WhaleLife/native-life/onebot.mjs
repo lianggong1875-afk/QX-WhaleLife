@@ -317,7 +317,7 @@ export function qqBubbles(text) {
 }
 
 async function sendBubbles(context, ws, msg, result, valid) {
-  const { rt, WebSocket, timeout, config, isLiveSocket, store, stat, retryOffline, reject,
+  const { rt, WebSocket, timeout, deliveryTimeout, config, isLiveSocket, store, stat, retryOffline, reject,
     beforeReconnect: checkLocalBinding } = context;
   const group = msg.kind === 'group';
   const action = group ? 'send_group_msg' : 'send_private_msg';
@@ -343,8 +343,16 @@ async function sendBubbles(context, ws, msg, result, valid) {
       if (!allowed()) return uncertain();
       const message = [{ type: 'text', data: { text: part } }];
       if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
-      const receipt = replyReceipt(await rpc(rt, WebSocket, timeout, ws, action, { [peer]: toPeerId(msg.peer), message }));
-      if (!receipt) return uncertain();
+      const response = await rpc(rt, WebSocket, deliveryTimeout, ws, action, { [peer]: toPeerId(msg.peer), message });
+      const receipt = replyReceipt(response);
+      if (!receipt) {
+        // A negative acknowledgement is not the same as losing confirmation.
+        if (!ids.length && response.status === 'failed' && Number.isInteger(response.retcode) && response.retcode !== 0) {
+          stat(msg, 'send_rejected');
+          return 'unknown';
+        }
+        return uncertain();
+      }
       ids.push(receipt);
       const complete = ids.length === parts.length;
       // A recall or restart between bubbles must be able to find every confirmed ID.
@@ -369,7 +377,8 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     (!replyValue.text.trim() && !(msg.kind === "private" && replyValue.note)) ||
     replyValue.status !== "generated" || replyValue.duplicate;
   if (invalid) {
-    stat(msg, replyValue?.status === "actions_only" ? "actions_only" : "not_sent");
+    const status = replyValue?.status;
+    stat(msg, status === "actions_only" || status === "no_visible_reply" ? status : "not_sent");
     return;
   }
   if (!isLiveSocket(ws) || rt.paused) {
@@ -547,7 +556,7 @@ function markDisconnected(rt, ws, deps) {
 export function mountQQ({
   WebSocket, config, database, runTurn, roomEvent, onReady, onRevoked, onRecall, onEvict,
   beforeDeliver, beforeReconnect, keepHistory = false, groupDrafts = false, retryOffline = false,
-  timeout = 2500, reconnectDelay = 1000,
+  timeout = 2500, deliveryTimeout = timeout, reconnectDelay = 1000,
 }) {
   const db = openReceiptDatabase(database);
   let history;
@@ -566,7 +575,7 @@ export function mountQQ({
   const helpers = transportHelpers(rt, WebSocket);
   const context = {
     rt, WebSocket, timeout, config, store, history, db, onEvict, roomEvent, onRecall, onReady, onRevoked,
-    beforeDeliver, beforeReconnect, retryOffline, groupDrafts, reconnectDelay, runTurn,
+    beforeDeliver, beforeReconnect, retryOffline, groupDrafts, reconnectDelay, deliveryTimeout, runTurn,
     isLiveSocket: helpers.isLiveSocket, failPending: helpers.failPending,
     stat: null, reject: null, onMessage: null, turn: null,
   };
