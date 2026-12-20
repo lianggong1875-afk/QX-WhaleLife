@@ -61,9 +61,12 @@ function stamp(value) {
       cstMinute(value.slice(0, 16)) === null) return null;
   return stamp(Date.parse(value));
 }
+const datePrefix = /^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{1,2}[日号])\s*/u;
+const clockPrefix = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u;
+const sourceClock = new RegExp('(?:' + datePrefix.source.slice(1) + 'T?)?' + clockPrefix.source.slice(1), 'gu');
+
 function readClock(input, hintedHour) {
-  const clock = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u
-    .exec(input);
+  const clock = clockPrefix.exec(input);
   if (!clock) return null;
   const [, period, digitalHour, digitalMinute, spokenHour, part] = clock;
   let hour = number(digitalHour ?? spokenHour);
@@ -95,8 +98,7 @@ export function readWhen(input, reference, { hintedHour, historical = false } = 
   if (typeof input !== 'string') return null;
   const now = stamp(reference);
   const trimmed = input.trim();
-  const date = /^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{1,2}[日号])\s*/u
-    .exec(trimmed);
+  const date = datePrefix.exec(trimmed);
   if (!date) return null;
   let day = date[1];
   const fullDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/u.exec(day);
@@ -339,7 +341,7 @@ function sourceTime(source, reference, hint, date, historical = false) {
 }
 
 export function appointmentReceipt(saved, action) {
-  return saved ? { ok: true, action, id: saved.id, title: saved.title, dueAt: saved.dueAt,
+  return saved ? { ok: true, action, id: saved.id, title: saved.title,
     时间: new Date(saved.dueAt + CST_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ') } :
     { ok: false, error: '没有找到唯一对应的生活日程，请核对原时间或事项。' };
 }
@@ -357,10 +359,12 @@ export function applyQQAppointment(world, msg, request, scopeKey, receivedAt, pr
       (action === 'create' ? !title : !title && !targetWhen)) {
     return invalid('事项或旧时间需要对应本轮原话，引用中的内容不作为日程依据。');
   }
+  const times = [...request.matchAll(sourceClock)].map(match => match[0].trim());
+  if (targetWhen !== undefined && !times.includes(targetWhen)) return invalid('请完整抄录原话里的旧时间。');
   const receiptId = 'qq-' + digest([scopeKey, msg.message], 48);
   const hint = at === undefined ? null : cstMinute(at);
   if (at !== undefined && hint === null) return invalid('新时间须是可核对的北京时间。');
-  if (action !== 'cancel' && !fromRequest(when, 80)) return invalid('请提供原话中的新时间片段。');
+  if (action !== 'cancel' && !times.includes(when)) return invalid('请完整抄录原话里的新时间。');
   if (action === 'create') {
     const dueAt = sourceTime(when, receivedAt, hint);
     if (dueAt === null) return invalid('原话中的时间不足以确定这个提醒。');
@@ -368,16 +372,11 @@ export function applyQQAppointment(world, msg, request, scopeKey, receivedAt, pr
       action: 'schedule', id: receiptId, originRef: receiptId, title, dueAt,
     }, false), action);
   }
-  const matches = world.snapshot().activities.filter(row => isActiveOwnerAppointment(row) &&
-    (!title || row.title === title) &&
-    (!targetWhen || sourceTime(targetWhen, receivedAt, row.dueAt, row.dueAt, true) !== null));
-  if (matches.length !== 1) return appointmentReceipt(null, action);
-  const [target] = matches;
-  const dueAt = action === 'reschedule' ? sourceTime(when, receivedAt, hint, target.dueAt) : null;
-  if (action === 'reschedule' && dueAt === null) return invalid('原话中的时间不足以确定新的提醒时间。');
-  return appointmentReceipt(world.changeById({
-    action, id: target.id, rev: target.rev, dueAt, receiptId,
-  }, false), action);
+  return appointmentReceipt(world.changeByTitle({ action, title, receiptId }, false, {
+    signature: [targetWhen, when, at],
+    matches: row => !targetWhen || sourceTime(targetWhen, receivedAt, row.dueAt, row.dueAt, true) !== null,
+    dueAt: row => sourceTime(when, receivedAt, hint, row.dueAt),
+  }), action);
 }
 
 export function applyAppointment(world, command, allowReview = true) {
