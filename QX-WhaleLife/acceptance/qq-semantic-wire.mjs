@@ -60,8 +60,22 @@ const compoundTitle='合成青瓷观影',compoundPlan='我们说好做合成青�
 const compoundRead='说说合成青瓷观影那次约定。',compoundReadReply='我记得合成青瓷观影的约定。';
 const compoundCancel='合成青瓷观影就取消吧。';
 const compoundAsk=compoundCancel+'明天上午八点提醒我给绿萝浇水。';
-const draftTitle='给合成工作室窗边的薄荷和绿萝浇水并检查叶背'.repeat(4);
-const draftAsk='明天上午八点提醒我'+draftTitle+'。';
+const naturalTitle='给合成工作室窗边的薄荷和绿萝浇水并检查叶背'.repeat(4);
+const naturalAsk='明天上午八点提醒我'+naturalTitle+'。';
+const ambiguousTitle='浇合成柠檬盆';
+const ambiguousAsk='别忘了明天八点提醒我'+ambiguousTitle+'。';
+const periodChoice='早上的。';
+const sameNameAsk='取消喝橘子水的提醒。';
+const ordinalChoice='第二条。';
+const interruptedTitle='核对合成流云便签', interruptedAsk='明天上午九点提醒我'+interruptedTitle+'。';
+const calendarCalls=new Map([
+  [naturalAsk,{action:'create',title:naturalTitle,when:'明天上午八点'}],
+  [ambiguousAsk,{action:'create',title:ambiguousTitle,when:'明天八点'}],
+  [periodChoice,{action:'create',choice:'早上'}],
+  [sameNameAsk,{action:'cancel',title:'喝橘子水'}],
+  [ordinalChoice,{action:'cancel',choice:'第二条'}],
+  [interruptedAsk,{action:'create',title:interruptedTitle,when:'明天上午九点'}],
+]);
 
 const qqRecalled='我确实整理好了墨绿相册。',qxTool='晚安，想把窗台记在自己本子上。';
 const strictQuestion='你还记得以前我们说的合成蓝风筝吗？',strictAnswer='合成回环：蓝风筝的旧回答。',
@@ -125,7 +139,7 @@ const classify=new Map([
   [mixedApplied,makeClaim(mixedApplied,'event')],
 ]);
 const account=810,owner=811,talk=[];
-let peer;
+let peer,dropCalendarReceipt=false;
 const gateway=new WebSocketServer({host:'127.0.0.1',port:0});
 gateway.on('connection',(socket,req)=>{
   assert.equal(req.headers.authorization,'Bearer SYNTHETIC_QX_QQ_TOKEN');
@@ -135,7 +149,16 @@ gateway.on('connection',(socket,req)=>{
     let data;
     if(r.action==='get_login_info')data={user_id:account,nickname:'合成千星'};
     else if(r.action==='get_status')data={online:true,good:true};
-    else {assert.equal(r.action,'send_private_msg');talk.push(r);data={message_id:800+talk.length};}
+    else {
+      assert.equal(r.action,'send_private_msg');
+      talk.push(r);
+      if (dropCalendarReceipt && r.params.message.some(part=>part.data.text?.includes(interruptedTitle))) {
+        dropCalendarReceipt=false;
+        socket.close();
+        return;
+      }
+      data={message_id:800+talk.length};
+    }
     socket.send(JSON.stringify({echo:r.echo,status:'ok',retcode:0,data}));
   });
 });
@@ -236,10 +259,10 @@ const loop=createServer(async(req,res)=>{
         assert.ok(!JSON.stringify(memorySystem(body)).includes(qqPlan),'cancelled fact repeated in the actual continuation');
       }
     }
-    if(ownerRead&&latest===draftAsk&&!continuation){
+    if(ownerRead&&calendarCalls.has(latest)&&!continuation){
       assert.ok(offeredFns.includes('qx_owner_appointment'));
       delta={...toolDelta('qx_owner_appointment',{
-        action:'create',title:draftTitle,when:'明天上午八点',quote:draftAsk,
+        ...calendarCalls.get(latest),quote:latest,
       }),content:'我已经设好了。'};
       finish_reason='tool_calls';
     }
@@ -574,7 +597,7 @@ try{
       await sendQQ(protectedCancel);
       assert.ok(frames.has(protectedCancel));
       assert.ok(!frames.get(protectedCancel).可改对象.some(slot=>slot.text.includes(protectedTitle)));
-      assert.match(talk.at(-1).params.message.at(-1).data.text,/没有改动实际日程/u);
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/实际日程没改动/u);
       assert.equal((await world({action:'read'})).world.activities.find(row=>row.id===active.id).state,'scheduled');
       assert.ok((await pr({action:'search',query:protectedTitle})).results.some(row=>row.text===protectedPlan&&row.status==='current'));
 
@@ -593,24 +616,56 @@ try{
       const beforeCompound=posted.length;
       await sendQQ(compoundAsk);
       assert.equal(posted.length,beforeCompound+1);
-      assert.match(talk.at(-1).params.message.at(-1).data.text,/还没改动日程。[^\n]*\n约定 .* 给绿萝浇水/u);
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/已记下.*给绿萝浇水/u);
       assert.ok(!(await pr({action:'search',query:compoundTitle})).results.some(row=>row.text===compoundPlan&&row.status==='current'));
-      assert.ok(!(await world({action:'read'})).world.activities.some(row=>row.title==='给绿萝浇水'));
+      assert.equal((await world({action:'read'})).world.activities.filter(row=>row.title==='给绿萝浇水').length,1);
 
-      const beforeDraft=talk.length;
-      const draftRequest=await sendQQ(draftAsk);
-      assert.ok(draftRequest.messages.some(row=>row.role==='assistant'&&row.content.includes(directTitle)),
+      const beforeNatural=talk.length, beforeNaturalRequest=posted.length;
+      const request=await sendQQ(naturalAsk);
+      assert.ok(request.messages.some(row=>row.role==='assistant'&&row.content.includes(directTitle)),
         'normal QQ follow-up receives the verified local receipt');
-      assert.ok(!draftRequest.messages.some(row=>row.role==='assistant'&&row.content===compoundReadReply),
+      assert.ok(!request.messages.some(row=>row.role==='assistant'&&row.content===compoundReadReply),
         'the stale recalled assistant text must not be retransmitted');
-      assert.equal(talk.length,beforeDraft+1,'an entire copyable draft stays in a single QQ frame');
-      const draftText=talk.at(-1).params.message.at(-1).data.text;
-      assert.match(draftText,/还没改动日程/u);
-      assert.doesNotMatch(draftText,/我已经设好了/u);
-      assert.ok(!(await world({action:'read'})).world.activities.some(row=>row.title===draftTitle));
-      assert.equal(await sendQQ(draftText.split('\n')[1]),undefined);
-      assert.equal((await world({action:'read'})).world.activities.filter(row=>row.title===draftTitle).length,1);
+      const naturalReply=talk.slice(beforeNatural).flatMap(frame=>frame.params.message)
+        .filter(part=>part.type==='text').map(part=>part.data.text).join('');
+      assert.match(naturalReply,/已记下/u);
+      assert.doesNotMatch(naturalReply,/我已经设好了|请发送/u);
+      assert.equal(posted.length,beforeNaturalRequest+1);
+      assert.equal((await world({action:'read'})).world.activities.filter(row=>row.title===naturalTitle).length,1);
+
+      await sendQQ(ambiguousAsk);
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/早上还是晚上/u);
+      assert.ok(!(await world({action:'read'})).world.activities.some(row=>row.title===ambiguousTitle));
+      await sendQQ(periodChoice);
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/已记下.*08:00/u);
+
+      const laterDay=new Date(Date.now()+3*86400000+8*3600000).toISOString().slice(0,10);
+      await sendQQ('约定 '+due+' 喝橘子水');
+      await sendQQ('约定 '+laterDay+' 15:00 喝橘子水');
+      const calendarRows=async()=> (await world({action:'read'})).world.activities
+        .filter(row=>row.title==='喝橘子水').sort((a,b)=>a.dueAt-b.dueAt);
+      await sendQQ(sameNameAsk);
+      assert.deepEqual((await calendarRows()).map(row=>row.state),['scheduled','scheduled']);
+      await sendQQ(ordinalChoice);
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/已取消/u);
+      assert.deepEqual((await calendarRows()).map(row=>row.state),['scheduled','cancelled']);
+
+      // Lose the actual OneBot acknowledgement after World has committed, then redeliver the same inbound event.
+      const interruptedId=wireId;
+      dropCalendarReceipt=true;
+      await sendQQ(interruptedAsk,{status:'uncertain'});
+      const interruptedEvents=()=>posted.filter(body=>body.messages.at(-1)?.content===interruptedAsk).length;
+      assert.equal(interruptedEvents(),1);
+      assert.equal((await world({action:'read'})).world.activities.filter(row=>row.title===interruptedTitle).length,1);
       await shutQQ();await openQQ({transfer:'conversation',recall:false});
+      peer.send(JSON.stringify({post_type:'message',message_type:'private',sub_type:'friend',self_id:account,
+        user_id:owner,message_id:interruptedId,message:[{type:'text',data:{text:interruptedAsk}}]}));
+      peer.send(JSON.stringify({post_type:'message',message_type:'private',sub_type:'friend',self_id:account,
+        user_id:owner,message_id:wireId++,message:[{type:'forward',data:{content:interruptedAsk}}]}));
+      const afterReconnect=await sendQQ('重新接上了，继续聊吧。');
+      assert.ok(afterReconnect);
+      assert.equal(interruptedEvents(),1);
+      assert.equal((await world({action:'read'})).world.activities.filter(row=>row.title===interruptedTitle).length,1);
       await sendQQ(qqPublicTurn);
       await shutQQ();await openQQ({transfer:'conversation'});
       for(const text of ownerCases.keys())await sendQQ(text);
@@ -640,6 +695,8 @@ try{
         'switching off sharing must retain proven ordinary dialogue');
       assert.ok(!closed.messages.some(m=>m.role==='assistant'&&m.content===qqLetterReply),
         'a private tool-derived assistant reply must stay in the visible archive, not in the next model request');
+      assert.doesNotMatch(JSON.stringify(closed.messages),new RegExp(letterTwo),
+        'a DB-only canary that reached the model and delivered reply when open must be absent from every role when closed');
       assert.ok(closed.messages.some(m=>m.role==='user'&&m.content===qqPublicTurn));
       assert.ok(closed.messages.some(m=>m.role==='user'&&m.content==='不要翻第一封信，可以看看第二封信。'));
       assert.ok(!closed.tools?.some(t=>t.function.name===semName));

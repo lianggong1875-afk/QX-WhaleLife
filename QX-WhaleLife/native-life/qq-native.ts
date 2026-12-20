@@ -10,7 +10,7 @@ import { modelSelection, dialogueModel } from './continuity/dialogue-model.mjs';
 import { loadQQSettings, saveQQSettings } from './qq-settings.mjs';
 import { createQQTurnRunner } from './qq-turn.mjs';
 import { registerQQConsoleRoutes } from './qq-api.mjs';
-import { applyAppointment, appointmentReceipt, readQQAppointment } from './chat-appointments.mjs';
+import { commitQQAppointment, readQQAppointment } from './chat-appointments.mjs';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -134,18 +134,8 @@ function acceptOwnerText(rt: any, room: any, msg: any, at: number | undefined) {
   if (rt.normal.world && msg.shouldReply && !rt.s.paused) {
     const cmd = readQQAppointment(msg, source.key, at);
     if (cmd && !cmd.nextAction) {
-      let activity;
-      try {
-        activity = applyAppointment(rt.normal.world, cmd, false);
-        msg.appointment = appointmentReceipt(activity, cmd.action);
-      } catch {
-        rt.ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。');
-        msg.appointment = { ok: false, error: '日程操作未确认，请先查看当前日程。' };
-      }
-      if (activity?.state === 'cancelled' && cmd.action === 'cancel' && rt.organize) {
-        try { rt.organize.cancelQQAppointment({ ...source, activity }); }
-        catch { rt.ctx.logger.warn('QQ 日程已取消，关联记忆未能同步。'); }
-      }
+      msg.appointment = commitQQAppointment(rt.normal.world, cmd, source, rt.organize,
+        (message: string) => rt.ctx.logger.warn(message));
     }
   }
   // Keep the hint on the verified envelope, not the public or saved row.

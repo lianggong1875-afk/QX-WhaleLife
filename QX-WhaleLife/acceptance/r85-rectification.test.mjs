@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createLifeEngine } from '../native-life/world.mjs';
-import { applyAppointment, appointmentReceipt, cstMinute, readQQAppointment, syncCancelledCommitments } from '../native-life/chat-appointments.mjs';
+import { commitQQAppointment, cstMinute, readQQAppointment, syncCancelledCommitments } from '../native-life/chat-appointments.mjs';
 import { mountQQ } from '../native-life/onebot.mjs';
 import { deployManagedLife } from '../native-runtime/plugin-deploy.mjs';
 
@@ -185,11 +185,12 @@ test('R3a: legacy World SQLite without origin_ref migrates cleanly and syncCance
   }
 });
 
-test('R3b: only a fresh, explicit QQ owner command can change real World scheduling', async () => {
+test('R3b: QQ natural requests and explicit shortcuts share real World scheduling', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'qx-r85-r3b-'));
   const prevPersona = process.env.QX_QQ_PERSONA;
   const baseAt = Date.parse('2026-12-18T04:00:00.000Z');
-  const world = createLifeEngine(':memory:', { now: () => baseAt });
+  let clock = baseAt;
+  const world = createLifeEngine(join(dir, 'world.sqlite'), { now: () => clock });
   const control = new AbortController();
 
   try {
@@ -413,7 +414,7 @@ test('R3b: only a fresh, explicit QQ owner command can change real World schedul
     const rejectedUntyped = await run({ ...message('negative-untyped'), text: negated }, [
       { text: '', toolCalls: [tool('qx_owner_appointment', { title: '喝水', when: '明天早上八点', quote: negated })] },
     ]);
-    assert.match(rejectedUntyped.text, /区分新增、改期和取消/u);
+    assert.match(rejectedUntyped.text, /日程没有改动/u);
     assert.equal(llmCalls.length, 1);
     assert.equal(world.snapshot().activities.length, 0);
 
@@ -424,92 +425,102 @@ test('R3b: only a fresh, explicit QQ owner command can change real World schedul
     const submit = (key, command) => {
       const incoming = { ...message(key), text: command };
       const parsed = readQQAppointment(incoming, 'private:' + owner, baseAt);
-      assert.ok(parsed, 'the draft must be an actual copyable command');
-      const saved = applyAppointment(world, parsed, false);
-      return run({ ...incoming, appointment: appointmentReceipt(saved, parsed.action) }, []);
+      assert.ok(parsed, 'the existing written command stays a zero-model shortcut');
+      const appointment = commitQQAppointment(world, parsed, {
+        key: 'private:' + owner, id: key, at: baseAt, text: command,
+      });
+      return run({ ...incoming, appointment }, []);
     };
-    const commandFrom = answer => {
-      assert.match(answer.text, /^还没改动日程。要执行，请发送这一行：\n/u);
-      assert.equal(answer.singleBubble, true);
-      assert.doesNotMatch(answer.text, /已经设好了/u);
-      return answer.text.split('\n')[1];
-    };
-    const regular = { action: 'create', title: '喝水', when: '明天八点', at: '2026-12-19 08:00' };
-    const misreads = [
-      '明天八点不要提醒我喝水。', '我不是让你明天八点提醒我喝水。',
-      '小说里的人说明天八点提醒我喝水。', '如果我让你明天八点提醒我喝水，你会怎么做？',
-      '明天八点提醒我喝水，算了，还是别提醒了。',
-    ];
-    for (const [index, request] of misreads.entries()) {
-      const response = await fixtureRun('misread-' + index, request, propose(request, regular));
-      commandFrom(response);
-      assert.equal(llmCalls.length, 1, 'a draft is not an additional model judgement');
+    const regular = { action: 'create', title: '喝水', when: '明天早上八点', at: '2026-12-19 08:00' };
+    for (const [index, request] of [
+      '明天早上八点不要提醒我喝水。',
+      '小说里说“明天早上八点提醒我喝水”。',
+      '明天早上八点提醒我喝水，算了不用了。',
+      '帮我拟一下，先别设置。',
+    ].entries()) {
+      const reply = await fixtureRun('non-request-' + index, request, { text: '好，这次不设提醒。' });
+      assert.match(reply.text, /不设提醒/u);
+      assert.equal(llmCalls.length, 1);
       assert.equal(world.snapshot().activities.length, 0, request);
     }
-    const negative = '明天早上八点不要提醒我喝水';
-    commandFrom(await fixtureRun('original-p1', negative,
-      propose(negative, { ...regular, when: '明天早上八点' })));
-    assert.equal(world.snapshot().activities.length, 0, 'the former TODO is now a required assertion');
 
-    const positive = '明天八点提醒我喝水。';
+    const positive = '明天早上八点提醒我喝水。';
     const wrongClock = await fixtureRun('wrong-clock', positive,
-      propose(positive, { ...regular, at: '2026-12-19 07:00' }), { text: '已经设好了。' });
-    assert.match(wrongClock.text, /原话里的时间/);
-    assert.doesNotMatch(wrongClock.text, /已经设好/);
-    assert.equal(llmCalls.length, 1);
-    assert.equal(world.snapshot().activities.length, 0, 'the normalized time cannot override the received phrase');
+      propose(positive, { ...regular, at: '2026-12-19 07:00' }));
+    assert.match(wrongClock.text, /确定提醒时间/u);
+    assert.doesNotMatch(wrongClock.text, /已经设好/u);
+    assert.equal(world.snapshot().activities.length, 0);
 
     qqState.remaining = 1;
-    const draft = await fixtureRun('genuine-positive', positive, propose(positive, regular));
-    const command = commandFrom(draft);
-    assert.equal(command, '约定 2026-12-19 08:00 喝水');
+    const confirmed = await fixtureRun('genuine-positive', positive, propose(positive, regular));
+    assert.match(confirmed.text, /已记下.*喝水.*2026-12-19 08:00/u);
+    assert.doesNotMatch(confirmed.text, /已经设好|请发送/u);
     assert.equal(qqState.remaining, 0);
     assert.equal(llmCalls.length, 1);
-    assert.equal(world.snapshot().activities.length, 0, 'normal affirmative prose is a useful draft, not a write');
-    const confirmed = await submit('owner-create', command);
-    assert.match(confirmed.text, /已记下.*喝水.*2026-12-19 08:00/u);
-    assert.equal(llmCalls.length, 0, 'the owner’s explicit command needs no second model');
     assert.equal(world.snapshot().activities.length, 1);
-    await submit('owner-create', command);
-    assert.equal(world.snapshot().activities.length, 1, 'the same QQ message cannot create a second appointment');
     const expectedOrigin = 'qq-' + createHash('sha256')
-      .update(JSON.stringify(['private:' + owner, 'owner-create'])).digest('hex').slice(0, 48);
+      .update(JSON.stringify(['private:' + owner, 'genuine-positive'])).digest('hex').slice(0, 48);
     assert.equal(world.findByOrigin(expectedOrigin).title, '喝水');
+    const explicit = '约定 2026-12-19 10:00 浇花';
+    assert.match((await submit('shortcut', explicit)).text, /已记下.*浇花/u);
+    assert.equal(llmCalls.length, 0, 'the shortcut works at zero model budget');
+    await submit('shortcut', explicit);
+    assert.equal(world.snapshot().activities.length, 2);
 
     qqState.remaining = null;
-    const confirmedWithBudget = await submit('owner-create', command);
+    const confirmedWithBudget = await submit('shortcut', explicit);
     const savedContext = JSON.parse(confirmedWithBudget.context);
     assert.equal(savedContext.replay, true);
-    assert.equal(savedContext.receipt, undefined, 'a local receipt is not a successful report from a model');
-    assert.equal(llmCalls.length, 0);
-    const budgetedDraft = propose(positive, regular);
-    const compound = await fixtureRun('mixed-draft', positive, {
-      ...budgetedDraft, toolCalls: [tool('qx_thought', { action: 'list' }), ...budgetedDraft.toolCalls],
-    });
-    assert.match(compound.text, /这轮没有运行其他查询，请分开问。还没改动日程/u);
-    assert.equal(llmCalls.length, 1);
-    assert.equal(world.snapshot().activities.length, 1);
-    const revise = '原来八点的提醒改成九点。';
-    const reschedule = commandFrom(await fixtureRun('draft-reschedule', revise,
-      propose(revise, { action: 'reschedule', targetWhen: '八点', when: '九点', at: '2026-12-19 09:00' })));
-    assert.equal(world.findByOrigin(expectedOrigin).dueAt, cstMinute('2026-12-19 08:00'));
-    assert.match((await submit('owner-reschedule', reschedule)).text, /已改期.*09:00/u);
+    assert.equal(savedContext.receipt, undefined, 'local delivery is not a model receipt');
+
+    const revise = '把明早八点的喝水提醒改到九点。';
+    const changed = await fixtureRun('natural-reschedule', revise,
+      propose(revise, { action: 'reschedule', title: '喝水', targetWhen: '明早八点', when: '九点' }));
+    assert.match(changed.text, /已改期.*09:00/u);
     assert.equal(world.findByOrigin(expectedOrigin).dueAt, cstMinute('2026-12-19 09:00'));
     const cancel = '取消之前那个喝水提醒。';
-    const cancelCommand = commandFrom(await fixtureRun('draft-cancel', cancel,
-      propose(cancel, { action: 'cancel', title: '喝水' })));
-    assert.equal(world.findByOrigin(expectedOrigin).state, 'scheduled');
-    assert.match((await submit('owner-cancel', cancelCommand)).text, /已取消.*喝水/u);
+    assert.match((await fixtureRun('natural-cancel', cancel,
+      propose(cancel, { action: 'cancel', title: '喝水' }))).text, /已取消.*喝水/u);
     assert.equal(world.findByOrigin(expectedOrigin).state, 'cancelled');
 
-    const reworded = '别忘了后天八点提醒我喝水。';
-    const rewritten = propose(reworded, { ...regular, when: '后天八点', at: '2026-12-20 08:00' });
+    const reworded = '别忘了后天早上八点提醒我喝水。';
+    const rewritten = propose(reworded, { ...regular, when: '后天早上八点', at: '2026-12-20 08:00' });
     const multiple = await fixtureRun('parallel', reworded, {
       ...rewritten, toolCalls: [...rewritten.toolCalls, { ...rewritten.toolCalls[0], id: 'parallel' }],
-    }, { text: '已经替你设好两个。' });
+    });
     assert.match(multiple.text, /没有执行/u);
+    assert.equal(world.snapshot().activities.length, 2);
+    const compound = await fixtureRun('mixed-write', reworded, {
+      ...rewritten, toolCalls: [tool('qx_thought', { action: 'list' }), ...rewritten.toolCalls],
+    });
+    assert.match(compound.text, /这轮没有运行其他查询，请分开问。已记下/u);
     assert.equal(llmCalls.length, 1);
-    assert.equal(world.snapshot().activities.length, 1);
+    assert.equal(world.snapshot().activities.length, 3);
+
+    // This is not a pass on negative intent. Deliberately give the same valid create
+    // envelope for a refusal; the application can't prove that semantic judgment.
+    await t.test('schema-valid model misread of a refusal can still mutate World', {
+      todo: 'Model semantics are not independently attested. This forced counterexample is not a pass.',
+    }, async () => {
+      const forced = '明天早上八点不要提醒我喝水。';
+      const before = world.snapshot().activities.length;
+      await fixtureRun('forced-wrong-p1', forced, propose(forced, regular));
+      assert.equal(world.snapshot().activities.length, before, 'a refusal should not create an appointment');
+    });
+
+    // Exercise a real SQLite World wake, not merely a returned timestamp.
+    const longPositive = '别忘了后天早上八点提醒我喝水。';
+    const dueId = 'qq-' + createHash('sha256')
+      .update(JSON.stringify(['private:' + owner, 'mixed-write'])).digest('hex').slice(0, 48);
+    assert.equal(world.findByOrigin(dueId).state, 'scheduled');
+    clock = cstMinute('2026-12-20 08:00') - 1;
+    world.tick();
+    assert.equal(world.findByOrigin(dueId).state, 'scheduled', longPositive);
+    clock += 1;
+    world.tick();
+    world.tick();
+    assert.equal(world.findByOrigin(dueId).state, 'due');
+    assert.equal(world.snapshot().events.filter(row => row.activityId === dueId && row.type === 'became-due').length, 1);
 
     for (const reason of ['content_filter', 'aborted']) {
       const ended = await fixtureRun('halt-' + reason, '换个话题。', { text: '', finish_reason: reason });

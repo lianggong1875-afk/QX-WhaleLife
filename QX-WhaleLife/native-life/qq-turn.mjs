@@ -9,7 +9,7 @@ import { recallQuery, recallSchema } from './migration/recall.mjs';
 import { withoutActions } from './qq-tide.mjs';
 import { modelBackground, dialogueModel } from './continuity/dialogue-model.mjs';
 import { estimatedReferenceTokens } from './memory/core/select.mjs';
-import { proposeQQAppointment, ownerAppointmentTool } from './chat-appointments.mjs';
+import { commitQQAppointment, resolveQQAppointment, ownerAppointmentTool } from './chat-appointments.mjs';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const memoryMessage = (texts) => ({ role: 'system', content: '相关往事（仅供参考）：\n' + texts.join('\n') });
@@ -158,8 +158,8 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
   return { noteTools, readTool, lifeTool, appointmentTool, tools };
 }
 
-function storeDialogueContext(scope, replay, refs = [], receipt) {
-  return JSON.stringify({ v: 3, scope, replay, ...(refs.length ? { refs } : {}), receipt });
+function storeDialogueContext(scope, replay, refs = [], receipt, calendar) {
+  return JSON.stringify({ v: 3, scope, replay, ...(refs.length ? { refs } : {}), receipt, calendar });
 }
 
 function privateHistory(voice, limit, receiver, env, shareAllowed) {
@@ -205,7 +205,7 @@ function privateHistory(voice, limit, receiver, env, shareAllowed) {
 }
 
 function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history, selected,
-  msg, receivedAt, recallTurn }, env) {
+  msg, receivedAt, recallTurn, calendar }, env) {
   const { shared, s, organize, canSpend } = env;
   const style = '在 QQ 上聊天，日常回一两句就好，想换个话头就换行。对方想听细节时再展开。';
   const messages = [{ role: 'system', content: voice }, { role: 'system', content: style }];
@@ -232,6 +232,11 @@ function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history
       timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short',
     }).format(new Date(receivedAt));
     messages.push({ role: 'system', content: '收到这条消息的北京时间：' + received + '。' });
+    if (calendar) {
+      const operation = { create: '新增', reschedule: '改期', cancel: '取消' }[calendar.action];
+      messages.push({ role: 'system', content: '刚才追问的是一项日程的' + operation +
+        '。只有主人这句确实在选时间或序号时，才把选项原话放进 choice。' });
+    }
   }
   // Semantic recent uses the same authorized projection as dialogue history.
   const recent = history?.entries.filter(turn => turn.text).slice(-2).map(turn => turn.text);
@@ -270,7 +275,7 @@ async function dispatchSemanticTool(result, t, env) {
   signal.throwIfAborted();
   if (!same()) return done();
   if (scheduleUnchanged) return done({
-    status: 'generated', text: '没有改动实际日程。要改期或取消，请发明确命令，或在千星生活选中那项约定。',
+    status: 'generated', text: '实际日程没改动。你要改哪天几点的那项？',
     modelVersion, context: receipt(result, recall?.refs),
   }, { local: true });
   const text = visibleText(result);
@@ -295,15 +300,21 @@ async function dispatchSemanticTool(result, t, env) {
   });
 }
 
-function appointmentDraft(call, turn, env) {
+function appointmentCall(call, turn, env) {
+  const { world } = env.normal;
+  const { msg, recallTurn, receivedAt, calendar } = turn;
+  const source = {
+    key: recallTurn.scope, id: msg.message, text: msg.text, at: receivedAt,
+    unquoted: msg.text.replace(quotePattern, '\u0000'),
+  };
   try {
-    return proposeQQAppointment(
-      env.normal.world, turn.msg.text, turn.msg.text.replace(quotePattern, '\u0000'),
-      turn.receivedAt, parseArgs(call.arguments),
-    );
+    const resolved = resolveQQAppointment(world, source, parseArgs(call.arguments), calendar);
+    if (!resolved.command) return resolved;
+    return commitQQAppointment(world, resolved.command, source, env.organize,
+      message => env.ctx.logger.warn(message));
   } catch {
-    env.ctx.logger.warn('QQ 未能读取日程以拟定命令。');
-    return { ok: false, error: '暂时无法核对日程，请在千星生活查看。' };
+    env.ctx.logger.warn('QQ 日程核对失败。');
+    return { ok: false, error: '没能核对日程，这次没有改动。' };
   }
 }
 
@@ -358,7 +369,6 @@ async function toolResult(call, t, env) {
 
 function appointmentReply(receipt) {
   if (!receipt.ok) return receipt.error;
-  if (receipt.command) return '还没改动日程。要执行，请发送这一行：\n' + receipt.command;
   if (receipt.action === 'cancel') return '已取消「' + receipt.title + '」。';
   const verb = receipt.action === 'reschedule' ? '已改期' : '已记下';
   return verb + '「' + receipt.title + '」：' + receipt.时间 + '（北京时间）。';
@@ -384,8 +394,8 @@ async function handleToolCall(result, t, env) {
   const appointments = calls.filter(call => call.name === t.appointmentTool?.function.name);
   if (appointments.length) {
     const appointment = appointments.length === 1
-      ? appointmentDraft(appointments[0], t, env)
-      : { ok: false, error: '本轮拟了多项日程改动，没有执行。请分别说明。' };
+      ? appointmentCall(appointments[0], t, env)
+      : { ok: false, error: '这条消息里有多项日程改动，刚才没有执行。你想先办哪一项？' };
     let companionsSkipped = false;
     for (const call of calls) {
       if (call.name === t.semantic?.tool.name) {
@@ -397,8 +407,8 @@ async function handleToolCall(result, t, env) {
     return done({
       status: 'generated',
       text: (companionsSkipped ? '这轮没有运行其他查询，请分开问。' : '') + appointmentReply(appointment),
-      singleBubble: !!appointment.command, modelVersion: t.modelVersion,
-      context: t.receipt(result, recall?.refs, appointment.ok),
+      modelVersion: t.modelVersion,
+      context: t.receipt(result, recall?.refs, appointment.ok || !!appointment.calendar, appointment.calendar),
     }, { local: true });
   }
 
@@ -478,18 +488,22 @@ async function runTurn(msg, env) {
   const historyBudget = Math.max(1200, Math.min(12000, Math.floor(contextWindow * 0.4)));
   const history = ownerChat ? privateHistory(voice, historyBudget, selected.receiver, env, shareAllowed) : null;
   const canAppointment = ownerChat && !!normal.world;
+  // Only a delivered question on the preceding trusted owner turn can carry a pending choice.
+  const previous = room.rows.slice(0, room.rows.indexOf(row)).findLast(turn => !turn.id.startsWith('life:'));
+  const calendar = canAppointment && previous?.id === history?.entries.at(-1)?.id && previous?.context
+    ? parseSavedContext(previous.context)?.calendar : null;
   const { messages, recalled, earlier, earlierRefs, mood, semantic } = buildTurnMessages({
-    voice, evidence, ownerChat, canAppointment, history, selected, msg, receivedAt, recallTurn,
+    voice, evidence, ownerChat, canAppointment, history, selected, msg, receivedAt, recallTurn, calendar,
   }, { ...env, shared, organize: shareAllowed ? organize : null });
   let seenHistoryRefs = [], lastHistoryRefs = [];
-  function receipt(answer, refs = [], privateToolData = false) {
+  function receipt(answer, refs = [], privateToolData = false, calendar) {
     if (!history) return null;
     const trackable = !privateToolData && (!recalled || !!recall?.refs?.length);
     const sources = trackable ? mergeRefs(refs, semantic?.refs, seenHistoryRefs) : [];
     // Older loaders honor replay:false but cannot check the current sharing switch.
     return storeDialogueContext(history.scope, trackable && !sources.length, sources, {
       ...selected, reported: answer.reported_model ?? null, at: Date.now(),
-    });
+    }, calendar);
   }
   const { noteTools, readTool, lifeTool, appointmentTool, tools } = buildTools({
     canNote: ownerChat, canAppointment, shared, recall, canSpend, normal, semantic,
@@ -546,7 +560,7 @@ async function runTurn(msg, env) {
   if (result.toolCalls?.length) {
     const handled = await handleToolCall(result, {
       call: result.toolCalls[0], tools, lifeTool, readTool, appointmentTool, semantic, noteTools, canNote: ownerChat,
-      same, recall, recallTurn, msg, receivedAt, signal, messages,
+      same, recall, recallTurn, msg, receivedAt, calendar, signal, messages,
       recalled, ask, visibleText, receipt, modelVersion,
     }, { ...env, shared });
     if (handled.done) return handled.local ? handled.value : withCurrentHistory(handled.value);

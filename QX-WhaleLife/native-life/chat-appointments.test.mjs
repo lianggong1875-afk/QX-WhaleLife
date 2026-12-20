@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLifeEngine} from './world.mjs';
-import { proposeQQAppointment, qqCancelledCommitment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
+import { commitQQAppointment, resolveQQAppointment, qqCancelledCommitment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
 const envelope={type:'message',role:'user',session:'web_test_session',channel:'web',account:'local',persona_id:'qx',
  origin:{plugin:'core',channel:'web',platform:'控制台'},external_message_id:'web_fixture01'};
 test('only one-line native owner commands admit deterministic replay-safe appointments',()=>{
@@ -189,7 +189,7 @@ test('explicit missed and unfinished questions prioritize overdue owner items ov
 });
 
 
-test('a QQ draft checks the full calendar without claiming authority, and direct commands deduplicate', () => {
+test('QQ resolves the full calendar with date disambiguation and preserves deterministic shortcuts', () => {
   const receivedAt = Date.parse('2026-12-18T04:00:00Z');
   const world = createLifeEngine(':memory:', { now: () => receivedAt });
   try {
@@ -201,24 +201,30 @@ test('a QQ draft checks the full calendar without claiming authority, and direct
     assert.equal(world.snapshot().activities.length, 128);
     const text = '取消之前那个喝水提醒。';
     const proposal = { action: 'cancel', title: '喝水', quote: text };
-    assert.match(proposeQQAppointment(world, text, text, receivedAt, proposal).error, /同名/u);
+    const source = { text, unquoted: text, at: receivedAt, key: 'private:fixture', id: 'model-cancel' };
+    const ambiguous = resolveQQAppointment(world, source, proposal);
+    assert.equal(ambiguous.calendar.choices.length, 2);
+    const follow = { ...source, id: 'clarified', text: '第二条', unquoted: '第二条' };
+    const clarify = resolveQQAppointment(world, follow, { action: 'cancel', quote: '第二条', choice: '第二条' },
+      ambiguous.calendar);
+    assert.equal(clarify.command.id, 'late');
     assert.equal(world.findByOrigin('early').state, 'scheduled');
     assert.equal(world.findByOrigin('late').state, 'scheduled');
     const ownerCommand = readQQAppointment({
       kind: 'private', message: 'owner-signed', text: '取消约定 喝水',
     }, 'private:fixture', receivedAt);
     assert.equal(applyAppointment(world, ownerCommand, false), null);
-    world.cancel('late');
+    assert.equal(commitQQAppointment(world, clarify.command, follow).title, '喝水');
+    assert.equal(world.findByOrigin('late').state, 'cancelled');
     assert.equal(applyAppointment(world, ownerCommand, false), null);
     assert.equal(world.findByOrigin('early').state, 'scheduled', 'a replay cannot reconsider an ambiguous result');
 
     const original = '明天上午八点半提醒我浇花';
     const create = { action: 'create', title: '浇花', quote: original };
-    assert.equal(proposeQQAppointment(world, original, original, receivedAt,
-      { ...create, when: '明天上午八点' }).ok, false);
-    const draft = proposeQQAppointment(world, original, original, receivedAt,
-      { ...create, when: '明天上午八点半' });
-    assert.deepEqual(draft, { ok: true, command: '约定 2026-12-19 08:30 浇花' });
+    const creation = { ...source, id: 'model-create', text: original, unquoted: original };
+    assert.equal(resolveQQAppointment(world, creation, { ...create, when: '明天上午八点' }).ok, false);
+    const resolved = resolveQQAppointment(world, creation, { ...create, when: '明天上午八点半' });
+    assert.deepEqual(resolved.command, { action: 'schedule', title: '浇花', dueAt: cstMinute('2026-12-19 08:30') });
     assert.ok(!world.ownerAppointments().some(row => row.title === '浇花'));
     for (const unsafe of ['“约定 2026-12-19 08:30 浇花”', '约定 2026-12-19 08:30 浇花，算了']) {
       assert.equal(readQQAppointment({ kind: 'private', message: 'discussion', text: unsafe },
@@ -230,14 +236,16 @@ test('a QQ draft checks the full calendar without claiming authority, and direct
       originRef: 'self-task' });
     assert.equal(applyAppointment(world, authored('unbound-cancel', '取消约定 浇花'), false), null);
     assert.equal(world.findByOrigin('self-task').state, 'scheduled');
-    const own = applyAppointment(world, authored('owner-create', draft.command), false);
-    assert.equal(own?.title, '浇花');
+    const own = commitQQAppointment(world, resolved.command, creation);
+    assert.equal(own.title, '浇花');
+    assert.equal(world.ownerAppointments().filter(row => row.title === '浇花').length, 1);
     world.schedule({ id: 'review', title: '浇花', dueAt: start, nextAction: 'world-review', originRef: 'review' });
     const ordinary = '取消浇花的约定。';
-    const cancellable = proposeQQAppointment(world, ordinary, ordinary, receivedAt,
+    const cancellation = { ...source, text: ordinary, unquoted: ordinary, id: 'cancel-owner' };
+    const cancellable = resolveQQAppointment(world, cancellation,
       { action: 'cancel', title: '浇花', quote: ordinary });
-    assert.deepEqual(cancellable, { ok: true, command: '取消约定 浇花' });
-    assert.equal(applyAppointment(world, authored('owner-cancel', cancellable.command), false)?.id, own.id);
+    assert.equal(commitQQAppointment(world, cancellable.command, cancellation).title, own.title);
+    assert.equal(world.ownerAppointments().some(row => row.title === '浇花'), false);
     assert.equal(world.findByOrigin('self-task').state, 'scheduled', 'QQ cannot edit a same-name autonomous plan');
     assert.equal(world.findByOrigin('review').state, 'scheduled', 'QQ cannot cancel an authorized review');
   } finally {
@@ -264,6 +272,27 @@ test('a confirmed QQ cancellation touches only the uniquely linked commitment', 
     const other = world.schedule({ id: 'another-lantern', title: first.title, dueAt: first.dueAt });
     assert.equal(qqCancelledCommitment(world, source, [{ ...promise, originRef: undefined }], cancelled), null);
     assert.equal(world.snapshot().activities.find(row => row.id === other.id).state, 'scheduled');
+  } finally {
+    world.close();
+  }
+});
+
+
+test('the answer to a clock clarification keeps the original receipt day across midnight', () => {
+  const at = cstMinute('2026-12-18 23:58');
+  const world = createLifeEngine(':memory:', { now: () => at });
+  try {
+    const source = { text: '别忘了明天八点提醒我喝水', unquoted: '别忘了明天八点提醒我喝水', at };
+    const prepared = resolveQQAppointment(world, source, {
+      action: 'create', quote: source.text, title: '喝水', when: '明天八点', at: '2026-12-19 08:00',
+    });
+    assert.match(prepared.error, /早上还是晚上/u);
+    assert.equal(world.snapshot().activities.length, 0);
+    const later = { text: '早上的', unquoted: '早上的', at: cstMinute('2026-12-19 00:02') };
+    const answer = { action: 'create', quote: later.text, choice: '早上' };
+    assert.equal(resolveQQAppointment(world, later, answer).ok, false);
+    const selected = resolveQQAppointment(world, later, answer, prepared.calendar);
+    assert.equal(selected.command.dueAt, cstMinute('2026-12-19 08:00'));
   } finally {
     world.close();
   }
