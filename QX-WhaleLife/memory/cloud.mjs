@@ -3,8 +3,8 @@
 // the private ledger. No transcript, source path, or provider response is stored.
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { transaction } from '../assets/private-store.mjs';
-import { closeSync, lstatSync, mkdirSync, openSync } from 'node:fs';
+import { prepareDatabaseFile, transaction } from '../assets/private-store.mjs';
+import { lstatSync, mkdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { vectorCosine } from './hybrid/providers.mjs';
@@ -89,17 +89,8 @@ function database(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, 'qx-semantic.sqlite');
   if (!lstatSync(dir).isDirectory()) throw Error('private-directory-required');
-  try { closeSync(openSync(file, 'wx', 0o600)); } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-  }
-  const info = lstatSync(file);
-  if (!info.isFile() || info.nlink !== 1 || (process.platform !== 'win32' && (info.mode & 0o077))) {
-    throw Error('unsafe-semantic-file');
-  }
-  for (const suffix of ['-journal', '-wal', '-shm']) {
-    const extra = lstatSync(file + suffix, { throwIfNoEntry: false });
-    if (extra && (!extra.isFile() || extra.nlink !== 1)) throw Error('unsafe-semantic-journal');
-  }
+  prepareDatabaseFile(file);
+  if (process.platform !== 'win32' && (lstatSync(file).mode & 0o077)) throw Error('unsafe-semantic-file');
   const db = new DatabaseSync(file);
   try {
     // 启用 secure_delete 并在初始化阶段用 BEGIN IMMEDIATE 锁库，防止凭据残留与并发建表冲突。

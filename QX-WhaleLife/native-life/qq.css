@@ -74,9 +74,13 @@ nav button[aria-current=true] .avatar{box-shadow:0 0 0 2px var(--paper)}
 #feed .day span{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:.16rem .6rem}
 #feed small{display:block;color:var(--muted);font-size:.75rem;margin-bottom:.2rem}
 #feed p{width:fit-content;max-width:min(87%,590px);padding:.56rem .78rem;margin:0 0 .44rem;border-radius:3px 13px 13px;background:var(--paper);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 2px 3px var(--shadow)}
+#feed .media-note{display:block;color:var(--muted);font-size:.84rem}
 #feed .answer{margin-left:auto;background:var(--soft);border-radius:13px 3px 13px 13px}
 #feed .draft{background:var(--draft-bg);color:var(--draft)}
 #feed .receipt{text-align:right}
+#feed .quote{display:block;width:fit-content;max-width:87%;margin:0 0 .24rem;padding:.2rem .6rem;border:0;border-inline-start:3px solid var(--line);border-radius:0;background:transparent;color:var(--muted);font-size:.8rem;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#feed button.quote{border-color:var(--brand);color:var(--brand)}
+#feed p:focus{outline:2px solid var(--brand);outline-offset:2px}
 #feed .empty{text-align:center;color:var(--muted);margin-top:1rem}
 .chat-foot{padding:.6rem 1rem;background:var(--paper);border-top:1px solid var(--line);color:var(--muted);font-size:.79rem}
 #settings{max-width:970px;margin:auto}

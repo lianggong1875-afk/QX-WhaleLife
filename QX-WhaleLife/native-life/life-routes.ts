@@ -15,26 +15,32 @@ const send = sendJson;
 
 export const sameOrigin = (req:any) => !req.headers.origin || req.headers.origin === "http://" + req.headers.host;
 
-export async function readBoundedJson(req:any,res:any,signal:AbortSignal,maxBytes:number){
-  if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers["content-type"]??"")){
-    send(res,415,{error:"只接受 JSON"});
-    return null;
+export async function readJson(req: any, signal: AbortSignal, maxBytes = 10000) {
+  if (!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] ?? '')) {
+    throw Object.assign(Error('只接受 JSON'), { status: 415 });
   }
-  const parts:Buffer[]=[];
-  let size=0;
-  for await(const part of req){
-    const buf=Buffer.isBuffer(part)?part:Buffer.from(part);
-    size+=buf.length;
-    if(size>maxBytes){send(res,413,{error:"请求太大"});return null;}
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req) {
+    const buf = Buffer.isBuffer(part) ? part : Buffer.from(part);
+    size += buf.length;
+    if (size > maxBytes) throw Object.assign(Error('请求太大'), { status: 413 });
     parts.push(buf);
   }
   signal.throwIfAborted();
-  const value=JSON.parse(Buffer.concat(parts).toString("utf8"));
-  if(!value||typeof value!=="object"||Array.isArray(value)){
-    send(res,400,{error:"无效操作"});
+  const value = JSON.parse(Buffer.concat(parts).toString('utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('无效操作');
+  return value;
+}
+
+export async function readBoundedJson(req: any, res: any, signal: AbortSignal, maxBytes: number) {
+  try {
+    return await readJson(req, signal, maxBytes);
+  } catch (error: any) {
+    signal.throwIfAborted();
+    send(res, error.status ?? 400, { error: error.status ? error.message : '无效操作' });
     return null;
   }
-  return value;
 }
 
 export async function ownerSession(ctx:any){

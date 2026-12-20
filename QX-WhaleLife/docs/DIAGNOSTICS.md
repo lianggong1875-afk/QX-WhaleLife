@@ -4,7 +4,7 @@
 
 1. **请求/通话统计**：`native-runtime/request-audit.mjs` 在 `llm.chat` 与 `fetch` 边界产生事件，`schema:1`；阶段包括 `host-chat-before-provider-serialization`、`provider-http-json`（仅启用 wire 时）、`provider-usage`。`provider-usage` 带 `ok`、首 delta 类型、耗时、token/缓存指标；失败或未观测字段不补造。
 2. **回合归属**：`continuity/cache-dashboard.mjs`（`openCacheDashboard`）按现有 `qx_cache_metrics` 表记录，使用库内密钥/会话/回复 ID 的 HMAC，不存明文聊天；`contextView` 按选中回复精确查找。`ARCHITECTURE.md` 记录了此链路。
-3. **自动召回回执**：`memory-v08/auto-recall.mjs` 的 `createAutoRecallPolicy` 用 `recordAudit(receipt, scope)` 上报阶段 `auto-recall-policy`。`outcome` 实测有 `skipped`、`reference-only`、`empty`、`invalid-reference`、`over-budget`、`timeout`、`selection-unavailable`；`reason` 区分 `disabled`、`scope-not-attested`、`acknowledgement`、`owner-opt-out` 等。回执只说明策略层是否放行材料，**不证明模型看过或使用**，所以 `delivery:"not-observed"`。
+3. **自动召回回执**：`memory/auto-recall.mjs` 的 `createAutoRecallPolicy` 用 `recordAudit(receipt, scope)` 上报阶段 `auto-recall-policy`。`outcome` 实测有 `skipped`、`reference-only`、`empty`、`invalid-reference`、`over-budget`、`timeout`、`selection-unavailable`；`reason` 区分 `disabled`、`scope-not-attested`、`acknowledgement`、`owner-opt-out` 等。回执只说明策略层是否放行材料，**不证明模型看过或使用**，所以 `delivery:"not-observed"`。
 4. **后台**：Codex 在 `ARCHITECTURE.md` 记录的 `qx_private_diary`、`qx_cache_metrics` 的 memory 请求、`qx_hip_runs` 分别给出日记、辅助审核、海马体整理的回执；本轮未改其格式。
 
 ## 记忆故障怎么读

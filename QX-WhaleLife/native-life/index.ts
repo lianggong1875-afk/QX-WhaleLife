@@ -1,4 +1,5 @@
 /** qx-life 插件总装配入口，按依赖顺序初始化核心 4 库、按需懒打开历史辅助库、私聊、QQ、能力注册表与试迁隔离门禁；仅导出 apply。 */
+import { databases } from './data-files.mjs';
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { mountLifeAssets } from "./assets-native.ts";
@@ -6,23 +7,22 @@ import { isMoveDataRoot, readTrialBinding, signMoveTurn } from "./move/trial-gat
 import { mountPrivate } from "./private-native.ts";
 import { mountQQConsole } from "./qq-native.ts";
 import { mountThoughts } from "./thought-native.ts";
-import { mountRegistry } from "./registry-v10.ts";
-import { mountMovePage } from "./move-native-v10.ts";
+import { mountRegistry } from "./registry-native.ts";
+import { mountMovePage } from "./move-native.ts";
 import { mountHome } from "./home/mount.mjs";
 import { createScopedMemory } from "./memory/core/store.mjs";
 import { validId } from "./memory/core/select.mjs";
 import { createLifecycleLedger } from "./memory/lifecycle/store.mjs";
-import { mountSemantic } from "./semantic-native-v07.ts";
-import { mountV07 } from "./native-v07.ts";
-import { mountNovelArt } from "./novel-native-v08.ts";
+import { mountSemantic } from "./semantic-native.ts";
+import { mountPlanner } from "./planner-native.ts";
+import { mountNovelArt } from "./novel-native.ts";
 import { openTools } from "./runtime-tools/index.mjs";
-import { createLifeEngine, createLifeScheduler } from "./world-v06.mjs";
+import { createLifeEngine, createLifeScheduler } from "./world.mjs";
 import { applyAppointment, readAppointment } from "./chat-appointments.mjs";
 import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
 import { registerLifeApis, registerLifePages } from "./life-routes.ts";
 
-const localDbPath = (name: string) => fileURLToPath(new URL("../../" + name, import.meta.url));
 
 function createLazyEvidenceLedger(evidencePath: string) {
   let store: ReturnType<typeof createLifecycleLedger> | null = null;
@@ -61,14 +61,13 @@ export function apply(ctx: any) {
 
   // Only installed by the private native runtime. Durable data is a sibling
   // of plugins, not inside replaceable program files.
-  const reviewPath = localDbPath("qx-reviewed-memory.sqlite");
+  const reviewPath = databases.review;
   const review = (isolatedMove || existsSync(reviewPath))
     ? createScopedMemory(reviewPath, { archiveOnly: !isolatedMove })
     : { list: () => [], close() {} };
   ctx.effect(() => () => review.close());
 
-  // 核心 4 库之一（qx-world-v06.sqlite）保持启动即挂载，确保作息与日程调度立即可用。
-  const world = createLifeEngine(localDbPath("qx-world-v06.sqlite"));
+  const world = createLifeEngine(databases.world);
   ctx.effect(() => () => world.close());
 
   let lastChatActionOutcome: string | null = null;
@@ -81,13 +80,12 @@ export function apply(ctx: any) {
   ctx.effect(() => () => scheduleWake.close());
 
   // 历史扩展小库按需懒打开，避免全新或未使用场景在启动与只读轮询时落盘建空库。
-  const ledger = createLazyEvidenceLedger(localDbPath("qx-evidence-v06.sqlite"));
+  const ledger = createLazyEvidenceLedger(databases.evidence);
   ctx.effect(() => () => ledger.close());
 
-  const tools = openTools(localDbPath("qx-specialties-v06.sqlite"), { lazy: true });
+  const tools = openTools(databases.tools, { lazy: true });
   ctx.effect(() => () => tools.close());
 
-  mountRegistry(ctx);
   mountMovePage(ctx, { dataRoot, isolatedMove });
 
   let semantic: any = null;
@@ -111,7 +109,7 @@ export function apply(ctx: any) {
     });
   } else {
     const legacyIdeas = mountHome(ctx, {
-      file: localDbPath("qx-home-v10.sqlite"),
+      file: databases.home,
       async resolveOwnerSession() {
         const persona = await ctx.sessions.currentPersona();
         const sessionId = await ctx.sessions.current();
@@ -158,7 +156,7 @@ export function apply(ctx: any) {
     });
 
     const localSwitches = (id: string) => tools.switches({ kind: "private", id });
-    mountV07(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences, normal.turnUserText);
+    mountPlanner(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences, normal.turnUserText);
     mountNovelArt(ctx, dataRoot, localSwitches);
 
     const qq = mountQQConsole(ctx, dataRoot, {
@@ -201,6 +199,7 @@ export function apply(ctx: any) {
     }
   }
 
+  mountRegistry(ctx, normal?.registerWebLookup);
   registerLifePages(ctx, isolatedMove);
   registerLifeApis(ctx, {
     review,

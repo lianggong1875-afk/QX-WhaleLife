@@ -1,5 +1,6 @@
 ﻿# Offline profile export and recovery. Program update recovery remains separate.
 $script:ProfileFormat = 'QX_PRIVATE_PROFILE_V1'
+$script:WorkspaceProfileFormat = 'QX_PRIVATE_PROFILE_V2_WORKSPACE'
 $script:ProfileHistoryScopes = @('persona', 'session')
 $script:ProfileFiles = @(
     'native-runtime.format', 'qx-memory.sqlite', 'qx-assets.sqlite', 'qx-qq-receipts.sqlite',
@@ -139,7 +140,7 @@ function Read-ProfileManifest($Zip) {
     } finally {
         $reader.Dispose()
     }
-    if ($manifest.format -cne $script:ProfileFormat -or
+    if ($manifest.format -cnotin @($script:ProfileFormat, $script:WorkspaceProfileFormat) -or
         $manifest.pin -cnotmatch '^[a-f0-9]{40}$' -or
         $manifest.rootId -cnotmatch '^[A-F0-9]{64}$' -or $manifest.files -isnot [array] -or
         $manifest.files.Count -gt $script:ProfileMaxItems) {
@@ -338,6 +339,14 @@ function Invoke-ProfileBackup($L, [string]$Directory, [int]$Keep) {
             personas = $profiles
             files = @()
         }
+        # An older reader must reject a restricted backup, not restore it with unrestricted defaults.
+        $readPermission = "import { pathToFileURL } from 'node:url'; " +
+            "const { lifePermission } = await import(pathToFileURL(process.argv[1])); " +
+            "console.log(await lifePermission(process.argv[2]));"
+        $policyModule = Join-Path $PSScriptRoot '../migration/workspace-notes.mjs'
+        $permission = Capture $node @('--input-type=module', '-e', $readPermission, $policyModule, $native) '无法读取生活权限。'
+        if ($permission -cnotin @('full', 'workspace')) { throw '无法确认备份的生活权限。' }
+        if ($permission -ceq 'workspace') { $manifest.format = $script:WorkspaceProfileFormat }
         $memory = $configuration['memory']
         if ($memory -is [System.Collections.IDictionary]) {
             if ($memory['history_enabled'] -is [bool]) {
@@ -541,6 +550,9 @@ function Invoke-ProfileRecovery($L, [string]$Path, [string]$Destination, [string
                     model_bindings = @{}
                     personas = $summary.personas
                     channels = @{ web = @{ persona = 'qx'; permission = 'ask' } }
+                }
+                if ($metadata.format -ceq $script:WorkspaceProfileFormat) {
+                    Utf8 (Join-Path $stage 'qx-workspace-notes.json') '{"permission":"workspace"}'
                 }
                 $configDir = Join-Path $stage 'host/config'
                 $null = [IO.Directory]::CreateDirectory($configDir)

@@ -87,9 +87,9 @@ export function openQuotes(db,scope,{exclude,now=Date.now}={}){
   function exclusions(rows){
     if(!Array.isArray(rows))throw Error('缺少原话凭证');
     rows=rows.map(row=>originals.get(row)??row);
-    const at=now(),allow=[],denied=new Set();
+    const at = now(), allow = [], denied = new Set(dialogue.deniedRows(rows).map(row => row?.id));
     for(const row of rows){
-      if(!active(row,at)||dialogue.denied(row)||!stable(row.id)){denied.add(row?.id);continue;}
+      if(!active(row,at)||denied.has(row.id)||!stable(row.id)){denied.add(row?.id);continue;}
       if(row.quoteOnly===true&&row.kind==='engineering-dialogue'){
         // This is a search-only attribution, not an eligible style sample.
         // Pass just the evidence fields to the fact authority for its normal
@@ -103,7 +103,9 @@ export function openQuotes(db,scope,{exclude,now=Date.now}={}){
       if(!Array.isArray(blocked)||blocked.some(x=>typeof x?.id!=='string'))throw Error('原话有效性校验失败');
       for(const item of blocked)denied.add(item.id);
       // Recheck a revocation committed by another reader while validating.
-      for(const row of rows)if(!active(row,now())||dialogue.denied(row))denied.add(row?.id);
+      const checkedAt = now();
+      for (const row of dialogue.deniedRows(rows)) denied.add(row?.id);
+      for (const row of rows) if (!active(row, checkedAt)) denied.add(row?.id);
     }
     return [...denied].map(id=>({id}));
   }

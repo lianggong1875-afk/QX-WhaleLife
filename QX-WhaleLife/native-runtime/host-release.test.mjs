@@ -9,7 +9,7 @@ test('release manifest is the single current host pin',async()=>{
   const start=await readFile(new URL('./start.mjs',import.meta.url),'utf8');
   assert.match(start,/import \{ HOST_PIN \} from '\.\/host-release\.mjs'/u);
   assert.ok(!start.includes('const PIN = '));
-  for(const name of ['installer/Common.ps1','verify-v13/TrialCommon.ps1']){
+  for(const name of ['installer/Common.ps1','acceptance/TrialCommon.ps1']){
     const script=await readFile(new URL('../'+name,import.meta.url),'utf8');
     assert.match(script,/desktop-release\.json/u,name);
     assert.ok(!/\$script:Pin\s*=\s*['"][a-f0-9]{40}['"]/u.test(script),name+' embeds a second pin');

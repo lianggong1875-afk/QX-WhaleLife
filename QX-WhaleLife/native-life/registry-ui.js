@@ -58,6 +58,7 @@ function markPanelBusy(ctx, on) {
   ctx.busy = on;
   ctx.list.setAttribute('aria-busy', String(on));
   ctx.refreshButton.disabled = on;
+  ctx.webLookup.disabled = on || !ctx.session;
   for (const button of ctx.panel.querySelectorAll('[data-registry-change]')) button.disabled = on || !ctx.session;
   for (const button of ctx.installForm.querySelectorAll('input,button')) button.disabled = on || !ctx.session;
 }
@@ -90,6 +91,7 @@ async function reloadPanel(ctx, message = '', focusKey = '') {
   ctx.snapshot = null;
   ctx.list.replaceChildren();
   ctx.hostList.replaceChildren();
+  ctx.chatTools.hidden = true;
   ctx.receiptsDetail.hidden = true;
   panelSay(ctx, '正在读取已注册的能力…');
   markPanelBusy(ctx, true);
@@ -102,6 +104,8 @@ async function reloadPanel(ctx, message = '', focusKey = '') {
     if (!isCurrentPanel(ctx, expected)) return;
     if (!modulesIn(read)) throw Error('此版本未返回能力清单。');
     ctx.session = located.session;
+    ctx.chatTools.hidden = typeof located.webLookup !== 'boolean';
+    ctx.webLookup.checked = located.webLookup === true;
     ctx.snapshot = read;
     renderPanel(ctx);
     const count = modulesIn(read).filter(module => module?.state !== 'uninstalled').length;
@@ -383,6 +387,7 @@ export function createCapabilityPanel(api) {
     fileInput: $('registry-file'),
     hostList: $('registry-host-list'),
     refreshButton: $('registry-refresh'),
+    chatTools: $('registry-chat-tools'), webLookup: $('registry-web-lookup'),
     installPanel: $('registry-install-panel'),
     installForm: $('registry-install'),
     addButton: $('registry-add'),
@@ -390,6 +395,23 @@ export function createCapabilityPanel(api) {
     receipts: $('registry-receipts'),
     receiptsDetail: $('registry-receipts-detail'),
     epoch: 0, active: false, busy: false, session: undefined, snapshot: undefined, submitting: false,
+  };
+  ctx.webLookup.onchange = async () => {
+    const expected = ctx.epoch;
+    markPanelBusy(ctx, true);
+    try {
+      const saved = await requestPanel(ctx, { action: 'setWebLookup', session: ctx.session, enabled: ctx.webLookup.checked });
+      if (isCurrentPanel(ctx, expected)) {
+        ctx.webLookup.checked = saved.enabled;
+        panelSay(ctx, saved.enabled ? '千星的聊天联网查询已启用。' : '千星的聊天联网查询已停用。');
+      }
+    } catch (error) {
+      if (isCurrentPanel(ctx, expected)) {
+        await reloadPanel(ctx, describeError(error, '更改未确认，请刷新查看当前状态。'));
+      }
+    } finally {
+      if (isCurrentPanel(ctx, expected)) markPanelBusy(ctx, false);
+    }
   };
   ctx.refreshButton.onclick = () => { void reloadPanel(ctx); };
   ctx.addButton.onclick = () => { ctx.installPanel.hidden = false; ctx.fileInput.focus(); };

@@ -72,7 +72,7 @@ Pop-Location
 
 ```powershell
 node --test --test-concurrency=1 .\memory\core\memory.test.mjs .\memory\auto-recall.test.mjs
-node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuity\tests\hippocampus.test.mjs .\verify-v13\e2e-continuity-smoke.test.mjs
+node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuity\tests\hippocampus.test.mjs .\acceptance\e2e-continuity-smoke.test.mjs
 ```
 
 0.5 原位升级测试使用两套宿主：`QX05_CHECKOUT` 指向旧 QX 源目录，`QX05_WHALELIFE_ROOT` 指向旧启动器锁定的 WhaleLife `1e68207c3e7322013bb1d575ffbcf9e8471091aa`（依其 lockfile 安装依赖），`WHALELIFE_ROOT` 仍指向新候选。用两个真实启动器操作同一份合成资料，不修改 pin。

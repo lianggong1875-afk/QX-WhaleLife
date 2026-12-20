@@ -1,6 +1,6 @@
 /** Bilibili 公开视频元数据与关键词检索适配器，仅返回只读引用回执，不透传凭据或短链。 */
 const BASE = "https://api.bilibili.com";
-const VIDEO = /^(?:BV[A-Za-z0-9]{10}|av[1-9][0-9]{0,15})$/u;
+const isBvid = id => typeof id === 'string' && /^BV[A-Za-z0-9]{10}$/u.test(id);
 
 const clean = (value, max) => (
   typeof value === "string"
@@ -21,7 +21,7 @@ export function videoIdOf(value) {
   const text = limited(value, 2048);
   const id = /^https:\/\/(?:(?:www|m)\.)?bilibili\.com\/video\/([a-z0-9]+)\/?(?:[?#][^\s]*)?$/iu.exec(text)?.[1] ?? text;
   const canonical = id.replace(/^bv/iu, "BV").replace(/^av/iu, "av");
-  if (!VIDEO.test(canonical)) throw Error("无效 BV/av 编号或公开链接");
+  if (!isBvid(canonical) && !/^av[1-9][0-9]{0,15}$/u.test(canonical)) throw Error("无效 BV/av 编号或公开链接");
   return canonical;
 }
 
@@ -168,15 +168,7 @@ export function createBiliReader({ enabled = false, transport = globalThis.fetch
       const seen = new Set();
       const results = [];
       for (const row of r.data.result.slice(0, 30)) {
-        if (
-          typeof row?.bvid !== "string"
-          || !VIDEO.test(row.bvid)
-          || !row.bvid.startsWith("BV")
-          || seen.has(row.bvid)
-          || restricted(row)
-        ) {
-          continue;
-        }
+        if (!isBvid(row?.bvid) || seen.has(row.bvid) || restricted(row)) continue;
         const title = titleOf(row);
         if (!title) continue;
         seen.add(row.bvid);

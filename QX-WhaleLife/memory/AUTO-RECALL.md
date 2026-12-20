@@ -12,10 +12,10 @@
 
 ### 原生接入
 
-安装插件程序代码时同时打包 `memory-v08/auto-recall.mjs` 和已有 `memory-v05/select.mjs`。在 `native-life/index.ts` 使用同名宿主插件 ID 和同一 `resolveScope`，不用把 SQLite 库复制到程序目录：
+安装插件程序代码时同时打包 `memory/auto-recall.mjs` 和已有 `memory/core/select.mjs`。在 `native-life/index.ts` 使用同名宿主插件 ID 和同一 `resolveScope`，不用把 SQLite 库复制到程序目录：
 
 ```js
-import {createAutoRecallPolicy} from "./memory-v08/auto-recall.mjs";
+import {createAutoRecallPolicy} from "./memory/auto-recall.mjs";
 ctx.sessions.registerContextProvider(createAutoRecallPolicy({
   resolveScope: recall.resolveScope,
   recall: semantic.context,
@@ -25,7 +25,7 @@ ctx.sessions.registerContextProvider(createAutoRecallPolicy({
 现有原生语义选项及手动检索入口不变。明确定时、关系绑定、独立索引与版本撤回仍由各自权威模块管理。此门控不增加从磁盘、QQ、DSH、付费供应商或其他人的数据权限；即使为现有系统显式开了本机嵌入选项，也不能通过此门控扩大权限。
 
 ```sh
-WHALELIFE_ROOT=/absolute/path/to/pinned/whalelife node --test --test-concurrency=1 memory-v08/auto-recall.test.mjs
+WHALELIFE_ROOT=/absolute/path/to/pinned/whalelife node --test --test-concurrency=1 memory/auto-recall.test.mjs
 ```
 
 无需私有数据或实时模型；测试使用固定合成输入、实际 0.6/0.7 选择器和固定 WhaleLife 的真实 reference API。未实测 Windows 或真人语言风格，也未进行上游插件逐行比对。

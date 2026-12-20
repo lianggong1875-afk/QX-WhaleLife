@@ -43,7 +43,7 @@ Windows 桌面壳 / 命令行
       └─ life / planner / assets：生活与作品
 ```
 
-[项目地图](QX-WhaleLife/docs/PROJECT-MAP.md) 区分现役生产入口、迁移工具和历史验收；`verify-v*` 目录不是另外几条产品线。[当前架构](QX-WhaleLife/ARCHITECTURE.md) 写已经在跑的代码，[路线图](QX-WhaleLife/docs/ROADMAP.md) 写计划和验收条件。
+[项目地图](QX-WhaleLife/docs/PROJECT-MAP.md) 列出运行入口、迁移工具和验收脚本。日用回归从 [acceptance](QX-WhaleLife/acceptance/daily-life/README.md) 开始。[当前架构](QX-WhaleLife/ARCHITECTURE.md) 写已经在跑的代码，[路线图](QX-WhaleLife/docs/ROADMAP.md) 写计划和验收条件。
 
 [参与贡献](CONTRIBUTING.md) · [版本与发布](QX-WhaleLife/docs/VERSIONING.md) · [变更记录](CHANGELOG.md) · [排障](QX-WhaleLife/TROUBLESHOOTING.md)
 

@@ -4374,7 +4374,7 @@ index c0fdfdb..8119352 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..fd953f6 100644
+index f520e96..280cbc1 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,35 +3,41 @@
@@ -5349,7 +5349,7 @@ index f520e96..fd953f6 100644
          for (const call of reply.toolCalls) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-@@ -892,16 +1218,32 @@ export class Sessions {
+@@ -892,16 +1218,33 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -5381,15 +5381,16 @@ index f520e96..fd953f6 100644
 +              try {
 +                const receipt = await tools.call(call.name, args,
 +                  mediaSignals.length ? { ...session, signal: toolSignal } : session, call.id, turn);
-+                status = receipt.ok && !(call.name === qxMeaningTool?.function.name && qxMeaningRejected(receipt))
-+                  ? "completed" : "failed";
++                const organizerIncomplete = call.name === qxMeaningTool?.function.name &&
++                  (qxMeaningRejected(receipt) || receipt.result?.status === "unconfirmed");
++                status = receipt.ok && !organizerIncomplete ? "completed" : "failed";
 +                return receipt;
 +              } finally { report?.(entry.name, status === "failed" && toolSignal.aborted ? "interrupted" : status); }
 +            };
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -917,6 +1259,23 @@ export class Sessions {
+@@ -917,6 +1260,23 @@ export class Sessions {
              // Keep the original scoped tools, including any plugin's completion action.
              toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
@@ -5413,7 +5414,7 @@ index f520e96..fd953f6 100644
            }
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
-@@ -947,11 +1306,17 @@ export class Sessions {
+@@ -947,11 +1307,17 @@ export class Sessions {
            messages.push({
              role: "tool",
              tool_call_id: call.id,
@@ -5432,7 +5433,7 @@ index f520e96..fd953f6 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -963,23 +1328,34 @@ export class Sessions {
+@@ -963,23 +1329,34 @@ export class Sessions {
          }
        }
        if (!final) throw new EmptyModelResponseError(undefined);

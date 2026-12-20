@@ -52,6 +52,6 @@ handoff.mjs 只接受 extract.mjs 分类通过、同权限域和同会话的原�
 
     node --test continuity/tests/handoff.test.mjs
     node continuity/tests/handoff-native.probe.mjs "/absolute/pinned-whalelife"
-    node verify-v11/test-native-continuity.mjs "/absolute/QX-WhaleLife" "/absolute/pinned-whalelife"
+    node dialogue-study/test-native-continuity.mjs "/absolute/QX-WhaleLife" "/absolute/pinned-whalelife"
 
 单测检查来源、预算、撤回和原话。原生日记测试跑两次本机整理，覆盖无关取消不重写旧摘要、真实新改口留原话、重启和撤回；最后一条通过固定宿主和本地 SSE 替身检查实际请求。它们不能证明真实供应商缓存、费用或用户自然度偏好。

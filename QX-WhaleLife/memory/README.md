@@ -23,7 +23,7 @@
 **独立离线自检只运行这一条，不接收资料路径：**
 
 ```powershell
-node verify-v13/probe-memory-readonly.mjs "$Upstream"
+node acceptance/probe-memory-readonly.mjs "$Upstream"
 ```
 
 自检创建并清理隔离合成库，调用下方同一个 CLI，逐次核对库文件哈希和修改时间、旧授权和手动索引范围、暂停与绑定、损坏行及发送前截停。标准输出是一行 JSON，须同时满足退出码 0 和 `ok:true`。成功回执包含 `readonly:true`、`sqliteFiles:5`、`externalRequests:0`、`wire.stops:7`、`wire.providerCalls:0`。其中 `damaged` 和 `malformed` 是特意破坏合成副本后的检出结果，取消或漏检会使自检失败。
@@ -31,7 +31,7 @@ node verify-v13/probe-memory-readonly.mjs "$Upstream"
 **只读检查指定资料，仅由本机操作者另行执行。** 先关闭千星，`$Data` 指定包含 `qx-memory.sqlite`、`host` 的本机资料目录。不要传入令牌、单个库或聊天正文。
 
 ```powershell
-node verify-v13/read-only-memory.mjs --upstream "$Upstream" --data "$Data"
+node acceptance/read-only-memory.mjs --upstream "$Upstream" --data "$Data"
 ```
 
 - 只读事务核对账本、适用的宿主私人会话 JSONL、海马体调度、云端分块和本会话 v07 手动索引。旧云端设置保留首段、每日额度及已用次数，需勾选「补齐长文后续段」再保存才扩大范围。`coverage.missing` 只数已授权、去重后没有向量的分块；`pending` 排队中，`uncertain` 结果未知，`invalid` 向量损坏，`excluded` 按来源排除。v07 未手工选中的笔记不是缺失向量。
@@ -43,8 +43,8 @@ node verify-v13/read-only-memory.mjs --upstream "$Upstream" --data "$Data"
 Windows / Node 24。在 `QX-WhaleLife` 下运行。`$Baseline` 是干净 `38d899c` 检出的 `QX-WhaleLife` 目录，`$Upstream` 是固定 WhaleLife `1e68207` 的源码目录，`$Capture` 是仓库之外的全新 JSON 路径；都用绝对路径。不是日用资料目录。
 
 ```powershell
-node verify-v13/semantic-matrix.mjs "$Baseline" "$Upstream" "$Capture"
-node verify-v13/semantic-replay.mjs "$Capture" --plan
+node acceptance/semantic-matrix.mjs "$Baseline" "$Upstream" "$Capture"
+node acceptance/semantic-replay.mjs "$Capture" --plan
 ```
 
 要记录 H，把干净、已固定候选的 `QX-WhaleLife` 路径作为第 4 个参数；走现有记忆整理的真实本机批量入口，由隔离时钟跨两天，不改每日限额。仅比较同轮备用模式时再加 `--foreground`。缺候选则 H 待验。E0 与 E 唯一区别是测量前暂停召回；D→E 还换了宿主适配。实际请求、普通原话、召回、辅助调用、重复和噪声分列。模拟结果只能验证数据流，不证明模型理解、缓存或费用。捕获含完整合成请求，不上传 Git。
@@ -52,7 +52,7 @@ node verify-v13/semantic-replay.mjs "$Capture" --plan
 `--plan`（默认）无网络。仅本机操作者可对刚生成的合成文件指定已获授权的本机网关、固定模型和最多请求次数；网关可能产生费用。脚本不读取凭据、不运行任何模型工具，遇失败停止，不重试。
 
 ```powershell
-node verify-v13/semantic-replay.mjs "$Capture" --send "http://127.0.0.1:你的端口/v1/chat/completions" "$Model" $MaxCalls 2 qx-semantic-r1
+node acceptance/semantic-replay.mjs "$Capture" --send "http://127.0.0.1:你的端口/v1/chat/completions" "$Model" $MaxCalls 2 qx-semantic-r1
 ```
 
 每题各组顺序按种子打乱。把 `observed` 交盲评，`gradeKey` 评分后再揭晓。分开记误认主体、复活旧信息、无依据断言、虚构共同经历和正确接续。账单未知；仅报告网关实报用量与相符的缓存分子/分母。重放固定下游请求不等同于真实模型执行压缩或语义写入。

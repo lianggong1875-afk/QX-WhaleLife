@@ -35,7 +35,7 @@ const directNeg=new RegExp(
 const deferredTime=/(?:以后再说|等(?:一)?会儿?再|等一下再|稍后再|下次再|晚点再|改天再|明天再)(?:读|看|翻|打开|拆|念|查|说|提)?/u;
 const letterAction=/(?:打开|拆开|拆信|读(?!过(?!去))|念|翻开|翻阅|查阅|查看|看一?看|看一[下遍]|看(?=那|这|第|两|二|信)|朗读|回看|看看)/u;
 const scopedLetterNeg=/第\s*(?:[一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封/u;
-const inventoryClause=/(?:只|仅|光)(?:告诉|说|报|确认|问|看|要|听|查).{0,10}(?:几封|多少封?|数量|封数|有无|有没有|是否|标题|目录)|(?:只|就)(?:要|看|问|听)?(?:标题|目录)|有几封就告诉我几封|(?:只是?|就)(?:问|想确认|确认).{0,8}(?:有没有|在不在|有多少|有几封|存不存在)/u;
+const inventoryClause=/(?:读|念|看|查)(?:第.{1,5}封信?)?的?(?:标题|目录)$|(?:只|仅|光)(?:告诉|说|报|确认|问|看|要|听|查).{0,10}(?:几封|多少封?|数量|封数|有无|有没有|是否|标题|目录)|(?:只|就)(?:要|看|问|听)?(?:标题|目录)|有几封就告诉我几封|(?:只是?|就)(?:问|想确认|确认).{0,8}(?:有没有|在不在|有多少|有几封|存不存在)/u;
 const countQuestion=/(?:信匣|私人信[匣箱]|信件|书信|信里).{0,8}(?:有)?(?:几封|多少封?|封数|数量|有没有)|(?:^|[^\p{L}\p{N}])(?:有几封信|多少封信|几封信)/u;
 const letterNoun=/(?:信匣|信件|书信|旧信|来信|写信|读信|看信|翻信|拆信|那封|这封)|(?<![短微电])信(?!息|号|用)/u;
 const bareBodyRefusal=/^(?:今天|现在|这会儿|这轮|暂时|先|也|就|都|请|你|千万)*(?:不要|不用|不必|不需要|不想|别再|别|不许|禁止|不准|请勿|无需|暂缓|先不)(?:让?你)?(?:再|去|先)?(?:(?:把|将)?(?:它|它们|正文|原文|内容|里面))?(?:打开|拆开|拆|读|翻开|翻阅|看|念|展开)(?:一下|看看|了|吧)?$/u;
@@ -90,14 +90,18 @@ function selectedLetter(number,readLetter,pin){
 // Per-turn explicit letter restrictions: blanket refusal, inventory/title-only scope,
 // exclusive allowlist ("只读第一封信"), or per-ordinal block ("别读第一封信").
 // Ordinary chat and non-refusal mentions leave autonomous tool reading open.
-const persistentRefusal = /^(?:(?:请|你|千星)\s*)*不要再/u;
+const persistentRefusal = /^(?:(?:以后|今后|请|你|千星)\s*)*(?:不要再|别再)/u;
 const reopenLead = /^(?:现在|这次)?(?:我允许你|允许你|你可以|可以|请你?)(?:只|仅)?(?:重新|再|继续)?(?:帮我)?/u;
 
 function explicitlyOpensLetter(body, question) {
-  if (question || /[吗么]$/u.test(body) || !mentionsLetters(body)) return false;
-  const lead = reopenLead.exec(body);
-  return lead ? letterAction.exec(body.slice(lead[0].length))?.index === 0
-    : letterAction.exec(body)?.index === 0 && !!parseLetterRef(body);
+  if (question || !mentionsLetters(body)) return false;
+  const command = body.replace(reopenLead, '');
+  const action = letterAction.exec(command);
+  if (action?.index !== 0) return false;
+  // Only a complete instruction can lift a hold. A matching prefix is ambiguous.
+  const target = command.slice(action[0].length).trim();
+  return /^(?:一下)?(?:第[一二三四五六七八九十\d]+封信?|信件?|旧信|私人信匣|两封信)了?$/u.test(target)
+    && (command !== body || !!parseLetterRef(body));
 }
 
 export function letterTurnAccess(text){
@@ -245,6 +249,7 @@ function reviseHold(saved, { block, ordinals }) {
 /** Use the host's session document for explicit holds; a tool call never changes it. */
 export function createLetterPolicy({ memory, letterShelf, warn }) {
   const pending = new Map();
+  const unsaved = new Map();
   async function load(session) {
     const document = await memory.readDocument(session, documentKey);
     const { data } = document;
@@ -253,34 +258,41 @@ export function createLetterPolicy({ memory, letterShelf, warn }) {
     return document;
   }
   function record(session, changes) {
-    if (!changes.length) return;
+    // The next owner turn can save a refusal left pending by a transient write failure.
+    if (!changes.length && !unsaved.has(session)) return;
+    changes = changes.map(({ block, ordinals }) => ({
+      block, ordinals: ordinals?.map(n => letterShelf?.(n)?.ref?.id).filter(Boolean) ?? null,
+    }));
     const update = async () => {
-      const { binding } = await memory.localFacts(session, { scopeOnly: true });
-      if (binding == null) return;
-      const { revision, data } = await load(session);
-      const before = data ?? { all: false, exceptions: [] };
-      const after = changes.reduce((saved, change) => {
-        const ids = change.ordinals?.map(n => letterShelf?.(n)?.ref?.id).filter(Boolean) ?? null;
-        return reviseHold(saved, { ...change, ordinals: ids });
-      }, before);
-      if (JSON.stringify(after) !== JSON.stringify(before)) {
-        await memory.saveDocument(session, { key: documentKey, revision, data: after });
+      const edits = [...(unsaved.get(session) ?? []), ...changes];
+      try {
+        const { binding } = await memory.localFacts(session, { scopeOnly: true });
+        if (binding == null) return;
+        const { revision, data } = await load(session);
+        const before = data ?? { all: false, exceptions: [] };
+        const after = edits.reduce(reviseHold, before);
+        if (JSON.stringify(after) !== JSON.stringify(before)) {
+          await memory.saveDocument(session, { key: documentKey, revision, data: after });
+        }
+        unsaved.delete(session);
+      } catch {
+        const holds = edits.filter(change => change.block);
+        if (holds.length) unsaved.set(session, holds);
+        warn('本次信匣读信设置未能保存。');
       }
     };
-    // The host emits the persisted user row synchronously, but does not await subscribers.
-    const write = Promise.resolve(pending.get(session)).then(update, update);
-    pending.set(session, write);
-    void write.then(() => {
+    const write = Promise.resolve(pending.get(session)).then(update).finally(() => {
       if (pending.get(session) === write) pending.delete(session);
-    }, () => warn('本次信匣读信设置未能保存。'));
+    });
+    pending.set(session, write);
   }
   async function access(session, current = letterTurnAccess('')) {
     try {
       await pending.get(session);
       const { data } = await load(session);
-      return data ? { ...current, hold: data } : current;
+      const hold = (unsaved.get(session) ?? []).reduce(reviseHold, data ?? { all: false, exceptions: [] });
+      return { ...current, hold };
     } catch {
-      // A failed policy read affects only taking new letter pages, not the rest of the conversation.
       return { ...current, holdUnavailable: true };
     }
   }

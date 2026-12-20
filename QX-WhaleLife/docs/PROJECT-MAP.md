@@ -24,9 +24,9 @@ QX-WhaleLife（公开仓根）
    ├─ native-runtime/                          启动、宿主校验、插件部署与盘点工具
    ├─ native-life/                             qx-life 插件的入口、页面、渠道与生活能力接线
    ├─ continuity/                              连续性、上下文、缓存、交接与记忆桥接
-   ├─ memory* / services* / planner / ...     已按能力拆分、仍带历史版本名的模块
+   ├─ memory/、services/、planner/ 等              按能力组织的业务模块
    ├─ installer/                               当前 Windows 安装、启停与验收脚本
-   ├─ verify-v*/、tests/                       合成夹具验收、回归驱动与证据
+   ├─ acceptance/、tests/                        合成夹具、验收、回归驱动
    └─ docs/                                    活跃文档
 ```
 
@@ -42,7 +42,7 @@ Windows 桌面壳 / 命令行
       └─ core/qx-bridge.ts（仅设置 QX_RUNTIME_ROOT 时加载 QX 策略模块）
   → qx-life 插件 native-life/index.ts
       ├─ 连续性、生活引擎、日程、工具、资产、注册表、搬家等能力
-      └─ 按需调用 memory-* / planner / room / services-* 等模块
+      └─ 按需调用 memory/、planner/、room/、services/ 等模块
 ```
 
 当前是**自主宿主零热替换**：启动时不会用字符串替换改写宿主源码，也没有旧的启动覆盖模块。宿主与 QX 的配对只认 `desktop-release.json` 的 `whaleLifeCommit`；桥接与受管文件边界见 [HOST-INTEGRATION.md](HOST-INTEGRATION.md)。
@@ -72,7 +72,7 @@ Windows 桌面壳 / 命令行
 | `services/tasks/`、`services/novel/` | 任务交换／传输／B 站读取（原 `services-v07/`）；NovelAI 协议、图库与独立操作器（原 `services-v08/`） | 现役；并非目录里每个测试/旧适配器都发货 |
 | `home/`、`registry/` | “想做的事”账本页面（原 `home-v10/`）、受限能力注册表（原 `registry-v10/`） | 现役 |
 
-现役运行时目录已全部完成语义目录迁移；仅历史验收目录 `verify-v*`、冻结安装器 `install-v05/v06` 与 SQLite 数据文件名保留原名以保障兼容。精确分类见 [模块生命周期](MODULE-LIFECYCLE.md)。
+插件按职责命名。数据库的文件名由 `native-life/data-files.mjs` 统一定位，旧名字对应已有数据。安装器通过上一份已安装提交的清单识别改名前的插件文件。
 
 ### 离线工具与验收
 
@@ -81,14 +81,16 @@ Windows 桌面壳 / 命令行
 | 路径 | 职责 |
 | --- | --- |
 | `tools/`、`benchmarks/` | 仓库开发工具：`check-docs.mjs`、`host-anchors.mjs`、`arch-audit.mjs`、`language-audit/`、`context-audit/` 与 `benchmarks/memory/`，不是宿主插件。 |
-| `migration-v07/`、`migration-v10/`、`move/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
-| `verify-v10/` … `verify-v13/` | 各轮验收脚本、合成夹具与证据摘要；不是通用运行时依赖。旧套件若不接当前 `npm test` 或文档入口，冻结保留。 |
+| `migration/`、`migration/windows/`、`move/cli.mjs` | 旧资料盘点／试运行／隔离迁移驱动；不连接真实资料除非操作者明确提供。 |
+| `acceptance/` | 默认产品回归、日用长聊、QQ、真实宿主、桌面与隔离升级验收。运行 `npm run test:host` 可单独检查三条宿主链路。 |
+| `host-trials/` | 私聊、迁移、扩展与 Windows 宿主试运行。 |
+| `dialogue-study/` | 对话样本、盲评与模型请求捕获。 |
+| `performance-lab/` | 缓存增长、长对话成本、配置矩阵比较。 |
 | `tests/`、`*.test.mjs` | 紧邻实现的 Node 内置测试与模拟宿主夹具。 |
 
 ### 安装、发布与历史
 
 - `installer/`：当前 Windows 安装、启动、停止、验收与回退脚本；实际路径以脚本参数为准。
-- `install-v05/`、`install-v06/`：历史安装器与兼容验证材料，当前启动链不导入。冻结，不继续加功能。
 - 受管插件升级以本机事务记录指定的上一次安装提交为准，无历史指纹目录。
 - 旧架构、验收与交接保留在 Git 历史；版本变化看 [CHANGELOG](../../CHANGELOG.md)。
 

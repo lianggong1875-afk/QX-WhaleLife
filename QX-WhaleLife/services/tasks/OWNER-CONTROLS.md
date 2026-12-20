@@ -14,4 +14,4 @@
 
 升级在 SQLite 单事务内将原状态约束扩展为包含 `cancelled`：保留全部租户、任务、领取键、既有回执和时间；表结构有未知改动直接拒绝。程序回退至 0.8 时仍不会领取已取消行，旧界面可能仅显示状态英文。恢复更旧数据快照则可能重新带回曾取消的任务，必须人工核对，不可直接上线。
 
-验收：`node --test services-v07/services.test.mjs services-v07/task-exchange-owner.test.mjs`。覆盖旧 CLI/本机 HTTP、旧数据库迁移、持久重开、跨会话拒绝、真实两个进程争夺任务且只有一方获胜、新状态见证和 Runner 无主人控制路由。合成数据，不发送真实任务。
+验收：`node --test services/tasks/services.test.mjs services/tasks/task-exchange-owner.test.mjs`。覆盖旧 CLI/本机 HTTP、旧数据库迁移、持久重开、跨会话拒绝、真实两个进程争夺任务且只有一方获胜、新状态见证和 Runner 无主人控制路由。合成数据，不发送真实任务。

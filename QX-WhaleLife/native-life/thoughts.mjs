@@ -115,24 +115,35 @@ export function openThoughts(db,now,tx,local){
   // Model-facing inspection is deliberately separate from notebook.view:
   // the latter redacts self/withdrawn text, while get/list here let the writer
   // verify its own saved record. Neither method makes a thought speakable.
-  function inspect(scope,{id,offset=0,limit=50}={}){
+  function inspect(scope,{id,offset=0,limit=50,privateText=true}={}){
     const at=now();
+    const item = row => {
+      const data = project(row);
+      if (row.visibility === 'self' && !privateText) delete data.when;
+      else if (row.status !== 'withdrawn') data.text = row.body;
+      return { ...data, trigger: trigger(row, at) };
+    };
     if(id!==undefined){
       const row=get.get(scope,id);
-      return row?{ok:true,item:{...project(row),...(row.status==='withdrawn'?{}:{text:row.body}),trigger:trigger(row,at)}}:{ok:false,error:'not-found'};
+      return row?{ok:true,item:item(row)}:{ok:false,error:'not-found'};
     }
-    const all=db.prepare('SELECT * FROM life6_thought WHERE scope=? ORDER BY updated DESC,id').all(scope).map(row=>
-      ({...project(row),...(row.status==='withdrawn'?{}:{text:row.body}),trigger:trigger(row,at)}));
+    const all=db.prepare('SELECT * FROM life6_thought WHERE scope=? ORDER BY updated DESC,id').all(scope).map(item);
     return {ok:true,items:all.slice(offset,offset+limit),total:all.length,truncated:offset+limit<all.length};
+  }
+  function read(scope, { action, id }, { privateText = true } = {}) {
+    if (action === 'get') return typeof id === 'string' ? inspect(scope, { id, privateText }) : { ok: false, error: 'invalid-id' };
+    if (action === 'list') return inspect(scope, { privateText });
+    if (action === 'ready') return {
+      ok: true, items: ready(scope).map(item => ({ ...item, trigger: { kind: 'eligible' } })),
+    };
   }
   const invalid={ok:false};
   function change(scope,{author,origin,ref},op){
     if(!scope||!ref||!['owner','qx'].includes(author)||!op||typeof op!=='object')return invalid;
     const {action,text,id,minutes,ttlMinutes,when,visibility}=op;
     repair(now());
-    if(action==='get')return typeof id==='string'?inspect(scope,{id}):{ok:false,error:'invalid-id'};
-    if(action==='list')return inspect(scope);
-    if(action==='ready')return {ok:true,items:ready(scope).map(item=>({...item,trigger:{kind:'eligible'}}))};
+    const result = read(scope, op);
+    if (result) return result;
     if(visibility!==undefined&&!['self','next','share'].includes(visibility))return {ok:false,error:'invalid-visibility'};
     if(when!==undefined&&when!==''&&!eventName(when))
       return {ok:false,error:'unsupported-when',detail:'when 必须是可被真实记录的同一事件标题；相对时间、见面或无确定日期的计划请省略 when，普通念头不会成为计划。'};
@@ -219,5 +230,5 @@ export function openThoughts(db,now,tx,local){
     });
   }
   const hasWebSource=scope=>active.all(scope).some(row=>JSON.parse(row.refs).some(ref=>ref.startsWith('web:')));
-  return {view,ready,change,retract,syncSources,hasWebSource,claimOwner,contact:openContact(db,now,local,ready)};
+  return {view,ready,read,change,retract,syncSources,hasWebSource,claimOwner,contact:openContact(db,now,local,ready)};
 }

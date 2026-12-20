@@ -24,7 +24,7 @@ function checkSemanticFreshness(ctx,views,ops,source,t){
 }
 
 function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
-  const {owner,api,stmts}=ctx;
+  const {owner,api,stmts,replace}=ctx;
   const {find,putTime,touchTime}=views;
   const {source,t,ref,created,deferred}=state;
   const {action,old,kind,text,claim}=op;
@@ -39,8 +39,7 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
     return;
   }
   if(!claim)return;
-  const uncertainPersistence=claim.persistence==='uncertain'||claim.persistence==='temporary';
-  const inactive=claim.certainty==='uncertain'||action==='conflict'||uncertainPersistence&&claim.persistence==='uncertain';
+  const inactive=claim.certainty==='uncertain'||action==='conflict'||claim.persistence==='uncertain';
   // Persistence is a semantic decision by the model, not a keyword
   // guess here. A lasting trait recorded under the old state kind is
   // normalized to a long-term preference. A temporary exception stays
@@ -52,16 +51,22 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
   const expiresAt=temporary?source.at+7*DAY:undefined;
   // 临时状态对长期偏好发起 revise 时降级为独立 create，避免短期例外顶掉稳定偏好。
   const separate=action==='revise'&&old&&isDurable(old)&&temporary;
-  const effectiveAction=separate?'create':action;
+  const revision=action==='revise'&&!separate?old:null;
+  const sameKind=revision?.kind===storedKind;
   const externalId=ordinal||separate?source.id+':'+ordinal:source.id;
   const item=normalize({id:externalId,text,kind:storedKind,source:source.channel==='world'?'千星生活原始凭据':'主人私人聊天',
     observedAt:source.at,expiresAt,status:inactive?'candidate':'current',
     evidence:source.channel==='world'?'verified-life-event':'owner-grounded-model',
-    ...(effectiveAction==='revise'&&{supersedes:[old.id]})},
+    ...(sameKind&&{supersedes:[revision.id]})},
     {scopeId:owner,file:'本机生活',line:1,automatic:true}).item;
   if(item.status!==(inactive?'candidate':'current'))bad('语义结果不是可采用的记忆');
-  const existing=!inactive&&!old?matchingFacts(storedKind,text,claim.subject,claim.world,item.expiresAt):null;
-  if(!inactive&&!old&&existing){
+  function closeRevision(next,alreadyLinked=false){
+    // Same-kind writes already link this predecessor. A semantic promotion links only the explicit target.
+    if(!alreadyLinked)replace(revision.id,next,t);
+    stmts.annotate.run(stmts.last.get(owner,revision.id).version,'semantic','新的原话修订了这一项',ref);
+  }
+  const existing=!inactive?matchingFacts(storedKind,text,claim,item.expiresAt,revision?source.lineId:null):null;
+  if(existing){
     if(existing.status==='current'){
       const before=existing.claim.evidenceIds;
       if(!before.includes(source.lineId)){
@@ -70,11 +75,14 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
         touchTime(existing.id,source.at,claim.persistence!=='uncertain');
         state.changed=true;
       }
+      if(revision&&revision.id!==existing.id){
+        closeRevision(existing.id);
+        state.changed=true;
+      }
       return;
     }
-    if((existing.observedAt??existing.createdAt)>=source.at)return;
+    if(!old&&(existing.observedAt??existing.createdAt)>=source.at)return;
   }
-  if(effectiveAction==='revise'&&existing?.id===old.id&&existing.status==='current')return;
   const result=api.write({...item,id:externalId});
   if(result.status!==item.status)bad('记忆状态已变化');
   stmts.annotateClaim.run(owner,result.id,source.id,JSON.stringify(claim));
@@ -82,10 +90,7 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
     stmts.annotate.run(stmts.last.get(owner,result.id).version,'semantic',separate?'稳定偏好旁记录的临时状态':
       lastingState?'长期有效的个人属性，按偏好保存':temporaryPreference?'临时体验，不改变长期偏好':
       '从已核对的原始经历理解',ref);
-    if(effectiveAction==='revise'){
-      // api.write already closes the exact predecessor; attach its explanation.
-      stmts.annotate.run(stmts.last.get(owner,old.id).version,'semantic','新的原话修订了这一项',ref);
-    }
+    if(revision&&result.status==='current')closeRevision(result.id,sameKind);
     const stored=find(result.id);
     putTime(stored,source.at,claim,temporary,inactive);
     created.push({id:result.id,kind:storedKind,subject:claim.subject,world:claim.world,
@@ -221,7 +226,7 @@ export function createSemanticController(ctx,views,ops){
       return [...map.values()];
     });
   }
-  function matchingFacts(kind,text,subject,world,expiresAt){
+  function matchingFacts(kind,text,proposal,expiresAt,revisionLine){
     const key=folded(text),t=now();
     let manualIds=null;
     for(const row of stmts.duplicateRows?.all(owner,kind)??[]){
@@ -229,7 +234,10 @@ export function createSemanticController(ctx,views,ops){
       const state=stateOf(row,t);
       if(!['current','expired','superseded'].includes(state))continue;
       const {claimBody,claimState,...fixed}=row,claim=claimBody?JSON.parse(claimBody):null;
-      if(!claim||claim.subject!==subject||claim.world!==world||row.expiresAt!==expiresAt)continue;
+      if(!claim||claim.subject!==proposal.subject||claim.world!==proposal.world||row.expiresAt!==expiresAt||
+         claim.eventAt!==proposal.eventAt||claim.persistence!==proposal.persistence)continue;
+      // Explicit revisions only converge on another assertion from this same source, not a similar past record.
+      if(revisionLine&&!claim.evidenceIds.includes(revisionLine))continue;
       manualIds??=new Set(stmts.explicit.all(owner).map(r=>r.id));
       if(unlocated(row)||clearLegacy(row,manualIds)||doubtful(row,stmts.contestedOne?.get(owner,row.id)?.at,claim))continue;
       return {...fixed,status:state,claim};

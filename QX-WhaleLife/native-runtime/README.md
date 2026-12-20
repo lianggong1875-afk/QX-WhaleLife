@@ -47,6 +47,6 @@ python native-runtime/test-native.py --upstream ABS_PINNED_PATH --screenshots AB
 Windows 浏览器验收（合成文件和本机模型替身，不联网到模型服务）：
 
     $env:QX_EDGE = '<Edge 可执行文件绝对路径>'
-    node verify-v13/chat-documents-edge.mjs '<固定 WhaleLife 源码绝对路径>'
+    node acceptance/chat-documents-edge.mjs '<固定 WhaleLife 源码绝对路径>'
 
 带 QX_TEST_FILE_REWIND=1 在包含桌面回退功能的候选上验，也会实际回退一条附带文件的消息并检查下一轮模型请求。

@@ -1,7 +1,6 @@
 /** Private desktop HTTP API routes (/plugins/qx-life/private, /private-note). */
 import {randomUUID} from 'node:crypto';
-import {readJson} from './native-v07.ts';
-import {sendJson as response} from './life-routes.ts';
+import { readJson, sendJson as response} from './life-routes.ts';
 import {readWorkspaceNotes,lifePermission,configureLifePermission,workspaceNotesStatus,configureWorkspace} from './migration/workspace-notes.mjs';
 
 const url='/plugins/qx-life/private';
@@ -16,6 +15,9 @@ async function handleReadAction(deps,{v,session,signal,res}){
   if(v.offset!==undefined&&(v.view!=='memory'||!Number.isSafeInteger(v.offset)||v.offset<0))
     return response(res,400,{error:'无效的记忆页码。'});
   if(v.before!==undefined&&v.view!=='journal')return response(res,400,{error:'日记页码只适用于日记。'});
+  if (v.view === 'capabilities') {
+    return response(res, 200, { ...opened, diaryEnabled: cycle.diaryEnabled() });
+  }
   if(v.view==='journal')return response(res,200,{...opened,life:cycle.journal(v.before)});
   if(v.view==='preferences')return response(res,200,{...opened,semantic:settings.status(),life:cycle.view()});
   if(v.view==='memory'){

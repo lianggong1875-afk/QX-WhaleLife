@@ -7,7 +7,7 @@ import {mkdtempSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openRhythm} from '../rhythm.mjs';
-import {createLifeEngine} from '../../native-life/world-v06.mjs';
+import {createLifeEngine} from '../../native-life/world.mjs';
 import {simulateLife} from './life-simulation.mjs';
 
 const hour=3600000,day=24*hour,base=Date.parse('2026-01-01T09:00:00+08:00');

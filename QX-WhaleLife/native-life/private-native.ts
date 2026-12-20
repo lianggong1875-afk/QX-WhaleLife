@@ -125,8 +125,10 @@ async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, sessio
         !session.signal?.aborted && liveMeaning.get(session.id) === frame) {
         result = frame.apply(args, session.signal);
       }
-    } catch {
-      warn('记忆判断未生效，原始消息仍保留。');
+    } catch (error) {
+      const reason = '这次记忆整理的结果未能核实，原话仍保留。';
+      warn(reason + (error instanceof Error ? ' (' + error.name + ')' : ''));
+      return { content: { status: 'unconfirmed', reason }, receipt: { status: 'unconfirmed' } };
     }
   }
   return { content: result, receipt: { status: result.status } };
@@ -306,9 +308,10 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  recallRefsValid, ownerRead, context, turnUserText }: any) {
+  recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
   return {
     semantic,
+    registerWebLookup,
     sessionNotes: memory.sessionNotes,
     editSessionNote(session: string, archive: any[], version: any) {
       memory.editSessionNote(session, archive, version);
@@ -395,7 +398,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
-  registerAgentTools({
+  const registerWebLookup = registerAgentTools({
     ctx, dataRoot, memory, cycle, skills, trusted, webSession, lifePermission,
     // Do not call selection.clear() mid-turn; keep the active continuation slot valid.
     changed: () => { selfKnowledge.invalidate(); background(); },
@@ -423,6 +426,6 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
   });
 }

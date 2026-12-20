@@ -9,6 +9,6 @@
 实测命令（Node 24、Windows Edge、固定 WhaleLife）：
 
     $env:QX_EDGE = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-    node verify-v13/studio-edge.mjs <WhaleLife绝对目录> <可选截图绝对目录>
+    node acceptance/studio-edge.mjs <WhaleLife绝对目录> <可选截图绝对目录>
 
 测试使用新建的临时数据与本机回环服务，验收导航、键盘、320/640/1280 布局、原生插件置顶及上游原文件哈希。不连接账号、真实供应商或付费模型。Edge 与实际宿主通过不等于 WebView2 升级、线上 QQ 或正式环境部署已验收。

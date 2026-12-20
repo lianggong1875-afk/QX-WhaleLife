@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLifeEngine} from './world-v06.mjs';
+import {createLifeEngine} from './world.mjs';
 import {applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
 const envelope={type:'message',role:'user',session:'web_test_session',channel:'web',account:'local',persona_id:'qx',
  origin:{plugin:'core',channel:'web',platform:'控制台'},external_message_id:'web_fixture01'};

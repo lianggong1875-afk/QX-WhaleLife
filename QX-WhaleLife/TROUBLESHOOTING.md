@@ -19,8 +19,8 @@
 
 ```powershell
 node --test --test-concurrency=2 "continuity/tests/*.test.mjs"
-node verify-v13/context-edge.mjs $env:WHALELIFE_ROOT
-node verify-v13/chat-trial-edge.mjs $env:WHALELIFE_ROOT $env:QX_EDGE smoke
+node acceptance/context-edge.mjs $env:WHALELIFE_ROOT
+node acceptance/chat-trial-edge.mjs $env:WHALELIFE_ROOT $env:QX_EDGE smoke
 ```
 
 交接时写明如何复现、预期和实际差别、首个异常阶段、相关提交和通过的测试。复现只需合成例子时，保留原始私聊在本机。

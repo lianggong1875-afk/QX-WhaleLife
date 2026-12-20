@@ -60,7 +60,8 @@ var middleOrbit = { spin: 0.4, tilt: -0.5, color: '#ffa24d' };
 /* ===== 运行时状态 ===== */
 var S = { mode: 'idle', think: 0, thinkTarget: 0, thought: '', auto: true, spin: true, labels: false,
   level: 0, look: 0, attn: 0, attnTarget: 0, charBg: true, emph: { inner: 1, middle: 1, outer: 1, field: 1 } };
-var view = { yaw: 0.6, pitch: 0.3, zoom: 1, zt: 0, vy: 0, vp: 0, drift: 0.035 };
+const homeOrientation = { yaw: 0.6, pitch: 0.3, vy: 0, vp: 0 };
+var view = { ...homeOrientation, zoom: 1, zt: 0, drift: 0.035 };
 /* ===== 分层隔离：停在哪一层就只看那一层 =====
    切层时离开的那一层向外膨胀、像被穿过镜头一样淡出；进入的那一层从中心长大 —— 往里切是钻入，往外切是退出来 */
 var ISO_DUR = 1.0;
@@ -647,9 +648,7 @@ function hoverAt(n, x, y) {
   if (n && hNode === n) placeCard();
 }
 function resetView() {
-  view.pitch = 0.3;
-  view.vy = 0;
-  view.vp = 0;
+  Object.assign(view, homeOrientation);
   setLevel(0);
 }
 cv.addEventListener('pointerdown', function (e) {
@@ -2207,10 +2206,6 @@ resize();
 void refreshMemory();
 $('#worldSelect').addEventListener('change', function () { void refreshMemory(); });
 window.addEventListener('focus', function () { if (!fetchingMemory) void refreshMemory(); });
-$('#starmapReturn').addEventListener('click', function () {
-  var home = window.parent.document.querySelector('a[data-page="chat"]');
-  if (home) home.click();
-});
 var clipUrl;
 $('#videoPicker').addEventListener('change', function (e) {
   var file = e.target.files && e.target.files[0];

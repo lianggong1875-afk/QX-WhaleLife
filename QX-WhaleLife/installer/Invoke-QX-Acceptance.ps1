@@ -214,22 +214,22 @@ try{
    Set-Content -LiteralPath (Join-Path $report 'host-flow-failed.tap') -Encoding UTF8 -Value $hostLines
    $exitCode=1;throw 'Hosted chat flows did not pass. See host-flow-failed.tap.'
  }
- $fixture=Join-Path $project 'migration-v07/fixtures/minimal'
- $summary=& $node (Join-Path $project 'migration-v07/dry-run.mjs') --snapshot $fixture --as-of '2026-12-15T20:01:00+08:00' --confirm-offline-copy --count-wakes
+ $fixture=Join-Path $project 'migration/fixtures/minimal'
+ $summary=& $node (Join-Path $project 'migration/dry-run.mjs') --snapshot $fixture --as-of '2026-12-15T20:01:00+08:00' --confirm-offline-copy --count-wakes
  if($LASTEXITCODE -ne 0){$exitCode=1;throw 'Synthetic migration dry run failed.'}
  $shape=$summary|ConvertFrom-Json
  $result.migration=[ordered]@{readOnly=($shape.readOnly -eq $true);candidates=[int]$shape.stagedCounts.appointmentCandidates;imported=[int]$shape.stagedCounts.runnableImported}
- $move=& $node (Join-Path $project 'verify-v10/test-native-move.mjs') $project $upstream
+ $move=& $node (Join-Path $project 'host-trials/test-native-move.mjs') $project $upstream
  if($LASTEXITCODE -ne 0){$exitCode=1;throw 'Native move test failed.'}
  $result.nativeMove=$move | ConvertFrom-Json
  if(!$result.nativeMove.ok){$exitCode=1;throw 'Native move test result was not a pass.'}
- $privateProbe=& $node (Join-Path $project 'verify-v10/test-native-private.mjs') $project $upstream
+ $privateProbe=& $node (Join-Path $project 'host-trials/test-native-private.mjs') $project $upstream
  $privateExit=$LASTEXITCODE
  $result.nativePrivate=$privateProbe | ConvertFrom-Json
  if($privateExit -ne 0 -or !$result.nativePrivate.ok){$exitCode=1;throw 'Native private integration did not pass.'}
  foreach($probe in @(
-   @{field='nativeBudget';file='verify-v10/test-native-private.mjs';mode='--budget-probe'},
-   @{field='nativeDiary8k';file='verify-v11/test-native-continuity.mjs';mode='--diary-8k'}
+   @{field='nativeBudget';file='host-trials/test-native-private.mjs';mode='--budget-probe'},
+   @{field='nativeDiary8k';file='dialogue-study/test-native-continuity.mjs';mode='--diary-8k'}
  )){
    $probeJson=& $node (Join-Path $project $probe.file) $project $upstream $probe.mode
    if($LASTEXITCODE -ne 0){$exitCode=1;throw ('Native 8192 acceptance failed: '+$probe.field)}
@@ -242,20 +242,20 @@ try{
  $result.updateRecovery=$restore|ConvertFrom-Json
  if(!$result.updateRecovery.ok){$exitCode=1;throw 'Local synthetic recovery test did not pass.'}
  if($ReleaseReview){
-   Invoke-ReviewProbe 'sessionNotes' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--session-notes')
+   Invoke-ReviewProbe 'sessionNotes' 'host-trials/test-native-private.mjs' @($project,$upstream,'--session-notes')
    Invoke-ReviewProbe 'nativeHandoff' 'continuity/tests/handoff-native.probe.mjs' @($upstream)
    $previousArgs = if ($PreviousHost) { @((Resolve-Path -LiteralPath $PreviousHost).ProviderPath) } else { @() }
-   Invoke-ReviewProbe 'activatedRecovery' 'verify-v13/profile-backup-windows.mjs' (@($upstream,$pwsh,'--activated',$PreviousCommit) + $previousArgs) {
+   Invoke-ReviewProbe 'activatedRecovery' 'acceptance/profile-backup-windows.mjs' (@($upstream,$pwsh,'--activated',$PreviousCommit) + $previousArgs) {
      param($r) $r.activatedRecovery.from -ceq $PreviousCommit -and
        $r.activatedRecovery.candidate -ceq $Commit -and $r.restoredEdge -eq $true
    }
    if($DshElectron){
      $oem=@($project,$upstream,$dsh,$core,$chromiumPath,$Commit)
-     Invoke-ReviewProbe 'oemDshWrite' 'verify-v13/dsh-oem-write-edge.mjs' ($oem+@('write'))
-     Invoke-ReviewProbe 'oemDshProgress' 'verify-v13/dsh-oem-write-edge.mjs' ($oem+@('progress'))
+     Invoke-ReviewProbe 'oemDshWrite' 'acceptance/dsh-oem-write-edge.mjs' ($oem+@('write'))
+     Invoke-ReviewProbe 'oemDshProgress' 'acceptance/dsh-oem-write-edge.mjs' ($oem+@('progress'))
    }
    if($LifecycleReview){
-     Invoke-ReviewProbe 'semanticMemory' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--semantic-memory') {
+     Invoke-ReviewProbe 'semanticMemory' 'host-trials/test-native-private.mjs' @($project,$upstream,'--semantic-memory') {
        param($r) $r.ok -is [bool] -and $r.step -ceq 'semantic-memory' -and $r.semanticMemory -eq $true -and
          $r.syntheticOnly -eq $true -and $r.external -eq 0 -and $r.paid -eq 0 -and $r.nativeArchive -eq $true -and
          $r.modelProposal -eq $true -and $r.canceledPlan -eq $true -and $r.revisedPreference -eq $true -and
@@ -267,14 +267,14 @@ try{
          $r.opportunisticContinuations -gt 0 -and $r.busyQueuePrioritized -eq $true -and
          $r.busyQueueDeferred -gt 0 -and $r.emptyAndDailyLimitDistinguished -eq $true
      }
-     Invoke-ReviewProbe 'semanticSchedule' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--semantic-schedule') {
+     Invoke-ReviewProbe 'semanticSchedule' 'host-trials/test-native-private.mjs' @($project,$upstream,'--semantic-schedule') {
        param($r) $r.ok -is [bool] -and $r.step -ceq 'daily-limit-after-second-host-restart' -and
          $r.semanticSchedule -eq $true -and $r.syntheticOnly -eq $true -and $r.paidRequests -eq 0 -and
          $r.requests -eq 2 -and $r.semanticScheduleCalls -eq 1 -and $r.emptyNextTimer -eq $true -and
          $r.automaticDiaryAfterRestart -eq $true -and $r.automaticDiaryStarmap -eq $true -and
          $r.journalEdge -eq $true -and $r.repeatedTimerSuppressed -eq $true
      }
-     Invoke-ReviewProbe 'semanticRecall' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--semantic-recall') {
+     Invoke-ReviewProbe 'semanticRecall' 'host-trials/test-native-private.mjs' @($project,$upstream,'--semantic-recall') {
        param($r) $r.ok -is [bool] -and $r.step -ceq 'semantic-recall' -and $r.syntheticOnly -eq $true -and
          $r.paidCalls -eq 0 -and $r.pinnedHost -ceq $release.whaleLifeCommit -and $r.network.providerLoopback -eq $true -and
          $r.modelSwitch -eq $true -and $r.packets -gt 0 -and $r.topics -gt 0 -and $r.actions -gt 0 -and
@@ -283,7 +283,7 @@ try{
          $r.vectorModes.stale -eq $true -and $r.vectorModes.rebuild -eq $true -and
          $r.vectorModes.offline503 -eq $true -and $r.vectorModes.disabled -eq $true
      }
-     Invoke-ReviewProbe 'semanticOwnerRead' 'verify-v13/qq-semantic-wire.mjs' @($upstream,'--owner-read') {
+     Invoke-ReviewProbe 'semanticOwnerRead' 'acceptance/qq-semantic-wire.mjs' @($upstream,'--owner-read') {
        param($r) $r.ok -is [bool] -and $r.scenario -ceq 'qx-semantic-qq-world' -and $r.baseline -eq $false -and
          $r.platform -ceq 'win32' -and $r.pinnedHost -ceq $release.whaleLifeCommit -and $r.syntheticOnly -eq $true -and
          $r.actualVendorCalls -eq 0 -and $r.realQQ -eq $false -and $r.network.providerLoopback -eq $true -and
@@ -298,7 +298,7 @@ try{
          $r.ownerReadProof.retention.prunedPendingNoRetry -eq $true -and $r.ownerReadProof.retention.verifiedFactStillReadable -eq $true -and
          $r.ownerReadProof.retention.removedOriginalLabelled -eq $true -and $r.ownerReadProof.retention.explicitWithdrawalStillApplies -eq $true
      }
-     Invoke-ReviewProbe 'diarySources' 'verify-v11/test-native-continuity.mjs' @($project,$upstream,'--diary-sources') {
+     Invoke-ReviewProbe 'diarySources' 'dialogue-study/test-native-continuity.mjs' @($project,$upstream,'--diary-sources') {
        param($r) $r.ok -is [bool] -and $r.scenario -ceq 'diary-sources' -and $r.syntheticOnly -eq $true -and
          $r.paidRequests -eq 0 -and $r.providerRequestsOutsideLoopback -eq 0 -and
          ($r.writerRequests -join ',') -ceq '0,1,1,0' -and $r.boundSources -ge 3 -and
@@ -308,29 +308,29 @@ try{
          $r.revocationRemovedProjection -eq $true -and $r.originalRevocation -eq $true -and $r.pairedModelControl -eq $true -and
          $r.failedNoCoverage -eq $true -and $r.interruptedNoCoverage -eq $true -and $r.explicitRetry -eq $true
      }
-     Invoke-ReviewProbe 'privateDiagnostics' 'verify-v13/native-private-memory-diagnostics.mjs' @($upstream) {
+     Invoke-ReviewProbe 'privateDiagnostics' 'acceptance/native-private-memory-diagnostics.mjs' @($upstream) {
        param($r) $r.ok -is [bool] -and $r.syntheticOnly -eq $true -and $r.nativeDiagnostics -eq $true -and
          $r.pinnedHost -ceq $release.whaleLifeCommit -and $r.providerLoopback -eq $true -and $r.posts -eq 5 -and
          $r.privatePayloadLeaks -eq 0 -and $r.privateOrdinaryLogLeaks -eq 0 -and $r.ordinaryLogControls -eq 2 -and
          $r.ordinaryRawCapture -eq $true -and ($r.terminalStatus -join ',') -ceq '200,200,422' -and
          $r.failedWithoutRetry -eq 2 -and $r.diagnosticUsage -eq $true -and $r.ordinaryLogUsage -eq $true
      }
-     Invoke-ReviewProbe 'nativeContinuity' 'verify-v11/test-native-continuity.mjs' @($project,$upstream) {
+     Invoke-ReviewProbe 'nativeContinuity' 'dialogue-study/test-native-continuity.mjs' @($project,$upstream) {
        param($r) $r.localOnly -eq $true -and $r.sameNativeTools -eq $true -and $r.rawOriginalsRetained -eq $true -and
          $r.compactProjectionCount -gt 0 -and $r.crossSessionOnCue -eq $true -and $r.reversible -eq $true
      }
-     Invoke-ReviewProbe 'memoryLifecycle' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--lifecycle') {
+     Invoke-ReviewProbe 'memoryLifecycle' 'host-trials/test-native-private.mjs' @($project,$upstream,'--lifecycle') {
        param($r) $r.syntheticOnly -eq $true -and $r.originalRead -eq $true -and $r.fabricatedQuoteRejected -eq $true -and
          $r.stoppedAfterFailure -eq $true -and $r.unabridgedDiary -eq $true -and $r.unknownWindow -eq $true -and $r.oversizeHeld -eq $true -and
          @($r.plans).Count -eq 2 -and $r.rows -ge 1000 -and $r.noise -ge 900 -and $r.leaked -eq 0 -and $r.falseDrops -eq 0
      }
-     Invoke-ReviewProbe 'purgeWire' 'verify-v13/purge-native.mjs' @($upstream,(Join-Path $report 'purge-ui')) {
+     Invoke-ReviewProbe 'purgeWire' 'acceptance/purge-native.mjs' @($upstream,(Join-Path $report 'purge-ui')) {
        param($r) $r.requests -gt 0 -and $r.toolContinuation -eq $true -and $r.optionalLayers -eq $true -and
          $r.restored -eq $true -and $r.screenshots -eq $true -and $r.paidRequests -eq 0 -and $r.realQQ -eq $false -and
          $r.qqOwner -ceq 'loopback' -and $r.qqGroup -ceq 'draft' -and $r.world -eq $true -and $r.diary -eq $true -and
          $r.hipReview -eq $true -and $r.dsh -ceq 'status'
      }
-     Invoke-ReviewProbe 'memoryReadonly' 'verify-v13/probe-memory-readonly.mjs' @($upstream) {
+     Invoke-ReviewProbe 'memoryReadonly' 'acceptance/probe-memory-readonly.mjs' @($upstream) {
        param($r) $r.readonly -eq $true -and $r.externalRequests -eq 0 -and $r.networkSockets -eq 0 -and
          $r.wire.stops -gt 0 -and $r.wire.providerCalls -eq 0 -and $r.wire.skipped -eq 0 -and
          $r.legacy.readonly -eq $true -and $r.legacy.notesScope -ceq 'active-session-only' -and
@@ -344,7 +344,7 @@ try{
          $r.legacy.incrementalRepair -eq 1 -and $r.legacy.repeatEffects -eq 0
      }
      $channelShots=Join-Path $report 'channels-ui'
-     Invoke-ReviewProbe 'channelEdge' 'verify-v13/channel-ui-edge.mjs' @($upstream,$channelShots) {
+     Invoke-ReviewProbe 'channelEdge' 'acceptance/channel-ui-edge.mjs' @($upstream,$channelShots) {
        param($r) $r.synthetic -eq $true -and $r.realQQ -eq $false -and $r.realDSH -eq $false -and
          $r.actualVendorCalls -eq 0 -and $r.qqOutbound -eq 0 -and $r.desktopMockModelCalls -gt 0 -and
          $r.qqLoopbackModelCalls -gt 0 -and $r.qqSyntheticDeliveries -gt 0 -and $r.ownerLiveSwitch -eq $true -and
@@ -365,7 +365,7 @@ try{
          $r.recovery.staleRequests -eq 0 -and $r.recovery.staleFrames -eq 0 -and
          $r.recovery.freshRequests -eq 2 -and $r.recovery.freshFrames -eq 1
      } -Scenario 'qx-autonomous-life'
-     Invoke-ReviewProbe 'modelAwareness' 'verify-v10/test-native-private.mjs' @($project,$upstream,'--model-awareness') {
+     Invoke-ReviewProbe 'modelAwareness' 'host-trials/test-native-private.mjs' @($project,$upstream,'--model-awareness') {
        param($r) $r.modelAwareness -eq $true -and $r.syntheticOnly -eq $true -and $r.external -eq 0 -and $r.paid -eq 0 -and
          $r.firstSwitchEvidence -eq $true -and $r.unknownReport -eq $true -and $r.restartAfterCompression -eq $true -and
          $r.lateReply -eq $true -and $r.priorQuote -eq $true

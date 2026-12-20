@@ -49,4 +49,4 @@
 ## 已知边界与剩余债（诚实标注）
 
 - **真实外部 QQ 发信**：所有开发/回归验收均只连本机回环 OneBot 测试端，不向外部真实 QQ 好友或群外发。
-- **剩余技术债**：8 个历史版本化小 SQLite 库已完成按需懒建（仍保留 `tools/archive-legacy-stores.mjs` 离线归档工具）；`qx-life` 内部子模块仍挂载在单体 `native-life/index.ts`（新功能须做成独立 WhaleLife 插件）；`mountV07` 与 `mountSemantic` 两个装配入口略超 240 行（圈复杂度 ≤ 2）。
+- **剩余技术债**：8 个历史版本化小 SQLite 库已完成按需懒建（仍保留 `tools/archive-legacy-stores.mjs` 离线归档工具）；`qx-life` 内部子模块仍挂载在单体 `native-life/index.ts`（新功能须做成独立 WhaleLife 插件）；`mountPlanner` 与 `mountSemantic` 两个装配入口略超 240 行（圈复杂度 ≤ 2）。

@@ -13,6 +13,7 @@ test('owned product, owned host, vendored, generated, archive, fixtures and ops 
     'native-runtime/start.mjs':'production','native-life/index.ts':'production','desktop/Program.cs':'production',
     'room/src/upstream/kit.js':'third-party','vendor/ui.js':'third-party','room/room.bundle.js':'generated',
     'module/test.test.mjs':'unit-test','tests/browser.py':'integration-test','verify-v07/read.mjs':'acceptance',
+    'migration/windows/inventory.mjs':'migration','dialogue-study/lab.mjs':'acceptance',
     'tools/arch-audit.mjs':'tool','migration-v07/dry-run.mjs':'migration','installer/Start-QX.ps1':'installer',
     'docs/archive/early.md':'archive','install-v06/Install-QX.ps1':'archive','room/logo.png':'asset','docs/current.md':'doc'
   })) assert.equal(classify(path), expected, path);

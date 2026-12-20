@@ -1,5 +1,6 @@
 /** OneBot v11 WebSocket 传输、回执去重/不重放状态机与重连调度；不解析模型语义，仅依赖 node:* 与同目录 onebot-store.mjs。 */
 // 部署时扁平拷入 plugins/qx-life/onebot.mjs，仅允许 node:* 与 ./onebot-store.mjs，禁止跨目录相对导入。
+import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -64,9 +65,22 @@ function atomic(db, fn) {
 function prepareReceiptStore(db) {
   const claim = db.prepare("INSERT OR IGNORE INTO qq_receipts VALUES (?, ?, ?, ?, 'accepted', NULL, ?)");
   const update = db.prepare("UPDATE qq_receipts SET status = ?, receipt = ?, updated = ? " +
-    "WHERE account = ? AND kind = ? AND peer = ? AND id = ?");
+    "WHERE account = ? AND kind = ? AND peer = ? AND id = ? AND status NOT IN ('recalled','answer_recalled')");
+  const submitting = db.prepare("SELECT 1 FROM qq_receipts WHERE account=? AND kind=? AND peer=? AND id=?" +
+    " AND status='submitting'");
+  const withdrawn = db.prepare(`UPDATE qq_receipts SET status=CASE WHEN id=? OR status='recalled' THEN 'recalled' ELSE 'answer_recalled' END,updated=?
+    WHERE account=? AND kind=? AND peer=? AND (id=? OR instr(',' || receipt || ',', ',' || ? || ',') > 0) RETURNING id,status`);
   let count = db.prepare("SELECT COUNT(*) AS n FROM qq_receipts").get().n;
   const hasBodies = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'qq_bodies'").get();
+  const clearReply = hasBodies ? db.prepare("UPDATE qq_bodies SET answer=NULL,revision=NULL WHERE account=? AND kind=? AND peer=? AND id=?") : null;
+  function recall(account, kind, peer, message) {
+    return atomic(db, () => {
+      const row = withdrawn.get(message, Date.now(), account, kind, peer, message, message);
+      if (row) clearReply?.run(account, kind, peer, row.id);
+      return row;
+    });
+  }
+
   // Prune oldest finished receipts first. Active statuses and rows still backed
   // by a body-ledger entry are protected so deduplication and outcomes stay intact.
   const pruneOldReceipts = db.prepare(hasBodies ? `DELETE FROM qq_receipts WHERE rowid IN (
@@ -100,7 +114,7 @@ function prepareReceiptStore(db) {
   }
 
   return {
-    db, claim, update, prune, ensureCapacity, actions,
+    db, claim, update, submitting, recall, prune, ensureCapacity, actions,
     increment() { count++; },
     get count() { return count; },
   };
@@ -204,20 +218,28 @@ function scheduleReconnect(rt, ws, deps) {
 }
 
 function recordStatus(msg, status, receipt = null, result = null, context) {
-  const { rt, store, config, history, db, roomEvent, reject } = context;
-  if (rt.closing) return;
+  const { rt, store, config, history, db, onEvict, roomEvent, reject } = context;
+  if (rt.closing) return false;
+  let evicted;
   function save() {
-    store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message);
-    if (history && result) history.answer(msg, result);
+    const changed = store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message).changes;
+    if (changed && history && result) {
+      if (msg.outbound) evicted = history.add(msg, msg.at);
+      history.answer(msg, result);
+    }
+    return changed;
   }
   try {
-    if (history && result) atomic(db, save);
-    else save();
+    if (!(history && result ? atomic(db, save) : save())) return false;
+    if (evicted?.length) onEvict?.(msg, evicted);
+    roomEvent?.({
+      ...msg, ...(receipt && { answerId: receipt }), ...(result && { answer: result.text, context: result.context }),
+    }, status, msg.at);
+    return true;
   } catch {
     reject(rt.socket, "storage-error");
-    return;
+    return false;
   }
-  roomEvent?.(msg, status);
 }
 
 function admitMessage(ws, msg, context) {
@@ -266,6 +288,77 @@ function enqueueTurn(rt, ws, msg, context) {
   void task.then(finish, finish);
 }
 
+const characters = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+
+// 气泡只影响发送。归档、去重和记忆仍按原始回合处理。
+export function qqBubbles(text) {
+  if (text.length <= 72) return [text];
+  const units = [];
+  for (const part of text.split(/(```[\s\S]*?```|https?:\/\/[^\s，。！？]+)/gu)) {
+    if (part.startsWith('```') || part.startsWith('https://') || part.startsWith('http://')) units.push(part);
+    else for (const { segment } of characters.segment(part)) units.push(segment);
+  }
+  const bubbles = [];
+  let start = 0;
+  while (bubbles.length < 5 && units.length - start > 72) {
+    const remaining = units.length - start;
+    const size = Math.ceil(remaining / Math.min(6 - bubbles.length, Math.ceil(remaining / 72)));
+    const end = Math.min(start + size + 16, units.length - 12);
+    const window = units.slice(start, end);
+    let cut = window.findLastIndex(c => c === '\n' || c === '\r\n');
+    if (cut < 10) cut = window.findLastIndex(c => '。！？!?…'.includes(c));
+    if (cut < 10) cut = window.findLastIndex(c => '，、；,; '.includes(c));
+    const length = cut < 10 ? size : cut + 1;
+    start += length;
+    bubbles.push(window.slice(0, length).join('').trim());
+  }
+  bubbles.push(units.slice(start).join('').trim());
+  return bubbles.filter(Boolean);
+}
+
+async function sendBubbles(context, ws, msg, result, valid) {
+  const { rt, WebSocket, timeout, config, isLiveSocket, store, stat, retryOffline, reject,
+    beforeReconnect: checkLocalBinding } = context;
+  const group = msg.kind === 'group';
+  const action = group ? 'send_group_msg' : 'send_private_msg';
+  const peer = group ? 'group_id' : 'user_id';
+  const parts = qqBubbles(result.text), ids = [];
+  const allowed = () => !rt.paused && config.reply && isLiveSocket(ws) &&
+    !!store.submitting.get(config.account, msg.kind, msg.peer, msg.message) && (!ids.length || !valid || valid());
+  function uncertain(fault) {
+    stat(msg, 'uncertain', ids.join(',') || null);
+    if (fault) reject(ws, fault);
+    return 'unknown';
+  }
+  try {
+    for (const part of parts) {
+      if (ids.length) {
+        await delay(450);
+        if (!allowed()) return uncertain();
+        // Acknowledging an earlier bubble does not authorize the next one after a changed account or token.
+        const fault = checkLocalBinding && !(await checkLocalBinding()) ? 'local-config-changed'
+          : await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
+        if (fault) return uncertain(fault);
+      }
+      if (!allowed()) return uncertain();
+      const message = [{ type: 'text', data: { text: part } }];
+      if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
+      const receipt = replyReceipt(await rpc(rt, WebSocket, timeout, ws, action, { [peer]: toPeerId(msg.peer), message }));
+      if (!receipt) return uncertain();
+      ids.push(receipt);
+      const complete = ids.length === parts.length;
+      // A recall or restart between bubbles must be able to find every confirmed ID.
+      if (!stat(msg, complete ? 'sent' : 'submitting', ids.join(','), complete ? result : {
+        text: parts.slice(0, ids.length).join('\n'), context: null,
+      })) return 'unknown';
+      if (complete) return 'sent';
+    }
+  } catch {
+    return uncertain();
+  }
+  return uncertain();
+}
+
 async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
   const { config, runTurn, stat, reject, groupDrafts, beforeDeliver, retryOffline, isLiveSocket } = context;
   let replyValue;
@@ -274,7 +367,7 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
   if (rt.closing) return;
   const invalid = typeof replyValue?.text !== "string" ||
     (!replyValue.text.trim() && !(msg.kind === "private" && replyValue.note)) ||
-    replyValue.status !== "generated" || replyValue.duplicate || replyValue.text.length > 1800;
+    replyValue.status !== "generated" || replyValue.duplicate;
   if (invalid) {
     stat(msg, replyValue?.status === "actions_only" ? "actions_only" : "not_sent");
     return;
@@ -314,27 +407,13 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     stat(msg, "noted");
     return;
   }
-  // The reply segment uses only the ID of the trusted incoming message in this peer.
-  const idField = msg.kind === "group" ? "group_id" : "user_id";
-  stat(msg, "submitting");
-  if (rt.closing || rt.state !== "ready") return;
-  try {
-    const reply = await rpc(rt, WebSocket, timeout, ws,
-      msg.kind === "group" ? "send_group_msg" : "send_private_msg",
-      { [idField]: toPeerId(msg.peer), message: [
-        { type: "reply", data: { id: msg.message } },
-        { type: "text", data: { text: replyValue.text } },
-      ] });
-    const receipt = replyReceipt(reply);
-    // Provider error after submission does not prove no delivery; there is no replay.
-    stat(msg, receipt ? "sent" : "uncertain", receipt, receipt ? replyValue : null);
-  } catch {
-    stat(msg, "uncertain");
+  if (stat(msg, 'submitting')) {
+    await sendBubbles(context, ws, msg, replyValue, replyValue.continueDelivery ?? replyValue.recallCurrent);
   }
 }
 
 function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context) {
-  const { config, store, onRecall, stat, reject, retryOffline } = context;
+  const { config, store, onRecall, roomEvent, stat, reject, retryOffline } = context;
   if (rt.closing || ws !== rt.socket || isBinary || raw.length > BYTES) return;
   let event;
   try { event = JSON.parse(raw.toString("utf8")); }
@@ -356,18 +435,19 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
     return;
   }
   if (rt.state !== "ready") return;
-  if (onRecall && event.post_type === "notice" && event.notice_type === "friend_recall" &&
-      observedAccount === config.account) {
-    const uid = numeric(event.user_id), id = actionId(event.message_id);
-    if (config.allowPrivate.has(uid) && id) {
+  if (event.post_type === "notice" && observedAccount === config.account) {
+    const kind = event.notice_type === "friend_recall" ? "private" : event.notice_type === "group_recall" ? "group" : null;
+    const peer = numeric(kind === "group" ? event.group_id : event.user_id), message = actionId(event.message_id);
+    if (kind && message && (kind === "group" ? config.groups.has(peer) : config.allowPrivate.has(peer))) {
       try {
-        onRecall(id);
-        store.update.run("recalled", null, Date.now(), config.account, "private", uid, id);
+        const row = store.recall(config.account, kind, peer, message);
+        if (row) roomEvent?.({ kind, peer, message: row.id }, row.status);
+        if (kind === "private" && (!row || row.id === message)) onRecall?.(message, peer);
       } catch {
         reject(ws, "storage-error");
       }
-      return;
     }
+    return;
   }
   const msg = messageEvent(event, config);
   if (!msg || rt.busy.size >= MAX_JOBS) return;
@@ -380,7 +460,7 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
 }
 
 function createOwnerTarget(rt, WebSocket, timeout, context) {
-  const { config, store, history, db, onEvict, roomEvent, stat, reject, retryOffline, isLiveSocket } = context;
+  const { config, store, stat, reject, retryOffline, isLiveSocket } = context;
   if (!config.ownerOnly || config.allowPrivate.size !== 1 || !config.reply ||
       rt.paused || rt.closing || rt.state !== "ready") return null;
   const [peer] = config.allowPrivate, ws = rt.socket;
@@ -407,33 +487,13 @@ function createOwnerTarget(rt, WebSocket, timeout, context) {
     catch { reject(ws, "storage-error"); return "changed"; }
     if (!(await verify())) return "changed";
     const id = "life:" + turnId, at = Date.now();
-    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true };
+    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true, at };
     if (!submit()) return "changed";
     try {
       if (!store.claim.run(config.account, "private", peer, id, at).changes) return "unknown";
       store.increment();
-      store.update.run("submitting", null, at, config.account, "private", peer, id);
-      const reply = await rpc(rt, WebSocket, timeout, ws, "send_private_msg", {
-        user_id: toPeerId(peer),
-        message: [{ type: "text", data: { text } }],
-      });
-      if (rt.closing) return "unknown";
-      const receipt = replyReceipt(reply), result = { text, context: stamp };
-      const evicted = atomic(db, () => {
-        store.update.run(receipt ? "sent" : "uncertain", receipt, Date.now(), config.account, "private", peer, id);
-        if (!receipt || !history) return [];
-        const removed = history.add(msg, at);
-        history.answer(msg, result);
-        return removed;
-      });
-      if (!receipt) return "unknown";
-      try {
-        if (evicted.length) onEvict?.(msg, evicted);
-        roomEvent?.({ ...msg, ...result }, "sent", at);
-      } catch {
-        reject(ws, "storage-error");
-      }
-      return "sent";
+      if (!stat(msg, 'submitting')) return 'unknown';
+      return await sendBubbles(context, ws, msg, { text, context: stamp }, available);
     } catch {
       if (!rt.closing) stat(msg, "uncertain");
       return "unknown";
@@ -513,7 +573,7 @@ export function mountQQ({
 
   function reject(ws, reason) { rejectBinding(rt, ws, reason, onRevoked, helpers.failPending); }
   function stat(msg, status, receipt = null, result = null) {
-    recordStatus(msg, status, receipt, result, context);
+    return recordStatus(msg, status, receipt, result, context);
   }
 
   context.reject = reject;

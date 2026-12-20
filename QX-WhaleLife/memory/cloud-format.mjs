@@ -170,7 +170,9 @@ export function recallValue(row,{overview=false,hit,max=230,originals=false,orig
       {}),
     ...(claim&&originals&&originalIds?.length?{原话引用:originalIds}:{}),
     ...(Number.isFinite(row.observedAt)?{日期:new Date(row.observedAt).toISOString().slice(0,10)}:{}),
-    ...(status==='current'&&pendingAt>(row.observedAt??row.createdAt)?{待核:'后来同题的原话尚待核对'}:{}),
+    // A topical match schedules processing; only a semantic decision changes a fact.
+    ...(status === 'current' && pendingAt > (row.observedAt ?? row.createdAt)
+      ? { 整理进度: '后续相关对话尚未整理，没有新的事实结论。' } : {}),
     ...(long?{条目:row.id,记忆:'全文较长；用本条编号查正文。'}:{记忆:semanticExcerpt(row.text,hit,max)}),
   };
 }

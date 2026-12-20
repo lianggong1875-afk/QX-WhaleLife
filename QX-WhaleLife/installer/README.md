@@ -12,7 +12,7 @@
 
 **已有安装**：使用已验收的新工具，指定现装根与候选的完整 SHA。新版须位于发布渠道，并能从当前提交快进。需仅检查本机时，用 `Install-QX.ps1` 而不传 `-Apply`；它不联网，也不证明 SHA 已发布。Git 若发现独立改动或文件冲突，不会重置或覆盖；核对后再重试。
 
-适用已有原生安装或已准备好同样 Git 布局的机器，不是免依赖安装包。默认沿用脚本内置的试装目录（可用 `-Root` 指向自己的位置），**目录名不决定运行模式**。其中 `qx-workspace` 是唯一千星 Git 工作区，`whalelife-pinned` 是已装依赖的固定宿主，`.qx-desktop\app` 是桌面程序，`native-life` 是主数据目录。运行所需 PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Desktop Runtime、WebView2 Evergreen、Git，以及对安装器所配置远端的访问权限。安装器只从所配置的验收渠道、固定宿主和 NuGet 获取程序，不发送个人资料。第一次准备全新隔离测试机见[Windows 验收](../verify-v10/windows-acceptance/README.md)。
+适用已有原生安装或已准备好同样 Git 布局的机器，不是免依赖安装包。默认沿用脚本内置的试装目录（可用 `-Root` 指向自己的位置），**目录名不决定运行模式**。其中 `qx-workspace` 是唯一千星 Git 工作区，`whalelife-pinned` 是已装依赖的固定宿主，`.qx-desktop\app` 是桌面程序，`native-life` 是主数据目录。运行所需 PowerShell 7.4+、Node 24 x64、.NET 10 SDK / Desktop Runtime、WebView2 Evergreen、Git，以及对安装器所配置远端的访问权限。安装器只从所配置的验收渠道、固定宿主和 NuGet 获取程序，不发送个人资料。第一次准备全新隔离测试机见[Windows 验收](../host-trials/windows-acceptance/README.md)。
 
 ## 一个维护菜单
 
@@ -26,11 +26,11 @@
 | 6 托盘 / 7 退出 | 6 仅本次启动选择托盘模式，已在运行时唤回原窗口。7 明确退出本机实例并停止后台。 |
 | 8 备份 / 9 验包与恢复资料 | 本机离线备份，恢复到尚未存在的新目录，不覆盖日用资料。 |
 
-自定义根不能替换主快捷方式。脚本自动从 `<Root>\qx-workspace\QX-WhaleLife\installer` 推导根；从别处启动会使用默认根。若默认盘符并非实际安装位置，明确给 `-Root`。以下命令从本目录运行：
+自定义根不能替换主快捷方式。脚本自动从 `<Root>\qx-workspace\QX-WhaleLife\installer` 推导根；从别处启动会使用默认根。若默认盘符并非实际安装位置，明确给 `-Root`：它是包含 `qx-workspace` 的安装根，不是该 Git 工作区本身。以下命令从本目录运行：
 
 ~~~powershell
-pwsh -NoProfile -File .\QianXing.ps1 -Action Diagnose -Root 'C:\path\to\qx-workspace'
-pwsh -NoProfile -File .\QianXing.ps1 -Action Update -Root 'C:\path\to\qx-workspace' -NoShortcut -Commit '<40 位完整 SHA>'
+pwsh -NoProfile -File .\QianXing.ps1 -Action Diagnose -Root 'C:\path\to\qx-install'
+pwsh -NoProfile -File .\QianXing.ps1 -Action Update -Root 'C:\path\to\qx-install' -NoShortcut -Commit '<40 位完整 SHA>'
 ~~~
 
 诊断失败先核对依赖、Git 登录与分支，不要把私密配置复制到工单。更新前置条件不合格不会强停或重置用户自己的改动。中断恢复只认本事务记录的原分支、目标分支与提交；安全切回时不覆盖 Git 忽略的文件。程序文件、分支或待恢复程序出现意外修改、进程锁仍在、指纹无法核对时，会保留原件和现场；此时不要删除 `previous`、`stage`、锁或事务记录。桌面异常退出可本机查看 `native-life/qx-desktop-lifecycle.jsonl` 内有限的事件类别和时间，无需导出模型或会话内容。
@@ -44,29 +44,29 @@ pwsh -NoProfile -File .\QianXing.ps1 -Action Update -Root 'C:\path\to\qx-workspa
 只按已核对的上次成功更新记录退回，以完整 SHA 区分。要求资料格式匹配，且成功回执可核对新旧两个宿主。若程序已交换但清理中断，先用菜单 4 完成清理；之后的更新失败不会覆盖这份记录。退出千星和托盘，从**新版维护工具**运行：
 
 ~~~powershell
-pwsh -NoProfile -File .\QianXing.ps1 -Action RestorePrevious -Root 'C:\path\to\qx-workspace' -Commit '<上次程序完整 SHA>' -RestoreTo 'C:\path\to\previous-qx'
+pwsh -NoProfile -File .\QianXing.ps1 -Action RestorePrevious -Root 'C:\path\to\qx-install' -Commit '<上次程序完整 SHA>' -RestoreTo 'C:\path\to\previous-qx'
 ~~~
 
-使用本机 NuGet 缓存中的 WebView2 1.0.2903.40，在全新目录生成包含升级后新增资料的即时备份、旧程序和恢复副本。构建与上一程序配对的固定宿主，不切换原 Git、程序、资料或快捷方式。退出码 0 且旧版桌面试启动和插件核验成功后，使用返回的 desktop 路径打开。两份资料此后各自写入，不自动同步；保留原安装和 snapshot 下的 ZIP。
+使用本机 NuGet 缓存中的 WebView2 1.0.2903.40，在全新目录生成包含升级后新增资料的即时备份、旧程序和恢复副本。构建与上一程序配对的固定宿主，不切换原 Git、程序、资料或快捷方式。退出码 0 且旧版桌面试启动和插件核验成功后，使用返回的 desktop 路径打开。旧副本可启动和核对资料，但不是用于后续更新的 Git 安装。请在原安装根运行更新和常规诊断；两边的新记录不会自动合并。保留原安装和 snapshot 下的 ZIP。
 
 模型账号不复制。记忆 → 工作区重新选择原笔记目录和读取方式，外部文件留在原处。已撤回的旧补记不再召回。有来源标记的相关回复及能按原生轮次确认的相邻完整复述会从旧副本的模型上下文中排除；聊天原话、备份、其他会话照常保留。旧版无来源标记的历史不能精确归因；如果不想让这些原话进入模型，可在相关旧会话中关闭历史，或继续使用新版。无法核对补记对应关系时不启动旧版，可用当前版恢复冷备份。不同版本的恢复仍需分别验证。
 
 在候选源码目录运行离线演练（固定 Git HEAD、本机依赖、仅临时合成资料，不拉取或改动发布渠道）：
 
 ~~~powershell
-node .\verify-v13\profile-backup-windows.mjs 'C:\path\to\whalelife-pinned' pwsh --activated '<上次程序完整 SHA>' 'C:\path\to\previous-whalelife-pinned'
+node .\acceptance\profile-backup-windows.mjs 'C:\path\to\whalelife-pinned' pwsh --activated '<上次程序完整 SHA>' 'C:\path\to\previous-whalelife-pinned'
 ~~~
 
 ## 备份与恢复私人资料
 
 退出窗口和托盘后台后，在维护菜单按 **8** 备份，按 **9** 验包并恢复到新目录。**4 是程序更新恢复，不是资料恢复。** 在 9 的目录提示直接回车仅验包；已有任何同名恢复目录时拒绝，不覆盖。 默认在安装根的 .qx-desktop/profile-backups 保留最新一份。命令可用 -BackupDirectory 另选本机盘，并用 -KeepCopies 2 保留两份。新包回读校验通过才换掉旧包，显示文件数、原始与压缩大小、SHA256。没有定时任务、网页文件接口或模型调用。备份包含私人原文且 ZIP 不加密；请存本机私人目录，不放共享或自动同步文件夹。
 
-备份覆盖千星记忆、生活资产/信匣/相册、受支持的本机资料库、原生会话/附件、按 QQ 账号与主人配对保存的本机潮汐状态和原有的人格文字。配置只保留人格名称、相对原文位置和明确设置的历史使用开关和读取范围；旧包未记录范围时沿用原先的会话默认值。恢复不会打开自动日记。不包含模型账户、密钥、DPAPI、浏览器资料、运行/工程日志、缓存、回收站、历史备份、程序或外部工作区。重新打开后需自己连接模型、选择本机工作区；原话中曾写下的敏感信息不会自动删改。程序、资料、截图诊断不是同一种备份。
+备份覆盖千星记忆、生活资产/信匣/相册、受支持的本机资料库、原生会话/附件、按 QQ 账号与主人配对保存的本机潮汐状态和原有的人格文字。配置只保留人格名称、相对原文位置和明确设置的历史使用开关和读取范围；旧包未记录范围时沿用原先的会话默认值。生活权限若为「仅工作区」，新备份保留这一选择，不记录目录或复制笔记；请用新版工具恢复受限备份，旧工具会明确拒绝。旧备份未记录生活权限，恢复后按原有默认值处理；之前选过「仅工作区」的请重新选择。恢复不会打开自动日记。不包含模型账户、密钥、DPAPI、浏览器资料、运行/工程日志、缓存、回收站、历史备份、程序或外部工作区。重新打开后需自己连接模型、选择本机工作区；原话中曾写下的敏感信息不会自动删改。程序、资料、截图诊断不是同一种备份。
 
 ~~~powershell
-pwsh -NoProfile -File .\QianXing.ps1 -Action Backup -Root 'C:\path\to\qx-workspace'
-pwsh -NoProfile -File .\QianXing.ps1 -Action InspectBackup -Root 'C:\path\to\qx-workspace' -Archive 'C:\path\to\backups\QX-Profile-current.zip'
-pwsh -NoProfile -File .\QianXing.ps1 -Action RestoreBackup -Root 'C:\path\to\qx-workspace' -Archive 'C:\path\to\backups\QX-Profile-current.zip' -RestoreTo 'C:\path\to\restored-qx' -ArchiveSha256 '<验包显示的 SHA256>'
+pwsh -NoProfile -File .\QianXing.ps1 -Action Backup -Root 'C:\path\to\qx-install'
+pwsh -NoProfile -File .\QianXing.ps1 -Action InspectBackup -Root 'C:\path\to\qx-install' -Archive 'C:\path\to\backups\QX-Profile-current.zip'
+pwsh -NoProfile -File .\QianXing.ps1 -Action RestoreBackup -Root 'C:\path\to\qx-install' -Archive 'C:\path\to\backups\QX-Profile-current.zip' -RestoreTo 'C:\path\to\restored-qx' -ArchiveSha256 '<验包显示的 SHA256>'
 ~~~
 
 恢复要求同版本程序。新目录不存在才写入；核对完整清单、各文件校验值和 SQLite 后再一次改名，不交换日用目录、快捷方式或程序。可用现有固定宿主在新目录试开（没有模型配置，不自动联网）：
@@ -75,7 +75,7 @@ pwsh -NoProfile -File .\QianXing.ps1 -Action RestoreBackup -Root 'C:\path\to\qx-
 node 'C:\path\to\qx-workspace\QX-WhaleLife\native-runtime\start.mjs' --upstream 'C:\path\to\qx-workspace\whalelife-pinned' --data 'C:\path\to\restored-qx'
 ~~~
 
-验证入口：node verify-v13/profile-backup-windows.mjs '<固定 WhaleLife 目录>'。全部使用合成资料；实测不会改动日用环境。
+验证入口：node acceptance/profile-backup-windows.mjs '<固定 WhaleLife 目录>'。全部使用合成资料；实测不会改动日用环境。
 
 ## 发布审查的本机离线验收
 
