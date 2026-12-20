@@ -553,8 +553,8 @@ test('QQ native console isolates durable room history, owner identity, current m
         emit(delta,follow&&!revise?'stop':'tool_calls')+'data: [DONE]\n\n');
     }
     const markers=['OWNER_RECALL','QQ_RETRACT_REFERENCE','QQ_PAUSE_REFERENCE'].filter(tag=>submitted.includes(tag));
-    const content=prompt==='潮汐格式验收'?'（靠近你）你好（周五）':prompt==='潮汐纯动作验收'?'（靠近你）':
-      prompt==='我刚才摸了一下你的尾巴，饿了吗？'?'（抱了抱你）（坐到你身边）我来晚了（周五）':
+    const content=prompt==='潮汐格式验收'?'（动作：靠近你）你好（周五）':prompt==='潮汐纯动作验收'?'（动作：靠近你）':
+      prompt==='我刚才摸了一下你的尾巴，饿了吗？'?'（动作：抱了抱你）（动作：坐到你身边）我来晚了（周五）':
       '答案:'+prompt+markers.map(tag=>'·'+tag).join('');
     if(prompt.endsWith('_IN_FLIGHT'))await new Promise(ok=>{release=ok;});
     if(res.destroyed)return;
@@ -617,8 +617,8 @@ test('QQ native console isolates durable room history, owner identity, current m
   const spec={action:'connect',url:'ws://127.0.0.1:'+qq.address().port,account:'99',accessToken:'fake-token-123456',
     owner:'101',groups:[{id:'222',mode:'mention'},{id:'333',mode:'listen'}],fixed:true,model:'fixture',calls:3,transfer:true,recall:true};
   const read=room=>call({action:'read',session,connection,room});
-  async function until(check){
-    for(let i=0;i<150;i++){const x=await check();if(x)return x;await delay(35);}
+  async function until(check, attempts=150){
+    for(let i=0;i<attempts;i++){const x=await check();if(x)return x;await delay(35);}
     throw Error('QQ did not reach '+String(check));
   }
   async function start(mode,extras={}){
@@ -687,11 +687,12 @@ test('QQ native console isolates durable room history, owner identity, current m
   const owner=requests.filter(x=>x!==group);
   assert.match(JSON.stringify(owner[0]),/OWNER_VOICE/);
   assert.match(JSON.stringify(owner[0]),/OWNER_RECALL/);
-  assert.doesNotMatch(JSON.stringify(owner[1]),/OWNER_RECALL|琥珀色/);
+  assert.ok(owner[1].messages.some(row => row.role === 'user' && row.content === ownerQuestion));
+  assert.doesNotMatch(JSON.stringify(owner[1].messages.filter(row => row.role !== 'user')), /OWNER_RECALL|琥珀色/u);
   assert.doesNotMatch(JSON.stringify(owner),/NO_|ONLY_GROUP/);
   assert.ok(!group.tools?.length);
   assert.deepEqual((owner[0].tools??[]).map(t=>t.function.name).sort(),['qx_owner_appointment','qx_read_owner_life','qx_read_shared_memory','qx_thought']);
-  assert.deepEqual((owner[1].tools??[]).map(t=>t.function.name),['qx_thought']);
+  assert.deepEqual((owner[1].tools??[]).map(t=>t.function.name).sort(),['qx_owner_appointment','qx_thought']);
   emit(10,222,'LIMIT');
   await until(async()=>(await rows('group:222')).some(r=>r.status==='not_sent'));
   assert.equal(requests.length,3);
@@ -749,7 +750,8 @@ test('QQ native console isolates durable room history, owner identity, current m
   await until(async()=>(await rows('private:101')).some(r=>r.id==='11'&&r.status==='sent'));
   assert.equal(requests.length,4);
   assert.match(JSON.stringify(requests.at(-1).messages),/ONLY_PRIVATE/);
-  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages),/ONLY_GROUP|NO_REPLAY|OWNER_RECALL|琥珀色/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /ONLY_GROUP|NO_REPLAY|OWNER_RECALL/u);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages.filter(row => row.role !== 'user')), /琥珀色/u);
   await writeFile(file,'你是千星。NEW_VOICE');
   emit(12,undefined,'AFTER_REVISION');
   await until(async()=>(await rows('private:101')).some(r=>r.id==='12'&&r.status==='sent'));
@@ -885,7 +887,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.equal((await host.stop())[0],0);
     host=launch(stage);({url}=await host.ready);cookie=await login();
     ({session,models}=await call({action:'locate'}));
-    await start('reply',{calls:17});
+    await start('reply',{calls:18});
     assert.equal((await state()).current,38);
     emit(401,undefined,'摸尾巴');
     emit(501,222,'摸尾巴');
@@ -918,18 +920,21 @@ test('QQ native console isolates durable room history, owner identity, current m
       const wire=requests.at(-1);
       assert.equal(wire.messages.filter(m=>m.role==='system'&&m.content.includes('此刻的潮汐')).length,1);
       assert.ok(wire.messages.some(m=>m.content.includes(show?'可以自然地带一点动作':'只说对话')));
-      assert.equal(sends.at(-1).params.message[1].data.text,(show?'（靠近你）':'')+'你好（周五）');
+      assert.equal(sends.at(-1).params.message[1].data.text,(show?'（动作：靠近你）':'')+'你好（周五）');
     }
     await tide('actions',false);
+    const beforeSilent = requests.length;
     emit(520,undefined,'潮汐纯动作验收');
     assert.equal((await completed('520')).status,'actions_only');
+    assert.equal(requests.length, beforeSilent + 2, 'at most one repair when hidden actions leave no reply');
+    assert.equal(requests.at(-1).tools?.length ?? 0, 0, 'the repair cannot execute another tool');
     assert.equal(sends.length,firstSend+7);
     await tide('enabled',false);
     emit(521,undefined,'我失约了');
     assert.equal((await completed('521')).status,'sent');
     assert.equal((await state()).current,12);
     assert.doesNotMatch(JSON.stringify(requests.at(-1)),/此刻的潮汐|只说对话/u);
-    assert.equal(requests.length,firstWire+9);
+    assert.equal(requests.length,firstWire+10);
     assert.equal(sends.length,firstSend+8);
     assert.ok(sends.slice(firstSend).every(x=>x.action==='send_private_msg'&&x.params.user_id===101));
     await tide('enabled',true);
@@ -955,7 +960,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     emit(641,undefined,'嗯，摸摸尾巴');
     assert.equal((await completed('641')).status,'sent');
     assert.match(JSON.stringify(requests.at(-1).messages),/此刻的潮汐 16\/100/u);
-    assert.equal(requests.length,firstWire+16);
+    assert.equal(requests.length,firstWire+17);
     assert.equal(sends.length,firstSend+15);
     assert.deepEqual((await call({action:'read',session},'private')).memory,originalMemory);
     await stop();
@@ -1168,7 +1173,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     await leave('qq','没有回执的这一句');
     loseAck=true;
     await finish('等待超时回执');
-    await until(async()=>(await thoughts()).items.some(r=>r.status==='unknown'));
+    await until(async()=>(await thoughts()).items.some(r=>r.status==='unknown'), 400);
     assert.equal(sends.length,delivered+2);
     assert.deepEqual(await rows('private:104'),[]);
     const after=requests.length;

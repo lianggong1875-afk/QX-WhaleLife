@@ -7,7 +7,7 @@ import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {mountQQ,messageEvent,parseQQConfig,qqBubbles,qqSavedRoomKey,readSavedQQ} from "./onebot.mjs";
+import {mountQQ,messageEvent,parseQQConfig,qqBubbles,qqSavedRoomKey,qqVisibleText,readSavedQQ} from "./onebot.mjs";
 
 const hostRoot=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
 const WebSocket=createRequire(join(hostRoot,"package.json"))("ws");
@@ -62,6 +62,27 @@ async function fixture(t){
     drop:()=>ws.terminate(),
   };
 }
+test("a late QQ send acknowledgement remains valid after the shorter probe deadline", async t => {
+  const f = await fixture(t), config = parseQQConfig(opts(f.url));
+  f.withhold = true;
+  f.onSend = (request, socket) => {
+    setTimeout(() => socket.send(JSON.stringify({
+      echo: request.echo, status: "ok", retcode: 0, data: { message_id: 1337 },
+    })), 600);
+  };
+  const client = mountQQ({
+    WebSocket, config, database: join(f.root, "late-ack.sqlite"),
+    timeout: 300, deliveryTimeout: 1800,
+    runTurn: () => ({ status: "generated", text: "late acknowledgement" }),
+  });
+  f.app = client;
+  await until(() => client.status().state === "ready");
+  f.emit(msg({ message_id: 405 }));
+  await until(() => client.status().counts.sent === 1);
+  assert.equal(client.status().counts.uncertain ?? 0, 0);
+  assert.equal(f.calls.filter(call => call.action === "send_group_msg").length, 1);
+});
+
 test("QQ configuration and channel scope fail closed; visible text is not trusted mention metadata",()=>{
   assert.throws(()=>parseQQConfig(opts("ws://example.invalid:1234")),/loopback/);
   assert.throws(()=>parseQQConfig(opts("ws://127.0.0.1:1234",{confirmIsolatedTestAccount:false})),/acknowledgement/);
@@ -452,3 +473,17 @@ for (const loseSecond of [false, true]) {
     assert.deepEqual(archived(), saved);
   });
 }
+
+
+test('QQ keeps Markdown and links while excluding provider text framing', () => {
+  const example = '`<||DSML||calls>`，以及：\n```js\nconst shape = "普通代码";\n```';
+  const damaged = '甲。</||DSML||invoke><||DSML||calls><||DSML||parameter>工具参数</||DSML||calls>乙。';
+  assert.equal(qqVisibleText(damaged + example), '甲。乙。' + example);
+  const link = '[看一看这个链接](https://example.invalid/' + 'long-link'.repeat(14) + ')';
+  const inline = '`' + '🧑🏽‍💻'.repeat(40) + '`';
+  const reply = '开头。' + '这一段很长。'.repeat(20) + link + '。' + inline + '。最后。';
+  const parts = qqBubbles(reply);
+  assert.ok(parts.some(part => part.includes(link)));
+  assert.ok(parts.some(part => part.includes(inline)));
+  assert.equal(parts.join(''), reply);
+});

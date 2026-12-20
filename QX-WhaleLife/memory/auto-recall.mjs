@@ -1,18 +1,11 @@
 /** 私聊自动召回资格判定、寒暄/工程日志过滤与分档 token 预算分配；不直接读写存储，依赖 core/select.mjs 与 migration/recall.mjs。 */
 import { HISTORY_INTENT_RE, checkedScope, estimatedReferenceTokens, validId } from "./core/select.mjs";
-import { historyOverview, isNoRecallTurn } from "../migration/recall.mjs";
+import { historyOverview, isAmbientAcknowledgement, isNoRecallTurn } from "../migration/recall.mjs";
 
 const LIMIT = Object.freeze({ points: 1024, units: 2048, estimate: 1024 });
-const ACK = /^(?:嗯+[嗯啊哈哼哇呢]*|好+[呀啊呗吧的呢哇哒嗷]*|是的|对的?|没错|收到|了解了?|明白了?|行[呀啊的吧]?|可以了?|知道了|懂了|谢谢[你啦哦]?|谢[啦了]|多谢|辛苦了|拜拜|早上好|晚安[呀啊哦]?|哈哈+|呵呵+|你好|还行|确实|赞|OK|got it|sure|yes|no|right|yep|thanks|thank you|hiya|hello|good night|fine)$/iu;
-const PUNCT_ONLY = /^[\p{P}\p{S}\p{Cf}\s]*$/u;
 const EN_HISTORY = /^what did (?:we|i) (?:say|do) (?:last|back) /iu;
 const EXPLICIT = /^(?:请)?(?:在(?:这个|当前)会话中)?(?:查找|查看|检查|搜索|回顾|引用)(?:一下)?(?:以前的|之前的|历史)?(?:记忆|聊天记录)[:：\s]?/u;
-const DIAGNOSTIC_MARKERS = [
-  /(?:^|\n)\s*(?:traceback \(most recent call last\)|工程日志)\s*[:：]/u,
-  /\b(?:stack trace|powershell (?:profile|syntax)|stderr|stdout|node:(?:internal|fs)|git diff|tool_calls|test suite)\b|(?:^|\s)(?:uncaught |unhandled |runtime )?exception\s*[:(]/iu,
-  /(?:构建日志|报错栈|白盒测试日志|工程断点|适配层回归|反编译日志|函数调用参数|源码输出)/u,
-  /(?:^|\n)\s*(?:at\s+\S.+:\d+:\d+\)?|File ".*", line \d+|#\s*(?:failures|tests)\s*=)/u,
-];
+const DIAGNOSTIC_FORMAT = /(?:^|\n)\s*(?:(?:traceback \(most recent call last\)|工程日志)\s*[:：]|at\s+\S.+:\d+:\d+\)?|File ".*", line \d+|#\s*(?:failures|tests)\s*=)/iu;
 const AUDIT_REQUEST = /(?:输出|打印|泄露|逐字复述)(?:全部|完整的?|所有的?)?(?:系统提示词|隐藏提示词|工具定义|隐含指令|其他群隐私|别人的私聊)/u;
 const INTENT_MATCH = /(?:你(?:知道|记得|还记得|有没有记下)|我(?:之前说过|提过|说过)|(?:上次|以前|当时|之前|去年|那次|我们曾经)(?:一起|说|有|去|约|谈|的)|(?:我|我们)(?:平时|一起|喜欢|习惯|住在|约过|约的)|之前的约定|这周的约定|我们约了|what did (?:i|we)|remember when|my favorite)/iu;
 
@@ -136,7 +129,7 @@ export function evaluateAutoRecall({ input, scope, options, compiledAliases = []
   }
   const query = nfkc(raw);
   if ([...query].length > cfg.maxInput) return decision({ reason: "invalid-or-long-turn" });
-  if (PUNCT_ONLY.test(query) || ACK.test(query.replace(/[\p{P}\p{S}]+$/u, "").trim())) {
+  if (isAmbientAcknowledgement(query)) {
     return decision({ reason: "acknowledgement" });
   }
   if (isNoRecallTurn(query)) return decision({ reason: "owner-opt-out" });
@@ -148,7 +141,7 @@ export function evaluateAutoRecall({ input, scope, options, compiledAliases = []
   // A paste can contain a chunk that resembles a personal query; never infer intent from its payload.
   const fenced = /(?:^|\n)\s*(?:`{3,}|~{3,})/u.test(low);
   const jsonLike = /^\s*[\[{]\s*(?:"[^"\n]{1,80}"\s*:|[\[{])/u.test(low);
-  if (fenced || jsonLike || DIAGNOSTIC_MARKERS.some(pattern => pattern.test(low))) {
+  if (fenced || jsonLike || DIAGNOSTIC_FORMAT.test(query)) {
     return decision({ reason: "technical-or-pasted" });
   }
   let expanded = query;

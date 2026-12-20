@@ -34,67 +34,15 @@ export function eventOf(text) {
   return null;
 }
 
-// Recognize stage directions; code, ordinary parentheses and arithmetic stay intact.
-const gestures = [
-  /^(?:坐|走|挪|靠|站)(?:到|在)你(?:身边|旁边)$/u,
-  /^(?:靠近你|凑近你?|凑过来|挨着你|贴近你|抱住你|抱了你|抱了?抱你?|摸摸(?:你的?)?(?:头|尾巴)|揉揉(?:眼睛|头发))$/u,
-  /^(?:抬头|低下?头|歪(?:了歪)?头|偏头|转身|点(?:了?点)?头|摇(?:了?摇)?头|眨(?:了?眨)?眼(?:睛)?|看着你|望着你)$/u,
-  /^(?:轻笑|一?笑(?:了笑|起来|出声)?|叹(?:了)?口气|深吸(?:了)?一口气|脸红|捂脸|(?:摇摇?|甩甩?|摆动)(?:尾巴|尾鳍)|尾巴(?:轻轻)?(?:摇了摇|晃了晃|摆了摆))$/u,
-];
-const explicitAction = /^动作[：:]\s*/u;
-
-function direction(part) {
-  const action = part.trim().replace(/^(?:动作[：:]\s*)?(?:千星|我|她)?(?:轻轻地?|悄悄地?|慢慢地?|微微|偷偷|默默|忍不住|伸手|向你|往你|朝你|又){0,3}/u, '')
-    .replace(/(?:了一下|一下|了)$/u, '');
-  return gestures.some((pattern) => pattern.test(action));
-}
-
 const marked = new RegExp(literal.source + String.raw`|（[^（）\n]+）|\([^()\n]+\)|【[^【】\n]+】|(?<!\*)\*[^*\n]+\*(?!\*)`, 'gu');
-const isBoundaryBefore = (text, index) => {
-  const before = text.slice(0, index).replace(/[ \t]+$/u, '');
-  return before.length === 0 || /[。！？!?；;\n]$/u.test(before);
-};
-const isBoundaryAfter = (text, end) => {
-  const after = text.slice(end).replace(/^[ \t]+/u, '');
-  return after.length === 0 || /^[。！？!?；;\n]/u.test(after);
-};
-const blankSpan = /^\s*$/u;
-
-function classifyMatch(text, m) {
-  if (!'（(【*'.includes(m.whole[0]) ||
-      (m.whole[0] === '(' && /[\p{L}\p{N}_.]/u.test(text[m.start - 1] ?? ''))) return null;
-  const inner = m.whole.slice(1, -1).trim();
-  return explicitAction.test(inner) ? 'explicit' : inner.split(/[，、,]/u).every(direction) ? 'gesture' : null;
-}
 
 export function withoutActions(text) {
-  const matches = [...text.matchAll(marked)].map((m) => {
-    const item = { whole: m[0], start: m.index, end: m.index + m[0].length };
-    return { ...item, kind: classifyMatch(text, item) };
-  });
-  const strip = matches.map(() => false);
-  // Explicit "动作：" tags strip anywhere; unmarked stage directions strip only
-  // at sentence/utterance boundaries so mid-sentence parenthetical prose stays intact.
-  for (let i = 0; i < matches.length; i++) {
-    const m = matches[i];
-    if (!m.kind) continue;
-    if (m.kind === 'explicit') { strip[i] = true; continue; }
-    const prevEnd = i > 0 && strip[i - 1] ? matches[i - 1].end : -1;
-    if (isBoundaryBefore(text, m.start) || (prevEnd >= 0 && blankSpan.test(text.slice(prevEnd, m.start)))) strip[i] = true;
-  }
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const m = matches[i];
-    if (strip[i] || m.kind !== 'gesture') continue;
-    const nextStart = i + 1 < matches.length && strip[i + 1] ? matches[i + 1].start : -1;
-    if (isBoundaryAfter(text, m.end) || (nextStart >= 0 && blankSpan.test(text.slice(m.end, nextStart)))) strip[i] = true;
-  }
-  let out = '', cursor = 0;
-  for (let i = 0; i < matches.length; i++) {
-    if (!strip[i]) continue;
-    out += text.slice(cursor, matches[i].start);
-    cursor = matches[i].end;
-  }
-  return (out + text.slice(cursor)).trim();
+  // Only explicit stage tags are distinguishable from ordinary parenthetical prose.
+  return text.replace(marked, (span, offset) => {
+    if (!'（(【*'.includes(span[0]) ||
+        (span[0] === '(' && /[\p{L}\p{N}_.]/u.test(text[offset - 1] ?? ''))) return span;
+    return /^动作\s*[：:]/u.test(span.slice(1, -1).trim()) ? '' : span;
+  }).trim();
 }
 
 const hour = 3600000, day = 24 * hour;

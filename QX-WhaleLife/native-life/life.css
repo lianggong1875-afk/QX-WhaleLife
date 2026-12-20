@@ -75,6 +75,10 @@ details{margin:.7rem 0;border-block-start:1px solid var(--line);padding:.65rem 0
 
 /* Native capability management shares the host's existing palette and controls. */
 select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#registry-studio #specialty-options{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem 1.25rem}
+#registry-studio .check{display:flex;align-items:center;gap:.4rem;margin:0;cursor:pointer}
+#registry-studio input[type=checkbox]{width:1.1rem;height:1.1rem;accent-color:var(--accent)}
+#registry-studio #feature-status:empty{display:none}
 #view-capabilities .section-head{flex-wrap:wrap}
 #registry-feedback{margin-block:.68rem;font-size:.9rem;min-block-size:1.4em;overflow-wrap:anywhere}
 #registry-feedback[data-kind="error"]{font-weight:650}

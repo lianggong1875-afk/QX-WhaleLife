@@ -61,16 +61,52 @@ function stamp(value) {
       cstMinute(value.slice(0, 16)) === null) return null;
   return stamp(Date.parse(value));
 }
-export function readWhen(input, reference) {
+const datePrefix = /^(今天|明早|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{1,2}[日号])\s*/u;
+const timePeriod = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)/u;
+const clockPrefix = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u;
+const sourceClock = new RegExp('(?:' + datePrefix.source.slice(1) + 'T?)?' + clockPrefix.source.slice(1), 'gu');
+
+function readClock(input, hintedHour) {
+  const clock = clockPrefix.exec(input);
+  if (!clock) return null;
+  const [, period, digitalHour, digitalMinute, spokenHour, part] = clock;
+  let hour = number(digitalHour ?? spokenHour);
+  let minute;
+  if (digitalMinute !== undefined) minute = Number(digitalMinute);
+  else if (!part || part === '钟') minute = 0;
+  else if (part === '半') minute = 30;
+  else if (part === '一刻') minute = 15;
+  else if (part === '三刻') minute = 45;
+  else minute = number(part.slice(0, -1));
+  if (!Number.isInteger(hour) || hour > 23 || !Number.isInteger(minute) || minute > 59) return null;
+  if (!period && spokenHour && hour >= 1 && hour <= 12) {
+    if (hintedHour % 12 !== hour % 12) return null;
+    hour = hintedHour;
+  }
+  if (period === '凌晨' && hour > 5) return null;
+  if ((period === '早上' || period === '上午') && (hour < 1 || hour > 11)) return null;
+  if (period === '中午' && hour !== 11 && hour !== 12) return null;
+  if (['下午', '傍晚', '晚上'].includes(period)) {
+    if (hour === 0 || hour === 12) return null;
+    if (hour < 12) hour += 12;
+    if ((period === '下午' && hour > 18) ||
+        (period === '傍晚' && (hour < 16 || hour > 19)) ||
+        (period === '晚上' && hour < 18)) return null;
+  }
+  return { hour, minute, rest: input.slice(clock[0].length).trim() };
+}
+export function readWhen(input, reference, { hintedHour, historical = false } = {}) {
   if (typeof input !== 'string') return null;
   const now = stamp(reference);
   const trimmed = input.trim();
-  const date = /^(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])\s*/u
-    .exec(trimmed);
+  const date = datePrefix.exec(trimmed);
   if (!date) return null;
-  let day = date[1];
+  let day = date[1] === '明早' ? '明天' : date[1];
   const fullDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/u.exec(day);
-  if (fullDate) {
+  if (/^\d{1,2}[日号]$/u.test(day)) {
+    if (now === null) return null;
+    day = cstDayOf(now).slice(0, 8) + pad(day.slice(0, -1));
+  } else if (fullDate) {
     if (!fullDate[1] && now === null) return null;
     const year = fullDate[1] ?? new Date(now + CST_OFFSET_MS).getUTCFullYear();
     day = year + '-' + pad(fullDate[2]) + '-' + pad(fullDate[3]);
@@ -85,38 +121,18 @@ export function readWhen(input, reference) {
     }
     day = new Date(shifted.getTime() + delta * DAY_MS).toISOString().slice(0, 10);
   }
-  const clock = /^(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*(?:(\d{1,2})[:：](\d{2})(?![\d:：])|([\d零〇一二两三四五六七八九十]{1,3})[点时](半|一刻|三刻|钟|[\d零〇一二三四五六七八九十]{1,3}分)?(?![\d:：零〇一二两三四五六七八九十分半刻钟]))/u
-    .exec(trimmed.slice(date[0].length));
+  const clockText = trimmed.slice(date[0].length).replace(/^T/u, '');
+  const clock = readClock(date[1] === '明早' && !timePeriod.test(clockText) ? '早上' + clockText : clockText, hintedHour);
   if (!clock) return null;
-  const [, period, digitalHour, digitalMinute, spokenHour, part] = clock;
-  let hour = number(digitalHour ?? spokenHour);
-  let minute;
-  if (digitalMinute !== undefined) minute = Number(digitalMinute);
-  else if (!part || part === '钟') minute = 0;
-  else if (part === '半') minute = 30;
-  else if (part === '一刻') minute = 15;
-  else if (part === '三刻') minute = 45;
-  else minute = number(part.slice(0, -1));
-  if (!Number.isInteger(hour) || hour > 23 || !Number.isInteger(minute) || minute > 59) return null;
-  if (!period && spokenHour && hour >= 1 && hour <= 12) return null;
-  if (period === '凌晨' && hour > 5) return null;
-  if ((period === '早上' || period === '上午') && (hour < 1 || hour > 11)) return null;
-  if (period === '中午' && hour !== 11 && hour !== 12) return null;
-  if (['下午', '傍晚', '晚上'].includes(period)) {
-    if (hour === 0 || hour === 12) return null;
-    if (hour < 12) hour += 12;
-    if ((period === '下午' && hour > 18) ||
-        (period === '傍晚' && (hour < 16 || hour > 19)) ||
-        (period === '晚上' && hour < 18)) return null;
-  }
+  const { hour, minute, rest } = clock;
   let dueAt = cstMinute(day + ' ' + pad(hour) + ':' + pad(minute));
-  if (fullDate && !fullDate[1] && now !== null && (dueAt === null || dueAt <= now)) {
+  if (!historical && fullDate && !fullDate[1] && now !== null && (dueAt === null || dueAt <= now)) {
     const nextYear = (new Date(now + CST_OFFSET_MS).getUTCFullYear() + 1) + '-' +
       pad(fullDate[2]) + '-' + pad(fullDate[3]);
     dueAt = cstMinute(nextYear + ' ' + pad(hour) + ':' + pad(minute));
   }
-  if (dueAt === null || (now !== null && dueAt <= now)) return null;
-  return { dueAt, rest: trimmed.slice(date[0].length + clock[0].length).trim() };
+  if (dueAt === null || (!historical && now !== null && dueAt <= now)) return null;
+  return { dueAt, rest };
 }
 const cstDayOf = ms => new Date(ms + CST_OFFSET_MS).toISOString().slice(0, 10);
 function resolveDateCue(text, reference) {
@@ -127,12 +143,12 @@ function resolveDateCue(text, reference) {
     if (dueAt !== null) return { dueAt, day: cstDayOf(dueAt) };
   }
   const anchor =
-    /(今天|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])/u
+    /(今天|明早|明天|后天|(?:本|下)周[一二三四五六日天]|\d{4}-\d{2}-\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号])/u
       .exec(text);
   if (!anchor) return { dueAt: null, day: null };
   const when = readWhen(text.slice(anchor.index), reference);
   if (when) return { dueAt: when.dueAt, day: cstDayOf(when.dueAt) };
-  const token = anchor[1];
+  const token = anchor[1] === '明早' ? '明天' : anchor[1];
   const now = stamp(reference);
   if (/^\d{4}-\d{2}-\d{2}$/u.test(token)) return { dueAt: null, day: token };
   const fullDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]$/u.exec(token);
@@ -231,6 +247,33 @@ function matchLegacyCommitment(pool, item, source) {
   }
   return matches;
 }
+function matchingAppointments(world, pool, item, source) {
+  const directId = item.claim?.activityId ?? item.activityId;
+  const explicitOriginRef = item.originRef ?? item.claim?.originRef ?? null;
+  const direct = directId ? pool.filter(record => record.id === directId) : [];
+  if (direct.length) return direct;
+  const origins = matchByOrigin(world, pool, item);
+  if (origins.length || directId || explicitOriginRef) return origins;
+  return matchLegacyCommitment(pool, item, source);
+}
+
+export function qqEditableMemoryTargets(world, source, targets) {
+  if (!world || !targets.some(item => item.kind === 'commitment')) return targets;
+  const active = world.ownerAppointments();
+  return targets.filter(item => item.kind !== 'commitment' || !matchingAppointments(world, active, item, source).length);
+}
+
+export function qqCancelledCommitment(world, source, targets, activity) {
+  // Match the committed World result, not the title guessed by the model.
+  const calendar = [...world.ownerAppointments(), activity];
+  const matches = targets.filter(item => {
+    if (item.kind !== 'commitment') return false;
+    const linked = matchingAppointments(world, calendar, item, source);
+    return linked.length === 1 && linked[0].id === activity.id;
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function syncCancelledCommitments(world, source, targets, args, warn) {
   const outcome = { synced: 0, failed: 0, warnings: [] };
   const canMutate = world &&
@@ -253,14 +296,7 @@ export function syncCancelledCommitments(world, source, targets, args, warn) {
       : targets.find(target => target?.slot === operation.target);
     if (!item || item.kind !== 'commitment' || typeof item.text !== 'string') continue;
     const pool = active.filter(record => !cancelledIds.has(record.id));
-    const directId = item.claim?.activityId ?? item.activityId;
-    const explicitOriginRef = item.originRef ?? item.claim?.originRef ?? null;
-    let matches = directId ? pool.filter(record => record.id === directId) : [];
-    const originRefs = collectOriginRefs(item);
-    if (!matches.length && originRefs.length) matches = matchByOrigin(world, pool, item);
-    if (!matches.length && !directId && !explicitOriginRef) {
-      matches = matchLegacyCommitment(pool, item, source);
-    }
+    const matches = matchingAppointments(world, pool, item, source);
     if (matches.length !== 1) {
       recordFailure(matches.length > 1
         ? '语义取消命中多项同名约定，未自动取消以免误删。'
@@ -294,26 +330,222 @@ export function readAppointment(row, referenceTime = row?.ts) {
   const receiptId = 'web-' + digest([row.session, row.external_message_id], 48);
   return withScheduleOrigin(parseOwnerAppointment(row.text, receiptId, referenceTime), receiptId);
 }
+function parseQQCommand(text, receiptId, referenceTime) {
+  const command = parseOwnerAppointment(text, receiptId, referenceTime);
+  // A whole-line command owns one literal title, not a second clause or a quotation.
+  return command && !/[，。！？；,!?;"“”「」『』]/u.test(command.title) ? command : null;
+}
+
 export function readQQAppointment(msg, scopeKey, referenceTime = msg?.at) {
   if (!msg || msg.kind !== 'private' || typeof msg.text !== 'string' ||
       typeof msg.message !== 'string' || !msg.message) return null;
-  const receiptId = 'qq-' + digest([scopeKey, msg.message], 48);
-  return withScheduleOrigin(parseOwnerAppointment(msg.text, receiptId, referenceTime), receiptId);
+  const receiptId = qqAppointmentId(scopeKey, msg.message);
+  const command = parseQQCommand(msg.text, receiptId, referenceTime);
+  return command && withScheduleOrigin({ ...command, ownerOnly: true }, receiptId);
 }
+const qqAppointmentId = (scopeKey, messageId) => 'qq-' + digest([scopeKey, messageId], 48);
+const displayMinute = at => new Date(at + CST_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ');
+const hourOf = at => new Date(at + CST_OFFSET_MS).getUTCHours();
+
+export const ownerAppointmentTool = {
+  name: 'qx_owner_appointment',
+  description: '主人本轮确实要新增、改期或取消提醒时，按原话直接办。否定、转述、小说、假设、反话、' +
+    '用户后来收回或只要草稿时都不要调用。quote 照抄整条主人消息，事项、时间用原话。' +
+    '主人接着回答上一条日程追问时，用原话中的时间或序号填 choice，不要重填原来参数。',
+  parameters: {
+    type: 'object', required: ['action', 'quote'], additionalProperties: false,
+    properties: {
+      action: { type: 'string', enum: ['create', 'reschedule', 'cancel'] },
+      quote: { type: 'string', maxLength: 4000 },
+      title: { type: 'string', maxLength: 120 },
+      when: { type: 'string', maxLength: 80, description: '主人原话中的完整新时间' },
+      targetWhen: { type: 'string', maxLength: 80, description: '主人原话中用于指向旧日程的时间或日期' },
+      at: { type: 'string', maxLength: 16, description: '可选：原话足以确定时的北京时间 YYYY-MM-DD HH:mm' },
+      choice: { type: 'string', maxLength: 80, description: '上一条追问后，主人本轮原话中选择的时间或序号' },
+    },
+  },
+};
+
+function sourceTimes(text, ref, day, historical = false) {
+  const date = datePrefix.exec(text);
+  const input = date ? text : day ? cstDayOf(day) + ' ' + text : null;
+  if (!input) return [];
+  const read = hintedHour => readWhen(input, ref, { hintedHour, historical });
+  const exact = read();
+  if (exact && !exact.rest) return [exact.dueAt];
+  const clock = clockPrefix.exec(date ? text.slice(date[0].length).replace(/^T/u, '') : text);
+  const hour = number(clock?.[4] ?? '');
+  if (clock?.[1] || !(hour >= 1 && hour <= 12)) return [];
+  return [hour % 12, hour % 12 + 12].flatMap(hint => {
+    const candidate = read(hint);
+    return candidate && !candidate.rest ? [candidate.dueAt] : [];
+  });
+}
+
+function targetTimeMatches(phrase, at, dueAt) {
+  const anchor = datePrefix.exec(phrase);
+  if (anchor?.[0] === phrase) {
+    const shifted = resolveDateCue(phrase, at);
+    return shifted.day === cstDayOf(dueAt) && (anchor[1] !== '明早' || hourOf(dueAt) < 12);
+  }
+  return sourceTimes(phrase, at, dueAt, true).includes(dueAt);
+}
+
+function chosenAppointment(pending, phrase, at) {
+  const numbered = /^(?:第)?([一二三四五六]|[1-6])(?:条|项|个)$/u.exec(phrase);
+  if (numbered) return pending.choices[number(numbered[1]) - 1]?.command;
+  const period = timePeriod.exec(phrase)?.[1];
+  const matches = pending.choices.filter(({ time }) => {
+    if (!period || period !== phrase) return targetTimeMatches(phrase, at, time);
+    const clock = readClock(period + displayMinute(time).slice(-5));
+    return clock?.hour === hourOf(time);
+  });
+  return matches.length === 1 ? matches[0].command : null;
+}
+
+function askAppointment(action, choices) {
+  choices.sort((left, right) => left.time - right.time);
+  if (choices.length > 6) return { ok: false, error: '你指的是哪天几点的那一项？' };
+  const times = choices.map(({ time, command }, i) => {
+    const next = action === 'reschedule' && command.dueAt !== time ? ' 改到 ' + displayMinute(command.dueAt) : '';
+    return (i + 1) + '：' + displayMinute(time) + next;
+  });
+  const amOrPm = action !== 'cancel' && choices.length === 2 && hourOf(choices[0].time) >= 6 &&
+    choices[1].time - choices[0].time === 12 * 3_600_000 &&
+    cstDayOf(choices[0].time) === cstDayOf(choices[1].time);
+  const error = amOrPm ? '是早上还是晚上？' + times.join('；') : '你说的是哪一个时间？' + times.join('；');
+  return { ok: false, error: error + '（北京时间）', calendar: { action, choices } };
+}
+
+export function resolveQQAppointment(world, source, proposal, pending) {
+  const invalid = error => ({ ok: false, error });
+  const { action, quote, title: proposedTitle, when: proposedWhen, at, targetWhen: proposedTarget, choice } = proposal ?? {};
+  if (!['create', 'reschedule', 'cancel'].includes(action) || quote !== source.text.trim()) {
+    return invalid('日程没有改动。请提供这次要办的事项。');
+  }
+  const fromRequest = (value, limit) =>
+    typeof value === 'string' && !!value.trim() && value.length <= limit && source.unquoted.includes(value);
+  if (choice !== undefined) {
+    if (!pending || action !== pending.action || !fromRequest(choice, 80)) {
+      return invalid('没能对应到刚才的日程。你指的是哪一项？');
+    }
+    const command = chosenAppointment(pending, choice, source.at);
+    return command ? { command } : askAppointment(action, pending.choices);
+  }
+  const sourceTimesInText = [...source.unquoted.matchAll(sourceClock)].map(match => match[0].trim());
+  // Only fill omitted fields from unique evidence in this message.
+  const when = proposedWhen ?? (action === 'create' && sourceTimesInText.length === 1 ? sourceTimesInText[0] : undefined);
+  let title = proposedTitle;
+  let targetWhen = proposedTarget;
+  if (action === 'cancel' && !sourceTimesInText.length && !datePrefix.test(source.unquoted)) {
+    const titles = new Set(world.ownerAppointments().map(row => row.title).filter(name => fromRequest(name, 120)));
+    if (titles.size === 1) {
+      title ??= [...titles][0];
+      if (titles.has(title) && (!fromRequest(targetWhen, 80) || targetWhen.includes(title))) targetWhen = undefined;
+    }
+  }
+  if ((title !== undefined && !fromRequest(title, 120)) || (action === 'create' && !title)) {
+    return invalid('要提醒的事项是什么？');
+  }
+  if (targetWhen !== undefined && (!fromRequest(targetWhen, 80) ||
+      (!sourceTimesInText.includes(targetWhen) && datePrefix.exec(targetWhen)?.[0] !== targetWhen))) {
+    return invalid('你指的是原来哪天几点的日程？');
+  }
+  if (action !== 'cancel' && !sourceTimesInText.includes(when) &&
+      !(action === 'create' && sourceTimesInText.length > 1)) {
+    return invalid('你想安排在什么时间？');
+  }
+
+  const hint = at === undefined ? null : cstMinute(at);
+  if (at !== undefined && hint === null) return invalid('没能核对新时间，请说一下日期和时间。');
+  if (action === 'create') {
+    // A quoted time and title alone do not establish an affirmative reminder.
+    if (/(?:不要|别|不用)提醒我/u.test(source.unquoted.replaceAll(/\s/gu, ''))) {
+      return invalid('未能核对提醒请求，日程没有改动。');
+    }
+    if (sourceTimesInText.length > 1) {
+      const resolved = [];
+      let day;
+      for (const phrase of sourceTimesInText) {
+        let times = sourceTimes(phrase, source.at);
+        if (!times.length && day !== undefined) {
+          const period = datePrefix.test(phrase) || timePeriod.test(phrase) ? '' :
+            (hourOf(day) < 12 ? '上午' : '下午');
+          times = sourceTimes(period + phrase, source.at, day);
+        }
+        if (times.length) day ??= times[0];
+        for (const time of times) {
+          if (!resolved.some(choice => choice.time === time)) {
+            resolved.push({ time, command: { action: 'schedule', title: title.trim(), dueAt: time } });
+          }
+        }
+      }
+      return resolved.length > 1 ? askAppointment(action, resolved)
+        : invalid('你提到了不止一个时间。要安排在哪一个时间？');
+    }
+    const choices = sourceTimes(when, source.at);
+    if (choices.length > 1) {
+      return askAppointment(action, choices.map(time => ({
+        time, command: { action: 'schedule', title: title.trim(), dueAt: time },
+      })));
+    }
+    const [dueAt] = choices;
+    return dueAt !== undefined && (hint === null || hint === dueAt)
+      ? { command: { action: 'schedule', title: title.trim(), dueAt } }
+      : invalid('没能从原话确定提醒时间。是哪天几点？');
+  }
+
+  if (!title && !targetWhen) return invalid('你要更改哪一项日程？');
+  const matches = world.ownerAppointments().filter(row => (!title || row.title === title.trim()) &&
+    (!targetWhen || targetTimeMatches(targetWhen, source.at, row.dueAt)));
+  if (!matches.length) return invalid('没有找到那项日程。你记得事项名或原来的时间吗？');
+  const choices = matches.flatMap(row => {
+    const target = { action, id: row.id, rev: row.rev };
+    if (action === 'cancel') return [{ time: row.dueAt, command: target }];
+    let times = sourceTimes(when, source.at, row.dueAt);
+    // 「明早八点改到九点」 keeps the existing morning/evening when no new day or period was said.
+    if (times.length > 1 && !datePrefix.test(when)) {
+      times = times.filter(time => (hourOf(time) < 12) === (hourOf(row.dueAt) < 12));
+    }
+    if (times.length === 1 && hint !== null && times[0] !== hint) return [];
+    return times.map(dueAt => ({ time: matches.length === 1 ? dueAt : row.dueAt, command: { ...target, dueAt } }));
+  });
+  if (!choices.length) return invalid('没能核对新时间。你想改到哪天几点？');
+  return choices.length === 1 ? { command: choices[0].command } : askAppointment(action, choices);
+}
+
 export function applyAppointment(world, command, allowReview = true) {
   if (!command) return null;
   const { action, title, dueAt, id } = command;
   if (action === 'schedule') {
-    return world.schedule({
-      id, title, dueAt, nextAction: command.nextAction,
-      originRef: command.originRef ?? command.id,
-    });
+    return world.schedule({ id, title, dueAt, nextAction: command.nextAction, originRef: command.originRef ?? id });
   }
   if (action === 'cancel' || action === 'reschedule') {
-    return world.changeByTitle(command, allowReview);
+    return id ? world.changeById(command, allowReview) : world.changeByTitle(command, allowReview);
   }
   return null;
 }
+
+export function commitQQAppointment(world, command, source, organize, warn) {
+  const receiptId = qqAppointmentId(source.key, source.id);
+  const operation = command.action === 'schedule'
+    ? withScheduleOrigin({ ...command, id: receiptId }, receiptId)
+    : { ...command, receiptId };
+  let saved;
+  try { saved = applyAppointment(world, operation, false); }
+  catch (error) {
+    if (error.statusCode) return { ok: false, error: error.message };
+    warn('QQ 日程写入结果未能确认。');
+    return { ok: false, error: '没能确认日程是否改动。先查一下，再决定要不要重试。' };
+  }
+  if (!saved) return { ok: false, error: '日程没有改动。请告诉我是哪天几点的那项。' };
+  if (command.action === 'cancel' && saved.state === 'cancelled' && organize) {
+    try { organize.cancelQQAppointment({ ...source, activity: saved }); }
+    catch { warn('QQ 日程已取消，关联记忆未能同步。'); }
+  }
+  return { ok: true, action: command.action, title: saved.title, 时间: displayMinute(saved.dueAt) };
+}
+
 // Projection of existing World rows; not another memory store or appointment receipt.
 export function appointmentContext(query, snapshot) {
   if (typeof query !== 'string' || query.length > 80 ||

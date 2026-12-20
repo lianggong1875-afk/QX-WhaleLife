@@ -53,10 +53,10 @@ Windows 桌面壳 / 命令行
 
 | 路径 | 职责 | 改动注意 |
 | --- | --- | --- |
-| `native-runtime/start.mjs` | 校验宿主、数据根，调用 `core.boot`，处理就绪与正常停止 | 不重新引入源码改写或第二套聊天服务。 |
+| `native-runtime/start.mjs` | 校验宿主、数据根，启动配对宿主，处理就绪与正常停止 | 不重新引入源码改写或第二套聊天服务。 |
 | `native-runtime/program-integrity.mjs` | `managedProgramFiles` 与文件指纹 | 这是插件发货清单唯一来源；新程序文件必须登记。 |
 | `native-runtime/plugin-deploy.mjs`、`host-release.mjs` | 受管复制、回退基线与宿主版本校验 | 程序与个人数据分根；不覆盖未知文件。 |
-| `native-life/index.ts` | 插件单一挂载点；连接页面、渠道、工具和生活能力 | 新增能力优先放在已有挂载点后，不堆进启动器。 |
+| `native-life/index.ts` | 插件单一挂载点；连接页面、渠道、工具和生活能力 | 只维护现有 qx-life 装配；新增独立功能走宿主插件入口。 |
 | `continuity/`、`assets/`、`capabilities/`、`life/`、`diagnostics/` | 连续性、文件资产、能力包、生活循环与诊断 | 私人作用域、撤回与暂停语义不可绕过。 |
 
 ### 业务能力及其历史命名
@@ -70,6 +70,7 @@ Windows 桌面壳 / 命令行
 | `memory/`、`migration/`、`move/` | 云端记忆辅助、旧资料导入与信件解析、受控搬家账本（原 `move-v10/`） | 现役或受管能力 |
 | `runtime-tools/`、`planner/`、`room/` | 插件工具、日程规划、3D 房间页面 | 现役 |
 | `services/tasks/`、`services/novel/` | 任务交换／传输／B 站读取（原 `services-v07/`）；NovelAI 协议、图库与独立操作器（原 `services-v08/`） | 现役；并非目录里每个测试/旧适配器都发货 |
+| `services/dsh-adapter/` | DSH 侧独立命令插件；其中的 Runner 客户端也供本机 `services/tasks/runner-cli.mjs` 使用 | 现役独立工具，不装进 WhaleLife 聊天宿主。 |
 | `home/`、`registry/` | “想做的事”账本页面（原 `home-v10/`）、受限能力注册表（原 `registry-v10/`） | 现役 |
 
 插件按职责命名。数据库的文件名由 `native-life/data-files.mjs` 统一定位，旧名字对应已有数据。安装器通过上一份已安装提交的清单识别改名前的插件文件。
@@ -100,8 +101,8 @@ Windows 桌面壳 / 命令行
 | --- | --- |
 | 聊天回合、取消、恢复、通用模型实报、原生界面 | 受管宿主源码；在本地宿主维护分支修改后同步 `host/patches` 与 `desktop-release.json` 配对 pin。 |
 | 千星专属策略、生活插件、渠道与页面 | QX 对应能力模块；通用能力稳定后再进入宿主。 |
-| 新增受管文件 | 同时更新源码、`program-integrity.mjs`、部署测试和迁移/回退说明。 |
-| 新能力包 | `capabilities/<name>/` 按现有契约接入，不新建版本号目录。 |
+| 新增受管文件 | 核对 `program-integrity.mjs`、部署测试及受影响的回退入口；回退仍只认上一成功安装。 |
+| 新能力 | 独立宿主插件优先；声明式能力只用现有 `registry/` 契约，不再塞进单体装配。 |
 | 文档与链接 | 活跃内容放 `docs/` 或对应主题根文档；历史材料通过版本标签和 Git 提交查阅。 |
 
 无法判断归属时先看 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) 的边界，再查实际 import 与部署清单，不要仅凭目录名猜。

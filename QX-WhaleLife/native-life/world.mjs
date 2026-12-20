@@ -25,6 +25,7 @@ const activityFieldsSql = [
 ].join(',');
 const authorizedReviewSql =
   "EXISTS(SELECT 1 FROM life6_event WHERE id=('review-authorized-'||life6_activity.id))";
+const qqAppointmentSql = `kind='appointment' AND source='owner' AND NOT ${authorizedReviewSql}`;
 const reviewOutcomeSql = "(SELECT type FROM life6_event WHERE id=('review-outcome-'||life6_activity.id))";
 const visibleActivityFieldsSql = [
   activityFieldsSql,
@@ -184,7 +185,10 @@ function prepareLifeStatements(db) {
       'updated_at=?,rev=rev+1 WHERE id=? AND rev=? AND state IN(\'scheduled\',\'due\',\'missed\') ' +
       `AND ${reviewOutcomeSql} IS NULL`),
     titleMatches: db.prepare(`${selectActivity},${authorizedReviewSql} AS runsReview FROM life6_activity ` +
-      "WHERE title=? AND state IN('scheduled','due','missed') ORDER BY due_at,id LIMIT 2"),
+      `WHERE title=? AND (?=0 OR (${qqAppointmentSql})) AND state IN('scheduled','due','missed') ` +
+      "ORDER BY due_at,id LIMIT 2"),
+    ownerAppointments: db.prepare(`${selectActivity} FROM life6_activity ` +
+      `WHERE ${qqAppointmentSql} AND state IN('scheduled','due','missed')`),
     originActivity: db.prepare(`${selectVisible} FROM life6_activity ` +
       'JOIN life6_origin ON life6_origin.activity_id=life6_activity.id WHERE life6_origin.origin_ref=? ' +
       'ORDER BY life6_activity.created_at DESC,life6_activity.id LIMIT 1'),
@@ -444,7 +448,7 @@ function ownerCommandReplay(context, receiptId, signature, due, at) {
   return null;
 }
 // Owner-chat edits avoid clipped UI title snapshots and fence repeated inbox delivery.
-function changeByTitle(context, { action, title, dueAt, receiptId } = {}, allowReview = true) {
+function changeByTitle(context, { action, title, dueAt, receiptId, ownerOnly = false } = {}, allowReview = true) {
   checkKey(receiptId);
   const checkedTitle = checkTitle(title);
   const at = checkTime(context.now());
@@ -455,7 +459,7 @@ function changeByTitle(context, { action, title, dueAt, receiptId } = {}, allowR
     const replay = ownerCommandReplay(context, receiptId, signature, due, at);
     if (replay) return replay.result;
     const { statements } = context;
-    const rows = statements.titleMatches.all(checkedTitle);
+    const rows = statements.titleMatches.all(checkedTitle, Number(ownerOnly));
     if (rows.length !== 1 || (!allowReview && rows[0].runsReview)) {
       statements.writeCommand.run(receiptId, signature, null);
       return null;
@@ -636,6 +640,7 @@ export function createLifeEngine(path, { now = Date.now, timeZone = 'Asia/Shangh
     recentEvents: () => context.statements.events.all(),
     schedule: input => scheduleActivity(context, input),
     reschedule: (id, input) => rescheduleActivity(context, id, input),
+    ownerAppointments: () => context.statements.ownerAppointments.all(),
     changeByTitle: (input, allowReview) => changeByTitle(context, input, allowReview),
     changeById: (input, allowReview) => changeById(context, input, allowReview),
     findByOrigin: originRef => findActivityByOrigin(context, originRef),

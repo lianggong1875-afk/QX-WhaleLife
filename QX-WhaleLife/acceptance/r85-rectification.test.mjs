@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createLifeEngine } from '../native-life/world.mjs';
-import { cstMinute, syncCancelledCommitments } from '../native-life/chat-appointments.mjs';
+import { commitQQAppointment, cstMinute, readQQAppointment, syncCancelledCommitments } from '../native-life/chat-appointments.mjs';
 import { mountQQ } from '../native-life/onebot.mjs';
 import { deployManagedLife } from '../native-runtime/plugin-deploy.mjs';
 
@@ -185,11 +185,12 @@ test('R3a: legacy World SQLite without origin_ref migrates cleanly and syncCance
   }
 });
 
-test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates quote, and writes traceable world appointment', async () => {
+test('R3b: QQ natural requests and explicit shortcuts share real World scheduling', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'qx-r85-r3b-'));
   const prevPersona = process.env.QX_QQ_PERSONA;
   const baseAt = Date.parse('2026-12-18T04:00:00.000Z');
-  const world = createLifeEngine(':memory:', { now: () => baseAt });
+  let clock = baseAt;
+  const world = createLifeEngine(join(dir, 'world.sqlite'), { now: () => clock });
   const control = new AbortController();
 
   try {
@@ -213,6 +214,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     let llmCalls = [];
     let scriptQueue = [];
 
+    const qqState = { approved: 'm1', paused: false, remaining: null, lastRecall: false, tide: null };
     const runner = createQQTurnRunner({
       ctx: {
         llm: {
@@ -220,6 +222,8 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
             llmCalls.push({
               results: req.messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content)),
               tools: (req.tools ?? []).map((entry) => entry.function.name),
+              replyOnly: req.messages.some(m => m.role === 'system' && m.content.startsWith('刚才没有可发送的正文。')),
+              messages: req.messages,
             });
             const next = scriptQueue.shift();
             return typeof next === 'function' ? next(req) : (next ?? { text: '好的' });
@@ -251,9 +255,9 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
         version: 1,
         selected: { id: 'm1', name: 'm1', requested: 'm1' },
       }),
-      hasBudget: () => true,
-      canSpend: () => true,
-      s: { approved: 'm1', paused: false, remaining: null, lastRecall: false, tide: null },
+      hasBudget: () => qqState.remaining === null || qqState.remaining > 0,
+      canSpend: () => qqState.remaining === null || qqState.remaining > 1,
+      s: qqState,
     });
 
     async function run(msg, responses) {
@@ -262,6 +266,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       const room = rooms.get(msg.kind + ':' + msg.peer);
       room.rows.push({
         id: msg.message,
+        at: msg.at,
         sender: msg.sender,
         text: msg.text,
         status: 'pending',
@@ -294,7 +299,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
         toolCalls: [{
           id: 'call-bad-1',
           name: 'qx_owner_appointment',
-          arguments: JSON.stringify({ title: '交电费', when: '2026-12-20 15:00' }),
+          arguments: JSON.stringify({ action: 'create', title: '交电费', when: '20号下午三点' }),
         }],
       }],
     );
@@ -311,8 +316,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
           id: 'call-bad-2',
           name: 'qx_owner_appointment',
           arguments: JSON.stringify({
-            title: '交电费',
-            when: '2026-12-20 15:00',
+            action: 'create', title: '交电费', when: '20号下午三点',
             quote: '完全不存在的原话',
           }),
         }],
@@ -327,6 +331,7 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     assert.equal(recovered.text, '我记得');
     assert.equal(llmCalls.length, 2);
     assert.deepEqual(llmCalls[1].tools, []);
+    assert.equal(llmCalls[1].replyOnly, true);
     const mixed = await run({ ...ask, message: 'mixed' }, [{ text:
       '我记得<||DSML||calls><||DSML||invoke><||DSML||parameter>private</||DSML||parameter></||DSML||invoke></||DSML||calls>呀'
     }]);
@@ -336,13 +341,17 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     const shown = await run({ ...ask, message: 'protocol-example' }, [{ text: example }]);
     assert.equal(shown.text, example);
     const interrupted = await run({ ...ask, message: 'truncated-parameter' }, [
-      { text: '我记得。<||DSML||parameter name="model" 未结束参数' },
+      { text: '我记得。<||DSML||invoke name="model" <||DSML||parameter>未结束参数' },
     ]);
     assert.equal(interrupted.text, '我记得。');
     const ended = await run({ ...ask, message: 'end-marker' }, [{ text: '前一句。<|im_end|>后一句。' }]);
     assert.equal(ended.text, '前一句。后一句。');
+    const standalone = await run({ ...ask, message: 'standalone' }, [
+      { text: '前面。</||DSML||invoke>后面。<||DSML||invoke/><||DSML||calls><||DSML||parameter>不发送。</||DSML||calls>还有。' },
+    ]);
+    assert.equal(standalone.text, '前面。后面。还有。');
     const broken = await run({ ...ask, message: 'twice' }, [{ text: debris }, { text: debris }]);
-    assert.equal(broken, null);
+    assert.deepEqual(broken, { status: 'no_visible_reply' });
     assert.equal(llmCalls.length, 2);
 
     const oldBody = '记得<||DSML||parameter>历史协议内容</||DSML||parameter>。'+example;
@@ -362,6 +371,29 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       },
     ]);
     assert.equal(cleanedContinuation.text, example);
+    const thoughtRead = { id: 'ordinary-read', name: 'qx_thought', arguments: '{"action":"list"}' };
+    const recoveredAfterTool = await run({ ...ask, message: 'tool-blank' }, [
+      { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '查完了。' },
+    ]);
+    assert.equal(recoveredAfterTool.text, '查完了。');
+    assert.equal(llmCalls.length, 3);
+    assert.deepEqual(llmCalls[2].tools, []);
+    assert.equal(llmCalls[2].results.length, 1);
+    const closedTools = await run({ ...ask, message: 'tool-after-close' }, [
+      { text: '', toolCalls: [thoughtRead, { ...thoughtRead, id: 'read-2' }] },
+      { text: '', finish_reason: 'tool_calls', toolCalls: [thoughtRead] },
+      { text: '已经查完。' },
+    ]);
+    assert.equal(closedTools?.text, '已经查完。');
+    assert.deepEqual(llmCalls[1].tools, []);
+    assert.equal(llmCalls[2].replyOnly, true);
+    assert.equal(llmCalls[2].results.length, 2);
+    assert.equal(llmCalls.length, 3);
+    const stillBlank = await run({ ...ask, message: 'tool-still-blank' }, [
+      { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '' },
+    ]);
+    assert.deepEqual(stillBlank, { status: 'no_visible_reply' });
+    assert.equal(llmCalls.length, 3);
 
     const source = { author: 'qx', origin: 'qq', ref: 'qq:delayed' };
     const { id } = world.thoughts.change('owner:' + owner, source, { action: 'add', text: '稍后画画', minutes: 90 });
@@ -374,54 +406,135 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
       await run(message(action), [{ text: '', toolCalls }, { text: '查过了' }]);
       const [result] = llmCalls[1].results;
       if (action === 'get') assert.equal(result.item.id, id);
-      if (action === 'list') assert.equal(result.items.find(item => item.id === id).trigger.kind, 'delay');
+      if (action === 'list') {
+        assert.equal(result.items.find(item => item.id === id).trigger.kind, 'delay');
+        assert.doesNotMatch(JSON.stringify(result), /私人正文/u);
+      }
       if (action === 'ready') assert.deepEqual(result.items, []);
     }
     for (const quote of ['喝水', text]) {
       const toolCalls = [
         tool('qx_thought', { action: 'list' }),
-        tool('qx_owner_appointment', { title: '喝水', when: '明天早上八点', quote }),
+        tool('qx_owner_appointment', { action: 'create', title: '喝水', when: '明天早上八点', quote }),
       ];
       await run(message('pair' + quote.length), [{ text: '', toolCalls }, { text: '只聊小说' }]);
-      const [list, appointment] = llmCalls[1].results;
-      assert.ok(list.items.some(item => item.id === id));
-      assert.doesNotMatch(JSON.stringify(list), /私人正文/u);
-      assert.equal(appointment.ok, false);
+      assert.equal(llmCalls.length, 1, 'a date rejection does not make a useless model continuation');
       assert.equal(world.snapshot().activities.length, 0);
     }
 
-    // 5. Valid quote writes traceable owner appointment to world
-    const okOut = await run(
-      { kind: 'private', peer: owner, sender: owner, message: 'p-ok-1', text: '20号下午三点记得交电费呀', at: baseAt },
-      [
-        {
-          text: '',
-          toolCalls: [{
-            id: 'call-ok-1',
-            name: 'qx_owner_appointment',
-            arguments: JSON.stringify({
-              title: '交电费',
-              when: '2026-12-20 15:00',
-              quote: '20号下午三点记得交电费',
-            }),
-          }],
-        },
-        { text: '好，已经记下 12 月 20 日下午三点交电费啦' },
-      ],
-    );
-    assert.equal(okOut?.status, 'generated');
-    assert.equal(okOut?.text, '好，已经记下 12 月 20 日下午三点交电费啦');
+    const negated = '明天早上八点不要提醒我喝水';
+    const rejectedUntyped = await run({ ...message('negative-untyped'), text: negated }, [
+      { text: '', toolCalls: [tool('qx_owner_appointment', { title: '喝水', when: '明天早上八点', quote: negated })] },
+    ]);
+    assert.match(rejectedUntyped.text, /日程没有改动/u);
+    assert.equal(llmCalls.length, 1);
+    assert.equal(world.snapshot().activities.length, 0);
 
+    const fixtureRun = (key, text, ...responses) => run({ ...message(key), text }, responses);
+    const propose = (text, args) => ({
+      text: '我已经设好了。', toolCalls: [tool('qx_owner_appointment', { quote: text, ...args })],
+    });
+    const submit = (key, command) => {
+      const incoming = { ...message(key), text: command };
+      const parsed = readQQAppointment(incoming, 'private:' + owner, baseAt);
+      assert.ok(parsed, 'the existing written command stays a zero-model shortcut');
+      const appointment = commitQQAppointment(world, parsed, {
+        key: 'private:' + owner, id: key, at: baseAt, text: command,
+      });
+      return run({ ...incoming, appointment }, []);
+    };
+    const regular = { action: 'create', title: '喝水', when: '明天早上八点', at: '2026-12-19 08:00' };
+    for (const [index, request] of [
+      '明天早上八点不要提醒我喝水。',
+      '小说里说“明天早上八点提醒我喝水”。',
+      '明天早上八点提醒我喝水，算了不用了。',
+      '帮我拟一下，先别设置。',
+    ].entries()) {
+      const reply = await fixtureRun('non-request-' + index, request, { text: '好，这次不设提醒。' });
+      assert.match(reply.text, /不设提醒/u);
+      assert.equal(llmCalls.length, 1);
+      assert.equal(world.snapshot().activities.length, 0, request);
+    }
+
+    const positive = '明天早上八点提醒我喝水。';
+    const wrongClock = await fixtureRun('wrong-clock', positive,
+      propose(positive, { ...regular, at: '2026-12-19 07:00' }));
+    assert.match(wrongClock.text, /确定提醒时间/u);
+    assert.doesNotMatch(wrongClock.text, /已经设好/u);
+    assert.equal(world.snapshot().activities.length, 0);
+
+    qqState.remaining = 1;
+    const confirmed = await fixtureRun('genuine-positive', positive, propose(positive, regular));
+    assert.match(confirmed.text, /已记下.*喝水.*2026-12-19 08:00/u);
+    assert.doesNotMatch(confirmed.text, /已经设好|请发送/u);
+    assert.equal(qqState.remaining, 0);
+    assert.equal(llmCalls.length, 1);
+    assert.equal(world.snapshot().activities.length, 1);
     const expectedOrigin = 'qq-' + createHash('sha256')
-      .update(JSON.stringify(['private:' + owner, 'p-ok-1']))
-      .digest('hex')
-      .slice(0, 48);
-    const saved = world.findByOrigin(expectedOrigin);
-    assert.ok(saved, 'appointment must be indexed by qq-... originRef');
-    assert.equal(saved.kind, 'appointment');
-    assert.equal(saved.source, 'owner');
-    assert.equal(saved.title, '交电费');
-    assert.equal(saved.originRef, expectedOrigin);
+      .update(JSON.stringify(['private:' + owner, 'genuine-positive'])).digest('hex').slice(0, 48);
+    assert.equal(world.findByOrigin(expectedOrigin).title, '喝水');
+    const explicit = '约定 2026-12-19 10:00 浇花';
+    assert.match((await submit('shortcut', explicit)).text, /已记下.*浇花/u);
+    assert.equal(llmCalls.length, 0, 'the shortcut works at zero model budget');
+    await submit('shortcut', explicit);
+    assert.equal(world.snapshot().activities.length, 2);
+
+    qqState.remaining = null;
+    const confirmedWithBudget = await submit('shortcut', explicit);
+    const savedContext = JSON.parse(confirmedWithBudget.context);
+    assert.equal(savedContext.replay, true);
+    assert.equal(savedContext.receipt, undefined, 'local delivery is not a model receipt');
+
+    const revise = '把明早八点的喝水提醒改到九点。';
+    const changed = await fixtureRun('natural-reschedule', revise,
+      propose(revise, { action: 'reschedule', title: '喝水', targetWhen: '明早八点', when: '九点' }));
+    assert.match(changed.text, /已改期.*09:00/u);
+    assert.equal(world.findByOrigin(expectedOrigin).dueAt, cstMinute('2026-12-19 09:00'));
+    const cancel = '取消之前那个喝水提醒。';
+    assert.match((await fixtureRun('natural-cancel', cancel,
+      propose(cancel, { action: 'cancel', title: '喝水' }))).text, /已取消.*喝水/u);
+    assert.equal(world.findByOrigin(expectedOrigin).state, 'cancelled');
+
+    const reworded = '别忘了后天早上八点提醒我喝水。';
+    const rewritten = propose(reworded, { ...regular, when: '后天早上八点', at: '2026-12-20 08:00' });
+    const multiple = await fixtureRun('parallel', reworded, {
+      ...rewritten, toolCalls: [...rewritten.toolCalls, { ...rewritten.toolCalls[0], id: 'parallel' }],
+    });
+    assert.match(multiple.text, /没有执行/u);
+    assert.equal(world.snapshot().activities.length, 2);
+    const compound = await fixtureRun('mixed-write', reworded, {
+      ...rewritten, toolCalls: [tool('qx_thought', { action: 'list' }), ...rewritten.toolCalls],
+    });
+    assert.match(compound.text, /这轮没有运行其他查询，请分开问。已记下/u);
+    assert.equal(llmCalls.length, 1);
+    assert.equal(world.snapshot().activities.length, 3);
+
+    await t.test('a forced create cannot turn a refusal into a reminder', async () => {
+      const forced = '明天早上八点不要提醒我喝水。';
+      const before = world.snapshot().activities.length;
+      await fixtureRun('forced-wrong-p1', forced, propose(forced, regular));
+      assert.equal(world.snapshot().activities.length, before, 'a refusal should not create an appointment');
+    });
+
+    // Exercise a real SQLite World wake, not merely a returned timestamp.
+    const longPositive = '别忘了后天早上八点提醒我喝水。';
+    const dueId = 'qq-' + createHash('sha256')
+      .update(JSON.stringify(['private:' + owner, 'mixed-write'])).digest('hex').slice(0, 48);
+    assert.equal(world.findByOrigin(dueId).state, 'scheduled');
+    clock = cstMinute('2026-12-20 08:00') - 1;
+    world.tick();
+    assert.equal(world.findByOrigin(dueId).state, 'scheduled', longPositive);
+    clock += 1;
+    world.tick();
+    world.tick();
+    assert.equal(world.findByOrigin(dueId).state, 'due');
+    assert.equal(world.snapshot().events.filter(row => row.activityId === dueId && row.type === 'became-due').length, 1);
+
+    for (const reason of ['content_filter', 'aborted']) {
+      const ended = await fixtureRun('halt-' + reason, '换个话题。', { text: '', finish_reason: reason });
+      assert.equal(ended, null);
+      assert.equal(llmCalls.length, 1, 'an explicitly interrupted response does not start a new request');
+    }
   } finally {
     control.abort();
     world.close();

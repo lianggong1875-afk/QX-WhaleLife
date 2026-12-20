@@ -63,6 +63,9 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
       res.end(content);
     },part==="life.html"?{title:"千星生活",navigation:true}:undefined);
   }
+  ctx.web.page(base + "capabilities", (_req: any, res: any) => {
+    res.writeHead(302, { ...headers, Location: base + "life.html#registry-detail" }).end();
+  }, { title: "能力与插件", navigation: true });
   if(!isolatedMove)ctx.web.page(base+"private-memory",(_req:any,res:any)=>{
     res.writeHead(302,{...headers,Location:base+"life.html#memory"}).end();
   },{title:"千星·私人记忆"});
@@ -176,7 +179,7 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(await ctx.sessions.currentPersona()!=="qx"||!validId(session)||!/^web_[a-f0-9]{32}$/u.test(session))return send(res,403,{error:"请选择千星的本机私聊。"});
       const current={kind:"private",id:session};
       signal.throwIfAborted();
-      if(v.action==="locate")return send(res,200,{session});
+      if(v.action==="locate")return send(res,200,{session,switches:tools.switches(current)});
       if(v.session!==session)return send(res,409,{error:"会话已切换，请刷新后重试。"});
       const x=v.input;
       let value;

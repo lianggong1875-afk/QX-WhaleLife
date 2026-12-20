@@ -198,6 +198,25 @@ test('信匣只接受完整的恢复指令，写入失败不阻塞后续读取',
   assert.equal(letterTurnAccess('现在可以读第一封信了').changes[0].block, false);
 });
 
+test('持续信匣设置只接受完整的直接指令，不把谈论或条件句写成许可', () => {
+  for (const text of [
+    '不要再读信是个奇怪的说法。',
+    '不要再读信，这只是台词。',
+    '允许读信？',
+    '可以读第一封信，如果你觉得合适。',
+    '现在可以读第一封信了吧',
+    '这次可以继续读信了。',
+    '请只读第一封信。',
+    '不要再读第十十封信。',
+  ]) assert.deepEqual(letterTurnAccess(text).changes, [], text);
+  for (const text of ['不要再帮我读信。', '不要再读我的信。', '不要再打开私人信箱。', '不要再翻阅书信。']) {
+    assert.deepEqual(letterTurnAccess(text).changes, [{ block: true, ordinals: null }], text);
+  }
+  assert.deepEqual(letterTurnAccess('别再读第二封信。').changes, [{ block: true, ordinals: [2] }]);
+  assert.deepEqual(letterTurnAccess('请读第二封信。').changes, [{ block: false, ordinals: [2] }]);
+  assert.equal(letterTurnAccess('今天不要打开信件。').stop, true, '当轮拒读仍然有效');
+});
+
 test('会话文档恢复可写后，下一条普通原话补存拒读，重新打开仍生效', async () => {
   const { createLetterPolicy, letterTurnAccess } = await import('./letter-access.mjs');
   let writable = false;

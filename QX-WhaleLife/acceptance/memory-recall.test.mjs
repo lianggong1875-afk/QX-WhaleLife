@@ -81,3 +81,8 @@ test('legacy hybrid fallback admits original World activity receipts, not derive
     assert.ok(ledger.snapshot(scope,[],{worldOnly:true}).records.every(x=>x.state==='forgotten'&&!x.text));
   }finally{ledger.close();}
 });
+
+test('explicit recall can find a short topic that is also a greeting', () => {
+  const source = { id: 'named-piece', kind: 'event', text: '我把陶瓷作品取名为早安。' };
+  assert.deepEqual(choose([source], '早安', { explicitTopic: true }), [source]);
+});

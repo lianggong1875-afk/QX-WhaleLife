@@ -112,7 +112,7 @@ function article(text){
   const last=paragraphs.at(-1).trim();
   if(size(last)<=90&&!/[\r\n]/u.test(last)&&/[。！？.!?]$/u.test(last))return last;
 }
-function sentence(row,third,raw=article(row.text)){
+function sentence(row, third, raw) {
   if(!raw)return;
   const owner=third?'用户':'千夏', me=third?'助手':'我';
   const what=classify(raw), assistant=row.role==='assistant';

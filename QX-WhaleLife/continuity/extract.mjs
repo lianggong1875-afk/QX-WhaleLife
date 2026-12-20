@@ -13,7 +13,9 @@ export {dialogueVisibleSQL};
 export const openDialogue=(db,scope)=>openDialogueStore(db,scope,extractDialogue);
 
 export const isWorldHomeSource=id=>typeof id==='string'&&/^world-home-[a-f0-9]{64}$/u.test(id);
-const sources=new Set(['whalelife','dsh','world','diary','move']);
+const sourceCollections = new Map([
+  ['whalelife', 'rows'], ['dsh', 'events'], ['world', 'records'], ['diary', 'entries'], ['move', 'samples'],
+]);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const validKey=v=>typeof v==='string'&&/^[\p{L}\p{N}_][\p{L}\p{N}_.:@-]{0,191}$/u.test(v);
@@ -137,7 +139,7 @@ function textBlocks(v){
 function scopeContext(opts){
   const {scope,source,sourceId,session,ownerConfirmed,purpose}=opts;
   requireKey(scope);requireKey(sourceId);
-  if(!sources.has(source))throw Error('未知导出格式');
+  if(!sourceCollections.has(source))throw Error('未知导出格式');
   if(session!==undefined)requireKey(session);
   if(source!=='whalelife'&&ownerConfirmed!==true)throw Error('需要本人明确授权的导出资料');
   return {scope,source,sourceId,session,life:purpose==='life',technical:purpose==='engineering',
@@ -404,7 +406,7 @@ export function paragraphChunks(row,budget=800){
  * or import side effects. Reject malformed input as a whole, never echo raw text.
  */
 export function parseDialogueFile(name,text,source){
-  if(typeof name!=='string'||typeof text!=='string'||!sources.has(source))
+  if(typeof name!=='string'||typeof text!=='string'||!sourceCollections.has(source))
     throw Error('请选择明确的资料类型和 UTF-8 文件');
   const input=text.replace(/^\uFEFF/u,'');
   if(/\.(?:ndjson|jsonl)$/iu.test(name)){
@@ -425,8 +427,7 @@ export function parseDialogueFile(name,text,source){
     try{file=JSON.parse(input);}catch{throw Error('文件不是有效 JSON');}
     if(Array.isArray(file))return file;
     if(!record(file))throw Error('需要记录或记录数组');
-    const fields={dsh:'events',world:'records',move:'samples',whalelife:'rows',diary:'entries'};
-    const list=file[fields[source]];
+    const list = file[sourceCollections.get(source)];
     if(!Array.isArray(list))return [file];
     const denied=barrier(file)||barrier(file.header??{});
     if(denied){

@@ -26,6 +26,7 @@
 | `runtime-tools/` | `index.mjs` 及本地百科等插件工具 | 仍由 `native-life/index.ts` 打开；不是仓库开发 `tools/`。 |
 | `planner/` | 本地日程/草案与闹钟调度、预算 | 被 `native-life/planner-native.ts` 使用；输出是建议，不自行执行现实动作。 |
 | `room/` | World Room 适配页面、`room.bundle.js`、样式与来源许可 | 页面资源随插件交付；改生成物时按其 `rebuild.mjs` 和完整性校验处理。 |
+| `services/dsh-adapter/` | DSH 工程命令插件；`runner-client.mjs` 也被本机 `services/tasks/runner-cli.mjs` 调用 | 不随 QX 生活插件交付，按 DSH 的已授权工程入口安装。 |
 | `services/tasks/` 的受管三文件 | `bili.mjs`、`runner-http.mjs`、`task-exchange.mjs`：受限 B 站匿名读取与任务交换/传输（原 `services-v07/`） | 其余 `runner-cli.mjs`、`fake-runner.mjs` 与测试/旧 DSH 适配用于验证，不是同一发货层。 |
 | `services/novel/` | `novel-protocol.mjs`、`novel-library.mjs` 随插件；`novel-art.mjs`、`novel-operator.mjs`、`gallery-export.mjs`、PowerShell 操作器供独立 NovelAI 出图/图库流程（原 `services-v08/`） | 桌面壳直接调用 `Invoke-NovelArt.ps1`；凭据只走独立 DPAPI 操作器，不进模型/插件/群聊。 |
 | `home/`、`registry/`、`move/` 的受管子集 | 想做的事账本（原 `home-v10/`）、受限数据包注册 SDK（原 `registry-v10/`）、隔离搬家账目/门控（原 `move-v10/`） | CLI/测试/fixture 不全发货；SQLite 文件名与 URL 保持历史兼容。 |
@@ -48,11 +49,11 @@
 | `install-v05/`、`install-v06/`（已移出当前工作树） | 旧安装器、迁移与验收记录 | 仅从 Git 历史追溯，不纳入当前发布。 |
 | `memory-v05/README.md` 等版本目录说明与历史来源许可 | 解释来源、兼容契约与第三方许可证 | 随代码移动时保留；许可和署名不可删。 |
 | Git 标签与固定提交 | 历史审计与旧版本验收溯源 | 变更摘要只留 [CHANGELOG](../../CHANGELOG.md)，不把历史材料再复制进现行树。 |
-| `services/verify-dsh*.mjs`、`services/dsh-adapter/` | 旧 DSH 验证适配、受控实验或历史对照 | 未接当前主链时仅为验证/兼容材料；不作为新产品依赖，待确认无入口后可归档。 |
+| `services/verify-dsh*.mjs` | 旧 DSH 验证适配、受控实验或历史对照 | 未接当前主链时仅为验证/兼容材料；不作为新产品依赖，待确认无入口后可归档。 |
 
 旧版架构审计的生成快照保留在固定 Git 提交中：[基线 JSON](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/0e6a16fdfb24ea40b9e4b13c8a21067a9041233c/QX-WhaleLife/audit/architecture-baseline.json) · [改造后 JSON](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/0e6a16fdfb24ea40b9e4b13c8a21067a9041233c/QX-WhaleLife/audit/architecture-after.json)。当前审计按需生成，不再提交这两个历史生成物。
 
-`installer/restore-reviewed-notes.mjs` 会从操作者给出的旧项目检出读取 `memory-v05/store.mjs` 旧布局；这属于升级兼容知识。迁移当前目录时不能假定旧安装目录已改名，应在迁移计划中显式保留旧版本读取路径或提示操作者使用对应旧版工具。
+`installer/restore-reviewed-notes.mjs` 优先使用固定旧程序内的 `memory/core/store.mjs`，早期检出才使用 `memory-v05/store.mjs`；这属于升级兼容知识。迁移当前目录时不能假定旧安装目录已改名，应在迁移计划中显式保留旧版本读取路径或提示操作者使用对应旧版工具。
 
 ## 待退休候选（当前不删除）
 
@@ -60,4 +61,4 @@
 2. 版本目录内没有进入 `managedProgramFiles`、也没有被当前测试/脚本/文档引用的旧驱动、重复夹具与实验分支：先列引用证据，再单独删除；不得与目录重命名混在一批。
 3. 旧验收套件：只有在其验证职责被当前套件覆盖、历史证据不再被引用时才退休；在此之前冻结保留。
 
-**结论**：`room/`、`planner/`、`runtime-tools/` 已稳定命名；`memory-v05` 至 `memory-v08` 及多数 `services-v*` 受管文件仍在运行，只迁路径，不删功能。步骤见 [版本目录迁移计划](VERSION-DIRECTORY-MIGRATION.md)。
+**结论**：`room/`、`planner/`、`runtime-tools/` 已稳定命名；旧目录名已退出日用代码路径；还在使用的记忆与服务文件按上表维护。历史 SQLite 文件名和回退读取协议不随源码改名。步骤见 [版本目录迁移计划](VERSION-DIRECTORY-MIGRATION.md)。

@@ -72,6 +72,11 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
       }else if(v.action==='switch-model'&&settings&&state.instance){
         if(!state.instance.switchModel(v.model,v.modelVersion))
           return send(400,{error:'这个选择不在当前私聊授权范围内。更换接收方或续接范围，请断开后重新选择。'});
+        if(state.saved){
+          state.saved.model=v.model;
+          state.saved.updatedAt=Date.now();
+          await persist();
+        }
       }else if(v.action==='discover'){
         extra={choices:await discoverQQ(root)};
         if(session!==await ctx.sessions.current()||await ctx.sessions.currentPersona()!=='qx')

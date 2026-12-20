@@ -30,7 +30,8 @@ const replyReceipt = (reply) =>
   reply.status === "ok" && reply.retcode === 0 ? actionId(reply.data?.message_id) : null;
 
 function openReceiptDatabase(database) {
-  const db = new DatabaseSync(database);
+  // A concurrent archive read can briefly hold the lock needed to commit a recall.
+  const db = new DatabaseSync(database, { timeout: 1000 });
   try {
     db.exec(`CREATE TABLE IF NOT EXISTS qq_receipts (
       account TEXT NOT NULL,
@@ -288,14 +289,50 @@ function enqueueTurn(rt, ws, msg, context) {
   void task.then(finish, finish);
 }
 
+const codeSpan = /```[\s\S]*?(?:```|$)|`[^`\r\n]*`/u.source;
+const qqOutputTokens = new RegExp([
+  '(?<code>' + codeSpan + ')',
+  /<\s*(?<close>\/?)\s*[｜|]+\s*DSML\s*[｜|]+\s*(?<tag>[a-z][\w-]*)[^<>]*(?:>|(?=<)|$)/iu.source,
+  /<\|(?<legacy>tool_calls?_(?:begin|end)|tool_call|function_call|im_end|end_of_turn)(?:\|>|$)/i.source,
+].join('|'), 'giu');
+
+// The provider's structured toolCalls own execution. Text markers are only presentation.
+export function qqVisibleText(text, { plainText = false } = {}) {
+  const outsideCode = value => plainText
+    ? value.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/^ {0,3}#{1,6} +/gm, '').replace(/\n{3,}/g, '\n\n')
+    : value;
+  const open = [];
+  let start = 0, visible = '';
+  for (const match of text.matchAll(qqOutputTokens)) {
+    const { code, close, tag, legacy } = match.groups;
+    if (!open.length) visible += outsideCode(text.slice(start, match.index));
+    if (code) {
+      if (!open.length) visible += code;
+    } else if (tag) {
+      if (close) {
+        const index = open.lastIndexOf(tag.toLowerCase());
+        if (index >= 0) open.length = index;
+      } else if (!match[0].endsWith('/>')) open.push(tag.toLowerCase());
+    } else if (legacy.toLowerCase().endsWith('_end') || legacy.toLowerCase() === 'end_of_turn') {
+      open.length = 0;
+    } else open.push('legacy');
+    start = match.index + match[0].length;
+  }
+  if (!open.length) visible += outsideCode(text.slice(start));
+  return visible.trim();
+}
+
+const qqBubbleUnits = new RegExp(
+  '(' + codeSpan + '|' + /!?\[[^\]\r\n]*\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s，。！？]+/u.source + ')', 'gu',
+);
 const characters = new Intl.Segmenter('zh', { granularity: 'grapheme' });
 
 // 气泡只影响发送。归档、去重和记忆仍按原始回合处理。
 export function qqBubbles(text) {
   if (text.length <= 72) return [text];
   const units = [];
-  for (const part of text.split(/(```[\s\S]*?```|https?:\/\/[^\s，。！？]+)/gu)) {
-    if (part.startsWith('```') || part.startsWith('https://') || part.startsWith('http://')) units.push(part);
+  for (const [index, part] of text.split(qqBubbleUnits).entries()) {
+    if (index % 2) units.push(part);
     else for (const { segment } of characters.segment(part)) units.push(segment);
   }
   const bubbles = [];
@@ -317,7 +354,7 @@ export function qqBubbles(text) {
 }
 
 async function sendBubbles(context, ws, msg, result, valid) {
-  const { rt, WebSocket, timeout, config, isLiveSocket, store, stat, retryOffline, reject,
+  const { rt, WebSocket, timeout, deliveryTimeout, config, isLiveSocket, store, stat, retryOffline, reject,
     beforeReconnect: checkLocalBinding } = context;
   const group = msg.kind === 'group';
   const action = group ? 'send_group_msg' : 'send_private_msg';
@@ -343,8 +380,16 @@ async function sendBubbles(context, ws, msg, result, valid) {
       if (!allowed()) return uncertain();
       const message = [{ type: 'text', data: { text: part } }];
       if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
-      const receipt = replyReceipt(await rpc(rt, WebSocket, timeout, ws, action, { [peer]: toPeerId(msg.peer), message }));
-      if (!receipt) return uncertain();
+      const response = await rpc(rt, WebSocket, deliveryTimeout, ws, action, { [peer]: toPeerId(msg.peer), message });
+      const receipt = replyReceipt(response);
+      if (!receipt) {
+        // A negative acknowledgement is not the same as losing confirmation.
+        if (!ids.length && response.status === 'failed' && Number.isInteger(response.retcode) && response.retcode !== 0) {
+          stat(msg, 'send_rejected');
+          return 'unknown';
+        }
+        return uncertain();
+      }
       ids.push(receipt);
       const complete = ids.length === parts.length;
       // A recall or restart between bubbles must be able to find every confirmed ID.
@@ -369,7 +414,8 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     (!replyValue.text.trim() && !(msg.kind === "private" && replyValue.note)) ||
     replyValue.status !== "generated" || replyValue.duplicate;
   if (invalid) {
-    stat(msg, replyValue?.status === "actions_only" ? "actions_only" : "not_sent");
+    const status = replyValue?.status;
+    stat(msg, status === "actions_only" || status === "no_visible_reply" ? status : "not_sent");
     return;
   }
   if (!isLiveSocket(ws) || rt.paused) {
@@ -547,7 +593,7 @@ function markDisconnected(rt, ws, deps) {
 export function mountQQ({
   WebSocket, config, database, runTurn, roomEvent, onReady, onRevoked, onRecall, onEvict,
   beforeDeliver, beforeReconnect, keepHistory = false, groupDrafts = false, retryOffline = false,
-  timeout = 2500, reconnectDelay = 1000,
+  timeout = 2500, deliveryTimeout = timeout, reconnectDelay = 1000,
 }) {
   const db = openReceiptDatabase(database);
   let history;
@@ -566,7 +612,7 @@ export function mountQQ({
   const helpers = transportHelpers(rt, WebSocket);
   const context = {
     rt, WebSocket, timeout, config, store, history, db, onEvict, roomEvent, onRecall, onReady, onRevoked,
-    beforeDeliver, beforeReconnect, retryOffline, groupDrafts, reconnectDelay, runTurn,
+    beforeDeliver, beforeReconnect, retryOffline, groupDrafts, reconnectDelay, deliveryTimeout, runTurn,
     isLiveSocket: helpers.isLiveSocket, failPending: helpers.failPending,
     stat: null, reject: null, onMessage: null, turn: null,
   };

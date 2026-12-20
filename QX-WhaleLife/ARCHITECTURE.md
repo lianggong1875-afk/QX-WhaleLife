@@ -36,11 +36,11 @@
 
 ## 插件扩展与解耦边界
 
-1. **新增独立功能（推荐且已实测解耦）**：以 WhaleLife 原生隔离插件形态放入 `<data>/host/plugins/<plugin-id>/`（仅需 `plugin.yaml` + `index.ts`）。宿主以独立隔离进程 (`PluginProcess`) 加载，通过 `ctx.tools.register` / `ctx.web.api` 注册工具与接口，零改动主程序源码；整目录删除并重启即可彻底卸载，零残留。
-2. **QX 注册表能力包**：通过 `/plugins/qx-life/registry`（`qx-registry-v10.sqlite`）按显式确认流程安装、启停、调用与卸载声明式数据能力包。
-3. **内置 `qx-life` 边界（历史现状，需诚实知晓）**：[native-life/index.ts](native-life/index.ts) 目前将 14 个核心生活子模块（`world` / `qq` / `private` / `assets` / `starmap` / `gallery` / `thoughts` / `novel` 等）装配在同一个受管插件中，由 [program-integrity.mjs](native-runtime/program-integrity.mjs) 核对受管文件清单和指纹。因此后续新增独立功能**禁止继续塞进 `native-life/index.ts`**，应做成独立 WhaleLife 插件。
+1. **新增独立功能（推荐且已实测解耦）**：以 WhaleLife 原生隔离插件形态放入 `<data>/host/plugins/<plugin-id>/`（仅需 `plugin.yaml` + `index.ts`）。宿主以独立隔离进程 (`PluginProcess`) 加载，通过 `ctx.tools.register` / `ctx.web.api` 注册工具与接口，零改动主程序源码；宿主负责启停与卸载程序；插件资料按各自的保留规则处理，不能用卸载程序代替删除资料。
+2. **QX 注册表能力包**：通过 `/plugins/qx-life/registry`（`qx-registry-v10.sqlite`）按现有入口安装、启停、调用与卸载声明式数据能力包。「能力」页也可停用公开聊天查询，不会停用资料页手动 B 站查阅。
+3. **内置 `qx-life` 边界（历史现状，需诚实知晓）**：[native-life/index.ts](native-life/index.ts) 目前将核心生活子模块（`world` / `qq` / `private` / `assets` / `starmap` / `gallery` / `thoughts` / `novel` 等）装配在同一个受管插件中，由 [program-integrity.mjs](native-runtime/program-integrity.mjs) 核对受管文件清单和指纹。因此后续新增独立功能**禁止继续塞进 `native-life/index.ts`**，应做成独立 WhaleLife 插件。
 4. **回退与数据兼容约束**：`life6_activity` 必须维持 9 列结构，来源引用存放于独立伴生表 `life6_origin`，确保新旧宿主升级与回退双向兼容；`onebot.mjs` 仅允许导入 `node:*` 与 `./onebot-store.mjs` 以兼容扁平部署布局。
 
-## 2026-12-17 宿主自主化重构
+## 宿主边界与来源
 
 启动时源码替换已经清零：宿主直接拥有聊天附件、模型身份回执、提示层、输入恢复、工具活动与控制台页面；QX 不再安装 `registerHooks`。当前盘点、提交配对与桥接边界见 [HOST-INTEGRATION](docs/HOST-INTEGRATION.md)；维护流程见 [HOST-MAINTENANCE](docs/HOST-MAINTENANCE.md)；工程取舍见 [DEVELOPMENT-PRINCIPLES](docs/DEVELOPMENT-PRINCIPLES.md)。第一次基线盘点保留在 [架构审计的历史提交](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/7f014ef4237beeced90465b60e7b56b8ed6d6ab0/QX-WhaleLife/docs/archive/ARCHITECTURE-AUDIT.md) 作为历史快照，其中 202 条旧替换计数不代表当前。数据归属见 [DATA-OWNERSHIP](docs/DATA-OWNERSHIP.md)；扩展与诊断见 [EXTENSION-GUIDE](docs/EXTENSION-GUIDE.md)、[DIAGNOSTICS](docs/DIAGNOSTICS.md)。本文件仍以实际调用路径为准，以上专题文档不宣称未验证的链路。
