@@ -27,7 +27,8 @@ const reviseAsk='我现在改口味了，更喜欢草莓味吐司。';
 const chatAsk='今晚窗外的月亮怎么样？';
 const followAsk='现在呢？折腾了很久了，可以看了吗？';
 const recallAsk='你还记得我现在喜欢什么口味吗？';
-const mixedTopicAsk='刚提到的构建日志先放一旁，你还记得我现在喜欢什么口味吗？';
+const topicControlAsk='你还记得我提过什么味道的吐司吗？';
+const mixedTopicAsk='刚提到的构建日志先放一旁，'+topicControlAsk;
 const shortTopicAsk='再查一下那个纸船的名字？';
 const shortTopicRecord='我们把桌上的纸船取名为早安。QX_SHORT_TOPIC';
 const cloudAsk='请查找记忆：拂晓的气息藏在哪儿？';
@@ -46,11 +47,12 @@ const recallAck='记得呢，QX_RECALL_ACK：千夏现在更喜欢草莓味吐�
 const shortTopicAck='纸船叫早安。QX_SHORT_TOPIC_ACK';
 const expectedFinalByAsk=new Map([
   [createAsk,createAck],[chatAsk,plainChatReply],[followAsk,readAck],[reviseAsk,reviseAck],
-  [recallAsk,recallAck],[mixedTopicAsk,recallAck],[shortTopicAsk,shortTopicAck],[cloudAsk,cloudAck],
+  [recallAsk,recallAck],[topicControlAsk,recallAck],[mixedTopicAsk,recallAck],
+  [shortTopicAsk,shortTopicAck],[cloudAsk,cloudAck],
 ]);
 const turnLabelByAsk=new Map([
   [createAsk,'create'],[chatAsk,'chat'],[followAsk,'follow'],[reviseAsk,'revise'],
-  [recallAsk,'recall-after-restart'],[mixedTopicAsk,'mixed-topic'],
+  [recallAsk,'recall-after-restart'],[topicControlAsk,'topic-control'],[mixedTopicAsk,'mixed-topic'],
   [shortTopicAsk,'short-topic'],[cloudAsk,'cloud-tool'],
 ]);
 const normalize=value=>{
@@ -159,10 +161,10 @@ const server=createServer(async(req,res)=>{
         const query=activeTurn.label==='follow'?'蓝莓藤图案':'草莓味吐司';
         return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_read_local_memory',{query}));
       }
-      if (activeTurn.label === 'mixed-topic') {
+      if (['topic-control', 'mixed-topic'].includes(activeTurn.label)) {
         const reference = messages.find(m => String(m.content).startsWith('【本轮插件参考资料】'));
         assert.ok(reference?.content.includes(prefNewText),
-          'mentioning a log in a normal chat must not remove the relevant revised memory');
+          activeTurn.label + ': the revised preference is missing from the actual model request');
         assert.ok(!reference.content.includes(prefOldText), 'obsolete preference was reintroduced');
         return res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(answerFrame(recallAck));
       }
@@ -405,8 +407,12 @@ try{
   assert.equal(recallFirst.priorAssistantResident,true,'previous assistant reply missing from restarted session context');
   assert.equal(trace.filter(x=>x.turn==='recall-after-restart').length,2,'post-restart recall should be request + tool continuation');
   summary.steps.push({turn:'restart-second-window-recall',requests:2,priorUserResident:recallFirst.priorUserResident,priorAssistantResident:recallFirst.priorAssistantResident,answer:reply});
-  assert.equal(await windowC.send(mixedTopicAsk), recallAck);
-  summary.steps.push({ turn: 'mixed-topic', requests: 1, currentPreferenceInReference: true });
+  for (const ask of [topicControlAsk, mixedTopicAsk]) {
+    assert.equal(await windowC.send(ask), recallAck);
+    const turn = turnLabelByAsk.get(ask);
+    assert.equal(trace.filter(entry => entry.turn === turn).length, 1);
+    summary.steps.push({ turn, requests: 1, currentPreferenceInReference: true });
+  }
   const shortTopicPreview = await q('preview', { files: [{ name: '纸船.jsonl', text: JSON.stringify({
     id: 'short-topic-fixture', kind: 'event', status: 'current', text: shortTopicRecord,
   }) + '\n' }] });
@@ -441,7 +447,7 @@ try{
   const arch=await archRes.json();
   const items=arch.items??[];
   const actualUserTexts=items.filter(x=>x.role==='user').map(x=>x.text);
-  for(const ask of [createAsk,chatAsk,followAsk,reviseAsk,recallAsk,mixedTopicAsk,shortTopicAsk])assert.ok(actualUserTexts.includes(ask),'persisted user text missing or altered: '+ask);
+  for(const ask of [createAsk,chatAsk,followAsk,reviseAsk,recallAsk,topicControlAsk,mixedTopicAsk,shortTopicAsk])assert.ok(actualUserTexts.includes(ask),'persisted user text missing or altered: '+ask);
   for(const item of items){
     if(item.role==='user')assert.ok(!String(item.text).includes('qx_organize_memory')&&!String(item.text).includes('QX_READ_ACK')&&!String(item.text).includes('"changed"'),'tool receipt mixed into persisted user text');
   }
