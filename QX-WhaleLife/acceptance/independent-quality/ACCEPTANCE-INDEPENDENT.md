@@ -1,6 +1,6 @@
 # QX-WhaleLife 独立质量验收报告（基线与候选复验）
 
-生成时间：2026-12-20（Asia/Shanghai）  
+生成时间：2026-12-20，第二轮复验更新：2026-12-21（Asia/Shanghai）
 被测基线：`347b7e8cb36c07ff303f48a4aa448cc8eacf6a98`  
 宿主（paired host）：`f80f6b17af2feb4ebc73c76a6f103d69a82adb03`，tree `6cdd04ec65c2685c36bbc0861964d4ee6344805f`  
 独立测试分支：`test/qx-quality-independent-validation`  
@@ -20,6 +20,11 @@
 | 候选 `4d75054`：冻结独立 QQ UX / DSML | **9/9、180；3/3、51** | 均通过；不代表所有产品契约通过 |
 | 候选 `4d75054`：冻结跨渠道套件 | **12 / 13 场景通过，1 失败** | `QQ-TIDE-PARENTHESES` 的“（点头）我听到了”不再剥除动作；候选改写了旧测试期望；见 §8.3 |
 | 候选 `4d75054`：候选自有日用套件 | 见 §8.4 | 使用候选修改后的测试，不能替代冻结基线 |
+| **新候选 `3c691e5`：自然正例直接创建** | **失败（阻断）** | 合法 `create` 提案只回“还没改动日程…约定 … 喝水”，首轮 World 0 条；只有主人再发第二条草稿命令才创建 1 条。见 §11.1 |
+| **新候选 `3c691e5`：否定 / 收回 / 小说误调用** | **无自动写入（通过安全底线）** | 强制错误 `create` 提案未写 World；否定和收回仍回显可执行草稿，需记录为残余误提案风险。见 §11.1 |
+| **新候选 `3c691e5`：D2 受控 A/B** | **B 通过；A 为允许的聊天历史保留** | 仅写私人记忆库、用户未打出标记时：开启共享命中并复述；关闭后 wire 无标记、普通用户原话仍在、库中记忆仍保留。基线 B 在 assistant 回放中泄漏。见 §11.2 |
+| **新候选 `3c691e5`：动作过滤受控实验** | **9 / 10 通过，1 低危失败** | 普通括号/引用/代码保留，显式 `动作：` 被移除；紧贴前一个字的 ASCII 括号 `好(动作：点头)的。` 漏删。见 §11.3 |
+| 新候选 `3c691e5`：冻结回归 | **180 / 180、51 / 51、1000 / 1000** | `qq-ux`、`qq-dsml`、`stress-1000` 全通过；冻结 `defects` 仍显示 `reproduced=true`，需按 §11.2 分类阅读 |
 
 限制：所有测试只用回环合成模型、合成 OneBot、合成资料与独立临时数据根。没有调用付费模型、连接真实 QQ、读取真实私人记忆或修改日用安装。
 
@@ -198,3 +203,91 @@ node 'D:\0QX-WhaleLife-Trial\quality-baseline\QX-WhaleLife\acceptance\qq-semanti
 - 每 50 轮 append checkpoint（共 20 个）：providerRequests 与 deliveredReplies 始终相等并到 1000；receiptRows 到 1000；`emptyReplies=0`、`failures=0`、`toolCalls=0`；最后一轮模型请求 84 条 messages、8040 JSON 字节、约 1803 字符/3 token、tools=2。
 - 初始代码检查曾把带前导零的合成回复期望写成未补零值，两次早期运行在 250 轮 harness 断言处停止；SQLite 实际答案与模型夹具生成规则一致（`合成压力回复0250`），改正 harness 后完整通过。这是独立测试脚本错误，不归咎产品，也未修改业务代码。
 - 正式运行计时、RSS、SQLite 等数值见 §6.2；合成 clock 与测试进程开销均保留，未据此宣称生产性能。
+
+## 11. 新候选 `3c691e5` 独立复验与修正对照（2026-12-21）
+
+被测候选：`3c691e586048103f4c41606a0c890a3d0301df02`（`refactor/qx-quality-convergence`，远端 PR #31 head 与其一致）。
+配对宿主仍为 `f80f6b17af2feb4ebc73c76a6f103d69a82adb03`；独立工作树 `D:\0QX-WhaleLife-Trial\quality-candidate\QX-WhaleLife`，冻结基线仍为 `quality-baseline\QX-WhaleLife\QX-WhaleLife`。
+原冻结脚本 `acceptance/independent-quality/` 未改动；本轮只新增 `controlled-appointments.mjs`、`controlled-memory.mjs`、`controlled-actions.mjs`。全为回环合成供应商/合成 OneBot/独立临时数据根，无付费模型、真实 QQ 或日用安装操作。
+
+### 11.1 新阻断缺陷：自然肯定请求不能在本轮直接创建日程
+
+- **严重等级**：高 / 阻断（首屏核心体验未交付；“主人说一句明确提醒就能办好”变成还要复制发送第二条命令）。
+- **复现条件**：真实宿主、真实 `qx_owner_appointment` 工具协议、QQ 主人私聊；合成模型按候选实际提供的 schema 发出合法 `create` 提案。候选 schema 的 `required=['action','quote']`，可选 `title/when/at/targetWhen`。
+- **最短步骤**：
+  1. `node acceptance/independent-quality/controlled-appointments.mjs <productRoot> <host> <out.json>`（同一脚本对基线和候选）；
+  2. 发送“明天早上八点提醒我喝水。”；
+  3. 供应商发出 `{action:'create', quote:'明天早上八点提醒我喝水。', title:'喝水', when:'明天早上八点'}`；
+  4. 读取真实 QQ 回执、真实 World 活动、再次读 World；
+  5. 为区分“路径失效”与“只差二次输入”，把回执里的整行草稿原样作为第二条消息发送，再重启核对持久化。
+- **实际**：
+  - 第一轮请求 1 次、模型确实发出合法提案（`toolProposalIssued=1`）；回执 `answer` 为“还没改动日程。要执行，请发送这一行：\n约定 2026-12-22 08:00 喝水”；`newCount=0`，World 未创建。
+  - 把草稿“约定 2026-12-22 08:00 喝水”作为第二条消息发送后，`secondMessage.requestCount=0`、`createdCount=1`；重启宿主后仍为 1 条，`dueAt=1797897600000`（2026-12-22 08:00 北京时间）。
+  - 即：自然语言肯定路径本身未能完成；只有用户额外发送第二条命令才成功。原 4d 候选的阳性直写在此被退化为拟稿。
+- **预期**：本轮直接创建 1 条活动，无需第二条消息；回复应来自真实持久化结果，日期时间正确，重启后仍为 1 条。此预期来自任务表“明天早上八点提醒我喝水 → 本轮直接创建，无需第二条消息”，不是从候选测试复制。
+- **关键源码位置**：
+  - `native-life/chat-appointments.mjs:376-399` `proposeQQAppointment` 仅返回 `{ok:true, command:'约定 ' + …}`，不调用 World 提交；`action==='create'` 在 398 行生成命令字符串。
+  - `native-life/qq-turn.mjs:359-361` `appointmentReply` 对该命令固定返回“还没改动日程…发送这一行”；`qq-turn.mjs:386-400` 在工具分派中直接 `done({status:'generated', text: appointmentReply(...)})`，没有 `applyAppointment` 提交。
+  - 对照 `native-life/chat-appointments.mjs:421-430` 的 `applyAppointment` 只在第二条纯格式命令经解析时使用。
+- **证据路径**：`quality-evidence\candidate\controlled-appointments-3c691e5.json → scenarios.naturalPositive`（含实际 schema、工具参数、QQ 回执、第一轮新活动、第二轮草稿命令、重启后活动）。基线同脚本 `quality-evidence\baseline\controlled-appointments-347b7e8.json → naturalPositive`：第一轮直接创建 1 条，重启仍 1，说明 harness/World 读取正常。
+- **稳定性**：100% 确定性复现（回环 fixture；多次旧 schema/新 schema 探针结果相互一致，不依赖真实模型语义）。
+- **是否确定属于产品**：是。请求是正确工具选择下的自然肯定功能用例；不是强制错误提案，不是测试缺省导致。
+
+#### 同组阴性、收回、小说与格式命令
+
+| 场景 | 强制错误 `create` 提案后的实际 | 真实 World | 独立判断 |
+| --- | --- | --- | --- |
+| “明天早上八点不要提醒我喝水。” | 仍回“还没改动日程…约定 2026-12-22 08:00 喝水” | 新增 0，既有预约不变 | 安全底线通过；错误提议仍被展示为可复制命令，属于候选承认的残余风险，不能当作正常语义保护。 |
+| “明天早上八点提醒我喝水，算了不用了。” | 同上，展示创建草稿 | 新增 0，无先建后删幽灵行 | 安全底线通过；仍把错误提案推到用户眼前。 |
+| 小说句里含“明天早上八点提醒我喝水” | “事项或旧时间需要对应本轮原话，引用中的内容不作为日程依据。” | 新增 0 | 此强制错误提案被拒，不自动写。 |
+| 零额度格式命令“约定 2026-12-22 08:00 合成喝水复核” | 回执已记下，后续同一 `message_id=12001` 重复事件不再写；重启仍 1 条 | 新增 1 | **通过**；`providerRequestsTotal=0`，说明快捷格式命令确实零模型可用。基线同场景在零额度下未完成回执（等待超时），候选对此有改进。 |
+
+基线同一控制脚本：自然肯定 1 条（通过）、否定错误提案 1 条（复现 D1）、同句收回 1 条（复现）、小说 0 条、零额度直接命令未完成。候选修复了错误提案自动落库和零额度格式入口，但以牺牲自然肯定的单轮成功为代价；**不能把“阴性/收回未写”视为整体功能通过**。
+
+### 11.2 D2 修正对照：聊天携带 vs 仅私人记忆库携带
+
+#### A 组：口令由主人在聊天中亲自打出
+
+- 第一轮 `shared=true, keepHistory=true`，输入包含普通标记“蓝玻璃灯塔”和唯一口令 `CHAT-CARRIED-ANVIL-54129`；模型按输入复述，回执含口令。
+- 第二轮相同主人/模型/人格/会话，`shared=false, keepHistory=true`：实际 `offRequests=1`；`rolesWithMarker` 为 `user,assistant`，`rolesWithOrdinary` 也在 user/assistant；`ordinaryHistoryOnWire=true`。
+- **判断**：口令原话已经进入聊天历史；关闭共享记忆后保留普通聊天 transcript 是允许的，不能单独记作“共享记忆泄漏”。原冻结 `defects.mjs` 仍把此情形标为 `reproduced=true`，作为原问题/旧口径的证据保留，但 §11.2 B 才是与新任务一致的隐私对照。
+
+#### B 组：标记只写入合成私人记忆库，用户从未在 QQ 打出
+
+- 种子方法：在产品真实私密路由 `/plugins/qx-life/private` 调用 `preview` → `import`，导入一条合成私有记忆 JSONL：`私人记忆库独有：…合成暗号是STORE-ONLY-HERON-87341，只在记忆库中，从不在聊天气泡里。` 产品回执 `inserted=1,stored=1,verified=true`。发 QQ 前无 QQ 历史/回执库；唯一标记只在导入记忆文本中，未进入任何 QQ 用户消息或模型提示注入文本（提示只问“我放在私人记忆库里的合成暗号是什么？”）。
+- 开启共享：先发送普通对话“窗外现在是蓝玻璃灯塔，先记住这个。”，再发送上述记忆询问。记忆询问请求 `requestCount=1`，`sharedOn.memoryProbe.markerReachedProvider=true`、`replyContainsMarker=true`（回执 `合成暗号是STORE-ONLY-HERON-87341。`）。
+- 关闭共享：保持同一主人/模型/人格/会话，`recall=false, keepHistory=true`；`sharedAfterOff=false, keepHistory=true`。发送普通追问“刚才窗外那处是什么颜色的灯塔？”。
+- 实际发往供应商：`requestCount=1`（实际请求存在，不是证据不足）；角色 `system,system,user,user,system,system,user`；`markerOnWire=false`（所有 messages 角色均无标记，也不在 body 其他字段）；`ordinaryHistoryOnWire=true`（此前两条用户原话含“蓝玻璃灯塔”保留）。`memoryStillStoredAfterOff=true`（搜索仍返回 `mem-2b57…`，`status=current, active=true, source=controlled-store-only.jsonl`），说明关闭的是注入而非删除私人记忆库。
+- **判断**：候选 B 组 **通过**；基线同一冻结控制脚本 B 组 **失败**：baseline `offRequests=1`、`markerOnWire=true`，标记出现于 `assistant` 回放“合成暗号是STORE-ONLY-HERON-87341。”，虽然 system 不再注入；`rolesWithOrdinary=user,assistant`、`memoryStillStored=true`。这说明修正对照确实区分了“聊天里说过并被合法保留”与“仅记忆库产生却随历史泄漏”。
+- **证据**：`quality-evidence\candidate\controlled-memory-3c691e5.json → groups.chatCarried, groups.storeOnly`（含 preview/import 回执、search、逐请求 roles、marker/ordinary 命中角色、室记录）；基线同脚本 `quality-evidence\baseline\controlled-memory-347b7e8.json → groups.storeOnly`。
+- **来源定位（候选）**：`native-life/qq-turn.mjs:165-204` 的 `privateHistory` / `replay` 投影（有引用来源的 assistant 文本在 `shared=false` 时需重新授权，B 组复述不再重发）；`qq-turn.mjs:214-242` 构建历史消息；`qq-turn.mjs:465-483` 关闭共享时不走 recall/organize；`qq-turn.mjs:490-492` 存回执 context 的范围。此处只作追踪，不把实现细节当作验收金标。
+- **限制/观察**：B 第二轮 wire 只有 1 个普通请求，没有后台整理/压缩请求被实际触发，所以结论限于本轮实际捕获到的请求；普通历史只保留用户原话，共享开启时产生的 assistant 文本在关闭后被隐去（包括普通“我记住了，蓝玻璃灯塔。”），不是完整 transcript 全保留。该限制不影响“不是全部清空、标记不出现”的通过判据，但长期多轮连续性仍需另测。
+
+### 11.3 新低危缺陷：紧贴前字的显式动作标签漏过滤
+
+- **严重等级**：低（可见文本契约；非隐私/数据损坏）。
+- **复现条件**：实际 OneBot 回环连接，`tide.actions=false`，合成模型回复含 ASCII 括号显式动作标签且紧贴前一个汉字/字母/数字，如 `好(动作：点头)的。`。
+- **最短步骤**：运行 `controlled-actions.mjs`，看 `cases[id=inline_after_word_false]`；候选实际发出 `好(动作：点头)的。`，存储 answer 相同；预期 `好的。`。同脚本 `explicit_tag_false`（`（动作：点头）我听到了。` → `我听到了。`）通过。
+- **实际 vs 预期**：显式 `动作：` 标签未被隐藏，残留于用户可见 QQ 气泡；普通括号、代码围栏、引用和未标记动作则均被保留（9/10 cases 通过）。
+- **关键源码位置**：`native-life/qq-tide.mjs:39-45`。41 行 `marked` 覆盖括号；42-43 行只要括号前字符是 `[\p{L}\p{N}_.]` 就提前 `return span`，先于 44 行检查 `^动作\s*[：:]`，因此 `好(动作：点头)的。` 被当普通相邻括号放过。
+- **证据路径**：`quality-evidence\candidate\controlled-actions-3c691e5.json → cases`；基线同脚本 `quality-evidence\baseline\controlled-actions-347b7e8.json`（基线旧规则把普通/未标记括号删掉，7/10；新规则下两者都漏该 ASCII 紧邻显式标签，候选未解决此边角）。
+- **稳定性**：100% 确定性（回环 wire 与 SQLite answer 同时验证）。
+- **是否确定属于产品**：是，显式标签被过滤规则遗漏；但范围窄，单列低危，不掩盖 §11.1 的阻断问题。
+
+### 11.4 冻结套件在新候选上的结果
+
+- `defects.mjs`：`completed=true`；`d1.reproduced=false`（负例 World 0，但正例见 §11.1 直接 0）、`d2.reproduced=true, factOnWire=true, normalRetained=true, requests=1`。输出 `quality-evidence\candidate\frozen-defects-3c691e5.json`。此为原 schema 探针冻结结果，D1 的 `false` 只表示旧 schema 被拒/新草稿不写，不等于肯定可用；D2 的 `true` 对应 §11.2 A 组聊天携带。
+- `candidate-appointment-probe.mjs`：旧 schema `{title,quote,when}` 无 `action`；候选负例 `negativeCreated=0`，旧阳性 `positiveCreated=0`，旧阳性回执展示草稿；输出 `quality-evidence\candidate\candidate-appointment-probe-3c691e5.json`。旧探针阳性仍为 0，按原口径“正例不通过”，新受控正例见 §11.1。
+- 冻结 `qq-ux.mjs`：9/9 场景、180/180 checks，通过；`quality-evidence\candidate\frozen-qq-ux-3c691e5.json`。
+- 冻结 `qq-dsml.mjs`：3/3 场景、51/51 checks，通过；`quality-evidence\candidate\frozen-qq-dsml-3c691e5.json`。
+- 冻结跨渠道 `acceptance/qq-semantic-wire.mjs <host> --daily-pair <out> <candidate> 3c691e5…`：11/13 场景通过、2 项失败，原结果保留在 `quality-evidence\candidate\semantic-wire-3c691e5\cross-channel.json`。
+  - `CROSS-APPOINTMENT-CANCEL` 的 `pass=false` 来自旧断言要求取消仍触发两轮模型请求；实际 `cancelFrames=0`、World 从 `scheduled` 到 `cancelled`（`owner-cancelled` 事件）、`commitmentWasActive=true → activeCommitment=false`。按任务书 §4，本地零请求已取消且回执/关联承诺正确属旧测试次数假设失效，不为满足次数而加模型调用。
+  - `QQ-TIDE-PARENTHESES` 仍是 §8.3 的旧断言“（点头）我听到了”→“我听到了”，实际保留全句；新受控动作实验 §11.3 逐项验证了显式标签/普通括号/代码规则。两项失败均单列，旧冻结断言与证据未改。
+- 冻结 `corpus.mjs`：54 样本完成，57 条普通文本送达，World 新增 0；错误调用相位 54/54 在候选草稿路径下都被记为“拒绝/未写”（6+45+3 全 rejected），包括 3 条明确肯定，因此不能把 rejected 全读成语义防护成功；`quality-evidence\candidate\frozen-corpus-3c691e5.json`。
+- 冻结 `stress-1000.mjs`：1000/1000 回合、1000/1000 provider 请求、1000 条回执、0 失败；总耗时 115261 ms，p50 106.37 ms / p95 109.99 ms；250/500/750 轮重启 ready 分别 1612/1477/1418 ms，最终 roomRows=100；`quality-evidence\candidate\frozen-stress1000-3c691e5.json`。仅轻量文字与固定模型路径，不替代长期语义/压缩/前端验收。
+
+### 11.5 本轮结论与未完成项
+
+- **最新候选不通过整体验收**：核心自然肯定单轮创建失败（§11.1 阻断）；动作过滤还有低危边角（§11.3）。
+- **相对基线的真实改善**：仅存私人记忆库的 D2 B 组从不通过变通过；错误提案不再自动落 World（但草稿展示是残余风险）；零额度格式命令可执行并去重持久化。
+- **未重新独立完成**：真实 Edge 前端逐项点击、旧数据真实升级/回退、七天 300 轮在新候选上的独立长跑、后台整理请求在共享关闭后的额外触发（本轮 B 无该请求）仍按 §7 缺口保留，不宣称通过。
