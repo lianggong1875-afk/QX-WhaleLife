@@ -13,6 +13,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openAssetVault} from '../assets/vault.mjs';
 import {configureLifePermission, lifePermission} from '../migration/workspace-notes.mjs';
+import { fingerprintProgramFile, sameProgramTree } from '../native-runtime/program-integrity.mjs';
 import {createScopedMemory} from '../memory/core/store.mjs';
 
 const [upstreamRaw, pwsh = 'pwsh', mode, oldSha, previousHost, ...extra] = process.argv.slice(2);
@@ -106,9 +107,22 @@ let oldSession,oldAsset,oldCopy,rollback,recalledNote,linkedReply,repeatReply,un
 const copiedReply='对应已撤回补记的合成回答';
 const ordinaryText='没有引用补记的合成往来';
 const otherText='独立旁支对话的合成回答';
+let samePlugin = false;
+
+async function releasedPluginTree(release) {
+  const manifest = pathToFileURL(join(release, 'native-runtime/program-integrity.mjs'));
+  const { managedProgramFiles } = await import(manifest.href);
+  const entries = [];
+  for (const name of managedProgramFiles) {
+    const source = name.includes('/') ? name : join('native-life', name);
+    entries.push([name, fingerprintProgramFile(name, await readFile(join(release, source)))]);
+  }
+  return Object.fromEntries(entries);
+}
+
 function install(mode){
   const out=spawnSync(pwsh,['-NoProfile','-NonInteractive','-File',join(project,'verify-v13','activate-profile.ps1'),
-    '-Root',root,'-Upstream',upstream,'-Mode',mode,'-PreviousCommit',oldSha,'-PreviousHost',previousUpstream],
+    '-Root',root,'-Upstream',upstream,'-Mode',mode,'-PreviousCommit',oldSha,'-PreviousHost',previousUpstream,...(samePlugin ? ['-SamePlugin'] : [])],
     {env,windowsHide:true,timeout:180000});
   assert.equal(out.status,0,decode(out.stdout)+' '+decode(out.stderr)+(out.error?.message??''));
 }
@@ -138,6 +152,8 @@ async function activate(){
   env.NUGET_PACKAGES=process.env.NUGET_PACKAGES||join(process.env.USERPROFILE,'.nuget','packages');
   env.GIT_ALLOW_PROTOCOL='file';
   install('Baseline');
+  const oldSource = join(root, 'baseline', 'QX-WhaleLife');
+  samePlugin = sameProgramTree(await releasedPluginTree(oldSource), await releasedPluginTree(project));
   oldSession=await start(native,installed,previousUpstream);
   await api(reviewPath,{action:'candidate',session:oldSession,text:keepText,origin:'合成补记'});
   assert.equal(await reviewNote(oldSession,keepText,'approve'),'candidate');
@@ -184,9 +200,13 @@ async function activate(){
   assert.equal(smoke.status, 0, decode(smoke.stderr) + (smoke.error?.message ?? ''));
   assert.equal(await start(native), oldSession);
   await stop();
-  const oldSource = join(root, 'baseline', 'QX-WhaleLife');
   const {deployManagedLife} = await import(pathToFileURL(join(oldSource, 'native-runtime/plugin-deploy.mjs')));
-  await assert.rejects(deployManagedLife(P('host'), oldSource, 'old-preview', { preview: true }), /保留不覆盖/u);
+  const oldPreview = deployManagedLife(P('host'), oldSource, 'old-preview', { preview: true });
+  if (samePlugin) {
+    assert.deepEqual(await oldPreview, { ok: true, status: 'already-current' });
+  } else {
+    await assert.rejects(oldPreview, /保留不覆盖/u);
+  }
   step='offline-update-attempt-after-success';
   const fake='1'.repeat(40);
   assert.match(command('Update',['-Channel','Candidate','-Commit',fake,'-NoShortcut'],10),/Failed at fetch fixed target/u);
@@ -492,7 +512,7 @@ try{
   await stop();
   console.log(JSON.stringify({ok:true,syntheticOnly:true,realWindowsHost:true,offlineOnly:true,interactiveMenu:true,
     activatedRecovery:activated?{from:oldSha,candidate:rollback.source,offlineFastForward:true,baselineDesktopSmoke:true,candidateDesktopSmoke:true,sameShaReinstall:true,
-      oldRejectedInPlace:true,recoveredBeforeSuccessReceipt:true,failedAttemptPreservedCommittedProof:true,changedAppRefused:true,unknownPluginRefused:true,oldAndNewMemoryAndAttachments:true,reauthorizedNotes:true,
+      oldPluginPreview:samePlugin ? 'identical' : 'replacement-refused',recoveredBeforeSuccessReceipt:true,failedAttemptPreservedCommittedProof:true,changedAppRefused:true,unknownPluginRefused:true,oldAndNewMemoryAndAttachments:true,reauthorizedNotes:true,
       bothArchivesVerified:true,samePrimary:true,oldRestart:true,withdrawnSessionNoteStayedHidden:true,onlyLinkedHistoryMasked:true,exactRepeatMasked:true,unprovenReplyPreserved:true,conflictingNoteRefused:true,worldReview:'event and action result retained'}:null,
     liveRefusal:true,keep1And2:true,retentionBlockedReported:true,corruptRefusal:true,sidecarRefusal:true,freshRestore:true,
     menuRestore:true,historyScopePreserved:true,oldArchiveReadable,restoredEdge:Boolean(process.env.QX_EDGE),diary:true,pendingActivity:true,completedNotReplayed:true,worldSettings:true,sameMemory:true,chat:true,chatMedia:true,letters:true,album:true,tideProfilePreserved:true,noCredentials:true,sourceUnchanged:true,sourceReopens:true}));
