@@ -260,15 +260,17 @@ async function openWindow(label){
       activeTurn = { ask: text, label: policyCase?.label ?? initialLabel, window: label, policyCase };
       assert.ok(activeTurn.label, 'unknown synthetic ask');
       const chunks=[];
-      const done=new Promise((good,bad)=>{
-        const onMessage=raw=>{
+      let onMessage, onClose;
+      const done = new Promise((good, bad) => {
+        onMessage = raw => {
           const frame=JSON.parse(String(raw));
           if(frame.type==='chunk'&&typeof frame.text==='string')chunks.push(frame.text);
-          else if(frame.type==='done'){ws.off('message',onMessage);good();}
-          else if(frame.type==='error'){ws.off('message',onMessage);bad(Error('turn error: '+String(frame.message??frame.error??JSON.stringify(frame))));}
+          else if(frame.type==='done')good();
+          else if(frame.type==='error')bad(Error('turn error: '+String(frame.message??frame.error??JSON.stringify(frame))));
         };
-        ws.on('message',onMessage);
-        ws.once('close',()=>bad(Error(label+' closed before done')));
+        onClose = () => bad(Error(label + ' closed before done'));
+        ws.on('message', onMessage);
+        ws.once('close', onClose);
       });
       try{
         ws.send(JSON.stringify({text,session,expectedSession:session,persona:'qx',clientMessageId:'web_'+randomUUID().replaceAll('-','')}));
@@ -277,7 +279,11 @@ async function openWindow(label){
         const answer=chunks.join('');
         assert.ok(answer.includes(expectedAnswer),label+' final answer missing expected synthetic marker: '+answer.slice(0,200));
         return answer;
-      }finally{activeTurn=null;}
+      } finally {
+        ws.off('message', onMessage);
+        ws.off('close', onClose);
+        activeTurn=null;
+      }
     },
     close(){try{ws.terminate();}catch{}}
   };
