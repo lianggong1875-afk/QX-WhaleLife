@@ -903,6 +903,101 @@ async function runMissedAppointment(){
   summary={missedAfterRestart:true,missedAgendaEdge:!!process.env.QX_EDGE,privateChatEvidence:true,upcomingExcluded:true,
     explicitMissedAndUnfinished:true,datedMissedAndUnfinished:true,completedExcluded:true,syntheticOnly:true,paidRequests:0};
 }
+async function changeDiaryFromCapability(enabled, preservedText) {
+  const { withNativeEdge } = await import('../acceptance/starmap-edge.mjs');
+  const width = enabled ? 640 : 1280;
+  await withNativeEdge({
+    edge: process.env.QX_EDGE, profile: join(stage, 'edge-diary-capability-' + enabled),
+    url, cookie, WebSocket, webGL: false,
+  }, async ({ cdp, evaluate, expect }) => {
+    const frame = "document.querySelector('iframe.extension-frame')";
+    const inside = expression => `((d,q=id=>d.querySelector(id))=>d && (${expression}))(${frame}?.contentDocument)`;
+    const see = expression => expect(inside(expression));
+    async function clickAt(selector) {
+      const select = JSON.stringify(selector);
+      await see(`q(${select})?.getClientRects().length`);
+      await evaluate(inside(`(q(${select}).scrollIntoView({block:'nearest',behavior:'instant'}),true)`));
+      const hit = `(()=>{const f=${frame},d=f.contentDocument,e=d.querySelector(${select});
+        const r=e.getBoundingClientRect(),s=f.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+        return e.contains(d.elementFromPoint(x,y)) && document.elementFromPoint(s.x+x,s.y+y)===f && {x:s.x+x,y:s.y+y}})()`;
+      await expect(hit);
+      const point = await evaluate(hit);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await cdp('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      }
+    }
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp('Page.navigate', { url: url + '/#chat' });
+    const lifeLink = "Array.from(document.querySelectorAll('#extension-nav a')).find(a=>a.textContent.includes('千星生活'))";
+    await expect('Boolean(' + lifeLink + ')');
+    await evaluate(lifeLink + '.click();true');
+    await see("typeof q('[data-view=capabilities]')?.onclick==='function'");
+    await clickAt('[data-view=capabilities]');
+    const state = "'#capability-diary-state'";
+    await see(`q(${state}).textContent === '${enabled ? '开关已关闭' : '开关已开启'}'`);
+    await clickAt('[data-capability-entry=diary]');
+    await see("d.activeElement===q('#life-auto-title') && !q('#private-life').hidden");
+    await see(`q('#life-auto-diary').checked === ${!enabled}`);
+    await clickAt('#life-auto-diary');
+    await clickAt('#life-auto-save');
+    await see("q('#life-auto-status').textContent === '日常设置已保存。'");
+    await see(`q('#life-diary-now').disabled === ${!enabled}`);
+    await clickAt('[data-view=capabilities]');
+    await see(`q(${state}).textContent === '${enabled ? '开关已开启' : '开关已关闭'}'`);
+    if (!enabled) {
+      if (process.env.QX_HOME_SCREENSHOTS) {
+        const shot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+        await writeFile(join(process.env.QX_HOME_SCREENSHOTS, 'capability-diary-off.png'), Buffer.from(shot.data, 'base64'));
+      }
+      await clickAt('[data-view=journal]');
+      await see("q('#diary-personal-entries').textContent.includes(" + JSON.stringify(preservedText) + ")");
+      await clickAt('#go-diary');
+      await see("d.activeElement===q('#life-auto-title') && !q('#life-auto-diary').checked");
+    }
+  });
+}
+
+async function exerciseDiaryOff(trialNow, beijing, journal) {
+  const priorTime = trialNow - 86_400_000;
+  const prior = { day: beijing.format(new Date(priorTime)), status: 'saved', text: '前一天保存的合成日记。' };
+  const db = new DatabaseSync(join(data, 'qx-memory.sqlite'));
+  try {
+    db.prepare("INSERT INTO qx_private_diary VALUES(?, 'saved', ?, ?)").run(prior.day, prior.text, priorTime);
+  } finally {
+    db.close();
+  }
+  const options = (await q('read', { view: 'preferences' })).body.life;
+  async function change(enabled) {
+    if (process.env.QX_EDGE) {
+      await changeDiaryFromCapability(enabled, prior.text);
+    } else {
+      const { revision, autoMemory, recallPaused, modelId, dailyAt } = (await q('read', { view: 'preferences' })).body.life;
+      assert.equal((await q('lifeSettings', {
+        settings: { revision, enabled, autoMemory, recallPaused, modelId, dailyAt },
+      })).status, 200);
+    }
+    assert.deepEqual((await q('read', { view: 'capabilities' })).body,
+      { available: true, mode: 'private', session, diaryEnabled: enabled });
+    const current = (await q('read', { view: 'preferences' })).body.life;
+    for (const key of ['autoMemory', 'recallPaused', 'modelId', 'dailyAt']) {
+      assert.equal(current[key], options[key], key + ' must not change');
+    }
+  }
+  step = 'diary-capability-disable';
+  await change(false);
+  const before = chatCalls;
+  await restart('fixture-b');
+  step = 'diary-remains-off-after-restart-and-scheduler-tick';
+  await delay(61_000);
+  assert.equal(chatCalls - before, 0, 'no diary generation with due evidence while disabled');
+  assert.equal((await q('diaryNow')).body.result.status, 'disabled-or-not-due');
+  assert.equal(chatCalls - before, 0, 'manual request while disabled also cannot generate');
+  assert.deepEqual((await journal()).body.life.entries, [prior]);
+  step = 'diary-capability-re-enable';
+  await change(true);
+  return prior;
+}
+
 async function runDiarySchedule(){
   step='diary-schedule-configure';
   const beijing=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'});
@@ -927,13 +1022,14 @@ async function runDiarySchedule(){
   }
   const journal=()=>q('read',{view:'journal'});
   assert.deepEqual((await journal()).body.life.entries,[]);
+  const prior = diaryScheduleProbe ? await exerciseDiaryOff(trialNow, beijing, journal) : null;
   const before=chatCalls;
   step='diary-automatic-after-host-restart';
   await restart('fixture-b');
   let diary;
   const deadline=Date.now()+75_000;
   while(Date.now()<deadline){
-    diary=(await journal()).body.life.entries[0];
+    diary=(await journal()).body.life.entries.find(entry => entry.day === expectedDay);
     if(diary&&(!semanticScheduleProbe||
       (await q('search',{query:'回形针盒'})).body.results.some(x=>x.status==='current')))break;
     await delay(1000);
@@ -948,7 +1044,7 @@ async function runDiarySchedule(){
   const saved=chatCalls;
   step='saved-diary-read-in-edge-after-restart';
   await restart('fixture-b');
-  assert.deepEqual((await journal()).body.life.entries[0],diary);
+  assert.deepEqual((await journal()).body.life.entries, prior ? [diary, prior] : [diary]);
   const map=await fetch(url+'/plugins/qx-life/starmap/data.json',{headers:{Cookie:cookie}}).then(r=>r.json());
   assert.ok(map.diary.some(r=>r.date===diary.day&&r.text===diary.text));
   if(process.env.QX_EDGE){
@@ -974,6 +1070,8 @@ async function runDiarySchedule(){
   assert.equal(after.callsToday,Number(diary.day===expectedDay));
   summary={automaticDiaryAfterRestart:true,automaticDiaryStarmap:true,journalEdge:!!process.env.QX_EDGE,repeatedTimerSuppressed:true,
     requests:chatCalls-before,...(semanticScheduleProbe&&{semanticSchedule:true,semanticScheduleCalls,emptyNextTimer:true}),
+    ...(prior && { capabilityEntryEdge: Boolean(process.env.QX_EDGE), disabledAutomaticRequests: 0,
+      disabledManualRequests: 0, olderDiaryPreserved: true }),
     syntheticOnly:true,paidRequests:0};
 }
 async function run(){
