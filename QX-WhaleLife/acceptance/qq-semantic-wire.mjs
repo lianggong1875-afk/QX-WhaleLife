@@ -640,7 +640,16 @@ try{
       assert.deepEqual(await original(foreignQuote),[]);
       session=(await post('/api/session/current',{id:mixedSession})).id;
       assert.equal(session,mixedSession);
-      peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:account,user_id:owner,message_id:Number(mixedQQId)}));
+      // The live host runs in a separate process; an archive reader may briefly overlap its receipt transaction.
+      const archiveReader = new DatabaseSync(join(data, 'qx-qq-receipts.sqlite'), { readOnly: true, timeout: 1000 });
+      try {
+        archiveReader.exec('BEGIN');
+        archiveReader.prepare('SELECT id FROM qq_receipts LIMIT 1').get();
+        peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:account,user_id:owner,message_id:Number(mixedQQId)}));
+        await delay(150);
+      } finally {
+        archiveReader.close();
+      }
       await wait(()=>readSource(mixedQQId).state==='withdrawn','expired source explicitly withdrawn');
       assert.deepEqual(JSON.parse(activeMix().body).evidenceIds,[mixedWebLine]);
       const queried = JSON.parse((await web(mixedAsk)).messages.at(-1).content).result.记忆条目.find(r => r.记忆 === mixedApplied);

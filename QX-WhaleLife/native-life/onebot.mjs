@@ -30,7 +30,8 @@ const replyReceipt = (reply) =>
   reply.status === "ok" && reply.retcode === 0 ? actionId(reply.data?.message_id) : null;
 
 function openReceiptDatabase(database) {
-  const db = new DatabaseSync(database);
+  // A concurrent archive read can briefly hold the lock needed to commit a recall.
+  const db = new DatabaseSync(database, { timeout: 1000 });
   try {
     db.exec(`CREATE TABLE IF NOT EXISTS qq_receipts (
       account TEXT NOT NULL,
