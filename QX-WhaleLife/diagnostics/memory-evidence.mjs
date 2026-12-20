@@ -2,7 +2,6 @@
 // Normalizes already-observed turn evidence for "why doesn't she remember".
 // It performs no lookup and no model/embedding/rerank call, and owns no store.
 // null means unobserved; observed zero/false stays distinct from null.
-const number = v => Number.isFinite(v) && v >= 0 ? v : null;
 const count = v => Number.isSafeInteger(v) && v >= 0 ? v : null;
 const flag = v => typeof v === 'boolean' ? v : null;
 const str = v => typeof v === 'string' && v ? v : null;
