@@ -39,9 +39,13 @@ test('named preferences need topical overlap while broad preference questions ca
     assert.deepEqual(choose(rows,question,{rankedIds:[tea.id,pen.id]}),[]);
   assert.ok(choose(rows,'我喜欢喝什么？').some(x=>x.id===tea.id));
   assert.deepEqual(choose(rows,'你还记得我喜欢钢笔吗？'),[pen]);
-  assert.equal(recallValue(tea,{pendingAt:observedAt+1}).待核,'后来同题的原话尚待核对');
-  assert.equal(recallValue(tea,{pendingAt:observedAt}).待核,undefined);
-  assert.equal(recallValue({...tea,status:'superseded'},{pendingAt:observedAt+1}).待核,undefined);
+  const confirmed = recallValue(tea);
+  const { 整理进度, ...afterAnotherConversation } = recallValue(tea, { pendingAt: observedAt + 1 });
+  assert.deepEqual(afterAnotherConversation, confirmed, 'a queued turn is not a judgment on an existing fact');
+  assert.equal(整理进度, '后续相关对话尚未整理，没有新的事实结论。');
+  assert.deepEqual(recallValue(tea, { pendingAt: observedAt }), confirmed);
+  const historical = { ...tea, status: 'superseded' };
+  assert.deepEqual(recallValue(historical, { pendingAt: observedAt + 1 }), recallValue(historical));
 });
 
 test('context quotes preserve state and a queryable locator, not a misleading head of a long source',()=>{
