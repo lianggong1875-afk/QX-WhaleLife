@@ -8,16 +8,27 @@ function inQuiet({quietFrom:a,quietTo:b},hour){
   return a<b?hour>=a&&hour<b:hour>=a||hour<b;
 }
 // Only the provider's structured toolCalls are executable. Never replay text tags.
+const qqOutputTokens = new RegExp([
+  /(?<code>```[\s\S]*?```|`[^`\r\n]*`)/.source,
+  /<\s*(?<close>\/?)\s*[｜|\s]+DSML[｜|\s]+[^<>]*(?:>|$)/u.source,
+  /<\|(?<legacy>tool_calls?_(?:begin|end)|tool_call|function_call|im_end|end_of_turn)(?:\|>|$)/.source,
+].join('|'), 'giu');
 export function qqVisibleText(text = '') {
-  const tags = /<\s*(\/?)\s*[｜|\s]+DSML[｜|\s]+([^<>]*)(?:>|$)/giu;
   let start = 0, depth = 0, visible = '';
-  for (const tag of text.matchAll(tags)) {
+  for (const tag of text.matchAll(qqOutputTokens)) {
+    const { code, close, legacy } = tag.groups;
     if (!depth) visible += text.slice(start, tag.index);
-    depth = tag[1] ? Math.max(0, depth - 1) : depth + 1;
+    if (code) {
+      if (!depth) visible += code;
+    } else if (close !== undefined) {
+      depth = close ? Math.max(0, depth - 1) : depth + 1;
+    } else {
+      depth = /^(tool_calls?_end|im_end|end_of_turn)$/iu.test(legacy) ? 0 : depth + 1;
+    }
     start = tag.index + tag[0].length;
   }
   if (!depth) visible += text.slice(start);
-  return visible.replace(/<\|(?:tool_calls?_begin|tool_call|function_call|im_end|end_of_turn)[\s\S]*$/iu, '').trim();
+  return visible.trim();
 }
 
 export function tidyForQq(text){

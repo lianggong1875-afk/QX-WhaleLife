@@ -17,7 +17,7 @@
 <div id="notice" class="notice error" hidden><p id="error" role="alert"></p><button type="button" id="retry" hidden>重新读取</button></div>
 <dialog id="confirm-clear" aria-labelledby="clear-title">
   <h2 id="clear-title">清除本机 QQ 留存？</h2>
-  <p>这会断开千星在本机的 QQ 连接，清除已保存的消息正文、拟稿及本机头像。不会撤回已发送的消息，也不会删去防重复发送的回执。</p>
+  <p>这会断开千星在本机的 QQ 连接，清除已保存的消息文字、收件记录、拟稿及本机头像。不会撤回已发送的消息，也不会删去防重复发送的回执。</p>
   <div class="actions"><button type="button" id="cancel-clear" autofocus>取消</button><button type="button" id="apply-clear" class="danger">断开并清除</button></div>
 </dialog>
 <dialog id="edit-picture" aria-labelledby="picture-title">
@@ -135,7 +135,7 @@
       </section>
       <section class="card form-section" id="history-controls"><h3>聊天记录</h3>
         <label class="check"><input name="recall" type="checkbox" checked>允许主人私聊按需翻阅千星的记忆、日记、信件和生活资料</label>
-        <label class="check"><input name="keepHistory" type="checkbox" checked>在本机保留每个会话最近 100 条文字</label>
+        <label class="check"><input name="keepHistory" type="checkbox" checked>在本机保留每个会话最近 100 条消息</label>
         <p class="help">只带与当前话题相关的片段，不把整份档案塞给模型。去重回执和私聊潮汐状态单独保留；主动保存的记录可在「消息 → 本机留存」查看。</p>
       </section>
       <footer><p id="scope-needed" class="help" role="status" hidden>开启自动回复时，需要填写主人 QQ 号并选择对话模型。</p><button class="primary" type="submit">连接并启用</button></footer>

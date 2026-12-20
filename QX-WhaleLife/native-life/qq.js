@@ -18,6 +18,7 @@ const compact = matchMedia('(max-width:690px)');
 const avatarPrefix = 'data:image/webp;base64,';
 
 const modes = { listen: '只听', mention: '@ 拟稿', reply: '私聊回复' };
+const mediaLabels = { image: '图片', file: '文件', 'image,file': '图片和文件' };
 const states = {
   off: '未连接',
   connecting: '正在验证',
@@ -177,7 +178,7 @@ function draw(room) {
   if (!room.rows.length) {
     const emptyText = source === 'saved'
       ? '这段留存已不存在。'
-      : '还没有新消息，连接后的文字会显示在这里。';
+      : '还没有新消息，连接后的消息会显示在这里。';
     content.append(node('li', emptyText, 'empty'));
   }
 
@@ -198,13 +199,17 @@ function draw(room) {
     } else {
       const recalled = row.status === 'recalled';
       const body = node('p', recalled ? '已撤回' : row.text);
+      if (!recalled && row.media) {
+        body.append(node('span', (row.text ? ' ' : '') + mediaLabels[row.media] + ' · 未下载，请在 QQ 查看', 'media-note'));
+      }
       item.append(node('small', row.sender + timeText));
       if (row.replyTo && !recalled) item.append(quotedMessage(bubbles, row.replyTo));
       item.append(body);
       bubbles.set(row.id, recalled ? null : body);
     }
     if (row.status !== 'observed') {
-      item.append(node('small', receipts[row.status] ?? '未确认', 'receipt'));
+      const receipt = row.status === 'uncertain' && row.answer ? '仅显示已确认部分 · 不重发' : receipts[row.status];
+      item.append(node('small', receipt ?? '未确认', 'receipt'));
       const withdrawn = row.status === 'recalled' || row.status === 'answer_recalled';
       if (row.answer && !withdrawn) {
         const answer = node('p', row.answer, row.status === 'draft' ? 'answer draft' : 'answer');
@@ -244,7 +249,7 @@ function paintEmptyState(selected) {
     $('#empty-title').textContent = archives.length ? '查看本机留存' : '本机没有留存';
     $('#empty-note').textContent = archives.length
       ? '从左侧选择一段记录。无需登录 QQ。'
-      : '只有曾主动勾选保存的文字才会出现在这里。';
+      : '只有开启留存期间收到的消息才会出现在这里。';
     return;
   }
   $('#empty-title').textContent = connection ? '请选择会话' : '还没有连接 QQ';

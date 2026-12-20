@@ -114,7 +114,6 @@ function qqBeforeDeliver(rt: any, msg: any, result: any) {
   result.continueDelivery = () => !row?.recalled &&
     rt.currentModel(msg.kind === 'private')?.version === result.modelVersion &&
     (result.note || !result.recallCurrent || result.recallCurrent());
-  if (row) { row.answer = result.text; row.context = result.context; }
   return true;
 }
 
@@ -125,41 +124,51 @@ function qqOnReady(rt: any) {
   rt.s.loaded = true;
 }
 
+function acceptOwnerText(rt: any, room: any, msg: any, at: number | undefined) {
+  if (rt.audience) rt.normal.thoughts.contact.human(rt.audience);
+  if (rt.organize) {
+    try { rt.organize.stageQQ({ key: rt.pictureKey(room.key), id: msg.message, at, text: msg.text }); }
+    catch { rt.ctx.logger.warn('QQ 原话已按本次设置保留，记忆暂未整理。'); }
+  }
+  if (rt.normal.world) {
+    try {
+      const cmd = readQQAppointment(msg, rt.pictureKey(room.key), at ?? Date.now());
+      if (cmd && !cmd.nextAction) applyAppointment(rt.normal.world, cmd, false);
+    } catch { rt.ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。'); }
+  }
+  // Keep the hint on the verified envelope, not the public or saved row.
+  msg.tide = rt.s.tide?.accept(msg.text);
+}
+
 function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
   const room = rt.roomOf(msg);
-  if (msg.outbound) {
-    if (status !== 'sent') return;
-    room.rows.push({ id: msg.message, at, sender: msg.sender, text: '', answer: msg.text,
-      context: msg.context, answerId: msg.answerId, status });
-    if (room.rows.length > QQ_HISTORY_LIMIT) room.rows.shift();
-  } else if (status === 'accepted') {
-    if (rt.audience && msg.kind === 'private') rt.normal.thoughts.contact.human(rt.audience);
-    if (rt.organize && msg.kind === 'private' && msg.peer === rt.owner) {
-      try { rt.organize.stageQQ({ key: rt.pictureKey(room.key), id: msg.message, at, text: msg.text }); }
-      catch { rt.ctx.logger.warn('QQ 原话已按本次设置保留，记忆暂未整理。'); }
-    }
-    if (rt.normal.world && msg.kind === 'private' && msg.peer === rt.owner) {
-      try {
-        const cmd = readQQAppointment(msg, rt.pictureKey(room.key), at ?? Date.now());
-        if (cmd && !cmd.nextAction) applyAppointment(rt.normal.world, cmd, false);
-      } catch { rt.ctx.logger.warn('QQ 约定指令未同步到生活日程；原消息已保留。'); }
-    }
-    // Keep the hint on this verified envelope, never on the public row or in saved history.
-    if (msg.kind === 'private') msg.tide = rt.s.tide?.accept(msg.text);
-    room.rows.push({ id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, status });
-    if (room.rows.length > QQ_HISTORY_LIMIT) room.rows.shift();
+  if (status === 'accepted') {
+    if (msg.text && msg.kind === 'private' && msg.peer === rt.owner) acceptOwnerText(rt, room, msg, at);
+    room.rows.push({
+      id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, media: msg.media, status,
+    });
   } else {
-    const row = room.rows.find((entry: any) => entry.id === msg.message);
-    if (row) {
-      row.status = status;
-      if (status === 'recalled') row.recalled = true;
-      if (status === 'recalled' || status === 'answer_recalled') {
-        row.answer = null;
-        row.context = null;
-      }
-      if (msg.answerId) row.answerId = msg.answerId;
+    let row = room.rows.find((entry: any) => entry.id === msg.message);
+    if (!row && msg.outbound && msg.answer !== undefined) {
+      row = { id: msg.message, at, sender: msg.sender, text: '' };
+      room.rows.push(row);
     }
+    if (!row) return;
+    row.status = status;
+    if (status === 'recalled') {
+      row.recalled = true;
+      row.media = null;
+    }
+    if (status === 'recalled' || status === 'answer_recalled') {
+      row.answer = null;
+      row.context = null;
+    } else if (msg.answer !== undefined) {
+      row.answer = msg.answer;
+      row.context = msg.context;
+    }
+    if (msg.answerId) row.answerId = msg.answerId;
   }
+  if (room.rows.length > QQ_HISTORY_LIMIT) room.rows.shift();
   room.revision++;
 }
 

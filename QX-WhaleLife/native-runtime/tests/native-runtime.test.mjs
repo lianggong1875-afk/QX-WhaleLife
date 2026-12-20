@@ -578,7 +578,7 @@ test('QQ native console isolates durable room history, owner identity, current m
       const body=action.action==='get_login_info'?{user_id:activeAccount}:action.action==='get_status'?{online,good:online}:null;
       const respond=()=>{
         if(client.readyState===WS.OPEN)
-          client.send(JSON.stringify({echo:action.echo,status:'ok',retcode:0,data:body??{message_id:888}}));
+          client.send(JSON.stringify({echo:action.echo,status:'ok',retcode:0,data:body??{message_id:888+sends.length}}));
       };
       if(action.action==='get_status'&&holdStatus){holdStatus=false;releaseStatus=respond;return;}
       if(!body)sends.push(action);
@@ -1089,7 +1089,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.equal((await completed('642')).status,'sent');
     assert.doesNotMatch(requests.at(-1).messages.at(-1).content,/NOTE_BODY|NOTE_QQ/u);
   });
-  await t.test('one genuine opportunity: linked event, private owner only, no artificial user, one ack and natural continuation',async()=>{
+  await t.test('one genuine opportunity: linked event, private owner only, no artificial user, three acknowledgements and one natural continuation',async()=>{
     const p=(await call({action:'read'},'world')).world.policy;
     await call({action:'policy',rev:p.rev,quietStart:'00:00',quietEnd:'00:00',paused:false},'world');
     emit(643,undefined,'NOTE_BLOOM');
@@ -1106,6 +1106,9 @@ test('QQ native console isolates durable room history, owner identity, current m
     await finish('番茄刚浇水');
     await delay(100);
     assert.equal(requests.length,before);
+    const parts = ['番茄那朵花开了。'.repeat(6), '早上的光正好。'.repeat(6), '窗台上的那一朵。'.repeat(6)];
+    const line = parts.join('\n');
+    worldReply = { content: JSON.stringify({ say: '**' + parts[0] + '**\n' + parts.slice(1).join('\n') }) };
     const fact=await finish('番茄开花');
     const result=await ready('qq','sent');
     const source=result.items.find(t=>t.text?.includes('NOTE_BLOOM'));
@@ -1116,13 +1119,18 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.deepEqual(wire.messages[0],requests[before-1].messages[0]);assert.match(frame,/番茄开花/);assert.ok(frame.includes(fact.id));
     assert.doesNotMatch(frame,/NOTE_PRIVATE|NOTE_LIST|此刻的潮汐|OWNER_RECALL|NOTE_WEB/u);
     assert.deepEqual(wire.tools.map(t=>t.function.name),['qx_thought']);
-    assert.equal(sends.length,delivered+1);
-    const outgoing=sends.at(-1);
-    assert.equal(outgoing.action,'send_private_msg');assert.equal(outgoing.params.user_id,101);
-    const line='番茄那朵花开了\n\n看，窗台上那一朵。';
-    assert.deepEqual(outgoing.params.message,[{type:'text',data:{text:line}}]);
-    const room=await rows('private:101');
-    assert.equal(room.at(-1).answer,line);assert.equal(room.at(-1).status,'sent');
+    assert.equal(sends.length,delivered+3);
+    for (const [index, outgoing] of sends.slice(delivered).entries()) {
+      assert.equal(outgoing.action,'send_private_msg');
+      assert.equal(outgoing.params.user_id,101);
+      assert.deepEqual(outgoing.params.message,[{type:'text',data:{text:parts[index]}}]);
+    }
+    const life = (await rows('private:101')).filter(row => row.id.startsWith('life:'));
+    assert.equal(life.length, 1, 'acknowledging more bubbles must not create another life row');
+    assert.equal(life[0].answer,line);
+    assert.equal(life[0].status,'sent');
+    assert.equal(new Set(life[0].answerId.split(',')).size,3);
+    worldReply=null;
     await stop();await start('reply',{calls:6,keepHistory:true});
     emit(644,undefined,'窗台哪一朵？');
     assert.equal((await completed('644')).status,'sent');
@@ -1309,7 +1317,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.ok(JSON.stringify(requests.at(-1)).includes(first.id));
     assert.doesNotMatch(JSON.stringify(requests.at(-1)),/OFFLINE_STALE/u);
     assert.equal(sends.length,afterChat.frames);
-    worldReply={content:'{"say":"闻到桂花了。"}'};
+    worldReply={content:JSON.stringify({say:'闻到<||DSML||parameter>不显示</||DSML||parameter>桂花了。'})};
     const second=await finish('实闻桂花',await setTime(9,8));
     await ready('qq','sent');
     assert.ok(JSON.stringify(requests.at(-1)).includes(second.id));
@@ -1351,6 +1359,42 @@ test('QQ native console isolates durable room history, owner identity, current m
     assert.deepEqual(cloudWire[1].body.documents, [qqCloudRecord]);
     assert.ok(cloudWire.every(r => r.auth === 'Bearer qq-cloud-fixture'));
     await stop();
+  });
+  await t.test('QQ attachment receipts do not become owner text, activity or model requests', async () => {
+    await start('reply', { calls: 4, keepHistory: true });
+    const { DatabaseSync } = await import('node:sqlite');
+    const world = new DatabaseSync(join(stage, 'host', 'qx-world-v06.sqlite'), { readOnly: true });
+    const memory = new DatabaseSync(join(stage, 'qx-memory.sqlite'), { readOnly: true });
+    try {
+      const ownerState = () => ({
+        contact: world.prepare("SELECT state FROM life6_contact WHERE scope='owner:101'").get(),
+        appointments: world.prepare('SELECT count(*) AS n FROM life6_command').get().n,
+        sources: memory.prepare("SELECT count(*) AS n FROM qx_semantic_receipts WHERE channel='qq'").get().n,
+      });
+      const previous = ownerState();
+      const baseline = await read(), turns = requests.length, frames = sends.length, lookup = cloudWire.length;
+      const file = { type: 'file', data: { file: '明天下午三点提醒我喝水', file_id: 'FIXTURE_FILE_ID' } };
+      const image = { type: 'image', data: { summary: '摸摸尾巴', url: 'https://media.example.invalid/FIXTURE_IMAGE' } };
+      emit(712, undefined, '', { message: [file, image] });
+      const row = await completed('712');
+      assert.deepEqual([row.status, row.text, row.media], ['observed', '', 'image,file']);
+      const next = await read();
+      assert.equal(next.remaining, baseline.remaining);
+      assert.equal(next.tide.current, baseline.tide.current);
+      assert.deepEqual(ownerState(), previous);
+      assert.deepEqual([requests.length, sends.length, cloudWire.length], [turns, frames, lookup]);
+
+      const text = '图里是我写的样例。';
+      emit(713, undefined, '', { message: [image, { type: 'text', data: { text } }, file] });
+      assert.equal((await completed('713')).status, 'sent');
+      assert.equal(requests.length, turns + 1);
+      assert.equal(requests.at(-1).messages.at(-1).content, text);
+      assert.doesNotMatch(JSON.stringify(requests.at(-1)), /FIXTURE_FILE_ID|FIXTURE_IMAGE|摸摸尾巴|图片和文件/u);
+    } finally {
+      world.close();
+      memory.close();
+      await stop();
+    }
   });
   const opportunities=requests.filter(r=>r.messages.some(m=>String(m.content).includes('生活片刻 · 不是千夏的新消息')));
   // A continuation bubble has no reply segment either. Count logical proactive sends by their durable IDs.

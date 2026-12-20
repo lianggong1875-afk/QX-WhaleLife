@@ -28,11 +28,12 @@ const project=fileURLToPath(new URL('..',import.meta.url));
 const qq=new WebSocketServer({host:'127.0.0.1',port:0});
 const qqToken='SYNTHETIC-LOCAL-QQ-TOKEN-987';
 const outgoing=[],qqWire=[],desktopWire=[];
+const longReply=['今天开花了。'.repeat(7),'我还想跟你说。'.repeat(6),'明天接着画。'.repeat(7)].join('\n');
 const runtime=body=>{
   const frame=body.messages.find(m=>m.role==='system'&&typeof m.content==='string'&&m.content.startsWith('【本次对话运行事实】'));
   return frame?JSON.parse(frame.content.split('\n').at(-1)):null;
 };
-let peer,chatCalls=0,qqConnections=0,qqAccount=91,qqModelCheck=false;
+let peer,chatCalls=0,qqConnections=0,qqAccount=91,qqModelCheck=false,assetRequests=0;
 qq.on('connection',(socket,req)=>{
   assert.equal(req.headers.authorization,'Bearer '+qqToken);
   peer=socket;qqConnections++;
@@ -47,6 +48,10 @@ qq.on('connection',(socket,req)=>{
   });
 });
 const model=createServer(async(req,res)=>{
+  if(req.url==='/never-load-attachment'){
+    assetRequests++;
+    return res.writeHead(404).end();
+  }
   try{
     assert.equal(req.url,'/v1/chat/completions');
     let text='';for await(const chunk of req)text+=chunk;
@@ -61,8 +66,12 @@ const model=createServer(async(req,res)=>{
       else if(!desktop)assert.deepEqual(body.tools?.map(t=>t.function.name),['qx_owner_appointment','qx_thought']);
       (desktop?desktopWire:qqWire).push(body);
       assert.equal(body.stream,true);
-      const content=runtime(body)?'收到的请求标识：'+runtime(body).current.requested:body.messages.some(m=>String(m.content).includes('旧同模型留存口令'))
-        ?'合成模型回显了旧同模型留存口令。':'收到这条合成私聊。';
+      const background=runtime(body);
+      const echo=body.messages.some(m=>String(m.content).includes('旧同模型留存口令'));
+      let content='收到这条合成私聊。';
+      if(prompt==='换模验收：另一个登录账号')content=longReply;
+      else if(background)content='收到的请求标识：'+background.current.requested;
+      else if(echo)content='合成模型回显了旧同模型留存口令。';
       return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(
         'data: '+JSON.stringify({model:(desktop?'desktop-':group?'group-':'dm-')+body.model,
           choices:[{index:0,delta:{content},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
@@ -202,11 +211,19 @@ try{
     await see("!q('#live').hidden&&q('#state').textContent==='已连接'");
     assert.equal(qqConnections,1);
     assert.deepEqual(await read("Array.from(d.querySelectorAll('nav button'),x=>x.value)"),['private:81','group:111']);
-    const emitLocal=(id,room,text)=>peer.send(JSON.stringify({post_type:'message',self_id:91,message_id:id,user_id:81,
-      message_type:room?'group':'private',sub_type:room?'normal':'friend',...(room?{group_id:room}:{}),
-      message:[{type:'at',data:{qq:'91'}},{type:'text',data:{text}}]}));
+    const emitSegments=(id,room,message)=>peer.send(JSON.stringify({post_type:'message',self_id:qqAccount,message_id:id,user_id:81,
+      message_type:room?'group':'private',sub_type:room?'normal':'friend',...(room?{group_id:room}:{}),message}));
+    const emitLocal=(id,room,text)=>emitSegments(id,room,[{type:'at',data:{qq:'91'}},{type:'text',data:{text}}]);
+    const assetUrl='http://127.0.0.1:'+model.address().port+'/never-load-attachment';
+    const mediaImage={type:'image',data:{url:assetUrl,summary:'摸摸尾巴'}};
+    const mediaFile={type:'file',data:{url:assetUrl,file:'未授权的合成原文件名.xlsx'}};
     emitLocal(411,222,'未授权合成群');emitLocal(412,null,'一键只听合成私聊');
     await see("q('#feed').textContent.includes('一键只听合成私聊')");
+    emitSegments(409,null,[mediaImage]);
+    await see("q('#feed .media-note')?.textContent==='图片 · 未下载，请在 QQ 查看'");
+    const {value:{archives:unretained}}=await callQQ({action:'archives',session:localSession,
+      connection:(await callQQ({action:'locate'})).value.connection});
+    assert.deepEqual(unretained,[]);
     assert.equal(chatCalls,0);assert.deepEqual(outgoing,[]);
     assert.ok(!(await readFile(join(data,'qx-qq-receipts.sqlite'))).includes(Buffer.from('一键只听合成私聊')));
     // A real incoming friend message, not just a panel adjustment, moves the displayed level.
@@ -338,6 +355,15 @@ try{
     await see("q('#feed span.quote')?.textContent==='引用的消息已撤回' && !q('#feed button.quote')");
     assert.doesNotMatch(await read("q('#feed').textContent"), /群内的独立引用原文|同号私聊/u);
     assert.equal(await read(picture),groupImage);
+    emitSegments(976,111,[mediaImage]);
+    emitSegments(977,111,[{type:'reply',data:{id:976}},mediaFile,{type:'text',data:{text:'图里就是这份样例。'}}]);
+    await see("d.querySelectorAll('#feed .media-note').length===2 && q('#feed button.quote')?.textContent.startsWith('引用：图片')");
+    await click(quote);
+    await see("d.activeElement?.textContent==='图片 · 未下载，请在 QQ 查看'");
+    assert.doesNotMatch(await read("q('#feed').textContent"),/未授权的合成原文件名|never-load-attachment/u);
+    await shot('qq-media-1220');
+    peer.send(JSON.stringify({post_type:'notice',notice_type:'group_recall',self_id:91,group_id:111,user_id:81,message_id:976}));
+    await see("d.querySelectorAll('#feed .media-note').length===1 && !q('#feed button.quote')");
     await resize(640);
     await click('#back');
     await see("getComputedStyle(q('.inbox')).display!=='none' && getComputedStyle(q('.chat')).display==='none'");
@@ -398,6 +424,7 @@ try{
     await see("d.querySelectorAll('nav button').length===3");
     await click('nav button[value$=":group:111"]');
     await see("q('#feed').textContent.includes('桂花乌龙')&&"+readyPicture);
+    assert.equal(await read("q('#feed .media-note').textContent.trim()"),'文件 · 未下载，请在 QQ 查看');
     assert.equal(await read(picture),groupImage);
     await click('#avatar-settings');await click('#remove-picture');
     await see("!q('#edit-picture').open&&!!q('#room-avatar svg')");
@@ -562,6 +589,22 @@ try{
     const remembers=text=>qqWire.at(-1).messages.some(row=>row.role==='user'&&row.content===text);
     const full={transfer:'conversation'};
     let binding=await connectReply('synthetic');
+    for(const [room,group,segments,media] of [
+      ['private:81',null,[mediaFile],'file'],['group:112',112,[{type:'at',data:{qq:'91'}},mediaImage],'image'],
+    ]){
+      emitSegments(992,group,segments);
+      let result;
+      for(let i=0;i<70;i++){
+        const {value}=await callQQ({action:'read',...binding,room});
+        result=value.room?.rows?.find(row=>row.id==='992'&&row.status==='observed');
+        if(result)break;
+        await delay(30);
+      }
+      assert.equal(result?.media,media);
+      assert.equal(result.text,'');
+    }
+    assert.equal(qqWire.length,0,'media-only friend or addressed group events never use the model');
+    assert.equal((await callQQ({action:'read',...binding})).value.remaining,6);
     const catalog=(await callQQ({action:'locate'})).value.models;
     const switchTo=id=>callQQ({action:'switch-model',...binding,model:id,modelVersion:catalog.find(m=>m.id===id).version});
     assert.equal((await switchTo('synthetic-b')).status,400,'no implicit upgrade of a legacy grant');
@@ -650,15 +693,30 @@ try{
     await stopReply(binding);
     qqAccount=92;
     binding=await connectReply('synthetic-b',full);
-    await sendTurn(binding,980,'换模验收：另一个登录账号');
+    const finalReply=await sendTurn(binding,980,'换模验收：另一个登录账号');
     assert.ok(!remembers(retained),'same endpoint and peer on a new login cannot inherit history');
+    assert.equal(finalReply.answer,longReply);
+    const ids=finalReply.answerId.split(',');
+    assert.equal(ids.length,3);
+    emitSegments(993,null,[{type:'reply',data:{id:ids[1]}},mediaImage]);
+    await nav('千星生活');await see("q('#go-runner')");
+    await nav('千星·QQ');await see("q('#state')?.textContent==='已连接'");
+    await open('private:81');
+    await see("q('#feed button.quote')?.textContent.startsWith('引用：今天开花了')");
+    await click(quote);
+    const expected=JSON.stringify(longReply);
+    await see("d.activeElement?.textContent==="+expected);
+    peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:92,user_id:81,message_id:ids[1]}));
+    await see("q('#feed span.quote')?.textContent==='引用的消息已撤回' && !q('#feed .answer')");
     await stopReply(binding);
-    assert.deepEqual(outgoing,Array(13).fill('send_private_msg'),'only explicitly authorized loopback private deliveries');
+    assert.deepEqual(outgoing,Array(15).fill('send_private_msg'),'only explicitly authorized loopback private deliveries');
+    assert.equal(assetRequests,0,'neither the host nor the browser tries to load QQ attachment URLs');
   });
   process.stdout.write(JSON.stringify({ok:true,platform:process.platform,synthetic:true,realQQ:false,realDSH:false,
     thoughtsDesktop:output?join(output,'thoughts-1220.png'):null,thoughtsMobile:output?join(output,'thoughts-320.png'):null,
     contactDesktop:output?join(output,'contact-1220.png'):null,actualVendorCalls:0,qqOutbound:0,qqSyntheticDeliveries:outgoing.length,qqLoopbackModelCalls:qqWire.length,desktopMockModelCalls:chatCalls+desktopWire.length,
     ownerLiveSwitch:true,modelGroupIsolation:true,desktopAndOwnerConcurrent:true,changedReceiverDenied:true,
+    qqMedia:{typedReceipts:true,sameRoomQuote:true,retentionAndRecall:true,extraModelCalls:0,assetRequests},
     checked:['QQ reply must be authorized before connecting','QQ connection through native UI','Tide: simulated friend event through the native host, 72 h chart, four display combinations, manual setting, reset, pause, iframe reload, 1220/320','one-click from chosen local credentials with a fixed listen scope; changed auth stops reconnect','two isolated group feeds','compact back and popup','native local-file avatars for separate rooms and archives','stale stop does not replay after QQ re-locate','retention confirmation cancel','QQ explicit source-and-receiver cross-model continuity; legacy consent, echo, new scope and disabled-retention isolation','DSH shortcut, consent and actual local receipt','late read cannot lock reopened settings or erase receipt','320/640 without overflow']})+'\n');
 }finally{
   try{await closeHost();}catch{process.exitCode=1;}

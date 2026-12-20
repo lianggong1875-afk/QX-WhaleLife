@@ -66,6 +66,8 @@ function prepareReceiptStore(db) {
   const claim = db.prepare("INSERT OR IGNORE INTO qq_receipts VALUES (?, ?, ?, ?, 'accepted', NULL, ?)");
   const update = db.prepare("UPDATE qq_receipts SET status = ?, receipt = ?, updated = ? " +
     "WHERE account = ? AND kind = ? AND peer = ? AND id = ? AND status NOT IN ('recalled','answer_recalled')");
+  const submitting = db.prepare("SELECT 1 FROM qq_receipts WHERE account=? AND kind=? AND peer=? AND id=?" +
+    " AND status='submitting'");
   const withdrawn = db.prepare(`UPDATE qq_receipts SET status=CASE WHEN id=? OR status='recalled' THEN 'recalled' ELSE 'answer_recalled' END,updated=?
     WHERE account=? AND kind=? AND peer=? AND (id=? OR instr(',' || receipt || ',', ',' || ? || ',') > 0) RETURNING id,status`);
   let count = db.prepare("SELECT COUNT(*) AS n FROM qq_receipts").get().n;
@@ -112,7 +114,7 @@ function prepareReceiptStore(db) {
   }
 
   return {
-    db, claim, update, recall, prune, ensureCapacity, actions,
+    db, claim, update, submitting, recall, prune, ensureCapacity, actions,
     increment() { count++; },
     get count() { return count; },
   };
@@ -216,20 +218,28 @@ function scheduleReconnect(rt, ws, deps) {
 }
 
 function recordStatus(msg, status, receipt = null, result = null, context) {
-  const { rt, store, config, history, db, roomEvent, reject } = context;
-  if (rt.closing) return;
+  const { rt, store, config, history, db, onEvict, roomEvent, reject } = context;
+  if (rt.closing) return false;
+  let evicted;
   function save() {
     const changed = store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message).changes;
-    if (changed && history && result) history.answer(msg, result);
+    if (changed && history && result) {
+      if (msg.outbound) evicted = history.add(msg, msg.at);
+      history.answer(msg, result);
+    }
     return changed;
   }
   try {
-    if (!(history && result ? atomic(db, save) : save())) return;
+    if (!(history && result ? atomic(db, save) : save())) return false;
+    if (evicted?.length) onEvict?.(msg, evicted);
+    roomEvent?.({
+      ...msg, ...(receipt && { answerId: receipt }), ...(result && { answer: result.text, context: result.context }),
+    }, status, msg.at);
+    return true;
   } catch {
     reject(rt.socket, "storage-error");
-    return;
+    return false;
   }
-  roomEvent?.(receipt ? { ...msg, answerId: receipt } : msg, status);
 }
 
 function admitMessage(ws, msg, context) {
@@ -306,25 +316,47 @@ export function qqBubbles(text) {
   return bubbles.filter(Boolean);
 }
 
-async function sendBubbles(context, ws, msg, text, valid) {
-  const { rt, WebSocket, timeout, isLiveSocket } = context;
+async function sendBubbles(context, ws, msg, result, valid) {
+  const { rt, WebSocket, timeout, config, isLiveSocket, store, stat, retryOffline, reject,
+    beforeReconnect: checkLocalBinding } = context;
   const group = msg.kind === 'group';
   const action = group ? 'send_group_msg' : 'send_private_msg';
   const peer = group ? 'group_id' : 'user_id';
-  const ids = [];
-  for (const part of qqBubbles(text)) {
-    if (ids.length) await delay(450);
-    if (rt.paused || !context.config.reply || !isLiveSocket(ws)) return null;
-    if (ids.length && valid && !valid()) return null;
-    const message = [{ type: 'text', data: { text: part } }];
-    if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
-    const reply = await rpc(rt, WebSocket, timeout, ws, action, { [peer]: toPeerId(msg.peer), message });
-    const receipt = reply && replyReceipt(reply);
-    if (!receipt) return null;
-    ids.push(receipt);
+  const parts = qqBubbles(result.text), ids = [];
+  const allowed = () => !rt.paused && config.reply && isLiveSocket(ws) &&
+    !!store.submitting.get(config.account, msg.kind, msg.peer, msg.message) && (!ids.length || !valid || valid());
+  function uncertain(fault) {
+    stat(msg, 'uncertain', ids.join(',') || null);
+    if (fault) reject(ws, fault);
+    return 'unknown';
   }
-  // OneBot IDs are signed decimal strings. Single-bubble receipts keep their exact old representation.
-  return ids.join(',');
+  try {
+    for (const part of parts) {
+      if (ids.length) {
+        await delay(450);
+        if (!allowed()) return uncertain();
+        // Acknowledging an earlier bubble does not authorize the next one after a changed account or token.
+        const fault = checkLocalBinding && !(await checkLocalBinding()) ? 'local-config-changed'
+          : await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
+        if (fault) return uncertain(fault);
+      }
+      if (!allowed()) return uncertain();
+      const message = [{ type: 'text', data: { text: part } }];
+      if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
+      const receipt = replyReceipt(await rpc(rt, WebSocket, timeout, ws, action, { [peer]: toPeerId(msg.peer), message }));
+      if (!receipt) return uncertain();
+      ids.push(receipt);
+      const complete = ids.length === parts.length;
+      // A recall or restart between bubbles must be able to find every confirmed ID.
+      if (!stat(msg, complete ? 'sent' : 'submitting', ids.join(','), complete ? result : {
+        text: parts.slice(0, ids.length).join('\n'), context: null,
+      })) return 'unknown';
+      if (complete) return 'sent';
+    }
+  } catch {
+    return uncertain();
+  }
+  return uncertain();
 }
 
 async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
@@ -375,13 +407,8 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     stat(msg, "noted");
     return;
   }
-  stat(msg, 'submitting');
-  try {
-    const receipt = await sendBubbles(context, ws, msg, replyValue.text, replyValue.continueDelivery ?? replyValue.recallCurrent);
-    // Provider error after submission does not prove no delivery; there is no replay.
-    stat(msg, receipt ? "sent" : "uncertain", receipt, receipt ? replyValue : null);
-  } catch {
-    stat(msg, "uncertain");
+  if (stat(msg, 'submitting')) {
+    await sendBubbles(context, ws, msg, replyValue, replyValue.continueDelivery ?? replyValue.recallCurrent);
   }
 }
 
@@ -433,7 +460,7 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
 }
 
 function createOwnerTarget(rt, WebSocket, timeout, context) {
-  const { config, store, history, db, onEvict, roomEvent, stat, reject, retryOffline, isLiveSocket } = context;
+  const { config, store, stat, reject, retryOffline, isLiveSocket } = context;
   if (!config.ownerOnly || config.allowPrivate.size !== 1 || !config.reply ||
       rt.paused || rt.closing || rt.state !== "ready") return null;
   const [peer] = config.allowPrivate, ws = rt.socket;
@@ -460,30 +487,13 @@ function createOwnerTarget(rt, WebSocket, timeout, context) {
     catch { reject(ws, "storage-error"); return "changed"; }
     if (!(await verify())) return "changed";
     const id = "life:" + turnId, at = Date.now();
-    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true };
+    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true, at };
     if (!submit()) return "changed";
     try {
       if (!store.claim.run(config.account, "private", peer, id, at).changes) return "unknown";
       store.increment();
-      store.update.run("submitting", null, at, config.account, "private", peer, id);
-      const receipt = await sendBubbles(context, ws, msg, text, available);
-      if (rt.closing) return 'unknown';
-      const result = { text, context: stamp };
-      const evicted = atomic(db, () => {
-        store.update.run(receipt ? "sent" : "uncertain", receipt, Date.now(), config.account, "private", peer, id);
-        if (!receipt || !history) return [];
-        const removed = history.add(msg, at);
-        history.answer(msg, result);
-        return removed;
-      });
-      if (!receipt) return "unknown";
-      try {
-        if (evicted.length) onEvict?.(msg, evicted);
-        roomEvent?.({ ...msg, ...result, answerId: receipt }, "sent", at);
-      } catch {
-        reject(ws, "storage-error");
-      }
-      return "sent";
+      if (!stat(msg, 'submitting')) return 'unknown';
+      return await sendBubbles(context, ws, msg, { text, context: stamp }, available);
     } catch {
       if (!rt.closing) stat(msg, "uncertain");
       return "unknown";
@@ -563,7 +573,7 @@ export function mountQQ({
 
   function reject(ws, reason) { rejectBinding(rt, ws, reason, onRevoked, helpers.failPending); }
   function stat(msg, status, receipt = null, result = null) {
-    recordStatus(msg, status, receipt, result, context);
+    return recordStatus(msg, status, receipt, result, context);
   }
 
   context.reject = reject;

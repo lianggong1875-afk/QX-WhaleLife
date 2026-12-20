@@ -80,12 +80,14 @@ export function messageEvent(m, config) {
   if (!Array.isArray(m.message) || m.message.length > 96) return null;
   const addressed = !group || m.message.some((s) => s?.type === "at" && numeric(s.data?.qq) === config.account);
   const text = partText(m.message);
-  if (!text || text.length > 4000) return null;
+  // Keep only attachment kinds; OneBot URLs, names and local paths are not needed for a receipt.
+  const media = ["image", "file"].filter((type) => m.message.some((segment) => segment?.type === type)).join(",") || null;
+  if ((!text && !media) || text.length > 4000) return null;
   const kind = group ? "group" : "private";
   const quotes = m.message.filter((segment) => segment?.type === "reply");
   const replyTo = quotes.length === 1 ? actionId(quotes[0].data?.id) : null;
-  return { kind, sender, message, peer, text, replyTo,
-    shouldReply: config.reply && (!group || (config.groups.get(peer) === "mention" && addressed)) };
+  return { kind, sender, message, peer, text, replyTo, media,
+    shouldReply: !!text && config.reply && (!group || (config.groups.get(peer) === "mention" && addressed)) };
 }
 
 export const QQ_HISTORY_LIMIT = 100;
@@ -151,12 +153,15 @@ export function writeQQPicture(database, key, image, archived) {
   } finally { db.close(); }
 }
 
-const hasReplyColumn = (db) => db.prepare("SELECT 1 FROM pragma_table_info('qq_bodies') WHERE name='replyTo'").get();
+const bodyColumns = (db) => new Set(db.prepare("SELECT name FROM pragma_table_info('qq_bodies')").all()
+  .map(({ name }) => name));
 
 function readBodyRoom(db) {
   // Opening an older archive just to read it must not perform a migration.
-  const reply = hasReplyColumn(db) ? "b.replyTo" : "NULL";
-  return db.prepare(`SELECT b.id,b.at,b.sender,b.text,b.answer,b.revision AS context,r.status,r.receipt AS answerId,${reply} AS replyTo
+  const columns = bodyColumns(db);
+  const value = (name) => columns.has(name) ? "b." + name : "NULL";
+  return db.prepare(`SELECT b.id,b.at,b.sender,b.text,b.answer,b.revision AS context,r.status,r.receipt AS answerId,
+    ${value("replyTo")} AS replyTo,CASE WHEN r.status='recalled' THEN NULL ELSE ${value("media")} END AS media
     FROM qq_bodies b JOIN qq_receipts r USING(account,kind,peer,id)
     WHERE b.binding=? AND b.account=? AND b.kind=? AND b.peer=? ORDER BY b.rowid DESC LIMIT ?`);
 }
@@ -185,22 +190,27 @@ export function readSavedQQ(database, key) {
 export function openBodyLedger(db, config) {
   db.exec("PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS qq_bodies (" +
     "binding TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL," +
-    "at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT, replyTo TEXT," +
+    "at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT, replyTo TEXT, media TEXT," +
     "PRIMARY KEY(account,kind,peer,id), FOREIGN KEY(account,kind,peer,id) REFERENCES qq_receipts(account,kind,peer,id));" +
     "CREATE INDEX IF NOT EXISTS qq_body_room ON qq_bodies(binding,account,kind,peer)");
-  if (!hasReplyColumn(db)) db.exec("ALTER TABLE qq_bodies ADD COLUMN replyTo TEXT");
+  const columns = bodyColumns(db);
+  for (const name of ["replyTo", "media"]) {
+    if (!columns.has(name)) db.exec(`ALTER TABLE qq_bodies ADD COLUMN ${name} TEXT`);
+  }
   const binding = bindingOf(config), prefix = [binding, config.account];
   const room = "binding=? AND account=? AND kind=? AND peer=?";
-  const insert = db.prepare("INSERT INTO qq_bodies(binding,account,kind,peer,id,at,sender,text,replyTo) VALUES(?,?,?,?,?,?,?,?,?)");
+  const insert = db.prepare("INSERT INTO qq_bodies(binding,account,kind,peer,id,at,sender,text,replyTo,media)" +
+    " VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account,kind,peer,id) DO NOTHING");
   const answer = db.prepare("UPDATE qq_bodies SET answer=?,revision=? WHERE " + room + " AND id=?");
   const trim = db.prepare("DELETE FROM qq_bodies WHERE rowid IN (SELECT rowid FROM qq_bodies WHERE " + room +
-    " ORDER BY rowid DESC LIMIT -1 OFFSET ?) RETURNING id,sender");
+    " ORDER BY rowid DESC LIMIT -1 OFFSET ?) RETURNING id,sender,length(text)>0 AS hadText");
   const read = readBodyRoom(db);
   return {
     add(msg, at) {
       const scope = [...prefix, msg.kind, msg.peer];
-      insert.run(...scope, msg.message, at, msg.sender, msg.text, msg.replyTo ?? null);
-      return trim.all(...scope, QQ_HISTORY_LIMIT);
+      const inserted = insert.run(...scope, msg.message, at, msg.sender, msg.text, msg.replyTo ?? null, msg.media ?? null);
+      if (!inserted.changes) return [];
+      return trim.all(...scope, QQ_HISTORY_LIMIT).filter(({ hadText }) => hadText);
     },
     answer(msg, result) { answer.run(result.text, result.context ?? null, ...prefix, msg.kind, msg.peer, msg.message); },
     read: (kind, peer) => read.all(...prefix, kind, peer, QQ_HISTORY_LIMIT).reverse(),

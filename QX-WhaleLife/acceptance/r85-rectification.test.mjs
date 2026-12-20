@@ -332,9 +332,36 @@ test('R3b: qq-turn exposes qx_owner_appointment only to private owner, validates
     }]);
     assert.equal(mixed.text, '我记得呀');
     assert.equal(llmCalls.length, 1);
+    const example = '写法是 `<||DSML||calls>`。\n```js\nconst tag = "<||DSML||calls>";\n```\n这是普通代码。';
+    const shown = await run({ ...ask, message: 'protocol-example' }, [{ text: example }]);
+    assert.equal(shown.text, example);
+    const interrupted = await run({ ...ask, message: 'truncated-parameter' }, [
+      { text: '我记得。<||DSML||parameter name="model" 未结束参数' },
+    ]);
+    assert.equal(interrupted.text, '我记得。');
+    const ended = await run({ ...ask, message: 'end-marker' }, [{ text: '前一句。<|im_end|>后一句。' }]);
+    assert.equal(ended.text, '前一句。后一句。');
     const broken = await run({ ...ask, message: 'twice' }, [{ text: debris }, { text: debris }]);
     assert.equal(broken, null);
     assert.equal(llmCalls.length, 2);
+
+    const oldBody = '记得<||DSML||parameter>历史协议内容</||DSML||parameter>。'+example;
+    rooms.get('private:' + owner).rows.push({
+      id: 'saved-protocol-example', sender: owner, text: '之前的例子', status: 'sent',
+      answer: oldBody, context: shown.context,
+    });
+    const cleanedContinuation = await run({ ...ask, message: 'continuation' }, [
+      { text: '看过。<||DSML||parameter>续轮协议内容</||DSML||parameter>',
+        toolCalls: [{ id: 'ordinary-example', name: 'qx_thought', arguments: '{"action":"list"}' }] },
+      req => {
+        const assistant = req.messages.filter(row => row.role === 'assistant');
+        assert.ok(assistant.some(row => row.content === '记得。'+example));
+        assert.ok(assistant.some(row => row.tool_calls?.[0]?.id === 'ordinary-example' && row.content === '看过。'));
+        assert.doesNotMatch(JSON.stringify(assistant), /历史协议内容|续轮协议内容/u);
+        return { text: example };
+      },
+    ]);
+    assert.equal(cleanedContinuation.text, example);
 
     const source = { author: 'qx', origin: 'qq', ref: 'qq:delayed' };
     const { id } = world.thoughts.change('owner:' + owner, source, { action: 'add', text: '稍后画画', minutes: 90 });
