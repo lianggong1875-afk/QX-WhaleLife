@@ -60,8 +60,10 @@ export function parseOrdinal(s){
   if(/^[1-9]\d*$/u.test(raw))return Number(raw);
   const digit=v=>'零一二三四五六七八九十'.indexOf(v);
   if(raw.length===1)return digit(raw);
-  const [left,right]=raw.split('十');
-  return raw.includes('十')?(left?digit(left):1)*10+(right?digit(right):0):-1;
+  const tens = /^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/u.exec(raw);
+  if (!tens) return -1;
+  const [, left, right] = tens;
+  return (left ? digit(left) : 1) * 10 + (right ? digit(right) : 0);
 }
 const ordinal=parseOrdinal;
 
@@ -91,7 +93,7 @@ function selectedLetter(number,readLetter,pin){
 // exclusive allowlist ("只读第一封信"), or per-ordinal block ("别读第一封信").
 // Ordinary chat and non-refusal mentions leave autonomous tool reading open.
 const holdLead = /^(?:(?:以后|今后|请|你|千星)\s*)*(?:不要再|别再)(?:帮我)?/u;
-const reopenLead = /^(?:现在|这次)?(?:我允许你|允许你|你可以|可以|请你?)(?:只|仅)?(?:重新|再|继续)?(?:帮我)?/u;
+const reopenLead = /^(?:现在)?(?:我允许你|允许你|你可以|可以|请你?)(?:重新|再|继续)?(?:帮我)?/u;
 
 function standingLetterChanges(text) {
   const command = text.trim().replace(/[。!]+$/u, '').trim();

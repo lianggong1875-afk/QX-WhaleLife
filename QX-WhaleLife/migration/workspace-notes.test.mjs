@@ -205,6 +205,9 @@ test('持续信匣设置只接受完整的直接指令，不把谈论或条件�
     '允许读信？',
     '可以读第一封信，如果你觉得合适。',
     '现在可以读第一封信了吧',
+    '这次可以继续读信了。',
+    '请只读第一封信。',
+    '不要再读第十十封信。',
   ]) assert.deepEqual(letterTurnAccess(text).changes, [], text);
   assert.deepEqual(letterTurnAccess('不要再帮我读信。').changes, [{ block: true, ordinals: null }]);
   assert.deepEqual(letterTurnAccess('别再读第二封信。').changes, [{ block: true, ordinals: [2] }]);
