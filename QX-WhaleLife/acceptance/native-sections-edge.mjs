@@ -190,6 +190,18 @@ try {
     await click('#feature-bili');
     await click('#feature-save');
     await see("q('#feature-status').textContent.includes('已保存')");
+    const featureToggleInputs=await evaluate(inner(`Array.from(d.querySelectorAll("input[type=checkbox][id^='feature-']")).filter(el=>!el.id.includes('-box-')).map(el=>[el.id,el.checked])`));
+    assert.equal(featureToggleInputs.length,3);
+    for(const [id] of featureToggleInputs)await click('#'+id);
+    await click('#feature-save');
+    await see("q('#feature-status').textContent.includes('已保存')");
+    await click('[data-capability-entry=search]');
+    await see(`visible('#view-specialties') && ` + featureToggleInputs.map(([id,on])=>`q('#feature-box-${id.slice(8)}').hidden===${on}`).join(' && '));
+    await click('[data-view=capabilities]');
+    await see(`!q('#specialty-options').inert && ` + featureToggleInputs.map(([id,on])=>`q('#${id}').checked===${!on}`).join(' && '));
+    for(const [id] of featureToggleInputs)await click('#'+id);
+    await click('#feature-save');
+    await see(`q('#feature-status').textContent.includes('已保存') && ` + featureToggleInputs.map(([id,on])=>`q('#${id}').checked===${on}`).join(' && '));
     await shot('capability-switches');
     stageName = 'chat-web-lookup-disable';
     await clickChatLookup({cdp,evaluate,expect});

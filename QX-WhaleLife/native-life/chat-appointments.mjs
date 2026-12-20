@@ -451,7 +451,8 @@ export function resolveQQAppointment(world, source, proposal, pending) {
       (!sourceTimesInText.includes(targetWhen) && datePrefix.exec(targetWhen)?.[0] !== targetWhen))) {
     return invalid('你指的是原来哪天几点的日程？');
   }
-  if (action !== 'cancel' && !sourceTimesInText.includes(when)) {
+  if (action !== 'cancel' && !sourceTimesInText.includes(when) &&
+      !(action === 'create' && sourceTimesInText.length > 1)) {
     return invalid('你想安排在什么时间？');
   }
 
@@ -461,6 +462,26 @@ export function resolveQQAppointment(world, source, proposal, pending) {
     // A quoted time and title alone do not establish an affirmative reminder.
     if (/(?:不要|别|不用)提醒我/u.test(source.unquoted.replaceAll(/\s/gu, ''))) {
       return invalid('未能核对提醒请求，日程没有改动。');
+    }
+    if (sourceTimesInText.length > 1) {
+      const resolved = [];
+      let day;
+      for (const phrase of sourceTimesInText) {
+        let times = sourceTimes(phrase, source.at);
+        if (!times.length && day !== undefined) {
+          const period = datePrefix.test(phrase) || timePeriod.test(phrase) ? '' :
+            (hourOf(day) < 12 ? '上午' : '下午');
+          times = sourceTimes(period + phrase, source.at, day);
+        }
+        if (times.length) day ??= times[0];
+        for (const time of times) {
+          if (!resolved.some(choice => choice.time === time)) {
+            resolved.push({ time, command: { action: 'schedule', title: title.trim(), dueAt: time } });
+          }
+        }
+      }
+      return resolved.length > 1 ? askAppointment(action, resolved)
+        : invalid('你提到了不止一个时间。要安排在哪一个时间？');
     }
     const choices = sourceTimes(when, source.at);
     if (choices.length > 1) {

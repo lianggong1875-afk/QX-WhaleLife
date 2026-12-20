@@ -343,7 +343,7 @@ function continueTools(turn, result, replies, tools, messages) {
 
 const readsThought = note => ['get', 'list', 'ready'].includes(note?.action);
 
-async function toolResult(call, t, env) {
+async function toolResult(call, t, env, semanticStatus) {
   const { normal } = env;
   const { signal, recallTurn } = t;
   if (t.canNote && call.name === thoughtTool.name) {
@@ -355,8 +355,7 @@ async function toolResult(call, t, env) {
     return { ...data, stillActive: () => JSON.stringify(read()) === snapshot };
   }
   if (call.name === t.semantic?.tool.name) {
-    const { status } = await applySemantic(t.semantic, call, signal, env.ctx);
-    return { status };
+    return { status: semanticStatus };
   }
   if (call.name === t.lifeTool?.function.name) return readOwnerLifeTool(normal, call, signal, recallTurn);
   if (call.name === t.readTool?.function.name) {
@@ -390,7 +389,7 @@ async function handleToolCall(result, t, env) {
     const note = parseArgs(t.call.arguments);
     if (note && !readsThought(note)) return { done: false, note };
   }
-  const checks = recall?.stillActive ? [recall.stillActive] : [];
+  let checks = recall?.stillActive ? [recall.stillActive] : [];
   const current = () => same() && checks.every(check => check());
   if (!current()) return done();
 
@@ -416,12 +415,31 @@ async function handleToolCall(result, t, env) {
   }
 
   if (!env.hasBudget()) return done();
+  const semanticReplies = new Map();
+  let semanticChanged = false;
+  for (const call of calls) {
+    if (call.name !== semantic?.tool.name) continue;
+    const applied = await applySemantic(semantic, call, signal, env.ctx);
+    semanticReplies.set(call, applied.status);
+    semanticChanged ||= !!applied.changed;
+    signal.throwIfAborted();
+    if (!same()) return done();
+  }
+  let activeRecall = recall;
+  let refreshed = false;
+  if (semanticChanged && recall?.stillActive && !recall.stillActive()) {
+    activeRecall = env.shared
+      ? await env.normal.qqRecall(t.msg.text, undefined, t.recallTurn, false, signal) : null;
+    if (!same() || signal.aborted) return done();
+    checks = activeRecall?.stillActive ? [activeRecall.stillActive] : [];
+    refreshed = true;
+  }
   const replies = [];
   const collectedRefs = [];
   let privateToolData = false;
   for (const call of calls) {
     if (!current()) return done();
-    const { refs, stillActive, ...data } = await toolResult(call, t, env);
+    const { refs, stillActive, ...data } = await toolResult(call, t, env, semanticReplies.get(call));
     signal.throwIfAborted();
     if (refs) collectedRefs.push(...refs);
     privateToolData ||= call.name === t.lifeTool?.function.name && data.ok === true &&
@@ -432,8 +450,15 @@ async function handleToolCall(result, t, env) {
   if (!current()) return done();
   const visible = single && isThought(t.call)
     ? replies[0].items ?? (replies[0].item ? [replies[0].item] : []) : null;
-  const next = await continueTools(t, result, replies, visible ? t.noteTools : [],
-    messages.filter(message => message !== semantic?.prompt));
+  if (refreshed) {
+    if (activeRecall?.refs) collectedRefs.push(...activeRecall.refs);
+    privateToolData ||= !!activeRecall?.texts?.length && !activeRecall.refs?.length;
+  }
+  const thread = refreshed
+    ? messages.filter(message => message !== semantic?.prompt && message !== t.recalled)
+    : messages.filter(message => message !== semantic?.prompt);
+  if (refreshed && activeRecall?.texts?.length) thread.splice(1, 0, memoryMessage(activeRecall.texts));
+  const next = await continueTools(t, result, replies, visible ? t.noteTools : [], thread);
   if (!current() || next.finish_reason === 'length') return done();
   let note;
   if (next.toolCalls?.length) {

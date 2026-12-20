@@ -258,6 +258,48 @@ test('QQ resolves the full calendar with date disambiguation and preserves deter
   }
 });
 
+test('QQ asks on multi-time create and keeps refusal and cancellation guards', () => {
+  const receivedAt = Date.parse('2026-12-18T04:00:00Z');
+  const world = createLifeEngine(':memory:', { now: () => receivedAt });
+  try {
+    const text = '明天下午三点提醒我开会，不对，改成四点';
+    const source = { text, unquoted: text, at: receivedAt, key: 'private:fixture', id: 'multi-time' };
+    const ambiguous = resolveQQAppointment(world, source,
+      { action: 'create', title: '开会', quote: text, when: '明天下午三点' });
+    assert.equal(ambiguous.ok, false);
+    assert.equal(ambiguous.calendar.choices.length, 2);
+    assert.equal(world.ownerAppointments().some(row => row.title === '开会'), false);
+
+    const follow = { ...source, id: 'multi-time-pick', text: '四点', unquoted: '四点' };
+    const picked = resolveQQAppointment(world, follow,
+      { action: 'create', quote: '四点', choice: '四点' }, ambiguous.calendar);
+    assert.equal(picked.command.dueAt, cstMinute('2026-12-19 16:00'));
+    commitQQAppointment(world, picked.command, follow);
+    assert.deepEqual(world.ownerAppointments().filter(row => row.title === '开会').map(row => row.dueAt),
+      [cstMinute('2026-12-19 16:00')]);
+
+    const refusalText = '明天下午三点不要提醒我开会';
+    const refusal = resolveQQAppointment(world,
+      { ...source, id: 'refusal', text: refusalText, unquoted: refusalText },
+      { action: 'create', title: '开会', quote: refusalText, when: '明天下午三点' });
+    assert.equal(refusal.ok, false);
+    assert.equal(refusal.calendar, undefined);
+
+    world.schedule({ id: 'same-a', title: '交表', dueAt: cstMinute('2026-12-19 09:00'), originRef: 'same-a' });
+    world.schedule({ id: 'same-b', title: '交表', dueAt: cstMinute('2026-12-20 09:00'), originRef: 'same-b' });
+    const cancelText = '取消交表的约定';
+    const cancelSource = { ...source, id: 'cancel-same-title', text: cancelText, unquoted: cancelText };
+    const ambiguousCancel = resolveQQAppointment(world, cancelSource,
+      { action: 'cancel', title: '交表', targetWhen: '2026-12-19 09:00', quote: cancelText });
+    assert.equal(ambiguousCancel.ok, false);
+    assert.equal(ambiguousCancel.calendar.choices.length, 2);
+    assert.equal(world.findByOrigin('same-a').state, 'scheduled');
+    assert.equal(world.findByOrigin('same-b').state, 'scheduled');
+  } finally {
+    world.close();
+  }
+});
+
 test('a confirmed QQ cancellation touches only the uniquely linked commitment', () => {
   const now = Date.parse('2026-12-18T04:00:00Z');
   const world = createLifeEngine(':memory:', { now: () => now });
