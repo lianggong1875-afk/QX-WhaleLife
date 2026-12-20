@@ -245,6 +245,22 @@ function matchLegacyCommitment(pool, item, source) {
   }
   return matches;
 }
+function matchingAppointments(world, pool, item, source) {
+  const directId = item.claim?.activityId ?? item.activityId;
+  const explicitOriginRef = item.originRef ?? item.claim?.originRef ?? null;
+  const direct = directId ? pool.filter(record => record.id === directId) : [];
+  if (direct.length) return direct;
+  const origins = matchByOrigin(world, pool, item);
+  if (origins.length || directId || explicitOriginRef) return origins;
+  return matchLegacyCommitment(pool, item, source);
+}
+
+export function qqEditableMemoryTargets(world, source, targets) {
+  if (!world || !targets.some(item => item.kind === 'commitment')) return targets;
+  const active = world.ownerAppointments();
+  return targets.filter(item => item.kind !== 'commitment' || !matchingAppointments(world, active, item, source).length);
+}
+
 export function syncCancelledCommitments(world, source, targets, args, warn) {
   const outcome = { synced: 0, failed: 0, warnings: [] };
   const canMutate = world &&
@@ -267,14 +283,7 @@ export function syncCancelledCommitments(world, source, targets, args, warn) {
       : targets.find(target => target?.slot === operation.target);
     if (!item || item.kind !== 'commitment' || typeof item.text !== 'string') continue;
     const pool = active.filter(record => !cancelledIds.has(record.id));
-    const directId = item.claim?.activityId ?? item.activityId;
-    const explicitOriginRef = item.originRef ?? item.claim?.originRef ?? null;
-    let matches = directId ? pool.filter(record => record.id === directId) : [];
-    const originRefs = collectOriginRefs(item);
-    if (!matches.length && originRefs.length) matches = matchByOrigin(world, pool, item);
-    if (!matches.length && !directId && !explicitOriginRef) {
-      matches = matchLegacyCommitment(pool, item, source);
-    }
+    const matches = matchingAppointments(world, pool, item, source);
     if (matches.length !== 1) {
       recordFailure(matches.length > 1
         ? '语义取消命中多项同名约定，未自动取消以免误删。'
@@ -308,17 +317,23 @@ export function readAppointment(row, referenceTime = row?.ts) {
   const receiptId = 'web-' + digest([row.session, row.external_message_id], 48);
   return withScheduleOrigin(parseOwnerAppointment(row.text, receiptId, referenceTime), receiptId);
 }
+function parseQQCommand(text, receiptId, referenceTime) {
+  const command = parseOwnerAppointment(text, receiptId, referenceTime);
+  // A whole-line command owns one literal title, not a second clause or a quotation.
+  return command && !/[，。！？；,!?;"“”「」『』]/u.test(command.title) ? command : null;
+}
+
 export function readQQAppointment(msg, scopeKey, referenceTime = msg?.at) {
   if (!msg || msg.kind !== 'private' || typeof msg.text !== 'string' ||
       typeof msg.message !== 'string' || !msg.message) return null;
   const receiptId = 'qq-' + digest([scopeKey, msg.message], 48);
-  return withScheduleOrigin(parseOwnerAppointment(msg.text, receiptId, referenceTime), receiptId);
+  const command = parseQQCommand(msg.text, receiptId, referenceTime);
+  return command && withScheduleOrigin({ ...command, ownerOnly: true }, receiptId);
 }
 export const ownerAppointmentTool = {
   name: 'qx_owner_appointment',
-  description: '只有主人这句话实际要求新增、改期或取消真实提醒时才调用。不要把否定、讨论、假设、' +
-    '引用、转述或已收回的要求当作操作。quote 原样包含整句。标题、when、targetWhen 从原话复制；' +
-    '改期或取消需能指向唯一的旧日程。at 仅补足原话可确定的新日期和时间。',
+  description: '只拟一条供主人发送的日程命令，不写入日程。仅在主人确实想新增、改期或取消提醒时拟定，' +
+    '不要把否定、引用、讨论、假设或收回的要求当成意图。quote 完整照抄本轮原话，事项与时间从原话复制。',
   parameters: {
     type: 'object', required: ['action', 'quote'], additionalProperties: false,
     properties: {
@@ -340,43 +355,55 @@ function sourceTime(source, reference, hint, date, historical = false) {
   return parsed && !parsed.rest && (hint == null || parsed.dueAt === hint) ? parsed.dueAt : null;
 }
 
+const displayMinute = at => new Date(at + CST_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ');
+
 export function appointmentReceipt(saved, action) {
-  return saved ? { ok: true, action, id: saved.id, title: saved.title,
-    时间: new Date(saved.dueAt + CST_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ') } :
+  return saved ? { ok: true, action, id: saved.id, title: saved.title, 时间: displayMinute(saved.dueAt) } :
     { ok: false, error: '没有找到唯一对应的生活日程，请核对原时间或事项。' };
 }
 
-export function applyQQAppointment(world, msg, request, scopeKey, receivedAt, proposal) {
+export function proposeQQAppointment(world, receivedText, unquotedText, receivedAt, proposal) {
   const invalid = error => ({ ok: false, error });
   const { action, quote, title, when, at, targetWhen } = proposal ?? {};
-  if (!['create', 'reschedule', 'cancel'].includes(action) || quote !== msg.text.trim()) {
+  if (!['create', 'reschedule', 'cancel'].includes(action) || quote !== receivedText.trim()) {
     return invalid('请按本轮实际要求区分新增、改期和取消，并提供完整主人原话。');
   }
   const fromRequest = (value, limit) =>
-    typeof value === 'string' && !!value.trim() && value.length <= limit && request.includes(value);
+    typeof value === 'string' && !!value.trim() && value.length <= limit && unquotedText.includes(value);
   if ((title !== undefined && !fromRequest(title, 120)) ||
       (targetWhen !== undefined && !fromRequest(targetWhen, 80)) ||
       (action === 'create' ? !title : !title && !targetWhen)) {
     return invalid('事项或旧时间需要对应本轮原话，引用中的内容不作为日程依据。');
   }
-  const times = [...request.matchAll(sourceClock)].map(match => match[0].trim());
+  const times = [...unquotedText.matchAll(sourceClock)].map(match => match[0].trim());
   if (targetWhen !== undefined && !times.includes(targetWhen)) return invalid('请完整抄录原话里的旧时间。');
-  const receiptId = 'qq-' + digest([scopeKey, msg.message], 48);
   const hint = at === undefined ? null : cstMinute(at);
   if (at !== undefined && hint === null) return invalid('新时间须是可核对的北京时间。');
   if (action !== 'cancel' && !times.includes(when)) return invalid('请完整抄录原话里的新时间。');
+  let command;
   if (action === 'create') {
     const dueAt = sourceTime(when, receivedAt, hint);
-    if (dueAt === null) return invalid('原话中的时间不足以确定这个提醒。');
-    return appointmentReceipt(applyAppointment(world, {
-      action: 'schedule', id: receiptId, originRef: receiptId, title, dueAt,
-    }, false), action);
+    if (dueAt === null) return invalid('原话里的时间不足以确定提醒。');
+    command = '约定 ' + displayMinute(dueAt) + ' ' + title.trim();
+  } else {
+    const active = world.ownerAppointments();
+    const matches = active.filter(row => (!title || row.title === title.trim()) &&
+      (!targetWhen || sourceTime(targetWhen, receivedAt, row.dueAt, row.dueAt, true) !== null));
+    if (matches.length !== 1 || active.filter(row => row.title === matches[0].title).length !== 1) {
+      return invalid('有多项同名或无法确定是哪一项，请到「千星生活 → 今天 → 接下来的安排」选中对应约定。');
+    }
+    const [target] = matches;
+    if (action === 'cancel') command = '取消约定 ' + target.title;
+    else {
+      const dueAt = sourceTime(when, receivedAt, hint, target.dueAt);
+      if (dueAt === null) return invalid('原话里的新时间还不够明确。');
+      command = '改约定 ' + target.title + ' 到 ' + displayMinute(dueAt);
+    }
   }
-  return appointmentReceipt(world.changeByTitle({ action, title, receiptId }, false, {
-    signature: [targetWhen, when, at],
-    matches: row => !targetWhen || sourceTime(targetWhen, receivedAt, row.dueAt, row.dueAt, true) !== null,
-    dueAt: row => sourceTime(when, receivedAt, hint, row.dueAt),
-  }), action);
+  if (!parseQQCommand(command, null, receivedAt)) {
+    return invalid('事项含多句或引语，未生成可执行命令，请到「千星生活 → 今天 → 接下来的安排」填写。');
+  }
+  return { ok: true, command };
 }
 
 export function applyAppointment(world, command, allowReview = true) {

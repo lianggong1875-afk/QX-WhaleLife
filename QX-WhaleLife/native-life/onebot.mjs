@@ -359,7 +359,7 @@ async function sendBubbles(context, ws, msg, result, valid) {
   const group = msg.kind === 'group';
   const action = group ? 'send_group_msg' : 'send_private_msg';
   const peer = group ? 'group_id' : 'user_id';
-  const parts = qqBubbles(result.text), ids = [];
+  const parts = result.singleBubble ? [result.text] : qqBubbles(result.text), ids = [];
   const allowed = () => !rt.paused && config.reply && isLiveSocket(ws) &&
     !!store.submitting.get(config.account, msg.kind, msg.peer, msg.message) && (!ids.length || !valid || valid());
   function uncertain(fault) {

@@ -16,6 +16,7 @@ const keyPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
 const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const policyKeys = new Set(['paused', 'quietStart', 'quietEnd', 'timeZone', 'rev']);
 
+const ownerAppointmentSql = "kind='appointment' AND source='owner'";
 const activityOriginSql = '(SELECT origin_ref FROM life6_origin WHERE activity_id=life6_activity.id)';
 const activityFieldsSql = [
   'life6_activity.id', 'life6_activity.title', 'life6_activity.due_at AS dueAt',
@@ -184,9 +185,11 @@ function prepareLifeStatements(db) {
       'updated_at=?,rev=rev+1 WHERE id=? AND rev=? AND state IN(\'scheduled\',\'due\',\'missed\') ' +
       `AND ${reviewOutcomeSql} IS NULL`),
     titleMatches: db.prepare(`${selectActivity},${authorizedReviewSql} AS runsReview FROM life6_activity ` +
-      "WHERE title=? AND state IN('scheduled','due','missed') ORDER BY due_at,id LIMIT 2"),
-    ownerAppointmentMatches: db.prepare(`${selectActivity},${authorizedReviewSql} AS runsReview FROM life6_activity ` +
-      "WHERE (? IS NULL OR title=?) AND kind='appointment' AND source='owner' AND state IN('scheduled','due','missed')"),
+      `WHERE title=? AND (?=0 OR (${ownerAppointmentSql})) AND state IN('scheduled','due','missed') ` +
+      "ORDER BY due_at,id LIMIT 2"),
+    ownerAppointments: db.prepare(`${selectActivity} FROM life6_activity ` +
+      `WHERE ${ownerAppointmentSql} AND state IN('scheduled','due','missed') ` +
+      `AND NOT ${authorizedReviewSql}`),
     originActivity: db.prepare(`${selectVisible} FROM life6_activity ` +
       'JOIN life6_origin ON life6_origin.activity_id=life6_activity.id WHERE life6_origin.origin_ref=? ' +
       'ORDER BY life6_activity.created_at DESC,life6_activity.id LIMIT 1'),
@@ -446,33 +449,23 @@ function ownerCommandReplay(context, receiptId, signature, due, at) {
   return null;
 }
 // Owner-chat edits avoid clipped UI title snapshots and fence repeated inbox delivery.
-function changeByTitle(context, { action, title, dueAt, receiptId } = {}, allowReview = true, evidence) {
+function changeByTitle(context, { action, title, dueAt, receiptId, ownerOnly = false } = {}, allowReview = true) {
   checkKey(receiptId);
-  const checkedTitle = evidence && title === undefined ? null : checkTitle(title);
+  const checkedTitle = checkTitle(title);
   const at = checkTime(context.now());
   if (!['cancel', 'reschedule'].includes(action)) fail(400, '无效的约定操作');
-  const due = action === 'reschedule' && !evidence ? checkTime(dueAt) : null;
-  const signature = JSON.stringify(evidence
-    ? [action, checkedTitle, ...evidence.signature]
-    : [action, checkedTitle, due]);
+  const due = action === 'reschedule' ? checkTime(dueAt) : null;
+  const signature = JSON.stringify([action, checkedTitle, due]);
   return runTransaction(context, () => {
     const replay = ownerCommandReplay(context, receiptId, signature, due, at);
     if (replay) return replay.result;
     const { statements } = context;
-    const rows = evidence ? statements.ownerAppointmentMatches.all(checkedTitle, checkedTitle).filter(evidence.matches)
-      : statements.titleMatches.all(checkedTitle);
+    const rows = statements.titleMatches.all(checkedTitle, Number(ownerOnly));
     if (rows.length !== 1 || (!allowReview && rows[0].runsReview)) {
       statements.writeCommand.run(receiptId, signature, null);
       return null;
     }
-    const [row] = rows;
-    const nextDue = action === 'reschedule' && evidence ? evidence.dueAt(row) : due;
-    if (action === 'reschedule' && nextDue === null) {
-      statements.writeCommand.run(receiptId, signature, null);
-      return null;
-    }
-    if (evidence && nextDue !== null && (nextDue < at - MAX_LATE || nextDue > at + 366 * DAY)) fail(400, '安排时间超出范围');
-    return applyOwnerCommand(context, row, action, nextDue, at, receiptId, signature);
+    return applyOwnerCommand(context, rows[0], action, due, at, receiptId, signature);
   });
 }
 function changeById(context, { id, action, rev, dueAt, receiptId } = {}, allowReview = true) {
@@ -648,7 +641,8 @@ export function createLifeEngine(path, { now = Date.now, timeZone = 'Asia/Shangh
     recentEvents: () => context.statements.events.all(),
     schedule: input => scheduleActivity(context, input),
     reschedule: (id, input) => rescheduleActivity(context, id, input),
-    changeByTitle: (input, allowReview, evidence) => changeByTitle(context, input, allowReview, evidence),
+    ownerAppointments: () => context.statements.ownerAppointments.all(),
+    changeByTitle: (input, allowReview) => changeByTitle(context, input, allowReview),
     changeById: (input, allowReview) => changeById(context, input, allowReview),
     findByOrigin: originRef => findActivityByOrigin(context, originRef),
     cancel: (id, rev) => changeActivity(context, id, 'cancelled', rev),

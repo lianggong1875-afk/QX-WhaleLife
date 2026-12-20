@@ -19,7 +19,7 @@ import { createLetterPolicy, letterTurnAccess } from './migration/letter-access.
 import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
-import { syncCancelledCommitments } from './chat-appointments.mjs';
+import { qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
 
 function isCommitmentTarget(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
@@ -47,7 +47,11 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
   const source = openSource(channel, scope, nativeId, text);
   if (!source) return null;
   const prior = briefText(recent);
-  const targets = semanticTargets(source.text, prior, channel === 'qq');
+  const selected = semanticTargets(source.text, prior, channel === 'qq');
+  const targets = channel === 'qq'
+    ? qqEditableMemoryTargets(world, source, enrichCommitmentTargets(selected, source, originalIds))
+    : selected;
+  const avoidsActiveCalendar = targets.length < selected.length;
   let prompt = meaningFrame(source, targets, prior);
   while (targets.length && [...prompt.content].length > 1000) {
     targets.pop();
@@ -57,15 +61,19 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
   return {
     source, prompt, tool: meaningFunction,
     refs: channel === 'qq' ? targets.map(({ id, version, status }: any) => ({ id, version, status })) : [],
-    apply(args: any, signal?: AbortSignal, syncWorld = true) {
+    apply(args: any, signal?: AbortSignal) {
       if (signal?.aborted || !captureMeaning()) return { status: 'pending', changed: false };
       const result = applySemantics(source, targets, args);
+      if (channel === 'qq') {
+        if (result.changed) changed();
+        const scheduleUnchanged = avoidsActiveCalendar && Array.isArray(args?.operations) &&
+          args.operations.some((operation: any) => operation?.action === 'cancel' || operation?.action === 'revise');
+        return scheduleUnchanged ? { ...result, scheduleUnchanged } : result;
+      }
       if (!result.changed) return result;
-      const worldSync = syncWorld
-        ? syncCancelledCommitments(world, source, enrichCommitmentTargets(targets, source, originalIds), args, warn)
-        : null;
+      const worldSync = syncCancelledCommitments(world, source, enrichCommitmentTargets(targets, source, originalIds), args, warn);
       changed();
-      return worldSync && (worldSync.synced || worldSync.failed) ? { ...result, worldSync } : result;
+      return worldSync.synced || worldSync.failed ? { ...result, worldSync } : result;
     },
   };
 }

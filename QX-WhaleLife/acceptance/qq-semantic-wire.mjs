@@ -53,6 +53,10 @@ const physical='我确实修好了一台合成唱机。';
 const noise={thought:'合成念头标记：千夏喜欢生姜苏打。',assistant:'我记得千夏喜欢银色风铃。（合成错误答复）',
   delivered:'（把本子放下）我猜千夏喜欢生姜苏打。'};
 const qqPlan='我们说好周六去竹影巷。',qqCancel='竹影巷那一趟先算了，周六我不去了。';
+const protectedTitle='合成纸灯复核',protectedPlan='我们说好做合成纸灯复核。',protectedCancel='我没说取消合成纸灯复核。';
+const draftTitle='给合成工作室窗边的薄荷和绿萝浇水并检查叶背'.repeat(4);
+const draftAsk='明天上午八点提醒我'+draftTitle+'。';
+
 const qqRecalled='我确实整理好了墨绿相册。',qxTool='晚安，想把窗台记在自己本子上。';
 const strictQuestion='你还记得以前我们说的合成蓝风筝吗？',strictAnswer='合成回环：蓝风筝的旧回答。',
   strictNext='你还记得以前提到的合成蓝风筝细节吗？';
@@ -104,6 +108,9 @@ const classify=new Map([
   [physical,makeClaim(physical,'event')],
   [qqPlan,makeClaim(qqPlan,'commitment','joint')],
   [qqCancel,{action:'cancel',quote:qqCancel,targetText:'竹影巷'}],
+  [protectedPlan,makeClaim(protectedPlan,'commitment','joint')],
+  [protectedCancel,{action:'cancel',quote:protectedCancel,targetText:protectedTitle}],
+
   [qqRecalled,makeClaim(qqRecalled,'event')],
   [evictApplied,makeClaim(evictApplied,'event')],
   [mixedApplied,makeClaim(mixedApplied,'event')],
@@ -183,8 +190,8 @@ const loop=createServer(async(req,res)=>{
       const {targetText,...operation}=profile;
       if(targetText){
         const slot=input.可改对象.find(x=>x.text.includes(targetText));
-        assert.ok(slot,'current matching claim was not exposed as an exact selectable slot');
-        operation.target=slot.slot;
+        if (latest!==protectedCancel) assert.ok(slot,'current matching claim was not exposed as an exact selectable slot');
+        operation.target=slot?.slot??99;
       }
       delta=toolDelta(semName,{operations:[operation]});finish_reason='tool_calls';
       if(latest===qqCancel){reasoning=thinking;delta.content=partial;}
@@ -203,6 +210,13 @@ const loop=createServer(async(req,res)=>{
         assert.ok(!offeredFns.includes(semName),'a mutation must not invite a second mutation in its continuation');
         assert.ok(!JSON.stringify(memorySystem(body)).includes(qqPlan),'cancelled fact repeated in the actual continuation');
       }
+    }
+    if(ownerRead&&latest===draftAsk&&!continuation){
+      assert.ok(offeredFns.includes('qx_owner_appointment'));
+      delta={...toolDelta('qx_owner_appointment',{
+        action:'create',title:draftTitle,when:'明天上午八点',quote:draftAsk,
+      }),content:'我已经设好了。'};
+      finish_reason='tool_calls';
     }
     if(ownerRead&&privateLookups.has(latest)){
       if(!continuation){
@@ -520,12 +534,36 @@ try{
       const scoped=await sendQQ('看一眼新授权下的下一句话。');
       assert.ok(scoped.tools?.some(t=>t.function.name===semName),'inspect the wire with the actual semantic frame');
       assert.ok(!JSON.stringify(scoped.messages).includes(sameOnly),'semantic recent must not bypass same-model scope');
-      const due=new Date(Date.now()+2*86400000+8*3600000).toISOString().slice(0,16).replace('T',' ');
       const directTitle='合成：擦一擦窗子';
-      const direct=await sendQQ('约定 '+due+' '+directTitle);
-      assert.ok(!direct.tools?.some(t=>t.function.name==='qx_owner_appointment'),'the direct command already executed');
-      assert.ok(direct.messages.some(m=>m.role==='system'&&m.content.includes('格式指令结果：')));
+      const due=new Date(Date.now()+2*86400000+8*3600000).toISOString().slice(0,16).replace('T',' ');
+      const beforeDirect=posted.length;
+      assert.equal(await sendQQ('约定 '+due+' '+directTitle),undefined);
+      assert.equal(posted.length,beforeDirect,'a genuine formatted command is answered without a model');
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/已记下.*擦一擦窗子/u);
       assert.equal((await world({action:'read'})).world.activities.filter(r=>r.title===directTitle&&r.state==='scheduled').length,1);
+
+      await sendQQ(protectedPlan);
+      const active=(await world({action:'plan',title:protectedTitle,dueAt:Date.now()+2*86400000})).world.activities
+        .find(row=>row.title===protectedTitle&&row.state==='scheduled');
+      assert.ok(active);
+      await sendQQ(protectedCancel);
+      assert.ok(frames.has(protectedCancel));
+      assert.ok(!frames.get(protectedCancel).可改对象.some(slot=>slot.text.includes(protectedTitle)));
+      assert.match(talk.at(-1).params.message.at(-1).data.text,/没有改动实际日程/u);
+      assert.equal((await world({action:'read'})).world.activities.find(row=>row.id===active.id).state,'scheduled');
+      assert.ok((await pr({action:'search',query:protectedTitle})).results.some(row=>row.text===protectedPlan&&row.status==='current'));
+
+      const beforeDraft=talk.length;
+      const draft=await sendQQ(draftAsk);
+      assert.ok(draft.messages.some(row=>row.role==='assistant'&&row.content.includes(directTitle)),
+        'normal QQ follow-up receives the verified local receipt');
+      assert.equal(talk.length,beforeDraft+1,'an entire copyable draft stays in a single QQ frame');
+      const draftText=talk.at(-1).params.message.at(-1).data.text;
+      assert.match(draftText,/还没改动日程/u);
+      assert.doesNotMatch(draftText,/我已经设好了/u);
+      assert.ok(!(await world({action:'read'})).world.activities.some(row=>row.title===draftTitle));
+      assert.equal(await sendQQ(draftText.split('\n')[1]),undefined);
+      assert.equal((await world({action:'read'})).world.activities.filter(row=>row.title===draftTitle).length,1);
       await shutQQ();await openQQ({transfer:'conversation',recall:false});
       await sendQQ(qqPublicTurn);
       await shutQQ();await openQQ({transfer:'conversation'});
@@ -677,7 +715,7 @@ try{
       assert.ok(withdrawn.receipt);
       assert.deepEqual(await original(revokedQuote),[]);
       ownerReadProof={restarted:true,queries:reads.size,inFlightRevocation:true,retractedHistoryHidden:true,
-        ownerLifeReads:lifeReads.size,sharingToggleAndSameReceiverSwitch:true,otherPeerAndAccountIsolated:true,
+        ownerLifeReads:lifeReads.size,sharingToggleAndSameReceiverSwitch:true,appointmentAuthority:true,otherPeerAndAccountIsolated:true,
         foreignAndRevokedQuoteIdsHidden:true,
         thirdPartyAndDreamLabelled:true,groupDraftUnshared:true,disabledSharingNoOffer:true,
         pendingHint:{requestItselfExcluded:true,earlierSameTopicPreserved:true,qqRequestItselfExcluded:true},

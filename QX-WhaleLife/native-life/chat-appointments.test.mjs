@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLifeEngine} from './world.mjs';
-import { applyQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
+import { proposeQQAppointment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
 const envelope={type:'message',role:'user',session:'web_test_session',channel:'web',account:'local',persona_id:'qx',
  origin:{plugin:'core',channel:'web',platform:'控制台'},external_message_id:'web_fixture01'};
 test('only one-line native owner commands admit deterministic replay-safe appointments',()=>{
@@ -189,7 +189,7 @@ test('explicit missed and unfinished questions prioritize overdue owner items ov
 });
 
 
-test('QQ natural edits use the whole World and remember an ambiguous command', () => {
+test('a QQ draft checks the full calendar without claiming authority, and direct commands deduplicate', () => {
   const receivedAt = Date.parse('2026-12-18T04:00:00Z');
   const world = createLifeEngine(':memory:', { now: () => receivedAt });
   try {
@@ -200,22 +200,40 @@ test('QQ natural edits use the whole World and remember an ambiguous command', (
     plan('late', '喝水', start + 86_400_000);
     assert.equal(world.snapshot().activities.length, 128);
     const text = '取消之前那个喝水提醒。';
-    const msg = { message: 'fixture-cancel', text };
     const proposal = { action: 'cancel', title: '喝水', quote: text };
-    assert.equal(applyQQAppointment(world, msg, text, 'private:fixture', receivedAt, proposal).ok, false);
+    assert.match(proposeQQAppointment(world, text, text, receivedAt, proposal).error, /同名/u);
     assert.equal(world.findByOrigin('early').state, 'scheduled');
     assert.equal(world.findByOrigin('late').state, 'scheduled');
+    const ownerCommand = readQQAppointment({
+      kind: 'private', message: 'owner-signed', text: '取消约定 喝水',
+    }, 'private:fixture', receivedAt);
+    assert.equal(applyAppointment(world, ownerCommand, false), null);
     world.cancel('late');
-    assert.equal(applyQQAppointment(world, msg, text, 'private:fixture', receivedAt, proposal).ok, false);
+    assert.equal(applyAppointment(world, ownerCommand, false), null);
     assert.equal(world.findByOrigin('early').state, 'scheduled', 'a replay cannot reconsider an ambiguous result');
 
     const original = '明天上午八点半提醒我浇花';
     const create = { action: 'create', title: '浇花', quote: original };
-    const water = { message: 'fixture-time', text: original };
-    assert.equal(applyQQAppointment(world, water, original, 'private:fixture', receivedAt,
+    assert.equal(proposeQQAppointment(world, original, original, receivedAt,
       { ...create, when: '明天上午八点' }).ok, false);
-    assert.equal(applyQQAppointment(world, water, original, 'private:fixture', receivedAt,
-      { ...create, when: '明天上午八点半' }).ok, true);
+    const draft = proposeQQAppointment(world, original, original, receivedAt,
+      { ...create, when: '明天上午八点半' });
+    assert.deepEqual(draft, { ok: true, command: '约定 2026-12-19 08:30 浇花' });
+    assert.ok(!world.ownerAppointments().some(row => row.title === '浇花'));
+    for (const unsafe of ['“约定 2026-12-19 08:30 浇花”', '约定 2026-12-19 08:30 浇花，算了']) {
+      assert.equal(readQQAppointment({ kind: 'private', message: 'discussion', text: unsafe },
+        'private:fixture', receivedAt), null);
+    }
+    const authored = (message, text) => readQQAppointment({ kind: 'private', message, text },
+      'private:fixture', receivedAt);
+    world.schedule({ id: 'self-task', title: '浇花', dueAt: start, source: 'local-policy', kind: 'plan',
+      originRef: 'self-task' });
+    assert.equal(applyAppointment(world, authored('unbound-cancel', '取消约定 浇花'), false), null);
+    assert.equal(world.findByOrigin('self-task').state, 'scheduled');
+    const own = applyAppointment(world, authored('owner-create', draft.command), false);
+    assert.equal(own?.title, '浇花');
+    assert.equal(applyAppointment(world, authored('owner-cancel', '取消约定 浇花'), false)?.id, own.id);
+    assert.equal(world.findByOrigin('self-task').state, 'scheduled', 'QQ cannot edit a same-name autonomous plan');
   } finally {
     world.close();
   }
