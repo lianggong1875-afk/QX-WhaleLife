@@ -597,12 +597,19 @@
 
   <section id="view-capabilities" class="view" aria-labelledby="registry-detail" hidden>
     <div class="section-head registry-mast"><div><p class="eyebrow">千星 · 工具箱</p><h2 id="registry-detail">能力与插件</h2><p class="help">常用能力在这里。外部服务的连接状态在各自页面查看。</p></div><a href="/#market" target="_top">打开宿主插件商店 ↗</a></div>
+    <section class="private-card" id="registry-studio">
+      <h3>当前会话的功能开关</h3>
+      <p class="help">控制「资料与作品」里的工具。关闭后保留资料，开启不会自动联网或付费。</p>
+    </section>
     <section id="registry-chat-tools" class="private-card" aria-labelledby="registry-chat-tools-title" hidden>
       <h3 id="registry-chat-tools-title">聊天工具</h3>
       <label class="check"><input id="registry-web-lookup" type="checkbox" disabled aria-describedby="registry-web-help">允许千星在聊天中公开联网查询</label>
       <p class="help" id="registry-web-help">对所有本机千星私聊生效。关闭会停止正在进行的查询，并移除网页和 B 站查询工具；不影响你在「资料与作品」里手动查询 B 站。</p>
     </section>
     <div class="registry-entry-grid" aria-label="内置能力">
+      <button type="button" data-capability-entry="search"><strong>本机词库与 B 站</strong><span>查梗、添加词条、管理阅读资料</span></button>
+      <button type="button" data-capability-entry="settings"><strong>记忆与日记开关</strong><span>自动记忆、写日记、暂停召回</span></button>
+      <button type="button" data-capability-entry="cloud"><strong>云端检索设置</strong><span>向量检索、自动同步和重排</span></button>
       <button type="button" data-capability-entry="memory"><i class="registry-mark registry-memory" aria-hidden="true">✦</i><strong>记忆与原话</strong><span>查阅私人记忆和来源</span></button>
       <button type="button" data-capability-entry="diary" aria-describedby="capability-diary-state">
         <i class="registry-mark" aria-hidden="true">▤</i>
@@ -614,7 +621,7 @@
       <a href="./qq.html"><i class="registry-mark registry-qq" aria-hidden="true">◉</i><strong>QQ 会话</strong><span>查看私聊和群聊</span></a>
       <button type="button" data-capability-entry="runner"><i class="registry-mark registry-runner" aria-hidden="true">⌘</i><strong>DSH 工程委托</strong><span>连接、确认和回执</span></button>
     </div>
-    <section class="registry-host" aria-labelledby="registry-host-title"><div class="section-head registry-subhead"><h3 id="registry-host-title">宿主现成插件</h3><a href="/#plugins" target="_top">管理已安装</a></div><ul id="registry-host-list" aria-live="polite"></ul></section>
+    <section class="registry-host" aria-labelledby="registry-host-title"><div class="section-head registry-subhead"><h3 id="registry-host-title">宿主插件与商店</h3><a href="/#plugins" target="_top">管理已安装</a></div><ul id="registry-host-list" aria-live="polite"></ul></section>
     <div class="section-head registry-subhead"><h3>本地声明式插件</h3><div class="controls"><button id="registry-refresh" type="button">刷新</button><button id="registry-add" type="button">导入插件</button></div></div>
     <p id="registry-feedback" role="status" aria-live="polite"></p>
     <ul id="registry-modules" class="registry-grid" aria-label="能力插件"></ul>

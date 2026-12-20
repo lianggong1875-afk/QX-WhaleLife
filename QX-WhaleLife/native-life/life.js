@@ -1,7 +1,7 @@
 /** 千星本机生活面板：渲染作息/约定/记忆/作品等视图，并把桌面操作转发到 ./world 等本机接口。 */
 
 import { $, label, control, empty, api } from './life-page-ui.js';
-import { openStudio, closeStudio } from './studio-ui.js';
+import { openStudio, closeStudio, showFeatureSettings } from './studio-ui.js';
 import { createPrivatePanel } from './private-ui.js';
 import { createCapabilityPanel } from './registry-ui.js';
 import { thoughtPane } from './thought-ui.js';
@@ -429,6 +429,9 @@ const openNovel = () => selectView(document.querySelector('[data-view="specialti
 $('go-novel').onclick = openNovel;
 
 const jump = {
+  search: () => document.querySelector('[data-view="specialties"]').click(),
+  settings: () => openSection('preferences', 'daily'),
+  cloud: () => openSection('preferences', 'search'),
   memory: () => document.querySelector('[data-view="memory"]').click(),
   diary: openDiarySettings,
   novel: openNovel,
@@ -542,6 +545,7 @@ function selectView(tab, studioTab = 'search') {
     frame.src = './room/room.html';
     $('room-stage').append(frame);
   }
+  showFeatureSettings(view === 'capabilities');
   capabilityPanel.setActive(view === 'capabilities');
   if (view !== 'memory' && review) clearReview();
   if (view === 'memory') memory();

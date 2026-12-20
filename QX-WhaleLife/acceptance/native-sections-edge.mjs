@@ -73,6 +73,26 @@ async function oldHomeChat(url,cookie,session,text){
     return await result;
   }finally{ws.terminate();}
 }
+const capabilityNav = '#extension-nav a[href="#extension:' + encodeURIComponent('/plugins/qx-life/capabilities') + '"]';
+const capabilityCurrent = 'document.querySelector(' + JSON.stringify(capabilityNav) + ')?.getAttribute("aria-current") === "page"';
+
+async function clickShellControl({ cdp, evaluate, expect }, selector) {
+  const control = 'document.querySelector(' + JSON.stringify(selector) + ')';
+  await expect(control);
+  await evaluate(control + '.scrollIntoView({ block: "nearest", behavior: "instant" })');
+  const point = `(() => {
+    const target = ${control};
+    const bounds = target.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2, y = bounds.top + bounds.height / 2;
+    return target.contains(document.elementFromPoint(x, y)) && { x, y };
+  })()`;
+  await expect(point);
+  const coordinates = await evaluate(point);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await cdp('Input.dispatchMouseEvent', { type, ...coordinates, button: 'left', clickCount: 1 });
+  }
+}
+
 // A host sidebar can cover a visible checkbox inside the plugin's iframe.
 async function clickChatLookup({cdp,evaluate,expect}){
   const frame="document.querySelector('iframe.extension-frame')";
@@ -150,16 +170,40 @@ try {
     }
     await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     await cdp('Page.navigate',{url:url+'/#chat'});
-    const link="Array.from(document.querySelectorAll('#extension-nav a')).find(a=>a.textContent.includes('千星生活'))";
-    await expect('Boolean('+link+')');
-    await evaluate(link+'.click();true');
-    await see("visible('#go-private') && typeof q('[data-view=memory]')?.onclick==='function'");
-    stageName='chat-web-lookup-disable';
+    stageName = 'capability-sidebar';
+    await expect('document.querySelector(' + JSON.stringify(capabilityNav) + ')?.textContent.includes("能力与插件")');
+    await clickShellControl({ cdp, evaluate, expect }, capabilityNav);
+    const onCapabilities = "d.location.hash === '#registry-detail' && visible('#registry-web-lookup') && " +
+      "q('[data-view=capabilities]').getAttribute('aria-pressed') === 'true' && !visible('#view-today')";
+    await expect(capabilityCurrent);
+    await see(onCapabilities + " && !q('#registry-web-lookup').disabled && q('#registry-web-lookup').checked");
+    stageName = 'feature-switches';
+    await see("visible('#feature-bili') && !q('#feature-save').disabled && !q('#specialty-options').inert");
+    const initialBili = await evaluate(inner("q('#feature-bili').checked"));
+    await click('#feature-bili');
+    await click('#feature-save');
+    await see("q('#feature-status').textContent.includes('已保存')");
+    await click('[data-capability-entry=search]');
+    await see("visible('#view-specialties') && q('#feature-box-bili').hidden === " + initialBili);
     await click('[data-view=capabilities]');
-    await see("visible('#registry-web-lookup') && !q('#registry-web-lookup').disabled && q('#registry-web-lookup').checked");
+    await see("!q('#specialty-options').inert && q('#feature-bili').checked !== " + initialBili);
+    await click('#feature-bili');
+    await click('#feature-save');
+    await see("q('#feature-status').textContent.includes('已保存')");
+    await shot('capability-switches');
+    stageName = 'chat-web-lookup-disable';
     await clickChatLookup({cdp,evaluate,expect});
     await see("!q('#registry-web-lookup').checked && q('#registry-feedback').textContent.includes('已停用')");
     await shot('chat-web-lookup-off');
+    await evaluate('history.back()');
+    await expect("location.hash === '#chat' && document.querySelector('#chat-input')");
+    await evaluate('history.forward()');
+    await expect(capabilityCurrent);
+    await see(onCapabilities + " && !q('#registry-web-lookup').disabled && !q('#registry-web-lookup').checked");
+    await clickShellControl({ cdp, evaluate, expect }, '[data-qx-destination=life]');
+    await see("visible('#go-private') && typeof q('[data-view=memory]')?.onclick==='function'");
+    await click('[data-view=capabilities]');
+    await see("visible('#registry-web-lookup') && !q('#registry-web-lookup').disabled && !q('#registry-web-lookup').checked");
     for(const width of [1280,640,320]){
       stageName='memory-'+width;
       await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
@@ -260,10 +304,12 @@ try {
     const script=body=>"(d=>{const q=s=>d?.querySelector(s);return ("+body+")})("+frame+")";
     await cdp('Emulation.setDeviceMetricsOverride',{width:640,height:900,deviceScaleFactor:1,mobile:false});
     await cdp('Page.navigate',{url:restarted.url+'/#chat'});
-    const link="Array.from(document.querySelectorAll('#extension-nav a')).find(a=>a.textContent.includes('千星生活'))";
-    await expect('Boolean('+link+')');await evaluate(link+'.click();true');
-    await expect(script("typeof q('[data-view=memory]')?.onclick==='function'"));
-    await evaluate(script("q('[data-view=capabilities]').click(),true"));
+    stageName = 'capability-sidebar-mobile';
+    await clickShellControl({ cdp, evaluate, expect }, '#menu-toggle');
+    await expect("document.body.classList.contains('sidebar-open') && !document.querySelector('#sidebar').inert");
+    await clickShellControl({ cdp, evaluate, expect }, capabilityNav);
+    await expect(capabilityCurrent + " && document.querySelector('#sidebar').inert");
+    await expect(script("d?.location.hash === '#registry-detail' && !q('#view-capabilities').hidden"));
     await expect(script("!q('#registry-chat-tools').hidden && !q('#registry-web-lookup').disabled && !q('#registry-web-lookup').checked"));
     await clickChatLookup({cdp,evaluate,expect});
     await expect(script("q('#registry-web-lookup').checked && q('#registry-feedback').textContent.includes('已启用')"));
@@ -279,8 +325,8 @@ try {
   assert.deepEqual((await readSources(restarted.url,again)).importedSources,[]);
   assert.match(await oldHomeChat(restarted.url,again,restored.session,ask),/没在已接入的旧家私人档案中找到/u);
   assert.deepEqual(await Promise.all([lifeFile,archiveFile].map(p=>readFile(p))),original);
-  console.log(JSON.stringify({ok:true,actual:'pinned WhaleLife + real Edge',widths:fulfilled,memoryTabs:8,settingsTabs:4,
-    checks:['chat web lookup disable, restart and re-enable','selected pane visible','others hidden','no horizontal overflow','quote uses live local search','explicit World root import, restart reconnection and retraction','no writes to old World','lazy continuity/hippocampus/cache','runner read and bounded credential disclosure','cloud key cleared on leaving','keyboard notebook link','room inventory'],paidCalls:0,productionData:false}));
+  console.log(JSON.stringify({ok:true,actual:'pinned WhaleLife + native browser via CDP',platform:process.platform,widths:fulfilled,memoryTabs:8,settingsTabs:4,
+    checks:['capability sidebar at 1280 and 640, back/forward and original tab','chat web lookup disable, restart and re-enable','selected pane visible','others hidden','no horizontal overflow','quote uses live local search','explicit World root import, restart reconnection and retraction','no writes to old World','lazy continuity/hippocampus/cache','runner read and bounded credential disclosure','cloud key cleared on leaving','keyboard notebook link','room inventory'],paidCalls:0,productionData:false}));
 }catch(error){
   console.error(stageName+': '+error.message);
   throw error;

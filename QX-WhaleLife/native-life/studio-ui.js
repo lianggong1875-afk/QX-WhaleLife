@@ -83,11 +83,44 @@ function paintFeatures(enabled) {
   if (!enabled.novel) novelPanel.resetDraft();
 }
 
+// Both screens use the same form and the session revision returned by the tools store.
+let settingsVisit;
+export function showFeatureSettings(active) {
+  if (!active && !settingsVisit) return;
+  settingsVisit?.abort();
+  $('specialty-options').inert = false;
+  const container = $(active ? 'registry-studio' : 'studio-settings');
+  container.append($('specialty-options'), $('feature-status'));
+  settingsVisit = active ? new AbortController() : null;
+  if (active) void updateSettings(settingsVisit.signal);
+}
+
+async function updateSettings(signal, input) {
+  const form = $('specialty-options');
+  form.inert = true;
+  $('feature-status').textContent = input ? '正在保存…' : '正在读取…';
+  try {
+    const data = await api('specialties', input
+      ? { action: 'switches', session: settingsVisit.session, input }
+      : { action: 'locate' }, signal);
+    if (signal.aborted) return;
+    if (!input) settingsVisit.session = data.session;
+    paintFeatures(input ? data.value : data.switches);
+    $('feature-status').textContent = input ? '已保存到当前会话。' : '';
+  } catch (error) {
+    if (!signal.aborted) $('feature-status').textContent = error.message;
+  } finally {
+    if (!signal.aborted) form.inert = false;
+  }
+}
+
 $('specialty-options').onsubmit = (e) => {
   e.preventDefault();
-  if (!specialtyOptions || specialtyView.inert) return;
+  if (!specialtyOptions || (!settingsVisit && specialtyView.inert)) return;
   const input = Object.fromEntries(features.map((name) => [name, $('feature-' + name).checked]));
-  special('switches', { ...input, revision: specialtyOptions.revision });
+  input.revision = specialtyOptions.revision;
+  if (settingsVisit) void updateSettings(settingsVisit.signal, input);
+  else special('switches', input);
 };
 
 const readingMaterials = {
