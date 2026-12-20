@@ -692,7 +692,7 @@ test('QQ native console isolates durable room history, owner identity, current m
   assert.doesNotMatch(JSON.stringify(owner),/NO_|ONLY_GROUP/);
   assert.ok(!group.tools?.length);
   assert.deepEqual((owner[0].tools??[]).map(t=>t.function.name).sort(),['qx_owner_appointment','qx_read_owner_life','qx_read_shared_memory','qx_thought']);
-  assert.deepEqual((owner[1].tools??[]).map(t=>t.function.name),['qx_thought']);
+  assert.deepEqual((owner[1].tools??[]).map(t=>t.function.name).sort(),['qx_owner_appointment','qx_thought']);
   emit(10,222,'LIMIT');
   await until(async()=>(await rows('group:222')).some(r=>r.status==='not_sent'));
   assert.equal(requests.length,3);
