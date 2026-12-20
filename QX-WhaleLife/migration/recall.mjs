@@ -49,6 +49,13 @@ const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 const namedPreference = topic => [...segmenter.segment(topic.replace(cues.preference, ""))]
   .filter(part => part.isWordLike && part.segment.length > 1 && !stop.test(part.segment))
   .map(part => part.segment);
+const ACK = /^(?:嗯+[嗯啊哈哼哇呢]*|好+[呀啊呗吧的呢哇哒嗷]*|是的|对的?|没错|收到|了解了?|明白了?|行[呀啊的吧]?|可以了?|知道了|懂了|谢谢[你啦哦]?|谢[啦了]|多谢|辛苦了|拜拜|早上好|晚安[呀啊哦]?|哈哈+|呵呵+|你好|还行|确实|赞|OK|got it|sure|yes|no|right|yep|thanks|thank you|hiya|hello|good night|fine)$/iu;
+const PUNCT_ONLY = /^[\p{P}\p{S}\p{Cf}\s]*$/u;
+
+export function isAmbientAcknowledgement(text) {
+  return PUNCT_ONLY.test(text) || ACK.test(text.replace(/[\p{P}\p{S}]+$/u, "").trim());
+}
+
 const nonChatPrefix = /^\s*(?:```|\{|\[\{|system:|tool:)/iu;
 const claimSubjects = Object.freeze(["owner", "persona", "joint", "third-party"]);
 const claimWorlds = Object.freeze(["real", "virtual", "dream", "creative"]);
@@ -224,7 +231,8 @@ const historyKind = kind => kind === "history" || kind === "event";
 export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(), ageWeightFor, explicitTopic = false } = {}) {
   const input = typeof query === "string" ? folded(query) : "";
   limit = limitFor(limit);
-  if (!input || input.length > 4096 || !limit || nonChatPrefix.test(input) || isNoRecallTurn(query)) {
+  if (!input || input.length > 4096 || !limit || nonChatPrefix.test(input) || isNoRecallTurn(query) ||
+      (!explicitTopic && isAmbientAcknowledgement(input))) {
     return [];
   }
   const exact = rows.find(row => row.id === input);
