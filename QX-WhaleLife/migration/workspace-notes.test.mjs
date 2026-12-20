@@ -209,7 +209,9 @@ test('持续信匣设置只接受完整的直接指令，不把谈论或条件�
     '请只读第一封信。',
     '不要再读第十十封信。',
   ]) assert.deepEqual(letterTurnAccess(text).changes, [], text);
-  assert.deepEqual(letterTurnAccess('不要再帮我读信。').changes, [{ block: true, ordinals: null }]);
+  for (const text of ['不要再帮我读信。', '不要再读我的信。', '不要再打开私人信箱。', '不要再翻阅书信。']) {
+    assert.deepEqual(letterTurnAccess(text).changes, [{ block: true, ordinals: null }], text);
+  }
   assert.deepEqual(letterTurnAccess('别再读第二封信。').changes, [{ block: true, ordinals: [2] }]);
   assert.deepEqual(letterTurnAccess('请读第二封信。').changes, [{ block: false, ordinals: [2] }]);
   assert.equal(letterTurnAccess('今天不要打开信件。').stop, true, '当轮拒读仍然有效');

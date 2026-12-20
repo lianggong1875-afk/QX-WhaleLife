@@ -105,7 +105,7 @@ function standingLetterChanges(text) {
   const target = request.slice(verb[0].length).trim().replace(/了$/u, '').replace(/^一下/u, '');
   const letter = parseLetterRef(target);
   if (letter && /^第[^封]+封信?$/u.test(target)) return [{ block: !!refusal, ordinals: [letter.number] }];
-  if (lead && /^(?:信件?|旧信|私人信匣|信匣)$/u.test(target)) return [{ block: !!refusal, ordinals: null }];
+  if (lead && /^(?:我的|你的|自己的)?(?:信件?|旧信|书信|(?:私人)?信[匣箱])$/u.test(target)) return [{ block: !!refusal, ordinals: null }];
   return [];
 }
 
