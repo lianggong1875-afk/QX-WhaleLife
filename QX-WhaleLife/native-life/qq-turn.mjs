@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { quotePattern } from './migration/letter-access.mjs';
-import { qqVisibleText } from './initiative.mjs';
+import { qqVisibleText } from './onebot.mjs';
 import { thoughtTool } from './thoughts.mjs';
 import { recallQuery, recallSchema } from './migration/recall.mjs';
 import { withoutActions } from './qq-tide.mjs';

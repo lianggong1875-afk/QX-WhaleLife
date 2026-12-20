@@ -7,7 +7,7 @@ import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {mountQQ,messageEvent,parseQQConfig,qqBubbles,qqSavedRoomKey,readSavedQQ} from "./onebot.mjs";
+import {mountQQ,messageEvent,parseQQConfig,qqBubbles,qqSavedRoomKey,qqVisibleText,readSavedQQ} from "./onebot.mjs";
 
 const hostRoot=process.env.WHALELIFE_ROOT??resolve("../wl-validation/upstream");
 const WebSocket=createRequire(join(hostRoot,"package.json"))("ws");
@@ -452,3 +452,17 @@ for (const loseSecond of [false, true]) {
     assert.deepEqual(archived(), saved);
   });
 }
+
+
+test('QQ keeps Markdown and links while excluding provider text framing', () => {
+  const example = '`<||DSML||calls>`，以及：\n```js\nconst shape = "普通代码";\n```';
+  const damaged = '甲。</||DSML||invoke><||DSML||calls><||DSML||parameter>工具参数</||DSML||calls>乙。';
+  assert.equal(qqVisibleText(damaged + example), '甲。乙。' + example);
+  const link = '[看一看这个链接](https://example.invalid/' + 'long-link'.repeat(14) + ')';
+  const inline = '`' + '🧑🏽‍💻'.repeat(40) + '`';
+  const reply = '开头。' + '这一段很长。'.repeat(20) + link + '。' + inline + '。最后。';
+  const parts = qqBubbles(reply);
+  assert.ok(parts.some(part => part.includes(link)));
+  assert.ok(parts.some(part => part.includes(inline)));
+  assert.equal(parts.join(''), reply);
+});
