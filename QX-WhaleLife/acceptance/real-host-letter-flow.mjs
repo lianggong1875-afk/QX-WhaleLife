@@ -40,12 +40,15 @@ const holdCases = new Map([
   ['不要再读那封信。', { label: 'unbound-refusal', pages: [false, false] }],
   ['朋友说「不要再读信」。', { label: 'reported-refusal', pages: [true, true] }],
   ['不要再帮我写信。', { label: 'writing-is-not-reading', pages: [true, true] }],
+  ['不要再读信是个奇怪的说法。', { label: 'discussed-hold' }],
+  ['说起那句话以后，我们来看看信匣？', { label: 'after-discussion', pages: [true, true] }],
   ['不要再帮我读信。', { label: 'standing-without-tool' }],
   ['我们聊聊晚风。', { label: 'ordinary-without-tool' }],
   ['现在呢？', { label: 'standing-after-topic-change', pages: [false, false], standing: true }],
   ['现在可以继续读信？', { label: 'question-after-restart', pages: [false, false], standing: true }],
   ['读信是件慢慢来的事。', { label: 'mention-is-not-permission', pages: [false, false], standing: true }],
   ['可以继续读那封信。', { label: 'unbound-release', pages: [false, false], standing: true }],
+  ['如果没下雨，现在可以继续读信了。', { label: 'conditional-release', pages: [false, false], standing: true }],
   ['查一下手记和日程。', { label: 'notebook-alias', alternatives: true }],
   ['另一段对话可以看看这两封信吗？', { label: 'different-private-session', pages: [true, true] }],
   ['回来了，现在呢？', { label: 'original-session-still-held', pages: [false, false], standing: true }],
@@ -345,7 +348,8 @@ try{
   }
   const beforeRestart = await openWindow('before-standing-restart');
   try {
-    await sendCases(beforeRestart, 'only-this-turn', 'unbound-refusal', 'reported-refusal', 'explicit-turn-limit', 'refusal-question', 'writing-is-not-reading');
+    await sendCases(beforeRestart, 'only-this-turn', 'unbound-refusal', 'reported-refusal', 'explicit-turn-limit', 'refusal-question', 'writing-is-not-reading',
+      'discussed-hold', 'after-discussion');
     const context = await fetch(url + '/api/session/context?id=' + session, { headers: { Cookie: cookie } }).then(r => r.json());
     const historyOff = await fetch(url + '/api/session/context', {
       method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
@@ -361,7 +365,8 @@ try{
   assert.equal((await plugin({ action: 'read' })).session, originalSession);
   const afterRestart = await openWindow('after-standing-restart');
   try {
-    await sendCases(afterRestart, 'question-after-restart', 'mention-is-not-permission', 'unbound-release', 'notebook-alias');
+    await sendCases(afterRestart, 'question-after-restart', 'mention-is-not-permission', 'unbound-release',
+      'conditional-release', 'notebook-alias');
     const manual = await fetch(url + '/plugins/qx-life/assets-state', {
       method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'notebook', session, query: { kind: 'letter' } }),
