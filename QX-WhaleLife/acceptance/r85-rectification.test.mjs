@@ -379,6 +379,16 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
     assert.equal(llmCalls.length, 3);
     assert.deepEqual(llmCalls[2].tools, []);
     assert.equal(llmCalls[2].results.length, 1);
+    const closedTools = await run({ ...ask, message: 'tool-after-close' }, [
+      { text: '', toolCalls: [thoughtRead, { ...thoughtRead, id: 'read-2' }] },
+      { text: '', finish_reason: 'tool_calls', toolCalls: [thoughtRead] },
+      { text: '已经查完。' },
+    ]);
+    assert.equal(closedTools?.text, '已经查完。');
+    assert.deepEqual(llmCalls[1].tools, []);
+    assert.equal(llmCalls[2].replyOnly, true);
+    assert.equal(llmCalls[2].results.length, 2);
+    assert.equal(llmCalls.length, 3);
     const stillBlank = await run({ ...ask, message: 'tool-still-blank' }, [
       { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '' },
     ]);

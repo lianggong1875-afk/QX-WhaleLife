@@ -85,6 +85,7 @@ function paintFeatures(enabled) {
 
 // Both screens use the same form and the session revision returned by the tools store.
 let settingsVisit;
+let settingsSession;
 export function showFeatureSettings(active) {
   if (!active && !settingsVisit) return;
   settingsVisit?.abort();
@@ -92,7 +93,12 @@ export function showFeatureSettings(active) {
   const container = $(active ? 'registry-studio' : 'studio-settings');
   container.append($('specialty-options'), $('feature-status'));
   settingsVisit = active ? new AbortController() : null;
-  if (active) void updateSettings(settingsVisit.signal);
+  if (active) {
+    settingsSession = null;
+    $('feature-save').disabled = true;
+    for (const name of features) $('feature-' + name).disabled = true;
+    void updateSettings(settingsVisit.signal);
+  }
 }
 
 async function updateSettings(signal, input) {
@@ -101,10 +107,10 @@ async function updateSettings(signal, input) {
   $('feature-status').textContent = input ? '正在保存…' : '正在读取…';
   try {
     const data = await api('specialties', input
-      ? { action: 'switches', session: settingsVisit.session, input }
+      ? { action: 'switches', session: settingsSession, input }
       : { action: 'locate' }, signal);
     if (signal.aborted) return;
-    if (!input) settingsVisit.session = data.session;
+    if (!input) settingsSession = data.session;
     paintFeatures(input ? data.value : data.switches);
     $('feature-status').textContent = input ? '已保存到当前会话。' : '';
   } catch (error) {

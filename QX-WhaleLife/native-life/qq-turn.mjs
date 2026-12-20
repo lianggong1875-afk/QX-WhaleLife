@@ -548,7 +548,9 @@ async function runTurn(msg, env) {
     signal.throwIfAborted();
     const text = qqVisibleText(result.text ?? '');
     const completed = !result.finish_reason || result.finish_reason === 'stop';
-    if (retry && completed && !result.toolCalls?.length && !visibleText({ text }) && same() && hasBudget()) {
+    const emptyReply = completed && !result.toolCalls?.length && !visibleText({ text });
+    const unexpectedCall = !callTools.length && result.toolCalls?.length && result.finish_reason !== 'length';
+    if (retry && (emptyReply || unexpectedCall) && same() && hasBudget()) {
       const replyOnly = input.filter(message => message !== semantic?.prompt);
       const userTurn = replyOnly.findLastIndex(message => message.role === 'user');
       replyOnly.splice(userTurn, 0, {
