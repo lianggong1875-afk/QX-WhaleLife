@@ -26,6 +26,7 @@ const stock=JSON.parse(await readFile(join(upstream,'config.example.json'),'utf8
 const createAsk='我平时喜欢蓝莓藤图案。';
 const prefOldText='千夏平时喜欢蓝莓藤图案。';
 const createAck='记下啦，QX_CREATE_ACK：千夏平时喜欢蓝莓藤图案。';
+const unconfirmedAck='这一回没能确认是否存下。';
 
 let modelPort;
 let activeTurn=null;
@@ -68,7 +69,7 @@ const server=createServer(async(req,res)=>{
     if(firstForTurn){
       assert.ok(toolNames.includes('qx_read_local_memory'),'local memory read tool missing on first request');
       assert.ok(toolNames.includes('qx_organize_memory'),'memory organizer tool missing on first request');
-      if(activeTurn.label==='create'||activeTurn.label==='retry-create'){
+      if(['storage-failure','create','retry-create'].includes(activeTurn.label)){
         const frame=semanticFrame(messages);
         assert.ok(frame,'semantic organizer frame missing from first request');
         assert.equal(frame.原话?.内容,latestUser);
@@ -82,6 +83,13 @@ const server=createServer(async(req,res)=>{
     const receipt=typeof latest.content==='string'?latest.content:JSON.stringify(latest.content);
     toolReceipts.push({turn:activeTurn.label,receipt});
     entry.toolReceipt=receipt;
+    if(activeTurn.label==='storage-failure'){
+      const {result}=JSON.parse(receipt);
+      assert.equal(result.status,'unconfirmed');
+      assert.ok(!toolNames.includes('qx_organize_memory'), 'unknown write outcome must not offer the organizer again');
+      assert.equal(Object.hasOwn(result,'changed'),false,'unknown outcome is not an assertion of no change');
+      return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(answerFrame(unconfirmedAck));
+    }
     if(activeTurn.label==='create'){
       assert.ok(/"changed"\s*:\s*true/u.test(receipt)||receipt.includes('applied'),'create did not change semantic memory: '+receipt.slice(0,500));
       summary.providerInjectedFailure=true;
@@ -169,14 +177,15 @@ async function openWindow(label){
   await bounded(once(ws,'open'),8000,label+' ws open');
   return {
     label,
-    async send(text,labelOverride){
+    async send(text,labelOverride,expected=createAck){
       activeTurn={label:labelOverride,window:label};
       assert.ok(activeTurn.label,'unknown synthetic ask');
-      const chunks=[];
+      const chunks = [], organizerPhases = [];
       const done=new Promise((good,bad)=>{
         const onMessage=raw=>{
           const frame=JSON.parse(String(raw));
-          if(frame.type==='chunk'&&typeof frame.text==='string')chunks.push(frame.text);
+          if (frame.type === 'qx-tool-activity' && frame.name === 'qx_organize_memory') organizerPhases.push(frame.phase);
+          else if (frame.type === 'chunk' && typeof frame.text === 'string') chunks.push(frame.text);
           else if(frame.type==='done'){ws.off('message',onMessage);good();}
           else if(frame.type==='error'){ws.off('message',onMessage);bad(Error('turn error: '+String(frame.message??frame.error??JSON.stringify(frame))));}
         };
@@ -188,8 +197,8 @@ async function openWindow(label){
         await bounded(done,20000,label+' turn done');
         assert.ok(failures.length===0,'upstream fixture saw an assertion failure: '+JSON.stringify(failures));
         const answer=chunks.join('');
-        assert.ok(answer.includes(createAck),label+' final answer missing expected synthetic marker: '+answer.slice(0,200));
-        return answer;
+        assert.ok(answer.includes(expected),label+' final answer missing expected synthetic marker: '+answer.slice(0,200));
+        return { answer, organizerPhases };
       }finally{activeTurn=null;}
     },
     async fail(text,labelOverride){
@@ -231,6 +240,17 @@ try{
   assert.equal(enabled.life.autoMemory,true,'autoMemory did not turn on');
   assert.equal(enabled.life.recallPaused,false);
   const windowA=await openWindow('window-A');
+  const dbFault=new DatabaseSync(join(data,'qx-memory.sqlite'));
+  try{
+    dbFault.exec("CREATE TRIGGER fixture_write_failure BEFORE INSERT ON qx_semantic_claims BEGIN SELECT RAISE(ABORT,'fixture'); END");
+    const failedWrite = await windowA.send(createAsk, 'storage-failure', unconfirmedAck);
+    assert.equal(failedWrite.answer, unconfirmedAck);
+    summary.failedWritePhases = failedWrite.organizerPhases;
+    assert.deepEqual(failedWrite.organizerPhases, ['running', 'failed'], 'unconfirmed write must not appear complete');
+    assert.equal(dbFault.prepare('SELECT count(*) n FROM qx_memories').get().n,0,'failed transaction published a memory');
+    assert.equal(trace.filter(x=>x.turn==='storage-failure').length,2,'unknown storage outcome must not automatically retry');
+    dbFault.exec('DROP TRIGGER fixture_write_failure');
+  }finally{dbFault.close();}
   const failed=await windowA.fail(createAsk,'create');
   summary.firstAttempt={type:failed.type,entered:failed.entered,frames:failed.frames,errorPrefix:String(failed.error??'').slice(0,180)};
   assert.equal(failed.entered,true,'failed turn should report entered:true after the real organizer applied');
@@ -239,7 +259,9 @@ try{
   assert.equal(failures.length,0,'provider fixture saw unexpected error: '+JSON.stringify(failures));
   await delay(120);
   const reply=await windowA.send(createAsk,'retry-create');
-  assert.equal(reply,createAck);
+  assert.equal(reply.answer, createAck);
+  summary.retryWritePhases = reply.organizerPhases;
+  assert.deepEqual(reply.organizerPhases, ['running', 'completed']);
   summary.retryRequests=trace.filter(x=>x.turn==='retry-create').map(x=>({role:x.role,firstForTurn:x.firstForTurn,existingSlots:x.existingSlots,retryReceiptSummary:x.retryReceiptSummary}));
   assert.equal(trace.filter(x=>x.turn==='retry-create').length,2);
   summary.toolReceipts=toolReceipts.map(x=>({turn:x.turn,chars:x.receipt.length,content:x.receipt.slice(0,700)}));
