@@ -148,10 +148,14 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
     const wRestart=await turn('web','CROSS-WEB-RESTART','重新打开以后，我们接着说展示。');
     const persisted=await plugin('thoughts',{action:'read',channel:'web'});
     const thoughtPersisted=persisted.items.some(x=>x.id===webThought?.id),worldRestart=await readWorld();
+    const cancelledCommitmentStillInactive=!(await pr({action:'search',query:appointment})).results
+      .some(x=>x.status==='current'&&x.text===schedule);
     record('CROSS-RESTART',snapshot().session===was&&recent(qRestart.first,privateQQOnly)&&recent(wRestart.first,privateWebOnly)&&
-      thoughtPersisted&&worldRestart.states.length===after.states.length,{
+      thoughtPersisted&&worldRestart.states.length===after.states.length&&worldRestart.states[0]==='cancelled'&&
+      cancelledCommitmentStillInactive,{
       qqReady:!!qRestart.first,webReady:!!wRestart.first,sessionPreserved:snapshot().session===was,thoughtPersisted,
-      qqHistory:recent(qRestart.first,privateQQOnly),webHistory:recent(wRestart.first,privateWebOnly),worldRestart});
+      qqHistory:recent(qRestart.first,privateQQOnly),webHistory:recent(wRestart.first,privateWebOnly),
+      worldRestart,cancelledCommitmentStillInactive});
     if(contains(now.receipt,newClaim)&&revised.frames===2){
       await revoke(revised.messageId);
       await wait(async()=>!(await pr({action:'search',query:'紫藤梨果酱'})).results.some(x=>x.status==='current'&&x.text===newClaim),
