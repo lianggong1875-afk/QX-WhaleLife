@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Upstream,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$PreviousCommit,
     [Parameter(Mandatory)][string]$PreviousHost,
-    [ValidateSet('Baseline','Interrupt','Upgrade','Reinstall')][string]$Mode = 'Baseline'
+    [ValidateSet('Baseline','Interrupt','Upgrade','Reinstall')][string]$Mode = 'Baseline',
+    [switch]$SamePlugin
 )
 . (Join-Path $PSScriptRoot '../installer/Common.ps1')
 . (Join-Path $PSScriptRoot '../installer/Recovery.ps1')
@@ -63,8 +64,9 @@ try {
         $staged = Join-Path $source 'QX-WhaleLife'
         $check = Join-Path $staged 'native-runtime/preflight-plugin.mjs'
         $preview = Capture $tools.Node @($check, $L.Native, $staged) 'Candidate refused the installed plugin.'
-        $status = if ($Mode -ceq 'Reinstall') { 'already-current' } else { 'recognized-baseline' }
-        if (($preview | ConvertFrom-Json).status -cne $status) { throw 'Installed plugin did not match the expected program.' }
+        $status = if ($Mode -ceq 'Reinstall' -or $SamePlugin) { 'already-current' } else { 'recognized-baseline' }
+        $actualStatus = ($preview | ConvertFrom-Json).status
+        if ($actualStatus -cne $status) { throw "Expected plugin status $status, got $actualStatus." }
         if ($Mode -ceq 'Interrupt') {
             Config $artifact $L $tools.Node $L.Native (Join-Path $L.Native 'webview-profile')
             $state.candidate = Get-AppFingerprint $artifact
