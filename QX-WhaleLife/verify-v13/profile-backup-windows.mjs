@@ -12,6 +12,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openAssetVault} from '../assets/vault.mjs';
+import {configureLifePermission, lifePermission} from '../migration/workspace-notes.mjs';
 import {createScopedMemory} from '../memory/core/store.mjs';
 
 const [upstreamRaw, pwsh = 'pwsh', mode, oldSha, previousHost, ...extra] = process.argv.slice(2);
@@ -48,7 +49,7 @@ function command(action,params=[],expected=0,program=installed){
 }
 async function api(path,input){
   const result=await fetch(url+path,{redirect:'error',signal:AbortSignal.timeout(4000),
-    headers:{...(input?.action==='workspace'?{Origin:url}:{}),...(cookie?{Cookie:cookie}:{}),...(input?{'Content-Type':'application/json'}:{})},
+    headers:{...(['workspace','lifePermission'].includes(input?.action)?{Origin:url}:{}),...(cookie?{Cookie:cookie}:{}),...(input?{'Content-Type':'application/json'}:{})},
     ...(input?{method:'POST',body:JSON.stringify(input)}:{})});
   assert.equal(result.status,200,path+' '+(input?.action??'GET')+' status '+result.status);
   if(path==='/api/login')cookie=result.headers.get('set-cookie').split(';')[0];
@@ -218,6 +219,7 @@ try{
     await verifyWorkspace(session,afterNote);
   }
   assert.match(command('Backup',[],28),/完全退出/u);
+  await api(privatePath, {action: 'lifePermission', session, permission: 'full'});
   await seedSession(session,'合成经历 '+sentinel,'backup-fixture');
   const added=await (await api(note,{action:'notebookWrite',session,change:{action:'create',kind:'letter',title:'合成信',body:letter}})).json();
   assert.equal(added.item.body,letter);
@@ -277,6 +279,8 @@ try{
   command('RestoreBackup',['-Archive',first.archive,'-RestoreTo',explicit,'-ArchiveSha256',first.sha256]);
   const sessionPolicy=JSON.parse(await readFile(join(explicit,config),'utf8')).memory;
   assert.equal(sessionPolicy.history_scope,'session');assert.equal(sessionPolicy.history_enabled,false);
+  assert.equal(await lifePermission(explicit), 'full');
+  await configureLifePermission(native, 'workspace', undefined, async () => true);
   cfg.memory.history_scope='persona';
   await writeFile(P(config),JSON.stringify(cfg));
   const second=command('Backup',['-KeepCopies','2']);assert.equal(second.archive,first.archive);
@@ -326,6 +330,7 @@ try{
   const recent=[{type:'message',persona_revision:'previous'},{type:'message',persona_revision:'current'}];
   assert.deepEqual(matchingHistory(recent,'current',contextPolicy(sessionPolicy).history_scope),recent);
   assert.deepEqual(matchingHistory(recent,'current',contextPolicy(restoredConfig.memory).history_scope),recent.slice(1));
+  assert.deepEqual(JSON.parse(await readFile(join(restored, 'qx-workspace-notes.json'), 'utf8')), {permission: 'workspace'});
   assert.deepEqual(restoredConfig.providers,[]);assert.deepEqual(restoredConfig.models,[]);
   assert.notEqual(restoredConfig.web.password,vendorSecret);
   await assert.rejects(readFile(join(restored,'.env')),{code:'ENOENT'});
@@ -430,7 +435,7 @@ try{
     await assert.rejects(readFile(join(data,tideOther)),{code:'ENOENT'});
     assert.equal(JSON.parse(await readFile(join(data,config),'utf8')).memory.history_scope,'persona');
     assert.equal(rollback.desktop,join(target,'.qx-desktop','app','QX.WhaleLife.Desktop.exe'));
-    await assert.rejects(readFile(join(data,'qx-workspace-notes.json')),{code:'ENOENT'});
+    assert.deepEqual(JSON.parse(await readFile(join(data, 'qx-workspace-notes.json'), 'utf8')), {permission: 'workspace'});
     assert.equal(await start(data,prior,restoredHost),session);
     step='old-app-honors-withdrawn-session-note';
     assert.equal(await reviewNote(session,retireText),'forgotten','the older runtime must not reactivate an explicitly withdrawn note');
@@ -450,6 +455,7 @@ try{
     }
     const records=await (await api(privatePath,{action:'read',view:'memory'})).json();
     assert.equal(records.workspace.status,'未挂载');
+    assert.equal(records.workspace.permission, 'workspace');
     for(const sample of [baseline,sentinel])assert.ok(records.records.items.some(row=>row.text.includes(sample)),sample);
     const messages=await (await api('/api/session?id='+encodeURIComponent(session))).json();
     for(const id of [linkedReply,repeatReply,unprovenReply])
