@@ -216,9 +216,10 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
       caveat:'Per-history estimate matches local helper; whole-request estimate is not provider token accounting.'});
     const actionRequest=await qq({action:'tide',option:'actions',value:false,connection:snapshot().connection});
     const parentheses=[];
-    for(const line of ['说明（点头）是我们的信号','原来如此（我昨天才知道）','这个功能（测试版）还挺好用','（点头）我听到了']){
+    for (const line of ['说明（点头）是我们的信号', '原来如此（我昨天才知道）', '这个功能（测试版）还挺好用',
+      '（点头）是我们的信号', '（动作：点头）我听到了']) {
       const v=await turn('qq','QQ-PARENTHESES','请把这一句作为完整自然正文回复：'+line,{reply:line});
-      const expected=line.startsWith('（点头）')?'我听到了':line;
+      const expected = line.replace(/^（动作：点头）/u, '');
       parentheses.push({input:line,expected,actual:v.answer??null,sent:v.sent});
     }
     record('QQ-TIDE-PARENTHESES',actionRequest.tide?.actions===false&&parentheses.every(x=>x.actual===x.expected),

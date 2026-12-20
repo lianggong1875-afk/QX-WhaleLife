@@ -599,8 +599,9 @@ try{
       const appliedId=String(wireId);await sendQQ(evictApplied);
       const pendingId=String(wireId);await sendQQ(evictPending);
       const readSource=id=>{
-        const sourceDb=new DatabaseSync(join(data,'qx-memory.sqlite'),{readOnly:true});
-        const bodyDb=new DatabaseSync(join(data,'qx-qq-receipts.sqlite'),{readOnly:true});
+        const options = { readOnly: true, timeout: 1000 };
+        const sourceDb = new DatabaseSync(join(data, 'qx-memory.sqlite'), options);
+        const bodyDb = new DatabaseSync(join(data, 'qx-qq-receipts.sqlite'), options);
         try{return {
           state:sourceDb.prepare("SELECT state FROM qx_semantic_receipts WHERE channel='qq' AND nativeId=?").get(id)?.state,
           retained:!!bodyDb.prepare("SELECT 1 FROM qq_bodies WHERE kind='private' AND peer=? AND id=?").get(String(owner),id),
