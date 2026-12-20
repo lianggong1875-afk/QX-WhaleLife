@@ -232,8 +232,14 @@ test('a QQ draft checks the full calendar without claiming authority, and direct
     assert.equal(world.findByOrigin('self-task').state, 'scheduled');
     const own = applyAppointment(world, authored('owner-create', draft.command), false);
     assert.equal(own?.title, '浇花');
-    assert.equal(applyAppointment(world, authored('owner-cancel', '取消约定 浇花'), false)?.id, own.id);
+    world.schedule({ id: 'review', title: '浇花', dueAt: start, nextAction: 'world-review', originRef: 'review' });
+    const ordinary = '取消浇花的约定。';
+    const cancellable = proposeQQAppointment(world, ordinary, ordinary, receivedAt,
+      { action: 'cancel', title: '浇花', quote: ordinary });
+    assert.deepEqual(cancellable, { ok: true, command: '取消约定 浇花' });
+    assert.equal(applyAppointment(world, authored('owner-cancel', cancellable.command), false)?.id, own.id);
     assert.equal(world.findByOrigin('self-task').state, 'scheduled', 'QQ cannot edit a same-name autonomous plan');
+    assert.equal(world.findByOrigin('review').state, 'scheduled', 'QQ cannot cancel an authorized review');
   } finally {
     world.close();
   }

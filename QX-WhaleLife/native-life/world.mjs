@@ -16,7 +16,6 @@ const keyPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
 const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const policyKeys = new Set(['paused', 'quietStart', 'quietEnd', 'timeZone', 'rev']);
 
-const ownerAppointmentSql = "kind='appointment' AND source='owner'";
 const activityOriginSql = '(SELECT origin_ref FROM life6_origin WHERE activity_id=life6_activity.id)';
 const activityFieldsSql = [
   'life6_activity.id', 'life6_activity.title', 'life6_activity.due_at AS dueAt',
@@ -26,6 +25,7 @@ const activityFieldsSql = [
 ].join(',');
 const authorizedReviewSql =
   "EXISTS(SELECT 1 FROM life6_event WHERE id=('review-authorized-'||life6_activity.id))";
+const qqAppointmentSql = `kind='appointment' AND source='owner' AND NOT ${authorizedReviewSql}`;
 const reviewOutcomeSql = "(SELECT type FROM life6_event WHERE id=('review-outcome-'||life6_activity.id))";
 const visibleActivityFieldsSql = [
   activityFieldsSql,
@@ -185,11 +185,10 @@ function prepareLifeStatements(db) {
       'updated_at=?,rev=rev+1 WHERE id=? AND rev=? AND state IN(\'scheduled\',\'due\',\'missed\') ' +
       `AND ${reviewOutcomeSql} IS NULL`),
     titleMatches: db.prepare(`${selectActivity},${authorizedReviewSql} AS runsReview FROM life6_activity ` +
-      `WHERE title=? AND (?=0 OR (${ownerAppointmentSql})) AND state IN('scheduled','due','missed') ` +
+      `WHERE title=? AND (?=0 OR (${qqAppointmentSql})) AND state IN('scheduled','due','missed') ` +
       "ORDER BY due_at,id LIMIT 2"),
     ownerAppointments: db.prepare(`${selectActivity} FROM life6_activity ` +
-      `WHERE ${ownerAppointmentSql} AND state IN('scheduled','due','missed') ` +
-      `AND NOT ${authorizedReviewSql}`),
+      `WHERE ${qqAppointmentSql} AND state IN('scheduled','due','missed')`),
     originActivity: db.prepare(`${selectVisible} FROM life6_activity ` +
       'JOIN life6_origin ON life6_origin.activity_id=life6_activity.id WHERE life6_origin.origin_ref=? ' +
       'ORDER BY life6_activity.created_at DESC,life6_activity.id LIMIT 1'),
