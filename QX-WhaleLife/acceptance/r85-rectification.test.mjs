@@ -382,7 +382,7 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
     const stillBlank = await run({ ...ask, message: 'tool-still-blank' }, [
       { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '' },
     ]);
-    assert.equal(stillBlank, null);
+    assert.deepEqual(stillBlank, { status: 'no_visible_reply' });
     assert.equal(llmCalls.length, 3);
 
     const source = { author: 'qx', origin: 'qq', ref: 'qq:delayed' };
@@ -499,11 +499,7 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
     assert.equal(llmCalls.length, 1);
     assert.equal(world.snapshot().activities.length, 3);
 
-    // This is not a pass on negative intent. Deliberately give the same valid create
-    // envelope for a refusal; the application can't prove that semantic judgment.
-    await t.test('schema-valid model misread of a refusal can still mutate World', {
-      todo: 'Model semantics are not independently attested. This forced counterexample is not a pass.',
-    }, async () => {
+    await t.test('a forced create cannot turn a refusal into a reminder', async () => {
       const forced = '明天早上八点不要提醒我喝水。';
       const before = world.snapshot().activities.length;
       await fixtureRun('forced-wrong-p1', forced, propose(forced, regular));

@@ -566,8 +566,6 @@ async function runTurn(msg, env) {
     return { ...result, recallCurrent: () => (!recallCurrent || recallCurrent()) &&
       normal.recallRefsValid(lastHistoryRefs) };
   };
-  const stripActions = mood && !s.tide?.actions;
-  const visibleText = value => stripActions ? withoutActions(value.text) : value.text;
   const result = await ask(messages, tools);
   let note;
   if (result.toolCalls?.length) {

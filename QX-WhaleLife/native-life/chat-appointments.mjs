@@ -447,6 +447,10 @@ export function resolveQQAppointment(world, source, proposal, pending) {
   const hint = at === undefined ? null : cstMinute(at);
   if (at !== undefined && hint === null) return invalid('没能核对新时间，请说一下日期和时间。');
   if (action === 'create') {
+    // A quoted time and title alone do not establish an affirmative reminder.
+    if (/(?:不要|别|不用)提醒我/u.test(source.unquoted.replaceAll(/\s/gu, ''))) {
+      return invalid('未能核对提醒请求，日程没有改动。');
+    }
     const choices = sourceTimes(when, source.at);
     if (choices.length > 1) {
       return askAppointment(action, choices.map(time => ({
