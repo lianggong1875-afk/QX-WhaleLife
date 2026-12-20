@@ -763,11 +763,15 @@ async function activatePrivatePanel(ctx, target, legacyOpening) {
     }
     return;
   }
-  if (!['memory', 'preferences'].includes(target)) return;
+  const where = {
+    memory: 'private-state',
+    preferences: 'cloud-availability',
+    capabilities: 'capability-diary-state',
+  }[target];
+  if (!where) return;
   const n = state.epoch;
   const mem = target === 'memory';
-  const where = mem ? 'private-state' : 'cloud-availability';
-  ctx.say(where, '正在读取私人设置…');
+  ctx.say(where, target === 'capabilities' ? '正在读取日记开关…' : '正在读取私人设置…');
   ctx.setBusy(true);
   try {
     const opened = mem ? await legacyOpening : null;
@@ -784,6 +788,10 @@ async function activatePrivatePanel(ctx, target, legacyOpening) {
     if (!ctx.active(n)) return;
     if (!data.available || !data.session || data.mode !== 'private') {
       throw Error('当前窗口不是千星的正式私人环境。请先切换到千星的桌面私聊。');
+    }
+    if (target === 'capabilities') {
+      ctx.say(where, data.diaryEnabled ? '开关已开启' : '开关已关闭');
+      return;
     }
     state.session = data.session;
     if (mem) {
@@ -1077,7 +1085,6 @@ export function createPrivatePanel({ api, $, label, control, empty, selectOption
   panel.memoryItem = (item, canEdit = false) => buildMemoryItem(item, canEdit, panel);
   const openTab = (target) => document.querySelector('[data-view=' + target + ']').click();
   $('go-private').onclick = () => openSection('memory', 'browse');
-  $('go-diary').onclick = () => openSection('preferences', 'daily');
   const openCloudSection = () => openSection('preferences', 'search');
   $('go-cloud').onclick = openCloudSection;
   $('private-cloud-link').onclick = openCloudSection;

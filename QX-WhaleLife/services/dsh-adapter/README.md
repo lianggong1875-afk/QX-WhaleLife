@@ -21,8 +21,8 @@
 
 ## 复验
 
-- `node --test services-v07/*.test.mjs`：回环、权限变化、过期确认、中断、不重复派遣、令牌换代、手工兼容。
-- `node verify-v10/test-native-private.mjs <项目绝对路径> <固定WhaleLife绝对路径>`：真实桌面宿主和 WebSocket，合成模型拟稿、主人确认、合成 Agent 回执、模型再查。
+- `node --test services/tasks/*.test.mjs`：回环、权限变化、过期确认、中断、不重复派遣、令牌换代、手工兼容。
+- `node host-trials/test-native-private.mjs <项目绝对路径> <固定WhaleLife绝对路径>`：真实桌面宿主和 WebSocket，合成模型拟稿、主人确认、合成 Agent 回执、模型再查。
 - `node services/verify-dsh.mjs <依赖根目录>`：真实 Cordis 和 CommandRuntime，模拟工程会话。
 - `node services/verify-dsh-agent.mjs <依赖根目录>`：真实 DSH AgentLoop、会话、工具流水线、工作目录和权限预设；无联网模型、无可执行 Shell。固定模型请求读取临时随机样本，再以结果作答，测试脚本核实后按人工回传格式写入 SQLite。依赖根需含 `node_modules/@deepseek-ai`；ASAR 仅用其配套的支持 ASAR 的 Node 运行时。测试不会安装插件到正式 DSH。
 

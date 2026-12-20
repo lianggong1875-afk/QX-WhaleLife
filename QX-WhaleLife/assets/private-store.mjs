@@ -41,6 +41,19 @@ export function transaction(db,fn,write=true){
   }
 }
 
+// SQLite writes through the file and its journals. All names must belong to the same store.
+export function prepareDatabaseFile(file) {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    const entry = lstatSync(file + suffix, { throwIfNoEntry: false });
+    if (entry && (!entry.isFile() || entry.nlink !== 1)) fail('unsafe-store');
+  }
+  try {
+    closeSync(openSync(file, 'wx', 0o600));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+}
+
 /** The caller, never a form or event payload, chooses this trusted database and owner. */
 export function privateStore({db,file,now=Date.now,owner='native-desktop-owner'}={},schema){
   if(typeof now!=='function'||typeof owner!=='string'||!/^[-a-zA-Z0-9_.:]{1,96}$/u.test(owner))fail();
@@ -54,12 +67,7 @@ export function privateStore({db,file,now=Date.now,owner='native-desktop-owner'}
         if(dir.isSymbolicLink()||!dir.isDirectory())fail('unsafe-store');
         if(root===dirname(root))break;
       }
-      for(const tail of ['','-wal','-shm','-journal']){
-        const stat=lstatSync(file+tail,{throwIfNoEntry:false});
-        // 连同 WAL/SHM/journal 伴生文件一并拒绝符号链接与硬链接，防止写穿数据目录外文件。
-        if(stat&&(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1))fail('unsafe-store');
-      }
-      try{closeSync(openSync(file,'wx',0o600));}catch(e){if(e.code!=='EEXIST')throw e;}
+      prepareDatabaseFile(file);
     }
     db=new DatabaseSync(file,{allowExtension:false});
   }else if(file!==undefined||!db?.isOpen||!db.prepare||!db.exec)fail();

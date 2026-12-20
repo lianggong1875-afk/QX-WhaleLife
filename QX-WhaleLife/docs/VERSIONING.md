@@ -12,7 +12,7 @@
 | 宿主配对 | `desktop-release.json` 的 `whaleLifeCommit` 与 `host/patches` | 独立完整 SHA，以发布清单为准。 |
 | 原生数据格式 | `nativeDataFormat` | 当前 `QX_WHALELIFE_NATIVE_HOST_V1`；只在实际存储契约改变时升版。 |
 
-目录里的 `memory-v05`、`services-v08`、`home-v10`、`verify-v13` 是历史演进标签，不是可独立发布的包版本，也不表示同时维护多套发布线。新目录不沿用这种命名；迁移见 [VERSION-DIRECTORY-MIGRATION.md](VERSION-DIRECTORY-MIGRATION.md)。
+目录里的 `memory-v05`、`services-v08`、`home-v10`、`acceptance` 是历史演进标签，不是可独立发布的包版本，也不表示同时维护多套发布线。新目录不沿用这种命名；迁移见 [VERSION-DIRECTORY-MIGRATION.md](VERSION-DIRECTORY-MIGRATION.md)。
 
 ## 语义化版本
 
@@ -34,7 +34,7 @@
 ## 发布步骤
 
 1. **冻结范围**：确认本版变更、配对宿主 SHA、数据格式是否变化；无对应变更就不升级 MAJOR。
-2. **同步版本与宿主补丁**：版本号只选一次，在同一个发版 PR 将它填入 `package.json.version`、`desktop-release.json.version` 和 `native-life/plugin.yaml` 的 `version`；把本批 `Unreleased` 条目整理到 `CHANGELOG.md` 的 `[版本号]` 一节；需要发宿主时同步更新 `host/patches`、`desktop-release.json`（`whaleLifeCommit` 与 `whaleLifeTree`）和 `verify-v11/native-frames.mjs`（`FILE_DIGEST`），并用全新空目录运行 `node host/prepare.mjs` 实测重建一致。
+2. **同步版本与宿主补丁**：版本号只选一次，在同一个发版 PR 将它填入 `package.json.version`、`desktop-release.json.version` 和 `native-life/plugin.yaml` 的 `version`；把本批 `Unreleased` 条目整理到 `CHANGELOG.md` 的 `[版本号]` 一节；需要发宿主时同步更新 `host/patches`、`desktop-release.json`（`whaleLifeCommit` 与 `whaleLifeTree`）和 `dialogue-study/native-frames.mjs`（`FILE_DIGEST`），并用全新空目录运行 `node host/prepare.mjs` 实测重建一致。
 3. **文档与卫生**：运行 `node QX-WhaleLife/tools/check-docs.mjs` 与 `git diff --check`；确认无私人路径、凭据、真实数据、构建产物、临时文件；活跃文档不与 archive 混放。
 4. **成对验证（同一组产品 SHA + 宿主 SHA）**：
    - 每个合入 `main` 的 PR 必须通过离线检查 `verify-pair`（`.github/workflows/ci.yml`：干净检出 `host/prepare.mjs` 重建宿主 → `host-anchors` → 宿主 `tsc` 与回归 → QX 回归）。
@@ -52,7 +52,7 @@
 
 ## 宿主升级与热修复
 
-- 宿主升级是显式动作：在配对提交上做最小维护变更，再同步更新 `host/patches`、`desktop-release.json`（`whaleLifeCommit` / `whaleLifeTree`）、`verify-v11/native-frames.mjs`（`FILE_DIGEST`）与 `CHANGELOG.md`，并在全新目录跑 `node host/prepare.mjs` 与双方回归。详见 [HOST-MAINTENANCE.md](HOST-MAINTENANCE.md)。
+- 宿主升级是显式动作：在配对提交上做最小维护变更，再同步更新 `host/patches`、`desktop-release.json`（`whaleLifeCommit` / `whaleLifeTree`）、`dialogue-study/native-frames.mjs`（`FILE_DIGEST`）与 `CHANGELOG.md`，并在全新目录跑 `node host/prepare.mjs` 与双方回归。详见 [HOST-MAINTENANCE.md](HOST-MAINTENANCE.md)。
 - 紧急修复只处理一个已确认问题，不混入重构或新功能；若宿主 pin 改变，仍须成对交付并保留旧 pin 作为回退点。
 - 发布后的修正递增 PATCH；不要重用或移动已发布 tag。数据格式变化必须单独说明兼容窗口与回退路径。
 

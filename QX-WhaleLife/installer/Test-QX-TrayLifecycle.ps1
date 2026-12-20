@@ -114,7 +114,7 @@ try {
   $binary=Join-Path $L.App $script:Exe
   NoLinks $binary
   if(!(Test-Path -LiteralPath $binary -PathType Leaf)){throw 'No desktop binary in trial root.'}
-  $helper=Join-Path $L.Project 'verify-v13\tray-life.mjs'
+  $helper=Join-Path $L.Project 'acceptance\tray-life.mjs'
   $facts.step='overnight-clock'
   $facts.overnight=(Capture $tool.Node @($helper,'--clock') 'Clock test failed.') | ConvertFrom-Json
   $facts.clockSimulated=$facts.overnight.clockSimulated

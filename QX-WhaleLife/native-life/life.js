@@ -430,6 +430,7 @@ $('go-novel').onclick = openNovel;
 
 const jump = {
   memory: () => document.querySelector('[data-view="memory"]').click(),
+  diary: openDiarySettings,
   novel: openNovel,
   runner: () => $('go-runner').click(),
 };
@@ -480,6 +481,17 @@ function openSection(scope, key) {
     document.querySelector('[data-qx-nav="' + scope + '"] [aria-pressed=true]')?.focus();
   }
 }
+
+async function openDiarySettings() {
+  openSection('preferences', 'daily');
+  const opened = preferences;
+  if (!await opened || opened !== preferences || selectedSection.preferences !== 'daily') return;
+  const heading = $('life-auto-title');
+  heading.scrollIntoView({ block: 'start' });
+  heading.focus({ preventScroll: true });
+}
+
+$('go-diary').onclick = openDiarySettings;
 
 for (const nav of document.querySelectorAll('[data-qx-nav]')) {
   const scope = nav.dataset.qxNav;

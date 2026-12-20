@@ -22,6 +22,7 @@ const viewReceipt = r => ({
 function initRegistryDb(db) {
   db.exec(`PRAGMA busy_timeout=2000;
       CREATE TABLE IF NOT EXISTS module(id TEXT PRIMARY KEY,state TEXT NOT NULL,version TEXT NOT NULL,rev INTEGER NOT NULL,manifest TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS disabled_builtin(id TEXT PRIMARY KEY) STRICT;
       CREATE TABLE IF NOT EXISTS manifest_archive(id TEXT NOT NULL,rev INTEGER NOT NULL,version TEXT NOT NULL,manifest TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(id,rev)) STRICT;
       CREATE TABLE IF NOT EXISTS permission(scope TEXT NOT NULL,module TEXT NOT NULL,capability TEXT NOT NULL,rev INTEGER NOT NULL,PRIMARY KEY(scope,module,capability)) STRICT;
       CREATE TABLE IF NOT EXISTS receipt(id TEXT PRIMARY KEY,scope TEXT NOT NULL,k TEXT NOT NULL,sig TEXT NOT NULL,module TEXT NOT NULL,capability TEXT NOT NULL,version TEXT NOT NULL,created INTEGER NOT NULL,status TEXT NOT NULL,result TEXT,cost INTEGER NOT NULL,UNIQUE(scope,k)) STRICT;
@@ -272,6 +273,12 @@ export function openRegistry(file, { now = Date.now } = {}) {
     return transaction(db, fn, write);
   };
   return {
+    builtinEnabled(id) {
+      return !db.prepare('SELECT 1 FROM disabled_builtin WHERE id=?').get(id);
+    },
+    setBuiltinEnabled(id, enabled) {
+      db.prepare(enabled ? 'DELETE FROM disabled_builtin WHERE id=?' : 'INSERT OR IGNORE INTO disabled_builtin VALUES(?)').run(id);
+    },
     action(scope, op, signal) {
       assertOperationAuthorized(scope, op);
       return tx(() => dispatchRegistryAction(ctx, scope, op, signal), op.action !== 'read');

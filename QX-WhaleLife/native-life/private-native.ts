@@ -308,9 +308,10 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  recallRefsValid, ownerRead, context, turnUserText }: any) {
+  recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
   return {
     semantic,
+    registerWebLookup,
     sessionNotes: memory.sessionNotes,
     editSessionNote(session: string, archive: any[], version: any) {
       memory.editSessionNote(session, archive, version);
@@ -397,7 +398,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     galleryRead, galleryOriginal, modelIdentity, modelHistory,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
-  registerAgentTools({
+  const registerWebLookup = registerAgentTools({
     ctx, dataRoot, memory, cycle, skills, trusted, webSession, lifePermission,
     // Do not call selection.clear() mid-turn; keep the active continuation slot valid.
     changed: () => { selfKnowledge.invalidate(); background(); },
@@ -425,6 +426,6 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
   });
 }

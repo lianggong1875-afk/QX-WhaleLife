@@ -150,14 +150,14 @@ async function runWebSearch(query, limit, signal) {
     const bingUrl = `https://cn.bing.com/search?q=${encodeURIComponent(q)}&count=${count}`;
     const res = await fetch(bingUrl, { signal: fetchSignal, headers });
     if (res.ok) items = parseBingResults(await readBoundedText(res), count);
-  } catch { /* fallback below */ }
+  } catch { fetchSignal.throwIfAborted(); }
   if (!items.length) {
     engine = 'duckduckgo';
     try {
       const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`;
       const res = await fetch(ddgUrl, { signal: fetchSignal, headers });
       if (res.ok) items = parseDdgResults(await readBoundedText(res), count);
-    } catch { /* handled below */ }
+    } catch { fetchSignal.throwIfAborted(); }
   }
   if (!items.length) {
     return {
@@ -264,6 +264,7 @@ async function runWebLookup(deps, args, session) {
         if (!q) return noAccess('invalid-query', '请提供 B 站检索关键词。');
         const res = await reader.search(q, { limit: Math.min(8, args.limit || 5), signal });
         if (res.ok) return { content: res, receipt: { action, ok: true } };
+        signal?.throwIfAborted();
         // Bilibili's unauthenticated search endpoint occasionally returns 412; fall back to public web search.
         const fallback = await runWebSearch(`site:bilibili.com/video ${q}`, args.limit || 5, signal);
         return {
@@ -323,7 +324,8 @@ export function registerAgentTools(deps) {
     run: (args, session) => runCandidateReview(fullDeps, args, session),
   });
 
-  ctx.tools.registerTransient({
+  // The capability page owns this optional registration; the other tools stay mounted.
+  return () => ctx.tools.registerTransient({
     name: 'qx_web_lookup',
     description:
       '公开只读联网查询工具：search 网页搜索，fetch_url 读取指定公开网页正文，bili_search 搜索 B 站公开视频，bili_video 查询 B 站视频信息。严禁编造未查到的网络内容。',

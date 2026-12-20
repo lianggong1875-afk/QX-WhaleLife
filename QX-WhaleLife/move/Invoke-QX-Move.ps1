@@ -16,7 +16,7 @@ if($LASTEXITCODE -ne 0 -or [int]$major -lt 24){throw '需要 Node.js 24 或更�
 if($Action -eq 'Demo'){
   & $node (Join-Path $PSScriptRoot 'demo-synthetic.mjs') --parent $target
 }elseif($Action -eq 'Inventory'){
-  & $node (Join-Path (Split-Path $PSScriptRoot -Parent) 'migration-v10/windows/inventory.mjs') --spec $target
+  & $node (Join-Path (Split-Path $PSScriptRoot -Parent) 'migration/windows/inventory.mjs') --spec $target
 }else{
   & $node (Join-Path $PSScriptRoot 'cli.mjs') ($Action.ToLowerInvariant()) --spec $target
 }

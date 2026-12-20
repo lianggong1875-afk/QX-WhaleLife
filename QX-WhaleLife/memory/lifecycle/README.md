@@ -14,8 +14,8 @@
 ## 复跑与对照
 
 ```sh
-node --test memory-v06/lifecycle.test.mjs
-node memory-v06/benchmark.mjs
+node --test memory/lifecycle/lifecycle.test.mjs
+node memory/lifecycle/benchmark.mjs
 ```
 
 固定 22 条合成记忆，9 个查询，夹具 SHA256 `7d39e6fe1b7e93255752056d5b30dc514f95555574f5a673753deba827719e80`。各组使用同一输入、同一权限边界与 480 tokens 参考预算。DSH 组仅复现附件报告的时间公式（以相同合成词项相似度代替 Rerank，不制造 RRF、实体和近期访问数据），不是实际 DSH 检索。QX 0.5 使用当前固定源码真实选择器。

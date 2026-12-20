@@ -10,7 +10,7 @@ import {openContinuitySettings,QX_OWNER} from '../settings.mjs';
 import {openHippocampus,hipProgress,backgroundHistory} from '../hippocampus.mjs';
 import {openCacheDashboard} from '../cache-dashboard.mjs';
 import {claim,semanticFixture} from './semantic-fixture.mjs';
-import {createLifeEngine} from '../../native-life/world-v06.mjs';
+import {createLifeEngine} from '../../native-life/world.mjs';
 
 const day=86_400_000,start=Date.parse('2026-01-01T04:00:00Z'),session='web_'+'9'.repeat(32);
 const make=(text,id,ts=start)=>({id:'event-'+id,session,peer:session,account:'local',channel:'web',type:'message',role:'user',

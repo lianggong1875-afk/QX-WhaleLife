@@ -6,7 +6,7 @@ import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import {deployManagedLife} from './plugin-deploy.mjs';
-import {historicalProgramTree} from '../verify-v13/historical-program-fixture.mjs';
+import {historicalProgramTree} from '../acceptance/historical-program-fixture.mjs';
 import {fingerprintProgramFile,sameProgramTree} from './program-integrity.mjs';
 
 const project=process.env.QX_CRLF_CANDIDATE??fileURLToPath(new URL('..',import.meta.url));

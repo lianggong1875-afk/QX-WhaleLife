@@ -597,8 +597,19 @@
 
   <section id="view-capabilities" class="view" aria-labelledby="registry-detail" hidden>
     <div class="section-head registry-mast"><div><p class="eyebrow">千星 · 工具箱</p><h2 id="registry-detail">能力与插件</h2><p class="help">常用能力在这里。外部服务的连接状态在各自页面查看。</p></div><a href="/#market" target="_top">打开宿主插件商店 ↗</a></div>
+    <section id="registry-chat-tools" class="private-card" aria-labelledby="registry-chat-tools-title" hidden>
+      <h3 id="registry-chat-tools-title">聊天工具</h3>
+      <label class="check"><input id="registry-web-lookup" type="checkbox" disabled aria-describedby="registry-web-help">允许千星在聊天中公开联网查询</label>
+      <p class="help" id="registry-web-help">对所有本机千星私聊生效。关闭会停止正在进行的查询，并移除网页和 B 站查询工具；不影响你在「资料与作品」里手动查询 B 站。</p>
+    </section>
     <div class="registry-entry-grid" aria-label="内置能力">
       <button type="button" data-capability-entry="memory"><i class="registry-mark registry-memory" aria-hidden="true">✦</i><strong>记忆与原话</strong><span>查阅私人记忆和来源</span></button>
+      <button type="button" data-capability-entry="diary" aria-describedby="capability-diary-state">
+        <i class="registry-mark" aria-hidden="true">▤</i>
+        <strong>自动写日记</strong>
+        <span id="capability-diary-state" role="status">正在读取日记开关…</span>
+        <span>日记设置：启停、模型与时间</span>
+      </button>
       <button type="button" data-capability-entry="novel"><i class="registry-mark registry-novel" aria-hidden="true">✎</i><strong>NovelAI 绘图</strong><span>画图草案、法典和素材</span></button>
       <a href="./qq.html"><i class="registry-mark registry-qq" aria-hidden="true">◉</i><strong>QQ 会话</strong><span>查看私聊和群聊</span></a>
       <button type="button" data-capability-entry="runner"><i class="registry-mark registry-runner" aria-hidden="true">⌘</i><strong>DSH 工程委托</strong><span>连接、确认和回执</span></button>
@@ -633,11 +644,12 @@
     <form id="policy-form" class="form"><label class="check"><input id="policy-pause" type="checkbox"> 暂停自动生活</label><label>勿扰开始（北京时间）<input id="quiet-start" type="time"></label><label>勿扰结束（北京时间）<input id="quiet-end" type="time"></label><button class="primary">保存设置</button></form>
 <details><summary>在正常对话里安排</summary><ul><li>明天下午三点提醒我取快递</li><li>帮我把取快递改到后天上午九点半</li><li>帮我取消取快递的提醒</li></ul><p class="help">按北京时间，只识别本人在桌面聊天中单独发送的明确安排。同名时请到“今天”的列表里修改。以此页面的记录为准，不根据模型回答认定操作成功。</p></details></div>
       <section class="private-card" id="private-life" hidden aria-labelledby="life-auto-title">
-          <h4 id="life-auto-title">日常记忆与日记</h4>
+          <h4 id="life-auto-title" tabindex="-1">日常记忆与日记</h4>
           <form id="life-auto-form" class="form">
             <label class="check"><input type="checkbox" id="life-auto-memory">自动记下我明确提到的普通事实</label>
             <p class="help">例如“我平时喜欢喝绿茶”“记住，昨天我们一起去看了海”。不自动改写身份或核心关系。</p>
-            <label class="check"><input type="checkbox" id="life-auto-diary">每天自动撰写日记</label>
+            <label class="check"><input type="checkbox" id="life-auto-diary">启用日记写作</label>
+            <p class="help">关闭后不再自动写日记，「现在写日记」也不可用。已有日记照常阅读。</p>
             <div class="cloud-grid">
               <label>日记模型<select id="life-diary-model"></select></label>
               <label>回顾时间（北京时间）<input id="life-diary-time" type="time" required value="22:00"></label>

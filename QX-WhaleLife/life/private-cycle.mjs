@@ -204,12 +204,14 @@ function lookupDiaryByQuery(ctx, query) {
   return row ? { day, text: row.text } : null;
 }
 
+const diaryEnabled = ctx => ctx.stmts.options.get().enabled === 1;
+
 function listJournalPage(ctx, before = null) {
   if (before !== null && !validDay(before)) throw Error('invalid-diary-day');
   const rows = ctx.stmts.diaryPage.all(before, before, journalPageSize + 1);
   const entries = rows.slice(0, journalPageSize);
   return {
-    enabled: ctx.stmts.options.get().enabled === 1,
+    enabled: diaryEnabled(ctx),
     entries,
     nextBefore: rows.length > entries.length ? entries.at(-1).day : null,
   };
@@ -244,6 +246,7 @@ export function openPrivateCycle(dbPath, { models, connection, chat, events, mem
   const ctx = { db, stmts, state, models, connection, chat, events, memories, onSaved, now, active };
   return {
     view: () => buildCycleView(ctx),
+    diaryEnabled: () => diaryEnabled(ctx),
     configure: v => configureCycleOptions(ctx, v),
     run({ manual = false, signal } = {}) {
       if (!state.busy) state.busy = generateDiaryEntry(ctx, manual, signal).finally(() => { state.busy = null; });

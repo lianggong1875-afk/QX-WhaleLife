@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {deployManagedLife} from './plugin-deploy.mjs';
 import {fingerprintProgramFile} from './program-integrity.mjs';
-import {historicalProgramTree} from '../verify-v13/historical-program-fixture.mjs';
+import {historicalProgramTree} from '../acceptance/historical-program-fixture.mjs';
 
 const usingPinnedFixture = version => ({ previous: () => historicalProgramTree(version) });
 
