@@ -451,7 +451,7 @@ try{
   }
   await openQQ();
   const physicalWire=await sendQQ('我真的修好合成唱机了吗？');
-  if(ownerRead)assert.doesNotMatch(JSON.stringify(memorySystem(physicalWire)),/后来同题的原话尚待核对/u);
+  if(ownerRead)assert.doesNotMatch(JSON.stringify(memorySystem(physicalWire)),/整理进度/u);
   const incoming=await sendQQ('今天的群消息不能变成私人的事。',{room:'group:821',status:'observed'});
   assert.equal(incoming,undefined);
   let qqProof,typed,ownerReadProof;
@@ -581,7 +581,7 @@ try{
       assert.ok(mixedEnvelope.ok&&Array.isArray(mixedResult?.记忆条目),JSON.stringify(mixedEnvelope));
       const mixed=mixedResult.记忆条目.find(r=>r.记忆===mixedApplied);
       assert.deepEqual(mixed?.原话引用,[mixedWebLine]);
-      assert.equal(mixed.待核,undefined,'the current lookup is not another source of evidence or a pending correction');
+      assert.equal(mixed.整理进度,undefined,'the current lookup is not another source of evidence or a pending correction');
       const original=async text=>{
         const reply=JSON.parse((await web(text)).messages.at(-1).content);
         assert.ok(reply.ok&&Array.isArray(reply.result?.原话),JSON.stringify(reply));
@@ -596,10 +596,15 @@ try{
       peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:account,user_id:owner,message_id:Number(mixedQQId)}));
       await wait(()=>readSource(mixedQQId).state==='withdrawn','expired source explicitly withdrawn');
       assert.deepEqual(JSON.parse(activeMix().body).evidenceIds,[mixedWebLine]);
+      const queried = JSON.parse((await web(mixedAsk)).messages.at(-1).content).result.记忆条目.find(r => r.记忆 === mixedApplied);
+      assert.equal(queried?.状态, mixed.状态);
+      assert.equal(queried?.整理进度, '后续相关对话尚未整理，没有新的事实结论。');
+      assert.ok(!Object.hasOwn(queried, '待核'), 'repeated questions must not put the fact in doubt');
       await web(pendingCorrection);
       const pending=JSON.parse((await web(pendingAsk)).messages.at(-1).content);
       const asOf=pending.result?.记忆条目.find(r=>r.记忆===evictApplied);
-      assert.equal(asOf?.待核,'后来同题的原话尚待核对','a real, prior source stays pending');
+      assert.equal(asOf?.整理进度, '后续相关对话尚未整理，没有新的事实结论。', 'a prior correction remains queued');
+      assert.equal(asOf?.状态, '截至这条记录仍保留', 'pending raw dialogue is distinct from an adjudicated conflict');
       privateLookups.set(evictAsk,{query:'青鹤乐谱匣',subject:'owner'});
       await sendQQ(evictAsk);
       const retainedClaim=reads.get(evictAsk).find(r=>r.记忆===evictApplied);
