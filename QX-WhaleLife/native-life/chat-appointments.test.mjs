@@ -223,6 +223,8 @@ test('QQ resolves the full calendar with date disambiguation and preserves deter
     const create = { action: 'create', title: '浇花', quote: original };
     const creation = { ...source, id: 'model-create', text: original, unquoted: original };
     assert.equal(resolveQQAppointment(world, creation, { ...create, when: '明天上午八点' }).ok, false);
+    const inferred = resolveQQAppointment(world, creation, { ...create, when: undefined });
+    assert.equal(inferred.command.title, '浇花');
     const resolved = resolveQQAppointment(world, creation, { ...create, when: '明天上午八点半' });
     assert.deepEqual(resolved.command, { action: 'schedule', title: '浇花', dueAt: cstMinute('2026-12-19 08:30') });
     assert.ok(!world.ownerAppointments().some(row => row.title === '浇花'));
@@ -242,8 +244,11 @@ test('QQ resolves the full calendar with date disambiguation and preserves deter
     world.schedule({ id: 'review', title: '浇花', dueAt: start, nextAction: 'world-review', originRef: 'review' });
     const ordinary = '取消浇花的约定。';
     const cancellation = { ...source, text: ordinary, unquoted: ordinary, id: 'cancel-owner' };
+    const fromTitle = resolveQQAppointment(world, cancellation,
+      { action: 'cancel', quote: ordinary, targetWhen: '明天上午八点半' });
     const cancellable = resolveQQAppointment(world, cancellation,
       { action: 'cancel', title: '浇花', quote: ordinary });
+    assert.deepEqual(fromTitle.command, cancellable.command);
     assert.equal(commitQQAppointment(world, cancellable.command, cancellation).title, own.title);
     assert.equal(world.ownerAppointments().some(row => row.title === '浇花'), false);
     assert.equal(world.findByOrigin('self-task').state, 'scheduled', 'QQ cannot edit a same-name autonomous plan');

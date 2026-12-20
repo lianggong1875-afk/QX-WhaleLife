@@ -733,6 +733,7 @@ try{
       const {models}=await qq({action:'locate'});
       const alternate=models.find(model=>model.id==='fixture-same-receiver');
       await qq({action:'switch-model',connection,model:alternate.id,modelVersion:alternate.version});
+      assert.equal((await qq({action:'read',connection})).saved.model,alternate.id);
       const switched=await sendQQ('切到另一个同接收方模型，继续聊。');
       assert.equal(switched.model,alternate.id);
       assert.ok(switched.messages.some(m=>m.role==='assistant'&&m.content===qqPublicReply));

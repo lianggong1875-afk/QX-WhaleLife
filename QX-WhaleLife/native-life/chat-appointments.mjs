@@ -419,7 +419,7 @@ function askAppointment(action, choices) {
 
 export function resolveQQAppointment(world, source, proposal, pending) {
   const invalid = error => ({ ok: false, error });
-  const { action, quote, title, when, at, targetWhen, choice } = proposal ?? {};
+  const { action, quote, title: proposedTitle, when: proposedWhen, at, targetWhen: proposedTarget, choice } = proposal ?? {};
   if (!['create', 'reschedule', 'cancel'].includes(action) || quote !== source.text.trim()) {
     return invalid('日程没有改动。请提供这次要办的事项。');
   }
@@ -433,6 +433,17 @@ export function resolveQQAppointment(world, source, proposal, pending) {
     return command ? { command } : askAppointment(action, pending.choices);
   }
   const sourceTimesInText = [...source.unquoted.matchAll(sourceClock)].map(match => match[0].trim());
+  // Only fill omitted fields from unique evidence in this message.
+  const when = proposedWhen ?? (action === 'create' && sourceTimesInText.length === 1 ? sourceTimesInText[0] : undefined);
+  let title = proposedTitle;
+  let targetWhen = proposedTarget;
+  if (action === 'cancel' && !sourceTimesInText.length && !datePrefix.test(source.unquoted)) {
+    const titles = new Set(world.ownerAppointments().map(row => row.title).filter(name => fromRequest(name, 120)));
+    if (titles.size === 1) {
+      title ??= [...titles][0];
+      if (titles.has(title) && (!fromRequest(targetWhen, 80) || targetWhen.includes(title))) targetWhen = undefined;
+    }
+  }
   if ((title !== undefined && !fromRequest(title, 120)) || (action === 'create' && !title)) {
     return invalid('要提醒的事项是什么？');
   }
