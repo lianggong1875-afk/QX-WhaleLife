@@ -49,8 +49,7 @@ const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 const namedPreference = topic => [...segmenter.segment(topic.replace(cues.preference, ""))]
   .filter(part => part.isWordLike && part.segment.length > 1 && !stop.test(part.segment))
   .map(part => part.segment);
-const ack = /^(?:[嗯好啊哦哈呀行啦]+|谢谢|多谢|收到|可以了|知道了|早安|晚安|你好|hello|thanks|ok)[\s\p{P}\p{S}]*$/iu;
-const nonChatPrefix = /^\s*(?:```|\{|\[\{|工程日志|system:|tool:)/iu;
+const nonChatPrefix = /^\s*(?:```|\{|\[\{|system:|tool:)/iu;
 const claimSubjects = Object.freeze(["owner", "persona", "joint", "third-party"]);
 const claimWorlds = Object.freeze(["real", "virtual", "dream", "creative"]);
 // Formation compares a new turn with facts that may change. Common words
@@ -229,7 +228,7 @@ const historyKind = kind => kind === "history" || kind === "event";
 export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(), ageWeightFor, explicitTopic = false } = {}) {
   const input = typeof query === "string" ? folded(query) : "";
   limit = limitFor(limit);
-  if (!input || input.length > 4096 || !limit || ack.test(input) || nonChatPrefix.test(input) || isNoRecallTurn(query)) {
+  if (!input || input.length > 4096 || !limit || nonChatPrefix.test(input) || isNoRecallTurn(query)) {
     return [];
   }
   const exact = rows.find(row => row.id === input);
