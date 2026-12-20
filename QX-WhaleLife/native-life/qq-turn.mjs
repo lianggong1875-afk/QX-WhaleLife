@@ -271,7 +271,7 @@ async function dispatchSemanticTool(result, t, env) {
   if (!same()) return done();
   if (scheduleUnchanged) return done({
     status: 'generated', text: '没有改动实际日程。要改期或取消，请发明确命令，或在千星生活选中那项约定。',
-    modelVersion, context: receipt(result, recall?.refs), recallCurrent: recall?.stillActive,
+    modelVersion, context: receipt(result, recall?.refs),
   });
   const text = visibleText(result);
   if (text && !changed && (!recall?.stillActive || recall.stillActive())) {

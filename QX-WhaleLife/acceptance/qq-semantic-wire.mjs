@@ -54,6 +54,8 @@ const noise={thought:'合成念头标记：千夏喜欢生姜苏打。',assistan
   delivered:'（把本子放下）我猜千夏喜欢生姜苏打。'};
 const qqPlan='我们说好周六去竹影巷。',qqCancel='竹影巷那一趟先算了，周六我不去了。';
 const protectedTitle='合成纸灯复核',protectedPlan='我们说好做合成纸灯复核。',protectedCancel='我没说取消合成纸灯复核。';
+const unboundTitle='合成纸笔观影',unboundPlan='我们说好做合成纸笔观影。',unboundCancel='合成纸笔观影就取消吧。';
+const unboundReply='那就不看了。';
 const draftTitle='给合成工作室窗边的薄荷和绿萝浇水并检查叶背'.repeat(4);
 const draftAsk='明天上午八点提醒我'+draftTitle+'。';
 
@@ -110,7 +112,8 @@ const classify=new Map([
   [qqCancel,{action:'cancel',quote:qqCancel,targetText:'竹影巷'}],
   [protectedPlan,makeClaim(protectedPlan,'commitment','joint')],
   [protectedCancel,{action:'cancel',quote:protectedCancel,targetText:protectedTitle}],
-
+  [unboundPlan,makeClaim(unboundPlan,'commitment','joint')],
+  [unboundCancel,{action:'cancel',quote:unboundCancel,targetText:unboundTitle}],
   [qqRecalled,makeClaim(qqRecalled,'event')],
   [evictApplied,makeClaim(evictApplied,'event')],
   [mixedApplied,makeClaim(mixedApplied,'event')],
@@ -199,6 +202,10 @@ const loop=createServer(async(req,res)=>{
     }else if(candidate&&profile&&continuation){
       const result=JSON.parse(body.messages.at(-1).content);
       outgoingMemory.set(latest,{result,memory:memorySystem(body)});
+      if(latest===unboundCancel){
+        assert.equal(result.status,'applied');
+        content=unboundReply;
+      }
       if(latest===qqCancel||latest===qqPlan){
         const assistant=body.messages.at(-2),tool=body.messages.at(-1),original=toolRounds.get(latest).call;
         assert.equal(assistant.role,'assistant');assert.equal(tool.tool_call_id,original.id);
@@ -552,6 +559,16 @@ try{
       assert.match(talk.at(-1).params.message.at(-1).data.text,/没有改动实际日程/u);
       assert.equal((await world({action:'read'})).world.activities.find(row=>row.id===active.id).state,'scheduled');
       assert.ok((await pr({action:'search',query:protectedTitle})).results.some(row=>row.text===protectedPlan&&row.status==='current'));
+
+      await sendQQ(unboundPlan);
+      assert.ok((await pr({action:'search',query:unboundTitle})).results.some(row=>row.text===unboundPlan&&row.status==='current'));
+      const beforeUnbound=posted.length;
+      await sendQQ(unboundCancel);
+      assert.equal(posted.length,beforeUnbound+2,'a successful memory-only cancellation keeps its ordinary model continuation');
+      assert.equal(outgoingMemory.get(unboundCancel).result.status,'applied');
+      assert.equal(talk.at(-1).params.message.at(-1).data.text,unboundReply);
+      assert.ok(!(await pr({action:'search',query:unboundTitle})).results.some(row=>row.text===unboundPlan&&row.status==='current'));
+      assert.equal((await world({action:'read'})).world.activities.find(row=>row.id===active.id).state,'scheduled');
 
       const beforeDraft=talk.length;
       const draftRequest=await sendQQ(draftAsk);

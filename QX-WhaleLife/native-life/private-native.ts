@@ -65,10 +65,14 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
       if (signal?.aborted || !captureMeaning()) return { status: 'pending', changed: false };
       const result = applySemantics(source, targets, args);
       if (channel === 'qq') {
-        if (result.changed) changed();
-        const scheduleUnchanged = avoidsActiveCalendar && Array.isArray(args?.operations) &&
-          args.operations.some((operation: any) => operation?.action === 'cancel' || operation?.action === 'revise');
-        return scheduleUnchanged ? { ...result, scheduleUnchanged } : result;
+        if (result.changed) {
+          changed();
+          return result;
+        }
+        const blocked = avoidsActiveCalendar && result.rejection?.code === 'target'
+          ? args.operations[result.rejection.operation] : null;
+        return blocked && !targets[blocked.target] && ['cancel', 'revise', 'retire'].includes(blocked.action)
+          ? { ...result, scheduleUnchanged: true } : result;
       }
       if (!result.changed) return result;
       const worldSync = syncCancelledCommitments(world, source, enrichCommitmentTargets(targets, source, originalIds), args, warn);
