@@ -22,19 +22,39 @@ export async function verifyMapInteraction({cdp,evaluate,expect,memory,canary}){
   await evaluate("document.querySelector('#back').click(); StarMap.setLevel(3); document.querySelector('[data-layer=inner]').click()");
   await expect("StarMap.debug().iso.t0<0 && !StarMap.debug().shells.inner.visible");
   const [x,y]=await evaluate("[(document.querySelector('.col-r').getBoundingClientRect().left-8)/2, innerHeight/2-14]");
-  async function clickCentre(){
-    for(const type of ['mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+  const mouse = (type, fields) => cdp('Input.dispatchMouseEvent', { type, x, y, ...fields });
+  async function clickAt(point) {
+    for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, { button: 'left', clickCount: 1, ...point });
   }
-  await clickCentre();
+  await clickAt();
   assert.equal(await evaluate("!!document.querySelector('#back')"),false);
   await evaluate("document.querySelector('[data-layer=inner]').click()");
-  await clickCentre();
+  await clickAt();
   await expect("document.querySelector('#panel .tag')?.textContent.includes('人设')");
+
+  await evaluate("document.querySelector('#tgSpin').click()");
+  const reset = await evaluate(`(() => {
+    const { x, y, width, height } = document.querySelector('button[data-k=reset]').getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  })()`);
+  const atHome = "StarMap.getState().level === 0 && Math.abs(StarMap.getState().zoom - 1) < 0.02";
+  await clickAt(reset);
+  await expect(atHome);
+  const home = await evaluate("StarMap.debug().view.yaw");
+  await mouse('mousePressed', { button: 'left', buttons: 1 });
+  await mouse('mouseMoved', { x: x + 75, y: y + 18, button: 'left', buttons: 1 });
+  await mouse('mouseReleased', { x: x + 75, y: y + 18, button: 'left' });
+  await mouse('mouseWheel', { deltaX: 0, deltaY: -230 });
+  await expect(`StarMap.debug().view.yaw - ${home} > 0.4 && StarMap.getState().zoom > 1.2`);
+  await clickAt(reset);
+  await expect(atHome);
+  assert.equal(await evaluate("StarMap.debug().view.yaw"), home, 'reset must restore the horizontal viewing angle');
+  await evaluate("document.querySelector('#tgSpin').click()");
 
   await expect("!document.querySelector('#btnRefresh').disabled && StarMap.debug().nodes.length>0");
   await evaluate("StarMap.select("+JSON.stringify(memory.id)+"); document.querySelector('#readNode').click()");
   await expect(openSource);
-  await verifyMapPagination({ evaluate, expect, memory, canary });
+  await verifyMapPagination({ cdp, evaluate, expect, memory, canary });
   await evaluate("StarMap.select(StarMap.debug().nodes.find(n=>n.layer==='diary').id); document.querySelector('#readNode').click()");
   await expect("document.querySelector('#nodeSource')?.textContent.includes('露珠')");
   await evaluate("document.querySelector('.rel button').click(); document.querySelector('#readNode').click()");
