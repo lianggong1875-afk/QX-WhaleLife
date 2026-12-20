@@ -125,8 +125,10 @@ async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, sessio
         !session.signal?.aborted && liveMeaning.get(session.id) === frame) {
         result = frame.apply(args, session.signal);
       }
-    } catch {
-      warn('记忆判断未生效，原始消息仍保留。');
+    } catch (error) {
+      const reason = '这次记忆整理的结果未能核实，原话仍保留。';
+      warn(reason + (error instanceof Error ? ' (' + error.name + ')' : ''));
+      return { content: { status: 'unconfirmed', reason }, receipt: { status: 'unconfirmed' } };
     }
   }
   return { content: result, receipt: { status: result.status } };

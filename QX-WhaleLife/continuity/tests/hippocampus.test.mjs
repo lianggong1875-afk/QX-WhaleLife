@@ -245,6 +245,65 @@ test('temporary state expires while the independent durable preference remains; 
   assert.equal(memory.records().filter(x=>x.text==='我喜欢咖啡。').length,1);
 });
 
+test('a temporary exception leaves the habit intact; a later sourced revision can promote it',t=>{
+  const {add,submit,memory,advance,writer,now}=boot(t);
+  const coffee=add('我平时喝咖啡。','preference');
+  advance(1);
+  const exception=submit('只是今天，破例喝一杯茶。',[{
+    ...claim('preference','千夏今天喝了茶。'),action:'revise',record:coffee.id,persistence:'temporary',
+  }]);
+  assert.equal(exception.status,'applied');
+  const temporary=memory.records().find(row=>row.kind==='state');
+  assert.ok(temporary);
+  assert.ok(memory.current(coffee.id));
+  advance(1);
+  const preference='千夏现在平时喝茶了。';
+  const source=writer.prepare(make('请更正，现在我平时喝茶，咖啡已经不喝了。',88,now())).source;
+  const targets=[temporary.id,coffee.id];
+  const revisions=targets.map((record,i)=>({
+    ...claim(i?'preference':'state',preference),action:'revise',record,persistence:'lasting',
+  }));
+  const result=writer.decide(source,revisions,targets);
+  assert.equal(result.status,'applied');
+  assert.equal(result.changed,true);
+  const active=memory.records();
+  assert.equal(active.length,1);
+  const [tea]=active;
+  assert.equal(tea.kind,'preference');
+  assert.equal(tea.text,preference);
+  assert.deepEqual(tea.claim.evidenceIds,[source.lineId]);
+  for(const id of targets)assert.equal(memory.history(id).record.successor,tea.id);
+  advance(8);
+  assert.ok(memory.current(tea.id));
+  assert.equal(writer.retract('web',source.scope,source.nativeId),true);
+  assert.equal(memory.current(tea.id),null);
+  assert.equal(memory.current(coffee.id),null);
+});
+
+
+test('same-title revisions do not collapse different dates or durations',t=>{
+  const {add,submit,memory}=boot(t);
+  const proposed=[
+    {eventAt:'2026-01-10',persistence:'lasting'},
+    {eventAt:'2026-01-18',persistence:'lasting'},
+    {eventAt:'2026-01-10'},
+  ];
+  const originals=['周末临时去看展','下周去听演讲','这周另一个既定计划'].map(text=>add(text,'commitment'));
+  const text='千夏和千星一起看展。';
+  const result=submit('十日和十八日原先的安排都换成看展；十日另一个安排也改成看展。',proposed.map((attributes,i)=>({
+    ...claim('commitment',text),action:'revise',record:originals[i].id,...attributes,
+  })));
+  assert.equal(result.status,'applied');
+  const successors=originals.map(({id})=>memory.history(id).record.successor);
+  assert.equal(new Set(successors).size,proposed.length);
+  for(const [i,id] of successors.entries()){
+    const {claim}=memory.current(id);
+    assert.equal(claim.eventAt,proposed[i].eventAt);
+    assert.equal(claim.persistence,proposed[i].persistence);
+  }
+});
+
+
 test('one raw event can close a plan and add the verified completion; fault rolls back both',t=>{
   const {add,submit,memory,db}=boot(t);
   const a=add('我想做藤架。','commitment');
