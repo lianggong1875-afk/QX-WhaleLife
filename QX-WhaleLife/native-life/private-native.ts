@@ -19,7 +19,7 @@ import { createLetterPolicy, letterTurnAccess } from './migration/letter-access.
 import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
-import { syncCancelledCommitments } from './chat-appointments.mjs';
+import { qqCancelledCommitment, qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
 
 function isCommitmentTarget(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
@@ -47,7 +47,11 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
   const source = openSource(channel, scope, nativeId, text);
   if (!source) return null;
   const prior = briefText(recent);
-  const targets = semanticTargets(source.text, prior, channel === 'qq');
+  const selected = semanticTargets(source.text, prior, channel === 'qq');
+  const targets = channel === 'qq'
+    ? qqEditableMemoryTargets(world, source, enrichCommitmentTargets(selected, source, originalIds))
+    : selected;
+  const avoidsActiveCalendar = targets.length < selected.length;
   let prompt = meaningFrame(source, targets, prior);
   while (targets.length && [...prompt.content].length > 1000) {
     targets.pop();
@@ -56,14 +60,24 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
   if ([...prompt.content].length > 1000) return null;
   return {
     source, prompt, tool: meaningFunction,
+    refs: channel === 'qq' ? targets.map(({ id, version, status }: any) => ({ id, version, status })) : [],
     apply(args: any, signal?: AbortSignal) {
       if (signal?.aborted || !captureMeaning()) return { status: 'pending', changed: false };
       const result = applySemantics(source, targets, args);
+      if (channel === 'qq') {
+        if (result.changed) {
+          changed();
+          return result;
+        }
+        const blocked = avoidsActiveCalendar && result.rejection?.code === 'target'
+          ? args.operations[result.rejection.operation] : null;
+        return blocked && !targets[blocked.target] && ['cancel', 'revise', 'retire'].includes(blocked.action)
+          ? { ...result, scheduleUnchanged: true } : result;
+      }
       if (!result.changed) return result;
-      const enrichedTargets = enrichCommitmentTargets(targets, source, originalIds);
-      const worldSync = syncCancelledCommitments(world, source, enrichedTargets, args, warn);
+      const worldSync = syncCancelledCommitments(world, source, enrichCommitmentTargets(targets, source, originalIds), args, warn);
       changed();
-      return worldSync.synced > 0 || worldSync.failed > 0 ? { ...result, worldSync } : result;
+      return worldSync.synced || worldSync.failed ? { ...result, worldSync } : result;
     },
   };
 }
@@ -203,6 +217,19 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
     webPrompt: createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }),
     stageQQ: (input: any) => stageQQMessage({ ...input, takeMeaning, stage }),
     qqFrame: ({ key, id, text, recent }: any) => frameFor('qq', key, id, text, recent),
+    cancelQQAppointment({ key, id, text, activity }: any) {
+      if (!captureMeaning()) return;
+      const source = openSource('qq', key, id, text);
+      if (!source) return;
+      const candidates = enrichCommitmentTargets(semanticTargets(activity.title), source, originalIds);
+      const target = qqCancelledCommitment(world, source, candidates, activity);
+      if (!target) return;
+      const result = applySemantics(source, [target], {
+        operations: [{ action: 'cancel', target: 0, quote: source.text }],
+      });
+      if (result.changed) changed();
+      else if (result.status !== 'applied') warn('QQ 日程已取消，关联记忆未能同步。');
+    },
     retractQQ: ({ key, id }: any) => { if (retract('qq', key, id)) changed(); },
     clearQQ: () => { if (clearSemanticQQ()) changed(); },
     evictQQ: ({ key, ids }: any) => { if (evictQQ(key, ids)) changed(); },
@@ -308,7 +335,7 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
+  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
   return {
     semantic,
     registerWebLookup,
@@ -325,6 +352,7 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
     starReview() { return { memories: memory.records(), journal: cycle.journal() }; },
     invalidateSelf() { selfKnowledge.invalidate(); },
     qqRecall,
+    qqShareAllowed,
     recallRefsValid,
     ownerRead,
     turnUserText,
@@ -420,12 +448,12 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
     background, refreshMeaningTool, localArchivePreview,
   });
-  const { qqRecall, recallRefsValid, ownerRead, context } = createPrivateContext({
+  const { qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context } = createPrivateContext({
     ctx, dataRoot, world, memory, settings, rankSessionNotes, cycle, hip, selfKnowledge, selection,
     toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, letterPolicy, assetSummary, letterShelf,
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
   });
 }

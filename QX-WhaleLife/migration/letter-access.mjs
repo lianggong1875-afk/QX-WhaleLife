@@ -60,8 +60,10 @@ export function parseOrdinal(s){
   if(/^[1-9]\d*$/u.test(raw))return Number(raw);
   const digit=v=>'零一二三四五六七八九十'.indexOf(v);
   if(raw.length===1)return digit(raw);
-  const [left,right]=raw.split('十');
-  return raw.includes('十')?(left?digit(left):1)*10+(right?digit(right):0):-1;
+  const tens = /^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/u.exec(raw);
+  if (!tens) return -1;
+  const [, left, right] = tens;
+  return (left ? digit(left) : 1) * 10 + (right ? digit(right) : 0);
 }
 const ordinal=parseOrdinal;
 
@@ -90,33 +92,35 @@ function selectedLetter(number,readLetter,pin){
 // Per-turn explicit letter restrictions: blanket refusal, inventory/title-only scope,
 // exclusive allowlist ("只读第一封信"), or per-ordinal block ("别读第一封信").
 // Ordinary chat and non-refusal mentions leave autonomous tool reading open.
-const persistentRefusal = /^(?:(?:以后|今后|请|你|千星)\s*)*(?:不要再|别再)/u;
-const reopenLead = /^(?:现在|这次)?(?:我允许你|允许你|你可以|可以|请你?)(?:只|仅)?(?:重新|再|继续)?(?:帮我)?/u;
+const holdLead = /^(?:(?:以后|今后|请|你|千星)\s*)*(?:不要再|别再)(?:帮我)?/u;
+const reopenLead = /^(?:现在)?(?:我允许你|允许你|你可以|可以|请你?)(?:重新|再|继续)?(?:帮我)?/u;
 
-function explicitlyOpensLetter(body, question) {
-  if (question || !mentionsLetters(body)) return false;
-  const command = body.replace(reopenLead, '');
-  const action = letterAction.exec(command);
-  if (action?.index !== 0) return false;
-  // Only a complete instruction can lift a hold. A matching prefix is ambiguous.
-  const target = command.slice(action[0].length).trim();
-  return /^(?:一下)?(?:第[一二三四五六七八九十\d]+封信?|信件?|旧信|私人信匣|两封信)了?$/u.test(target)
-    && (command !== body || !!parseLetterRef(body));
+function standingLetterChanges(text) {
+  const command = text.trim().replace(/[。!]+$/u, '').trim();
+  const refusal = holdLead.exec(command);
+  const lead = refusal ?? reopenLead.exec(command);
+  const request = command.slice(lead?.[0].length ?? 0);
+  const verb = letterAction.exec(request);
+  if (verb?.index !== 0) return [];
+  const target = request.slice(verb[0].length).trim().replace(/了$/u, '').replace(/^一下/u, '');
+  const letter = parseLetterRef(target);
+  if (letter && /^第[^封]+封信?$/u.test(target)) return [{ block: !!refusal, ordinals: [letter.number] }];
+  if (lead && /^(?:我的|你的|自己的)?(?:信件?|旧信|书信|(?:私人)?信[匣箱])$/u.test(target)) return [{ block: !!refusal, ordinals: null }];
+  return [];
 }
 
 export function letterTurnAccess(text){
   if(typeof text!=='string'||!text.trim())return {read:true,allowed:null,blocked:new Set(),stop:false,inventoryOnly:false,changes:[]};
-  const stripped=text.normalize('NFKC').replace(quotePattern,' ');
+  const normalized = text.normalize('NFKC');
+  const changes = standingLetterChanges(normalized);
+  const stripped = normalized.replace(quotePattern, ' ');
   const blocked=new Set();
-  const changes = [];
   let allowed=null,stop=false,inventoryOnly=false,exclusive=false,hasRefusal=false,asksInventory=false,modelRefusal=false;
-  const spans = stripped.split(clauseSplit);
-  const clauses = spans.flatMap((span, i) => i % 2 === 0 && span.trim()
-    ? [{ text: span.trim(), question: /[？?]/u.test(spans[i + 1] ?? '') }] : []);
-  const mentionsLetterContext=clauses.some(({ text: c })=>!reportedClause.test(c)&&(
+  const clauses = stripped.split(clauseSplit).filter((_, i) => i % 2 === 0).map(clause => clause.trim());
+  const mentionsLetterContext=clauses.some(c=>!reportedClause.test(c)&&(
     letterNoun.test(c)||scopedLetterNeg.test(c)||mentionsLetters(c)
   ));
-  for(const { text: clause, question } of clauses){
+  for(const clause of clauses){
     if(reportedClause.test(clause))continue;
     const body=stripMetaPrefix(clause);
     if(!body)continue;
@@ -124,8 +128,6 @@ export function letterTurnAccess(text){
     for(const match of body.matchAll(/第\s*([一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封(?!装|面|信号|信息)/gu)){
       const n=ordinal(match[1]);if(n>0)nums.add(n);
     }
-    // A conversational reference ("那封") is not an instruction for the whole shelf.
-    const standingOrdinals = nums.size ? [...nums] : body.includes('封') ? undefined : null;
     if(/(?<!第)(?:那|这)?(?:两|二|2)\s*封(?!装|面|信号|信息)信?/u.test(body)){nums.add(1);nums.add(2);}
     if(/(?:不要|别|不许|禁止|不准|不|没(?:有)?让|先不).{0,20}(?:发给?|传给?|交给?|提供给?).{0,6}(?:模型|对话|上下文)/u.test(body)){
       stop=true;modelRefusal=true;continue;
@@ -137,16 +139,10 @@ export function letterTurnAccess(text){
       asksInventory=true;
     }
     if(clauseRefusesLetter(body)||/先放(?:一放|着|下)/u.test(body)){
-      if (!question && standingOrdinals !== undefined && persistentRefusal.test(body) && mentionsLetters(body)) {
-        changes.push({ block: true, ordinals: standingOrdinals });
-      }
       hasRefusal=true;
       if(nums.size)for(const n of nums)blocked.add(n);
       else if(letterNoun.test(body)||(mentionsLetterContext&&bareBodyRefusal.test(body)))stop=true;
       continue;
-    }
-    if (standingOrdinals !== undefined && explicitlyOpensLetter(body, question)) {
-      changes.push({ block: false, ordinals: standingOrdinals });
     }
     if(/(?:只|仅|光)(?:读|翻开|翻阅|打开|拆开|念|查阅|看)/u.test(body)&&nums.size){
       exclusive=true;
@@ -160,16 +156,12 @@ export function letterTurnAccess(text){
   if(stop&&asksInventory&&!modelRefusal&&!allowed&&!blocked.size){
     inventoryOnly=true;
   }
-  if(inventoryOnly&&!allowed&&!modelRefusal)return {read:false,allowed:null,blocked,stop:false,inventoryOnly:true,
-    changes:changes.filter(change => change.block)};
-  if(stop)return {read:false,allowed:null,blocked,stop:true,inventoryOnly:false,
-    changes:changes.filter(change => change.block)};
+  if(inventoryOnly&&!allowed&&!modelRefusal)return {read:false,allowed:null,blocked,stop:false,inventoryOnly:true,changes};
+  if(stop)return {read:false,allowed:null,blocked,stop:true,inventoryOnly:false,changes};
   if(allowed){
     for(const n of blocked)allowed.delete(n);
   }
-  return {read:!(hasRefusal&&!allowed&&!blocked.size),allowed,blocked,stop:false,inventoryOnly:false,
-    changes:changes.filter(change => change.block || (!inventoryOnly &&
-      (change.ordinals ? change.ordinals.every(n => !blocked.has(n)) : !blocked.size)))};
+  return {read:!(hasRefusal&&!allowed&&!blocked.size),allowed,blocked,stop:false,inventoryOnly:false,changes};
 }
 
 export function parseLetterRef(query){

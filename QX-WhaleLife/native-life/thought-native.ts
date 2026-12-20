@@ -1,7 +1,7 @@
 import { readJson } from './life-routes.ts';
 /** 挂载随手念头 HTTP 接口、模型工具与桌面/QQ 统一主动触达判定；念头存储与限流委托 thoughts.mjs 与 initiative.mjs。 */
 import {readFile} from 'node:fs/promises';
-import {tidyForQq} from './initiative.mjs';
+import { qqVisibleText } from './onebot.mjs';
 import {randomUUID} from 'node:crypto';
 import {isPrivateWebId} from './continuity/settings.mjs';
 import {thoughtTool,webThoughtScope} from './thoughts.mjs';
@@ -152,7 +152,7 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:
       if(!item||!result.text?.trim())return;
       const reply=JSON.parse(result.text);
       if(typeof reply?.say!=='string'||Object.keys(reply).length!==1)return;
-      const text=target.connection?tidyForQq(reply.say):reply.say.trim();
+      const text=target.connection?qqVisibleText(reply.say, { plainText: true }):reply.say.trim();
       if(!text||text.length>1800)return;
       outcome=await target.deliver(turn,text,voice,()=>submitted=!signal.aborted&&contact.submit(offer,stop()));
     }catch{

@@ -44,14 +44,14 @@ test('P1-Q03: owner private QQ cancel command cancels a desktop-scheduled World 
   }finally{world.close();}
 });
 
-test('P2-Q02: withoutActions strips boundary stage directions and explicit tags while preserving mid-sentence parenthetical prose with or without spaces',()=>{
+test('P2-Q02: withoutActions strips explicit tags and preserves ordinary brackets even at a sentence boundary',()=>{
   assert.equal(withoutActions('说明（点头）是我们的信号'),'说明（点头）是我们的信号');
   assert.equal(withoutActions('说明 （点头） 是我们的信号'),'说明 （点头） 是我们的信号');
   assert.equal(withoutActions('原来如此（我昨天才知道）'),'原来如此（我昨天才知道）');
   assert.equal(withoutActions('这个功能（测试版）还挺好用'),'这个功能（测试版）还挺好用');
-  assert.equal(withoutActions('（点头）我听到了'),'我听到了');
-  assert.equal(withoutActions('  （点头） 我听到了'),'我听到了');
-  assert.equal(withoutActions('我听到了。（点头）'),'我听到了。');
+  assert.equal(withoutActions('（点头）是我们的信号。'),'（点头）是我们的信号。');
+  assert.equal(withoutActions('  （动作：点头） 我听到了'),'我听到了');
+  assert.equal(withoutActions('信号是这样的。（点头）'),'信号是这样的。（点头）');
   assert.equal(withoutActions('说明（动作：点头）是我们的信号'),'说明是我们的信号');
 });
 

@@ -4,9 +4,9 @@
 
 ## 环境
 
-- Node.js 24+ 与 npm；Git；PowerShell 7.4+（`pwsh`）。
+- Node.js 24+、npm 和 Git；Windows 安装与桌面验收另需 Node.js 24.20+ 和 PowerShell 7.4+（`pwsh`）。
 - 只在临时目录、合成资料、本机回环上开发与测试。真实 QQ、付费模型、日用宿主数据根与个人凭据不是测试夹具。
-- Windows 桌面壳另需 .NET 10 SDK、WebView2 Runtime；Linux/macOS 可以跑部分纯 Node 测试，但 Windows 安装器、WPF/WebView2、DPAPI 与托盘不能由交叉编译代替。
+- Windows 桌面壳另需 .NET 10 SDK、WebView2 Runtime；Linux/macOS 可跑 Node 回归和真实宿主回环，但不能代替 Windows 安装器、WPF/WebView2、DPAPI 或托盘实测。
 - 宿主是独立检出，不是 `npm install` 到 QX 的普通依赖。QX 通过 `WHALELIFE_ROOT` 指到与 `desktop-release.json` 完全配对的宿主；`QX_BASE` 必须指 QX 源目录。
 
 ## 首次准备
@@ -14,7 +14,7 @@
 1. 按 [BUILDING.md](BUILDING.md) 用源码补丁重建独立宿主。
 2. 在宿主目录运行 `npm ci`，不要在仓库里提交 `node_modules` 或锁文件改动（除有意升级并评审依赖）。
 3. 在 QX 目录运行一次验证命令，记录基线失败与跳过项；不要假设公开快照全绿。
-4. 读 [模块生命周期](MODULE-LIFECYCLE.md)，确认要改的 `memory-v*`、`services-v*` 等是现役文件而不是历史材料。
+4. 读 [模块生命周期](MODULE-LIFECYCLE.md)，按当前入口、部署清单与测试确定文件职责；别把旧数据名当源码路径。
 
 ## 一次改动的流程
 
@@ -52,6 +52,8 @@ node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuit
 node --test --test-concurrency=1 .\native-runtime\tests\native-runtime.test.mjs .\native-runtime\plugin-deploy.test.mjs
 node --test --test-concurrency=1 .\acceptance\independent.test.mjs
 ```
+
+宿主回环三条入口是 `npm run test:host`；[日用验收](../acceptance/daily-life/README.md) 还覆盖七天模拟、继承和跨渠道。Windows 隔离安装与回退用 [验收入口](../installer/README.md)，不以构建代替实际启动。
 
 只跑相关套件是开发反馈；发布前仍要跑全量并按“通过数、失败测试名、跳过原因”与基线对比。同数换失败项也是回归。环境缺夹具的跳过不能写成通过。
 

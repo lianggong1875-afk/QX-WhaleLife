@@ -43,16 +43,16 @@ test('tide: only remove action spans; preserve code, technical notes, time and a
   for(const text of ['每周一次（周五）（尾部参数）','数学(抬升系数)与(呼吸频率)','12:00（UTC+8）','f(靠近你)',
     '`f(靠近你)`','```js\n（靠近你）\n```','a*(b+c)*d','x=(a+b)*(c-d)','**重要**','[注](https://example.org)',
     '示例代码：echo "（眨眼）"','函数(靠近你)','我说“（靠近你）”不是建议','请标注「（轻笑）」',
-    '命令（停止服务）和参数（尾部空格）','（眼压 12）','【动作分类】','今天（12 月 18 日）','$(抬头)$']){
+    '命令（停止服务）和参数（尾部空格）','（眼压 12）','【动作分类】','今天（12 月 18 日）','$(抬头)$', '（靠近你）是例子', '`（动作：眨眼）`', '「（动作：点头）」']){
     assert.equal(withoutActions(text),text);
   }
-  assert.equal(withoutActions('（靠近你）你好（周五）'),'你好（周五）');
-  assert.equal(withoutActions('【轻轻点头】今天见。*眨眨眼*'),'今天见。');
-  assert.equal(withoutActions('(微微一笑)嗯（低头，轻笑）'),'嗯');
-  assert.equal(withoutActions('（轻轻抱了你一下）你好'),'你好');
-  assert.equal(withoutActions('（抱了抱你）我在'),'我在');
-  assert.equal(withoutActions('（坐到你身边）我来晚了'),'我来晚了');
-  assert.equal(withoutActions('（靠近你）'),'');
+  assert.equal(withoutActions('（动作：靠近你）你好（周五）'),'你好（周五）');
+  assert.equal(withoutActions('【动作：轻轻点头】今天见。*动作：眨眨眼*'),'今天见。');
+  assert.equal(withoutActions('(动作:微微一笑)嗯（动作：低头，轻笑）'),'嗯');
+  assert.equal(withoutActions('（动作：轻轻抱了你一下）你好'),'你好');
+  assert.equal(withoutActions('（动作：抱了抱你）我在'),'我在');
+  assert.equal(withoutActions('（动作：坐到你身边）我来晚了'),'我来晚了');
+  assert.equal(withoutActions('（动作：靠近你）'),'');
 });
 
 test('tide: per-kind taper, seven +8 events, unclipped penalties, aliases and channel-free state',t=>{

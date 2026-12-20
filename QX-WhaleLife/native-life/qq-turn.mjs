@@ -3,13 +3,13 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { quotePattern } from './migration/letter-access.mjs';
-import { qqVisibleText } from './initiative.mjs';
+import { qqVisibleText } from './onebot.mjs';
 import { thoughtTool } from './thoughts.mjs';
 import { recallQuery, recallSchema } from './migration/recall.mjs';
 import { withoutActions } from './qq-tide.mjs';
 import { modelBackground, dialogueModel } from './continuity/dialogue-model.mjs';
 import { estimatedReferenceTokens } from './memory/core/select.mjs';
-import { cstMinute, readWhen } from './chat-appointments.mjs';
+import { commitQQAppointment, resolveQQAppointment, ownerAppointmentTool } from './chat-appointments.mjs';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const memoryMessage = (texts) => ({ role: 'system', content: '相关往事（仅供参考）：\n' + texts.join('\n') });
@@ -93,7 +93,7 @@ function mergeRefs(...lists) {
   return output;
 }
 
-const done = (value = null) => ({ done: true, value });
+const done = (value = null, { local = false } = {}) => ({ done: true, value, local });
 const noVisibleReply = { status: 'no_visible_reply' };
 const parseArgs = (raw) => {
   try {
@@ -148,21 +148,7 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
       },
     },
   } : null;
-  const appointmentTool = canAppointment ? {
-    type: 'function',
-    function: {
-      name: 'qx_owner_appointment',
-      description: '仅当主人在 QQ 私聊中明确要求记录真实提醒或约定时，把这件事记入生活日程；' +
-        '不要用于假设、玩笑、引用或转述。quote 请完整抄录本轮请求，不能截取片段。',
-      parameters: {
-        type: 'object', required: ['title', 'quote'], additionalProperties: false,
-        properties: {
-          title: { type: 'string', maxLength: 120, description: '使用原话中的事项' }, when: { type: 'string', maxLength: 80 },
-          dueAt: { type: 'integer', minimum: 0 }, quote: { type: 'string', maxLength: 200 },
-        },
-      },
-    },
-  } : null;
+  const appointmentTool = canAppointment ? { type: 'function', function: ownerAppointmentTool } : null;
   const tools = [
     ...noteTools,
     ...(appointmentTool ? [appointmentTool] : []),
@@ -173,72 +159,68 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
   return { noteTools, readTool, lifeTool, appointmentTool, tools };
 }
 
-function privateHistory(voice, budgetTokens = QQ_HISTORY_DEFAULT_BUDGET, env) {
-  const { rooms, owner, s, crossModel, pictureKey, shared, normal, lifeStamp } = env;
-  const limit = Number.isFinite(budgetTokens) && budgetTokens > 0
-    ? Math.floor(budgetTokens)
-    : QQ_HISTORY_DEFAULT_BUDGET;
+function storeDialogueContext(scope, replay, refs = [], receipt, calendar) {
+  return JSON.stringify({ v: 3, scope, replay, ...(refs.length ? { refs } : {}), receipt, calendar });
+}
+
+function privateHistory(voice, limit, receiver, env, shareAllowed) {
+  const { normal, rooms, owner, s, crossModel, pictureKey, shared, lifeStamp } = env;
   const room = rooms.get('private:' + owner);
   const voiceId = digest(['qx', voice]);
   const same = digest(['qq-direct-dialogue-v2', s.approved, voiceId]);
-  const suffix = ':' + digest(['qq-private-dialogue-v2', pictureKey(room.key), voiceId, shared]);
-  const scoped = same + suffix;
-  let allowedScopes = null;
-  if (!crossModel) {
-    const legacySameTrue = digest(['qq-direct-dialogue-v1', s.approved, voiceId, true]);
-    const legacySameFalse = digest(['qq-direct-dialogue-v1', s.approved, voiceId, false]);
-    allowedScopes = new Set([
-      same, scoped, legacySameTrue, legacySameFalse, legacySameTrue + suffix, legacySameFalse + suffix,
-    ]);
-  }
+  const legacy = enabled => digest(['qq-direct-dialogue-v1', s.approved, voiceId, enabled]);
+  const suffix = enabled => ':' + digest(['qq-private-dialogue-v2', pictureKey(room.key), voiceId, enabled]);
+  const open = suffix(true), closed = suffix(false);
+  const scope = crossModel ? same + (shared ? open : closed) : same;
+  if (!limit) return { scope, entries: [], receipts: [] };
+  const sameModel = new Set([same, legacy(true), legacy(false)]);
+  const unshared = new Set([legacy(false), same + closed, legacy(false) + closed]);
   const candidates = [], receipts = [];
   for (const row of room.rows) {
-    if (row.status !== 'sent' || row.recalled || !row.answer || !row.context) continue;
+    if (row.status !== 'sent' || row.recalled || !row.context) continue;
     if (row.id.startsWith('life:')) {
-      if (row.context === lifeStamp(voiceId)) candidates.push(row);
+      const answer = qqVisibleText(row.answer ?? '');
+      if (answer && row.context === lifeStamp(voiceId)) candidates.push({ ...row, answer });
       continue;
     }
     const saved = parseSavedContext(row.context);
     if (!saved) continue;
-    const allowed = crossModel
-      ? saved.scope.length === 129 && saved.scope.endsWith(suffix)
-      : allowedScopes.has(saved.scope);
-    if (!allowed) continue;
+    const stem = saved.scope.slice(0, 64);
+    const tail = saved.scope.slice(64);
+    if (tail && tail !== open && tail !== closed) continue;
+    // A conversation grant cannot turn an earlier same-model-only turn
+    // into material that a subsequent model may inherit.
+    if (crossModel && !tail) continue;
+    if (!sameModel.has(stem) && !(crossModel && receiver && saved.receipt?.receiver === receiver)) continue;
     if (saved.receipt) receipts.push(saved.receipt);
-    if (saved.v !== 2 && saved.replay === false) continue;
-    if (Array.isArray(saved.refs) && saved.refs.length &&
-        typeof normal.recallRefsValid === 'function' && !normal.recallRefsValid(saved.refs)) continue;
-    candidates.push(row);
+    // V1/V2 did not track all private tool sources. With no proof of
+    // a plain answer, keep the owner's words but not the old assistant text.
+    const refs = saved.refs ?? [];
+    const replay = saved.v === 3
+      ? (refs.length ? shareAllowed && normal.recallRefsValid(refs) : saved.replay === true)
+      : saved.replay !== false && !refs.length && (tail === closed || unshared.has(saved.scope));
+    const answer = replay ? qqVisibleText(row.answer ?? '') : '';
+    if (row.text || answer) candidates.push({ ...row, answer, refs: answer ? refs : [] });
   }
-  return { scope: crossModel ? scoped : same, entries: selectBudgetedHistory(candidates, limit), receipts };
+  return { scope, entries: selectBudgetedHistory(candidates, limit), receipts };
 }
 
-function buildTurnMessages({ voice, evidence, privateChat, history, selected, msg, room, recallTurn }, env) {
-  const { normal, shared, ownerScope, s, organize, canSpend, owner } = env;
+function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history, selected,
+  msg, receivedAt, recallTurn, calendar }, env) {
+  const { shared, s, organize, canSpend } = env;
   const style = '在 QQ 上聊天，日常回一两句就好，想换个话头就换行。对方想听细节时再展开。';
   const messages = [{ role: 'system', content: voice }, { role: 'system', content: style }];
   const recalled = evidence?.length ? memoryMessage(evidence) : null;
   if (recalled) messages.push(recalled);
-  if (privateChat && shared && ownerScope && typeof normal.ownerRead === 'function') {
-    const nowText = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', hour12: false,
-    }).format(new Date());
-    messages.push({
-      role: 'system',
-      content: `现在是 ${nowText}（QQ 私聊）。你和桌面是同一个千星，记忆、信件、日记和生活日程都互通。` +
-        '需要查往事、信、日记或生活资料时按需调用 qx_read_owner_life；' +
-        '千夏让你记提醒或约定时调用 qx_owner_appointment（带 title、when 和千夏原话 quote）。' +
-        '别念系统字段名或工具参数。',
-    });
-  }
-  const earlier = [];
+  const earlier = [], earlierRefs = new Map();
   if (history) {
     for (const turn of history.entries) {
-      const answer = qqVisibleText(turn.answer);
-      if (!answer) continue;
-      if (!turn.id.startsWith('life:')) earlier.push({ role: 'user', content: turn.text });
-      earlier.push({ role: 'assistant', content: answer });
+      if (!turn.id.startsWith('life:') && turn.text) earlier.push({ role: 'user', content: turn.text });
+      if (turn.answer) {
+        const answer = { role: 'assistant', content: turn.answer };
+        earlier.push(answer);
+        if (turn.refs?.length) earlierRefs.set(answer, turn.refs);
+      }
     }
     messages.push(...earlier);
     const background = modelBackground(dialogueModel(selected, history.receipts), msg.text);
@@ -246,16 +228,25 @@ function buildTurnMessages({ voice, evidence, privateChat, history, selected, ms
   }
   const mood = s.tide?.prompt(msg.tide);
   if (mood) messages.push({ role: 'system', content: mood });
-  const canNote = privateChat && ownerScope && msg.peer === owner;
-  const recent = room.rows.filter((row) => row.id !== msg.message && row.sender === owner &&
-    !row.recalled && row.status === 'sent' && typeof row.text === 'string' && row.text)
-    .slice(-2).map((row) => row.text);
-  const semantic = canNote && canSpend()
+  if (canAppointment) {
+    const received = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short',
+    }).format(new Date(receivedAt));
+    messages.push({ role: 'system', content: '收到这条消息的北京时间：' + received + '。' });
+    if (calendar) {
+      const operation = { create: '新增', reschedule: '改期', cancel: '取消' }[calendar.action];
+      messages.push({ role: 'system', content: '刚才追问的是一项日程的' + operation +
+        '。只有主人这句确实在选时间或序号时，才把选项原话放进 choice。' });
+    }
+  }
+  // Semantic recent uses the same authorized projection as dialogue history.
+  const recent = history?.entries.filter(turn => turn.text).slice(-2).map(turn => turn.text);
+  const semantic = ownerChat && canSpend() && shared
     ? organize?.qqFrame({ key: recallTurn.scope, id: recallTurn.nativeId, text: msg.text, recent })
     : null;
   if (semantic) messages.push(semantic.prompt);
   messages.push({ role: 'user', content: msg.text });
-  return { messages, recalled, earlier, mood, canNote, semantic };
+  return { messages, recalled, earlier, earlierRefs, mood, semantic };
 }
 
 async function readOwnerLifeTool(normal, call, signal, recallTurn) {
@@ -281,18 +272,24 @@ async function applySemantic(semantic, call, signal, ctx) {
 async function dispatchSemanticTool(result, t, env) {
   const { call, semantic, same, recall, recallTurn, msg, signal, messages, recalled,
     visibleText, receipt, modelVersion } = t;
-  const { status, changed } = await applySemantic(semantic, call, signal, env.ctx);
+  const { status, changed, scheduleUnchanged } = await applySemantic(semantic, call, signal, env.ctx);
   signal.throwIfAborted();
   if (!same()) return done();
-  const current = await env.normal.qqRecall(msg.text, undefined, recallTurn, false, signal);
+  if (scheduleUnchanged) return done({
+    status: 'generated', text: '实际日程没改动。你要改哪天几点的那项？',
+    modelVersion, context: receipt(result, recall?.refs),
+  }, { local: true });
   const text = visibleText(result);
   if (text && !changed && (!recall?.stillActive || recall.stillActive())) {
     return done({
       status: 'generated', text, modelVersion,
-      context: receipt(result, mergeRefs(recall?.refs)), recallCurrent: recall?.stillActive,
+      context: receipt(result, recall?.refs),
+      recallCurrent: recall?.stillActive,
     });
   }
   if (!env.hasBudget()) return done();
+  const current = env.shared ? await env.normal.qqRecall(msg.text, undefined, recallTurn, false, signal) : null;
+  if (!same() || signal.aborted) return done();
   const continuation = messages.filter((message) => message !== semantic.prompt && message !== recalled);
   if (current?.texts.length) continuation.splice(1, 0, memoryMessage(current.texts));
   const next = await continueTools(t, result, [{ status }], [], continuation);
@@ -301,42 +298,27 @@ async function dispatchSemanticTool(result, t, env) {
   if (!answer) return done(noVisibleReply);
   return done({
     status: 'generated', text: answer, modelVersion,
-    context: receipt(next, mergeRefs(current?.refs)), recallCurrent: current?.stillActive,
+    context: receipt(next, mergeRefs(recall?.refs, current?.refs), !!current?.texts.length && !current.refs?.length),
+    recallCurrent: current?.stillActive,
   });
 }
 
-function executeAppointmentCall(call, msg, env) {
-  const args = parseArgs(call.arguments);
-  if (!args || !env.normal.world || msg.kind !== 'private' || msg.peer !== env.owner) {
-    return { ok: false, error: '当前渠道不允许写入主人日程' };
+function appointmentCall(call, turn, env) {
+  const { world } = env.normal;
+  const { msg, recallTurn, receivedAt, calendar } = turn;
+  const source = {
+    key: recallTurn.scope, id: msg.message, text: msg.text, at: receivedAt,
+    unquoted: msg.text.replace(quotePattern, '\u0000'),
+  };
+  try {
+    const resolved = resolveQQAppointment(world, source, parseArgs(call.arguments), calendar);
+    if (!resolved.command) return resolved;
+    return commitQQAppointment(world, resolved.command, source, env.organize,
+      message => env.ctx.logger.warn(message));
+  } catch {
+    env.ctx.logger.warn('QQ 日程核对失败。');
+    return { ok: false, error: '没能核对日程，这次没有改动。' };
   }
-  const quote = typeof args.quote === 'string' && args.quote.length <= 200 ? args.quote.trim() : '';
-  const request = msg.text.trim();
-  const intent = quote.replace(quotePattern, ' ').trim();
-  if (!quote || !request.startsWith(quote) || !/^[呀吧啊呢啦。！! ]*$/u.test(request.slice(quote.length))) {
-    return { ok: false, error: '写入主人约定需要提供来自本轮主人原话的有效 quote' };
-  }
-  const title = typeof args.title === 'string' && args.title.length <= 120 ? args.title.trim() : '';
-  if (!title || !intent.includes(title)) return { ok: false, error: '请提供本轮请求里要提醒的原事项' };
-  const when = typeof args.when === 'string' && args.when.length <= 80 ? args.when.trim() : '';
-  const snapshot = env.normal.world.snapshot?.();
-  const worldNow = Number.isSafeInteger(snapshot?.now) ? snapshot.now : Date.now();
-  const parsed = when ? readWhen(when, worldNow) : null;
-  const isoTrimmed = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::00)?(?:\+08:00)?$/u.test(when) ? when.slice(0, 16) : when;
-  const absoluteDueAt = isoTrimmed ? cstMinute(isoTrimmed) : null;
-  const parsedDueAt = parsed && !parsed.rest ? parsed.dueAt : null;
-  const dueAt = Number.isSafeInteger(args.dueAt) && args.dueAt >= 0 ? args.dueAt : (absoluteDueAt ?? parsedDueAt);
-  if (!Number.isSafeInteger(dueAt) || dueAt < 0) {
-    return { ok: false, error: '无法解析提醒时间，请确认明确日期与时刻' };
-  }
-  const roomKey = env.pictureKey('private:' + env.owner);
-  const originRef = 'qq-' + createHash('sha256')
-    .update(JSON.stringify([roomKey, msg.message])).digest('hex').slice(0, 48);
-  const id = 'qq-appt-' + createHash('sha256')
-    .update(JSON.stringify([originRef, title, dueAt])).digest('hex').slice(0, 40);
-  env.normal.world.schedule({ id, title, dueAt, kind: 'appointment', source: 'owner', originRef });
-  env.normal.world.tick();
-  return { ok: true, id, title, dueAt };
 }
 
 function continueTools(turn, result, replies, tools, messages) {
@@ -372,7 +354,6 @@ async function toolResult(call, t, env) {
     const snapshot = JSON.stringify(data);
     return { ...data, stillActive: () => JSON.stringify(read()) === snapshot };
   }
-  if (call.name === t.appointmentTool?.function.name) return executeAppointmentCall(call, t.msg, env);
   if (call.name === t.semantic?.tool.name) {
     const { status } = await applySemantic(t.semantic, call, signal, env.ctx);
     return { status };
@@ -389,6 +370,13 @@ async function toolResult(call, t, env) {
   }
 }
 
+function appointmentReply(receipt) {
+  if (!receipt.ok) return receipt.error;
+  if (receipt.action === 'cancel') return '已取消「' + receipt.title + '」。';
+  const verb = receipt.action === 'reschedule' ? '已改期' : '已记下';
+  return verb + '「' + receipt.title + '」：' + receipt.时间 + '（北京时间）。';
+}
+
 async function handleToolCall(result, t, env) {
   const { same, recall, signal, messages, semantic } = t;
   const calls = result.toolCalls;
@@ -402,16 +390,42 @@ async function handleToolCall(result, t, env) {
     const note = parseArgs(t.call.arguments);
     if (note && !readsThought(note)) return { done: false, note };
   }
-  if (!env.canSpend()) return done();
-  const replies = [];
-  const collectedRefs = [];
   const checks = recall?.stillActive ? [recall.stillActive] : [];
   const current = () => same() && checks.every(check => check());
+  if (!current()) return done();
+
+  const appointments = calls.filter(call => call.name === t.appointmentTool?.function.name);
+  if (appointments.length) {
+    const appointment = appointments.length === 1
+      ? appointmentCall(appointments[0], t, env)
+      : { ok: false, error: '这条消息里有多项日程改动，刚才没有执行。你想先办哪一项？' };
+    let companionsSkipped = false;
+    for (const call of calls) {
+      if (call.name === t.semantic?.tool.name) {
+        await applySemantic(t.semantic, call, signal, env.ctx);
+      } else if (!appointments.includes(call)) companionsSkipped = true;
+    }
+    signal.throwIfAborted();
+    if (!same()) return done();
+    return done({
+      status: 'generated',
+      text: (companionsSkipped ? '这轮没有运行其他查询，请分开问。' : '') + appointmentReply(appointment),
+      modelVersion: t.modelVersion,
+      context: t.receipt(result, recall?.refs, appointment.ok || !!appointment.calendar, appointment.calendar),
+    }, { local: true });
+  }
+
+  if (!env.hasBudget()) return done();
+  const replies = [];
+  const collectedRefs = [];
+  let privateToolData = false;
   for (const call of calls) {
     if (!current()) return done();
     const { refs, stillActive, ...data } = await toolResult(call, t, env);
     signal.throwIfAborted();
     if (refs) collectedRefs.push(...refs);
+    privateToolData ||= call.name === t.lifeTool?.function.name && data.ok === true &&
+      (!refs || !!data.items?.length && !refs.length);
     if (stillActive) checks.push(stillActive);
     replies.push(data);
   }
@@ -434,48 +448,68 @@ async function handleToolCall(result, t, env) {
   if (!text && !note) return done(noVisibleReply);
   return done({
     status: 'generated', text, note, modelVersion: t.modelVersion,
-    context: text ? t.receipt(next, mergeRefs(recall?.refs, collectedRefs)) : null,
+    context: text ? t.receipt(next, mergeRefs(recall?.refs, collectedRefs), privateToolData) : null,
     recallCurrent: current,
   });
 }
 
 async function runTurn(msg, env) {
-  const { ctx, normal, roomOf, pictureKey, owner, shared, organize, control,
+  const { ctx, normal, roomOf, pictureKey, owner, organize, control,
     currentModel, hasBudget, canSpend, s, publicVoice } = env;
   const room = roomOf(msg);
   const row = room.rows.find((entry) => entry.id === msg.message);
-  if (!row || row.recalled || !hasBudget() || s.paused) return null;
+  if (!row || row.recalled || s.paused) return null;
   const privateChat = msg.kind === 'private';
+  const directReceipt = msg.appointment ? {
+    status: 'generated', text: appointmentReply(msg.appointment), modelVersion: currentModel(privateChat)?.version,
+  } : null;
+  if (!hasBudget()) return directReceipt;
   const signal = AbortSignal.any([control.signal, AbortSignal.timeout(45000)]);
   const voice = privateChat
     ? await readFile(process.env.QX_QQ_PERSONA, { encoding: 'utf8', signal })
     : '你是千星。' + publicVoice;
   const recallTurn = { scope: pictureKey(room.key), nativeId: msg.message, text: msg.text };
-  const recall = privateChat && shared
+  const ownerChat = privateChat && env.ownerScope && msg.peer === owner;
+  if (directReceipt) {
+    const { scope } = privateHistory(voice, 0, null, env);
+    return { ...directReceipt, context: storeDialogueContext(scope, true) };
+  }
+  const receivedAt = row.at ?? msg.at;
+  const shared = ownerChat && env.shared;
+  const shareAllowed = shared && await normal.qqShareAllowed(signal);
+  const recall = shareAllowed
     ? await normal.qqRecall(msg.text, undefined, recallTurn, false, signal)
     : null;
   const evidence = recall?.texts ?? null;
-  const active = !s.paused && hasBudget() ? currentModel(privateChat) : null;
-  if (!active) return null;
+  const active = !s.paused ? currentModel(privateChat) : null;
+  if (!active || !hasBudget()) return null;
   const { provider, version: modelVersion, selected } = active;
   if (privateChat) s.lastRecall = evidence !== null;
   const contextWindow = Number.isSafeInteger(provider?.context_window) && provider.context_window > 0
     ? provider.context_window
     : 8192;
   const historyBudget = Math.max(1200, Math.min(12000, Math.floor(contextWindow * 0.4)));
-  const history = privateChat ? privateHistory(voice, historyBudget, env) : null;
-  const receipt = (answer, refs = []) => history ? JSON.stringify({
-    v: 2,
-    scope: history.scope,
-    ...(refs.length ? { refs } : {}),
-    receipt: { ...selected, reported: answer.reported_model ?? null, at: Date.now() },
-  }) : null;
-  const { messages, recalled, earlier, mood, canNote, semantic } = buildTurnMessages({
-    voice, evidence, privateChat, history, selected, msg, room, recallTurn,
-  }, env);
-  const canAppointment = privateChat && msg.peer === owner && !!normal.world && canSpend() && !s.paused;
+  const history = ownerChat ? privateHistory(voice, historyBudget, selected.receiver, env, shareAllowed) : null;
+  const canAppointment = ownerChat && !!normal.world;
+  // Only a delivered question on the preceding trusted owner turn can carry a pending choice.
+  const previous = room.rows.slice(0, room.rows.indexOf(row)).findLast(turn => !turn.id.startsWith('life:'));
+  const calendar = canAppointment && previous?.id === history?.entries.at(-1)?.id && previous?.context
+    ? parseSavedContext(previous.context)?.calendar : null;
+  const { messages, recalled, earlier, earlierRefs, mood, semantic } = buildTurnMessages({
+    voice, evidence, ownerChat, canAppointment, history, selected, msg, receivedAt, recallTurn, calendar,
+  }, { ...env, shared, organize: shareAllowed ? organize : null });
+  let seenHistoryRefs = [], lastHistoryRefs = [];
+  function receipt(answer, refs = [], privateToolData = false, calendar) {
+    if (!history) return null;
+    const trackable = !privateToolData && (!recalled || !!recall?.refs?.length);
+    const sources = trackable ? mergeRefs(refs, semantic?.refs, seenHistoryRefs) : [];
+    // Older loaders honor replay:false but cannot check the current sharing switch.
+    return storeDialogueContext(history.scope, trackable && !sources.length, sources, {
+      ...selected, reported: answer.reported_model ?? null, at: Date.now(),
+    }, calendar);
+  }
   const { noteTools, readTool, lifeTool, appointmentTool, tools } = buildTools({
-    canNote, canAppointment, shared, recall, canSpend, normal, semantic,
+    canNote: ownerChat, canAppointment, shared, recall, canSpend, normal, semantic,
   });
   const same = () =>
     !s.paused && !row.recalled && currentModel(privateChat)?.version === modelVersion;
@@ -493,12 +527,18 @@ async function runTurn(msg, env) {
   async function ask(input, callTools, retry = true) {
     signal.throwIfAborted();
     if (s.remaining !== null) s.remaining--;
-    const start = earlier.length ? input.indexOf(earlier[0]) : -1;
+    // A memory can be withdrawn while a tool round is running. Re-project
+    // only the marked assistant messages that are about to be sent again.
+    const wire = input.filter(message => !earlierRefs.has(message) || normal.recallRefsValid(earlierRefs.get(message)));
+    const historyOnWire = earlier.filter(message => wire.includes(message));
+    lastHistoryRefs = mergeRefs(...historyOnWire.map(message => earlierRefs.get(message)));
+    seenHistoryRefs = mergeRefs(seenHistoryRefs, lastHistoryRefs);
+    const start = wire.indexOf(historyOnWire[0]);
     const result = await ctx.llm.chat({
       provider,
-      messages: input,
+      messages: wire,
       tools: callTools,
-      ...(start >= 0 ? { completedDialogue: [start, start + earlier.length] } : {}),
+      ...(start >= 0 ? { completedDialogue: [start, start + historyOnWire.length] } : {}),
       tool_choice: callTools.length ? 'auto' : 'none',
       qxPromptChannel: privateChat ? 'qq-owner' : 'qq-group',
       privateTaskData: true,
@@ -520,14 +560,23 @@ async function runTurn(msg, env) {
     return { ...result, text };
   }
 
+  const withCurrentHistory = result => {
+    if (!result || !lastHistoryRefs.length) return result;
+    const { recallCurrent } = result;
+    return { ...result, recallCurrent: () => (!recallCurrent || recallCurrent()) &&
+      normal.recallRefsValid(lastHistoryRefs) };
+  };
+  const stripActions = mood && !s.tide?.actions;
+  const visibleText = value => stripActions ? withoutActions(value.text) : value.text;
   const result = await ask(messages, tools);
   let note;
   if (result.toolCalls?.length) {
     const handled = await handleToolCall(result, {
-      call: result.toolCalls[0], tools, lifeTool, readTool, appointmentTool, semantic, noteTools, canNote,
-      same, recall, recallTurn, msg, signal, messages, recalled, ask, visibleText, receipt, modelVersion,
-    }, env);
-    if (handled.done) return handled.value;
+      call: result.toolCalls[0], tools, lifeTool, readTool, appointmentTool, semantic, noteTools, canNote: ownerChat,
+      same, recall, recallTurn, msg, receivedAt, calendar, signal, messages,
+      recalled, ask, visibleText, receipt, modelVersion,
+    }, { ...env, shared });
+    if (handled.done) return handled.local ? handled.value : withCurrentHistory(handled.value);
     note = handled.note;
   }
   if (!result.text && !note) {
@@ -535,20 +584,18 @@ async function runTurn(msg, env) {
   }
   const answer = visibleText(result);
   if (!answer && !note) return { status: 'actions_only' };
-  // Keep visible dialogue continuous while tagging any recalled memory refs so
-  // withdrawn/superseded memories are excluded from future history projections.
-  return {
+  return withCurrentHistory({
     status: 'generated', text: answer, note, modelVersion,
-    context: receipt(result, mergeRefs(recall?.refs)),
+    context: receipt(result, recall?.refs),
     recallCurrent: evidence?.length ? recall.stillActive : undefined,
-  };
+  });
 }
 
 export function createQQTurnRunner(env) {
   const runnerEnv = { ...env };
   return {
-    privateHistory(voice, budgetTokens = QQ_HISTORY_DEFAULT_BUDGET) {
-      return privateHistory(voice, budgetTokens, runnerEnv);
+    privateHistory(voice, receiver) {
+      return privateHistory(voice, QQ_HISTORY_DEFAULT_BUDGET, receiver, runnerEnv);
     },
     runTurn(msg) {
       return runTurn(msg, runnerEnv);

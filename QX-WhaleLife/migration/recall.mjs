@@ -49,8 +49,14 @@ const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 const namedPreference = topic => [...segmenter.segment(topic.replace(cues.preference, ""))]
   .filter(part => part.isWordLike && part.segment.length > 1 && !stop.test(part.segment))
   .map(part => part.segment);
-const ack = /^(?:[嗯好啊哦哈呀行啦]+|谢谢|多谢|收到|可以了|知道了|早安|晚安|你好|hello|thanks|ok)[\s\p{P}\p{S}]*$/iu;
-const nonChatPrefix = /^\s*(?:```|\{|\[\{|工程日志|system:|tool:)/iu;
+const ACK = /^(?:嗯+[嗯啊哈哼哇呢]*|好+[呀啊呗吧的呢哇哒嗷]*|是的|对的?|没错|收到|了解了?|明白了?|行[呀啊的吧]?|可以了?|知道了|懂了|谢谢[你啦哦]?|谢[啦了]|多谢|辛苦了|拜拜|早上好|晚安[呀啊哦]?|哈哈+|呵呵+|你好|还行|确实|赞|OK|got it|sure|yes|no|right|yep|thanks|thank you|hiya|hello|good night|fine)$/iu;
+const PUNCT_ONLY = /^[\p{P}\p{S}\p{Cf}\s]*$/u;
+
+export function isAmbientAcknowledgement(text) {
+  return PUNCT_ONLY.test(text) || ACK.test(text.replace(/[\p{P}\p{S}]+$/u, "").trim());
+}
+
+const nonChatPrefix = /^\s*(?:```|\{|\[\{|system:|tool:)/iu;
 const claimSubjects = Object.freeze(["owner", "persona", "joint", "third-party"]);
 const claimWorlds = Object.freeze(["real", "virtual", "dream", "creative"]);
 // Formation compares a new turn with facts that may change. Common words
@@ -92,27 +98,23 @@ function foldedText(row) {
 function memoTerms(row) {
   const id = row?.id;
   if (typeof id !== "string" || id.length > 128 || typeof row.text !== "string") {
-    return { terms: topicalTerms(row.text), set: null };
+    return new Set(topicalTerms(row.text));
   }
   const hit = termMemo.get(id);
   if (hit && hit.text === row.text) {
     termMemo.delete(id);
     termMemo.set(id, hit);
-    return hit;
+    return hit.terms;
   }
-  const terms = Object.freeze(topicalTerms(row.text));
-  const value = { text: row.text, terms, set: new Set(terms) };
+  const terms = new Set(topicalTerms(row.text));
   if (termMemo.size >= TERM_MEMO_MAX) termMemo.delete(termMemo.keys().next().value);
-  termMemo.set(id, value);
-  return value;
+  termMemo.set(id, { text: row.text, terms });
+  return terms;
 }
 // IDF is computed over the facts actually offered this turn; no stored
 // embeddings, synonym dictionary or extra model call is needed for this rank.
 export function rankTargets(rows, query, recent = [], { limit = 10 } = {}) {
-  const features = rows.map(row => {
-    const memo = memoTerms(row);
-    return memo.set ?? new Set(memo.terms);
-  });
+  const features = rows.map(memoTerms);
   const df = new Map();
   for (const set of features) {
     for (const term of set) df.set(term, (df.get(term) ?? 0) + 1);
@@ -121,7 +123,7 @@ export function rankTargets(rows, query, recent = [], { limit = 10 } = {}) {
   const queryWeights = new Map();
   const recentWeights = new Map();
   const add = (map, text, weight) => {
-    for (const term of new Set(topicalTerms(text))) map.set(term, Math.max(map.get(term) ?? 0, weight));
+    for (const term of topicalTerms(text)) map.set(term, Math.max(map.get(term) ?? 0, weight));
   };
   if (typeof query === "string") add(queryWeights, query, 1);
   for (const text of recent) if (typeof text === "string") add(recentWeights, text, 0.5);
@@ -229,7 +231,8 @@ const historyKind = kind => kind === "history" || kind === "event";
 export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(), ageWeightFor, explicitTopic = false } = {}) {
   const input = typeof query === "string" ? folded(query) : "";
   limit = limitFor(limit);
-  if (!input || input.length > 4096 || !limit || ack.test(input) || nonChatPrefix.test(input) || isNoRecallTurn(query)) {
+  if (!input || input.length > 4096 || !limit || nonChatPrefix.test(input) || isNoRecallTurn(query) ||
+      (!explicitTopic && isAmbientAcknowledgement(input))) {
     return [];
   }
   const exact = rows.find(row => row.id === input);

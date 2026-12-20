@@ -377,10 +377,12 @@ function recallRefsValid(memory, refs) {
       (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null);
   });
 }
+const qqShareAllowed = async ({ cycle, dataRoot }, signal) =>
+  !cycle.recallPaused() && await lifePermission(dataRoot, signal) !== 'workspace';
+
 async function qqRecallOwner(deps, query, criteria, turn, explicit = false, signal) {
-  const { cycle, dataRoot, memory, hip, pendingTargets } = deps;
-  if (cycle.recallPaused()) return null;
-  if ((await lifePermission(dataRoot, signal)) === 'workspace') return null;
+  const { cycle, memory, hip, pendingTargets } = deps;
+  if (!await qqShareAllowed(deps, signal)) return null;
   const gate = evaluateAutoRecall({
     input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: explicit ? turn?.text : query },
     scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
@@ -398,7 +400,7 @@ async function qqRecallOwner(deps, query, criteria, turn, explicit = false, sign
     if (cloud) {
       const remote = await cloud;
       signal?.throwIfAborted();
-      if (cycle.recallPaused() || (await lifePermission(dataRoot, signal)) === 'workspace') return null;
+      if (!await qqShareAllowed(deps, signal)) return null;
       semanticHits = new Map(remote.map(hit => [hit.id, hit]));
       if (semanticHits.size) {
         picks = recallOwner(memory, hip, topic, { ...options, rankedIds: [...semanticHits.keys()] });
@@ -641,7 +643,8 @@ export function createPrivateContext(deps) {
   return {
     qqRecall: (query, criteria, turn, explicit, signal) =>
       qqRecallOwner(deps, query, criteria, turn, explicit, signal),
-    recallRefsValid: refs => recallRefsValid(deps.memory, refs),
+    qqShareAllowed: signal => qqShareAllowed(deps, signal),
+    recallRefsValid: refs => !deps.cycle.recallPaused() && recallRefsValid(deps.memory, refs),
     ownerRead: (input, signal, turn) => ownerReadLife(deps, input, signal, turn),
     context: input => buildPrivateContext(deps, input),
   };

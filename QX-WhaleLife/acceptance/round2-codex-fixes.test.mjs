@@ -103,7 +103,7 @@ test('P1-01: natural-language letter and recall access handles reminders, compou
   assert.equal(mixedRev.noRecall,false);
 });
 
-test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries, pause/resume, model switch, restart, >3 turns, and drops only retracted memory turns',async()=>{
+test('P1-02: QQ continuity replays only currently shared, verified memory and keeps ordinary replies',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'qx-p102-qq-'));
   try{
     const hostDir=join(dir,'host'),dataDir=join(dir,'data');
@@ -166,7 +166,7 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
       const normal={
         async qqRecall(text){
           if(paused)return null;
-          if(text.includes('草莓'))return {
+          if(memActive&&text.includes('草莓'))return {
             texts:['千夏喜欢草莓吐司'],
             items:[{id:'m1',text:'千夏喜欢草莓吐司',status:'current'}],
             refs:[{id:'m1',version:1,status:'current',sourceEvicted:null}],
@@ -174,9 +174,9 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
           };
           return {texts:[],items:[],refs:[],stillActive:()=>true};
         },
+        async qqShareAllowed(){ return !paused; },
         recallRefsValid(refs){
-          if(!Array.isArray(refs)||!refs.length)return true;
-          return refs.every(ref=>ref.id==='m1'?memActive:true);
+          return !paused && refs.every(ref=>ref.id==='m1' ? memActive : true);
         },
         async ownerRead(args){
           if(args.kind==='letter'||args.view==='letter')return {ok:true,kind:'letter',信件原文:'第二封信正文：窗台薄荷发芽了。'};
@@ -196,7 +196,7 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
         currentModel:()=>({
           provider:{id:currentModelId,context_window:16384},
           version:modelVersion,
-          selected:{id:currentModelId,name:currentModelId,requested:currentModelId},
+          selected:{id:currentModelId,name:currentModelId,requested:currentModelId,receiver:'fixture-receiver'},
         }),
         hasBudget:()=>true,canSpend:()=>true,s,
       });
@@ -225,12 +225,23 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
     // Turn 1: Ordinary chat
     await r.send('t1','今天天气真好啊',[{text:'是呀，适合出去走走'}]);
     // Turn 2: Auto-recall (no tool call!)
-    await r.send('t2','我还喜欢吃草莓吗？',[{text:'喜欢呀，你最爱草莓吐司'}]);
-    // Turn 3: Follow-up -> MUST see Turn 1 and Turn 2 in actual wire messages!
-    await r.send('t3','然后呢？',[{text:'明天可以再买一份'}]);
-    const call3=capturedCalls.at(-1);
+    const lookedUp=await r.send('t2','我还喜欢吃草莓吗？',[{text:'喜欢呀，你最爱草莓吐司'}]);
+    const receipt=JSON.parse(lookedUp.context);
+    assert.equal(receipt.replay,false,'an older reader must not replay a protected result after rollback');
+    assert.deepEqual(receipt.refs.map(ref=>ref.id),['m1']);
+    // The owner's question carries continuity; the authoritative fact is re-read.
+    await r.send('t3','然后呢？',[
+      {text:'',toolCalls:[{id:'fresh',name:'qx_read_shared_memory',arguments:'{"query":"草莓"}'}]},
+      req=>{
+        assert.ok(req.messages.some(m=>m.role==='tool'&&m.content.includes('千夏喜欢草莓吐司')));
+        return {text:'明天可以再买一份'};
+      },
+    ]);
+    const call3=capturedCalls.at(-2);
     assert.ok(call3.messages.some(m=>m.role==='user'&&m.content.includes('我还喜欢吃草莓吗')),'T3 lost auto-recall T2 user message');
-    assert.ok(call3.messages.some(m=>m.role==='assistant'&&m.content.includes('草莓吐司')),'T3 lost auto-recall T2 assistant reply');
+    assert.ok(call3.messages.some(m=>m.role==='assistant'&&m.content==='是呀，适合出去走走'));
+    assert.ok(call3.messages.some(m=>m.role==='assistant'&&m.content.includes('草莓吐司')),
+      'the active, fully referenced assistant turn must still support a short follow-up');
 
     // Turn 4: Active letter tool call -> answer
     await r.send('t4','帮我翻一下第二封信',[
@@ -241,7 +252,8 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
     await r.send('t5','那薄荷现在长高了吗？',[{text:'应该长出新叶啦'}]);
     const call5=capturedCalls.at(-1);
     assert.ok(call5.messages.some(m=>m.role==='user'&&m.content.includes('今天天气真好啊')),'history truncated at 3 turns instead of using token budget');
-    assert.ok(call5.messages.some(m=>m.role==='assistant'&&m.content.includes('窗台薄荷发芽了')),'T5 lost T4 tool-grounded reply');
+    assert.ok(call5.messages.some(m=>m.role==='user'&&m.content==='帮我翻一下第二封信'));
+    assert.ok(!call5.messages.some(m=>m.content?.includes('窗台薄荷发芽了')),'the previous full letter cannot become ordinary history');
     assert.equal(call5.messages.some(m=>m.role==='tool'),false,'raw tool message must not leak into ordinary history');
 
     // Turn 6: Empty tool query -> follow-up T7 keeps continuity
@@ -256,6 +268,8 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
     paused=true;
     await r.send('t8','现在暂停回忆聊两句',[{text:'好，就聊眼前的'}]);
     assert.ok(capturedCalls.at(-1).messages.some(m=>m.role==='user'&&m.content.includes('好吧那聊聊别的')),'pausing recall wiped out ordinary QQ history');
+    assert.ok(!capturedCalls.at(-1).messages.some(m=>m.role==='assistant'&&m.content.includes('草莓吐司')),
+      'paused sharing cannot replay a formerly valid private reply');
 
     // Turn 9: Resume memory + switch model + simulate full restart
     paused=false;
@@ -263,18 +277,22 @@ test('P1-02: QQ turn continuity survives auto-recall, tool calls, empty queries,
     currentModelId='model-B';
     modelVersion=2;
     r=activeRunner=buildRunner();
-    await r.send('t9','换了新模型重启了，还记得刚聊的吗？',[{text:'记得呀，刚才还说到薄荷和草莓吐司'}]);
+    await r.send('t9','换了新模型重启了，我还喜欢吃草莓吗？',[{text:'记得呀，刚才还说到草莓吐司'}]);
     const call9=capturedCalls.at(-1);
     assert.ok(call9.messages.some(m=>m.role==='user'&&m.content.includes('现在暂停回忆聊两句')),'restart/model-switch lost history');
-    assert.ok(call9.messages.some(m=>m.role==='assistant'&&m.content.includes('草莓吐司')),'active memory turn should still be visible before retraction');
+    assert.ok(call9.messages.some(m=>m.role==='assistant'&&m.content==='好，就聊眼前的'));
+    assert.ok(call9.messages.some(m=>m.role==='system'&&m.content.includes('千夏喜欢草莓吐司')));
+    assert.ok(call9.messages.some(m=>m.role==='assistant'&&m.content.includes('你最爱草莓吐司')),
+      'a valid reference survives restart and a permitted model switch while sharing is on');
 
-    // Turn 10: Retract memory m1 -> T2 (which relied on m1) disappears from history, while T1, T4, T8 remain!
+    // An actual retraction removes the current fact; ordinary history still remains.
     memActive=false;
     await r.send('t10','刚才那条草莓记忆我撤回了',[{text:'好的，那就不提草莓了'}]);
     const call10=capturedCalls.at(-1);
     assert.equal(call10.messages.some(m=>m.role==='assistant'&&m.content.includes('你最爱草莓吐司')),false,'retracted memory turn must be excluded from history');
     assert.ok(call10.messages.some(m=>m.role==='user'&&m.content.includes('今天天气真好啊')),'non-retracted T1 must remain');
-    assert.ok(call10.messages.some(m=>m.role==='assistant'&&m.content.includes('窗台薄荷发芽了')),'non-retracted T4 must remain');
+    assert.ok(call10.messages.some(m=>m.role==='user'&&m.content==='帮我翻一下第二封信'));
+    assert.ok(!call10.messages.some(m=>m.content?.includes('千夏喜欢草莓吐司')),'retracted facts must not return');
 
     // Invalid tool arguments must not silence the private reply.
     const beforeInvalid = capturedCalls.length;

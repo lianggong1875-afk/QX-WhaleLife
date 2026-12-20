@@ -91,11 +91,12 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
     };
     const before=await readWorld(),cancel='取消约定 '+appointment;
     const commitmentWasActive=(await pr({action:'search',query:appointment})).results.some(x=>x.status==='current'&&x.text===schedule);
-    const cancelled=await turn('qq','CROSS-CANCEL',cancel,organizer({action:'cancel',quote:cancel},appointment));
+    const cancelled=await turn('qq','CROSS-CANCEL',cancel);
     const after=await readWorld(),ledger=await pr({action:'search',query:appointment});
     const activeCommitment=ledger.results.some(x=>x.status==='current'&&x.text===schedule);
     record('CROSS-APPOINTMENT-CANCEL',before.states.length===1&&before.states[0]==='scheduled'&&
-      commitmentWasActive&&cancelled.frames===2&&!activeCommitment&&after.states.length===1&&after.states[0]==='cancelled',
+      commitmentWasActive&&cancelled.frames===0&&cancelled.sent===1&&cancelled.answer?.includes('已取消')&&
+      !activeCommitment&&after.states.length===1&&after.states[0]==='cancelled',
       {schedule,cancel,sourceFrames:initial.frames,cancelFrames:cancelled.frames,before,after,commitmentWasActive,activeCommitment,
         note:'Semantic cancellation and the actual scheduled World item are independent observations.'});
 
@@ -147,10 +148,14 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
     const wRestart=await turn('web','CROSS-WEB-RESTART','重新打开以后，我们接着说展示。');
     const persisted=await plugin('thoughts',{action:'read',channel:'web'});
     const thoughtPersisted=persisted.items.some(x=>x.id===webThought?.id),worldRestart=await readWorld();
+    const cancelledCommitmentStillInactive=!(await pr({action:'search',query:appointment})).results
+      .some(x=>x.status==='current'&&x.text===schedule);
     record('CROSS-RESTART',snapshot().session===was&&recent(qRestart.first,privateQQOnly)&&recent(wRestart.first,privateWebOnly)&&
-      thoughtPersisted&&worldRestart.states.length===after.states.length,{
+      thoughtPersisted&&worldRestart.states.length===after.states.length&&worldRestart.states[0]==='cancelled'&&
+      cancelledCommitmentStillInactive,{
       qqReady:!!qRestart.first,webReady:!!wRestart.first,sessionPreserved:snapshot().session===was,thoughtPersisted,
-      qqHistory:recent(qRestart.first,privateQQOnly),webHistory:recent(wRestart.first,privateWebOnly),worldRestart});
+      qqHistory:recent(qRestart.first,privateQQOnly),webHistory:recent(wRestart.first,privateWebOnly),
+      worldRestart,cancelledCommitmentStillInactive});
     if(contains(now.receipt,newClaim)&&revised.frames===2){
       await revoke(revised.messageId);
       await wait(async()=>!(await pr({action:'search',query:'紫藤梨果酱'})).results.some(x=>x.status==='current'&&x.text===newClaim),
@@ -216,9 +221,10 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
       caveat:'Per-history estimate matches local helper; whole-request estimate is not provider token accounting.'});
     const actionRequest=await qq({action:'tide',option:'actions',value:false,connection:snapshot().connection});
     const parentheses=[];
-    for(const line of ['说明（点头）是我们的信号','原来如此（我昨天才知道）','这个功能（测试版）还挺好用','（点头）我听到了']){
+    for (const line of ['说明（点头）是我们的信号', '原来如此（我昨天才知道）', '这个功能（测试版）还挺好用',
+      '（点头）是我们的信号', '（动作：点头）我听到了']) {
       const v=await turn('qq','QQ-PARENTHESES','请把这一句作为完整自然正文回复：'+line,{reply:line});
-      const expected=line.startsWith('（点头）')?'我听到了':line;
+      const expected = line.replace(/^（动作：点头）/u, '');
       parentheses.push({input:line,expected,actual:v.answer??null,sent:v.sent});
     }
     record('QQ-TIDE-PARENTHESES',actionRequest.tide?.actions===false&&parentheses.every(x=>x.actual===x.expected),

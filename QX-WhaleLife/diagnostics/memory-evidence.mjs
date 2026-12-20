@@ -2,7 +2,6 @@
 // Normalizes already-observed turn evidence for "why doesn't she remember".
 // It performs no lookup and no model/embedding/rerank call, and owns no store.
 // null means unobserved; observed zero/false stays distinct from null.
-const number = v => Number.isFinite(v) && v >= 0 ? v : null;
 const count = v => Number.isSafeInteger(v) && v >= 0 ? v : null;
 const flag = v => typeof v === 'boolean' ? v : null;
 const str = v => typeof v === 'string' && v ? v : null;
@@ -10,13 +9,9 @@ const recallSources = value => Array.isArray(value)
   ? [...new Set(value.filter(v => ['memory.lexical', 'memory.semantic', 'memory.inventory', 'life.diary',
     'life.appointment', 'life.assets', 'private.letters', 'workspace.note'].includes(v)))] : [];
 
-function state(value, observed, detail = null) {
-  return {state: observed === null ? 'unknown' : observed, observed, detail};
-}
-
 export function buildMemoryEvidence(raw = {}) {
   const turn = raw.turn ?? {};
-  const admission = raw.admission ?? {};
+  const observedAdmission = str(raw.admission?.outcome);
   const formation = raw.formation ?? {};
   const writes = raw.writes ?? {};
   const recall = raw.recall ?? {};
@@ -37,8 +32,9 @@ export function buildMemoryEvidence(raw = {}) {
       clockSkewMs: Number.isFinite(turn.hostTime) && Number.isFinite(turn.pluginTime)
         ? turn.pluginTime - turn.hostTime : null
     },
-    admission: state(str(admission.outcome), admission.outcome === undefined ? null : str(admission.outcome),
-      str(admission.reason)),
+    admission: {
+      state: observedAdmission ?? 'unknown', observed: observedAdmission, detail: str(raw.admission?.reason)
+    },
     formation: {
       entered: flag(formation.entered), pending: count(formation.pending),
       taskId: str(formation.taskId), failed: flag(formation.failed)
@@ -97,9 +93,10 @@ export function diagnoseMemoryGap(evidence) {
   if (e.formation.failed === true) warn('formation', 'formation-failed');
   if (e.formation.pending > 0) warn('formation', 'formation-pending', {pending: e.formation.pending});
 
-  if (e.writes.failed > 0) warn('writes', 'memory-write-failed', {failed: e.writes.failed});
-  if (e.writes.written === 0 && e.writes.updated === 0 && e.writes.retiredOldFacts === 0 &&
-      e.writes.failed === 0 && e.formation.entered === true)
+  const { written, updated, retiredOldFacts, failed } = e.writes;
+  const writesUnchanged = [written, updated, retiredOldFacts, failed].every(value => value === 0);
+  if (failed > 0) warn('writes', 'memory-write-failed', { failed });
+  if (writesUnchanged && e.formation.entered === true)
     info('writes', 'writes-unchanged', {entered: true});
 
   if (e.timeout === true || e.policyOutcome === 'timeout') warn('recall', 'recall-timeout');
@@ -144,14 +141,13 @@ export function diagnoseMemoryGap(evidence) {
   if (e.finalRequest.relatedMaterialDelivered === false) warn('request', 'related-material-not-in-request');
   if (e.finalRequest.relatedMaterialDelivered === true) info('request', 'material-delivered-model-use-unknown');
 
-  const allZero = (a) => a.every(v => v === 0);
   const stageStates = {
     admission: e.admission.observed ?? 'unknown',
     formation: e.formation.entered === false ? 'not-entered' : e.formation.pending > 0 ? 'backlog' :
       e.formation.entered === true ? 'entered' : 'unknown',
-    writes: e.writes.failed > 0 ? 'failed' :
-      (e.writes.written > 0 || e.writes.updated > 0 || e.writes.retiredOldFacts > 0) ? 'changed' :
-      [e.writes.written, e.writes.updated, e.writes.retiredOldFacts, e.writes.failed].every(v => v === 0) ? 'no-change' : 'unknown',
+    writes: failed > 0 ? 'failed' :
+      (written > 0 || updated > 0 || retiredOldFacts > 0) ? 'changed' :
+      writesUnchanged ? 'no-change' : 'unknown',
     recall: (e.timeout === true || e.policyOutcome === 'timeout') ? 'timeout' :
       e.policyOutcome === 'skipped' ? 'skipped' : e.recall.executed === false ? 'not-executed' :
       e.recall.hits === null ? 'unknown' : e.recall.hits === 0 ? 'zero-hits' : 'hits',

@@ -34,7 +34,6 @@ function makeCodec(max){
 const codec=makeCodec(limits),documentsByTurn=new WeakMap();
 export const parseChatDocuments=codec.parse;
 export const chatDocumentEvidence=codec.evidence;
-export const isChatDocumentSession=id=>typeof id==='string'&&/^web_[a-f0-9]{32}$/u.test(id);
 export {isUnboundSession as privateDocumentScope} from '../continuity/settings.mjs';
 export function bindChatDocuments(turn,files){if(files.length)documentsByTurn.set(turn,files);}
 export function chatDocumentsOf(turn){return documentsByTurn.get(turn)??[];}

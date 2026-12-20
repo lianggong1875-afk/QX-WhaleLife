@@ -180,6 +180,7 @@ test('owner move pairs, labelled lines and UTF-8 JSONL keep line refs, fail clos
   assert.throws(()=>parseDialogueFile('archive.jsonl','HIDDEN','world'),e=>!e.message.includes('HIDDEN'));
   assert.throws(()=>parseDialogueFile('archive.jsonl','null','world'));
   assert.throws(()=>parseDialogueFile('archive.exe','[]','world'));
+  assert.throws(() => parseDialogueFile('archive.json', '[]', ['world']), /资料类型/u);
   assert.throws(()=>parseDialogueFile('archive.md','[]','dsh'));
 });
 
