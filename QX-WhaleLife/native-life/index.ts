@@ -162,6 +162,7 @@ export function apply(ctx: any) {
     const qq = mountQQConsole(ctx, dataRoot, {
       qqRecall: normal.qqRecall,
       qqShareAllowed: normal.qqShareAllowed,
+      recallRefsValid: normal.recallRefsValid,
       ownerRead: normal.ownerRead,
       thoughts: world.thoughts,
       semantic: normal.semantic,

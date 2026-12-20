@@ -512,9 +512,23 @@ try{
     peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:account,user_id:owner,message_id:recalledId}));
     await sendQQ('只听活动隔离。',{room:'group:821',status:'observed'});
     assert.ok(!(await pr({action:'search',query:'墨绿相册'})).results.some(r=>r.status==='current'&&r.text===qqRecalled));
-    await shutQQ();await openQQ(ownerRead?{transfer:'conversation'}:{});
+    await shutQQ();await openQQ();
     if(ownerRead){
+      const sameOnly='我的同模型合成口令是琉璃帆。';
+      await sendQQ(sameOnly);
+      await shutQQ();await openQQ({transfer:'conversation'});
+      const scoped=await sendQQ('看一眼新授权下的下一句话。');
+      assert.ok(scoped.tools?.some(t=>t.function.name===semName),'inspect the wire with the actual semantic frame');
+      assert.ok(!JSON.stringify(scoped.messages).includes(sameOnly),'semantic recent must not bypass same-model scope');
+      const due=new Date(Date.now()+2*86400000+8*3600000).toISOString().slice(0,16).replace('T',' ');
+      const directTitle='合成：擦一擦窗子';
+      const direct=await sendQQ('约定 '+due+' '+directTitle);
+      assert.ok(!direct.tools?.some(t=>t.function.name==='qx_owner_appointment'),'the direct command already executed');
+      assert.ok(direct.messages.some(m=>m.role==='system'&&m.content.includes('格式指令结果：')));
+      assert.equal((await world({action:'read'})).world.activities.filter(r=>r.title===directTitle&&r.state==='scheduled').length,1);
+      await shutQQ();await openQQ({transfer:'conversation',recall:false});
       await sendQQ(qqPublicTurn);
+      await shutQQ();await openQQ({transfer:'conversation'});
       for(const text of ownerCases.keys())await sendQQ(text);
       assert.ok(talk.some(frame=>frame.params.message.some(part=>part.data.text===qqLetterReply)));
       assert.equal(lifeReads.size,ownerCases.size);

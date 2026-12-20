@@ -644,6 +644,7 @@ export function createPrivateContext(deps) {
     qqRecall: (query, criteria, turn, explicit, signal) =>
       qqRecallOwner(deps, query, criteria, turn, explicit, signal),
     qqShareAllowed: signal => qqShareAllowed(deps, signal),
+    recallRefsValid: refs => !deps.cycle.recallPaused() && recallRefsValid(deps.memory, refs),
     ownerRead: (input, signal, turn) => ownerReadLife(deps, input, signal, turn),
     context: input => buildPrivateContext(deps, input),
   };

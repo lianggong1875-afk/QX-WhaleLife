@@ -310,7 +310,7 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  qqShareAllowed, ownerRead, context, turnUserText, registerWebLookup }: any) {
+  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
   return {
     semantic,
     registerWebLookup,
@@ -328,6 +328,7 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
     invalidateSelf() { selfKnowledge.invalidate(); },
     qqRecall,
     qqShareAllowed,
+    recallRefsValid,
     ownerRead,
     turnUserText,
     registerWorldReceipt(id: string) {
@@ -422,12 +423,12 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
     background, refreshMeaningTool, localArchivePreview,
   });
-  const { qqRecall, qqShareAllowed, ownerRead, context } = createPrivateContext({
+  const { qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context } = createPrivateContext({
     ctx, dataRoot, world, memory, settings, rankSessionNotes, cycle, hip, selfKnowledge, selection,
     toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, letterPolicy, assetSummary, letterShelf,
     readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, ownerRead, context, turnUserText, registerWebLookup,
+    semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
   });
 }

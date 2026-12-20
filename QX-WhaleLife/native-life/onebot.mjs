@@ -296,12 +296,15 @@ const qqOutputTokens = new RegExp([
 ].join('|'), 'giu');
 
 // The provider's structured toolCalls own execution. Text markers are only presentation.
-export function qqVisibleText(text) {
+export function qqVisibleText(text, { plainText = false } = {}) {
+  const outsideCode = value => plainText
+    ? value.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/^ {0,3}#{1,6} +/gm, '').replace(/\n{3,}/g, '\n\n')
+    : value;
   const open = [];
   let start = 0, visible = '';
   for (const match of text.matchAll(qqOutputTokens)) {
     const { code, close, tag, legacy } = match.groups;
-    if (!open.length) visible += text.slice(start, match.index);
+    if (!open.length) visible += outsideCode(text.slice(start, match.index));
     if (code) {
       if (!open.length) visible += code;
     } else if (tag) {
@@ -314,7 +317,7 @@ export function qqVisibleText(text) {
     } else open.push('legacy');
     start = match.index + match[0].length;
   }
-  if (!open.length) visible += text.slice(start);
+  if (!open.length) visible += outsideCode(text.slice(start));
   return visible.trim();
 }
 

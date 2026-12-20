@@ -152,7 +152,7 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:
       if(!item||!result.text?.trim())return;
       const reply=JSON.parse(result.text);
       if(typeof reply?.say!=='string'||Object.keys(reply).length!==1)return;
-      const text=target.connection?qqVisibleText(reply.say):reply.say.trim();
+      const text=target.connection?qqVisibleText(reply.say, { plainText: true }):reply.say.trim();
       if(!text||text.length>1800)return;
       outcome=await target.deliver(turn,text,voice,()=>submitted=!signal.aborted&&contact.submit(offer,stop()));
     }catch{

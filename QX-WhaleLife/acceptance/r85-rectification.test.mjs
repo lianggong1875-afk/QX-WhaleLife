@@ -213,6 +213,7 @@ test('R3b: QQ owner appointment tool validates original time and commits through
     let llmCalls = [];
     let scriptQueue = [];
 
+    const qqState = { approved: 'm1', paused: false, remaining: null, lastRecall: false, tide: null };
     const runner = createQQTurnRunner({
       ctx: {
         llm: {
@@ -252,9 +253,9 @@ test('R3b: QQ owner appointment tool validates original time and commits through
         version: 1,
         selected: { id: 'm1', name: 'm1', requested: 'm1' },
       }),
-      hasBudget: () => true,
-      canSpend: () => true,
-      s: { approved: 'm1', paused: false, remaining: null, lastRecall: false, tide: null },
+      hasBudget: () => qqState.remaining === null || qqState.remaining > 0,
+      canSpend: () => qqState.remaining === null || qqState.remaining > 1,
+      s: qqState,
     });
 
     async function run(msg, responses) {
@@ -503,8 +504,29 @@ test('R3b: QQ owner appointment tool validates original time and commits through
     await fixtureRun('correction', correction, corrected, { text: '已重新设好。' });
     assert.equal(atWater().filter(row => row.state === 'scheduled').length, 2, 'user correction is a real create');
 
+    for (const reason of ['content_filter', 'aborted']) {
+      const ended = await fixtureRun('halt-' + reason, '换个话题。', { text: '', finish_reason: reason });
+      assert.equal(ended, null);
+      assert.equal(llmCalls.length, 1, 'an explicitly interrupted response does not start a new request');
+    }
+
+    const budgetText = '后天早上九点提醒我浇花。';
+    qqState.remaining = 2;
+    await fixtureRun('budget-2', budgetText, propose(budgetText, {
+      action: 'create', title: '浇花', when: '后天早上九点',
+    }), { text: '九点收到。' });
+    assert.equal(qqState.remaining, 0, 'the admitted tool has exactly its second reserved request');
+    assert.equal(world.snapshot().activities.find(row=>row.title==='浇花')?.state,'scheduled');
+    const verified = await run({
+      ...message('no-budget-direct'), text: '约定 2026-12-20 09:00 浇花',
+      appointment: { ok: true, action: 'schedule', title: '浇花', 时间: '2026-12-20 09:00' },
+    }, []);
+    assert.match(verified.text, /已记下.*浇花/);
+    assert.equal(llmCalls.length, 0);
+    qqState.remaining = null;
+
     await t.test('fully formed positive model proposal is not independent proof of intent', {
-      todo: 'One model can still misclassify unauthenticated natural-language intent; do not claim this protection.',
+      todo: 'One model can still assign the wrong intent to authenticated natural-language text.',
     }, async () => {
       const negative = '明天早上八点不要提醒我喝水';
       const prior = atWater().length;
