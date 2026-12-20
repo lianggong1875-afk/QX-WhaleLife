@@ -9,7 +9,7 @@
 | 记忆原始来源 | `qx-memory.sqlite` 及宿主会话存储（原始聊天由宿主拥有） | 宿主落盘/迁移导入 | `ctx.memory.readSession`、摘要/核验 | 宿主会话删除/原生撤回 | 否 |
 | 候选、海马体整理、日记、审核 | `qx-hip_runs`、`qx_private_diary`、`qx_cache_metrics` 等（见 `ARCHITECTURE.md`）；日记 by `life/private-cycle.mjs` | 整理/日记/审核后台 | 会话与上下文页、`normal.starReview` 等 | 按各自保留/撤回规则 | 否 |
 | 旧信/迁移信件 | 迁移资产导入，经 `assets`/`migration/workspace-notes.mjs` 读取；工具由 `native-life/assets-native.ts` 暴露 | 迁移导入；读信路径只读 | 信件专用业务路径 | 迁移/资产模块或主人确认后的处理；不因插件停用删除 | 否 |
-| 图片、画作、相册 | `assets/vault.mjs` 的资产库及其 SQLite/元数据；`services-v08/novel-*` 负责出图协议 | 导入/上传/绘画结果 | 画廊/资产接口、生活摘要 | 画廊删除/资产库规则 | 原图否；缩略缓存可重建 |
+| 图片、画作、相册 | `assets/vault.mjs` 的资产库及其 SQLite/元数据；`services/novel/novel-*` 负责出图协议 | 导入/上传/绘画结果 | 画廊/资产接口、生活摘要 | 画廊删除/资产库规则 | 原图否；缩略缓存可重建 |
 | 念头池、小屋、菜圃、世界、日程 | `qx-world-v06.sqlite`（`createLifeEngine`、`thought-native.ts` 等） | 生活引擎、念头/日程动作 | 生活界面、主动联系 | 对应世界模块；关闭引擎不删库 | 否 |
 | 工具结果/活动 | 宿主工具活动与会话历史；WhaleLife `core/session.ts`、`core/turn-input.ts`、`core/web.ts` 与 `core/ui/app.js` 直接记录通知和展示，QX 不再有 `qx-tool-activity.mjs` 挂接层 | 宿主 | 会话/本轮详情 | 宿主会话规则 | 否（属于历史） |
 | 向量/重排缓存 | `memory/cloud.mjs` 在既有记忆库上的索引/缓存；SiliconFlow/Qwen/Reranker 是外部服务 | 同步任务 | 语义检索 | 可按索引重建；撤回事实不得依赖旧向量复活 | 是（索引）；事实源否 |

@@ -38,5 +38,5 @@
 - `gallery.mjs` 使用现有资产库和同一 SQLite 事务。目录按文件内容 SHA-256 去重，来源引用仍各自保留；不同所有者隔离。单独的 `qx_asset_gallery` 表仅存用户编辑差量与版本，不存媒体原件。并发编辑以修订号、有效来源批次和伴随文件摘要校验，旧页面写入报冲突，不自动覆盖。
 - `gallery-meta.mjs` 限定可继承字段。`gallery-media.mjs` 限定介质类型、大小和显示尺寸。原件按受信任的本机当前会话、活动来源 ID、内容摘要取回，使用认证后的 POST 响应，无路径读取接口，无公开静态媒体地址。浏览器只使用文字节点和本机 Blob。配置过的本机管理员仍能读取未加密的本地数据库。
 - `native-life/gallery-ui.js` 和 `gallery.css`：每页 12 项，仅在接近视区时加载，普通图片最多同时处理 2 张，超过 4 MiB 的单独处理。缩略图 LRU 缓存最多 36 个 / 6 MiB，不写磁盘。切页释放旧对象 URL；离开相册取消请求、销毁播放队列和本次缓存。分类下拉最多展示 100 种，其余可用搜索；详情列出最多 40 处同内容来源。关联选择器只会显示宿主当前可见的日记和经历窗口，不代表已穷举所有旧世界历史。
-- `services-v08/gallery-export.mjs` 可导出单次经审核的 PNG 和伴随文件，再由所有者通过同一导入流程确认。没有给普通聊天增加默认工具；图库不依赖生成接口和供应商凭据。
-- 合成验收：`node --test assets/tests/gallery.test.mjs services-v08/novel-art.test.mjs`。浏览器另需安装 Playwright，设置 `WHALELIFE_ROOT` 为锁定 WhaleLife 源码根目录，`CHROMIUM` 为可执行文件，`QX_GALLERY_SHOTS` 为独立输出目录，然后运行 `python assets/gallery-browser.py`。它从实际原生控制台登入临时会话，以 34 个合成文件测试真实选择器、确认、图库、编辑、跨页切换、音频及撤回。仅合成素材；不证明用户机器、其旧库、声卡或付费服务已验证。
+- `services/novel/gallery-export.mjs` 可导出单次经审核的 PNG 和伴随文件，再由所有者通过同一导入流程确认。没有给普通聊天增加默认工具；图库不依赖生成接口和供应商凭据。
+- 合成验收：`node --test assets/tests/gallery.test.mjs services/novel/novel-art.test.mjs`。浏览器另需安装 Playwright，设置 `WHALELIFE_ROOT` 为锁定 WhaleLife 源码根目录，`CHROMIUM` 为可执行文件，`QX_GALLERY_SHOTS` 为独立输出目录，然后运行 `python assets/gallery-browser.py`。它从实际原生控制台登入临时会话，以 34 个合成文件测试真实选择器、确认、图库、编辑、跨页切换、音频及撤回。仅合成素材；不证明用户机器、其旧库、声卡或付费服务已验证。

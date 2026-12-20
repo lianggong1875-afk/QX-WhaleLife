@@ -27,7 +27,7 @@
 `archiveSearch({...同一绑定,batches,query,limit})` 是独立的用户主动查档，逐条标为历史资料，**不应**自动传给模型，而应显示在受权本机查档界面。其明文结果不要记录到诊断日志或上传。
 
 ```sh
-node --test --test-concurrency=1 move-v10/ledger.test.mjs
+node --test --test-concurrency=1 move/ledger.test.mjs
 ```
 
 Node 24，SQLite 核心依赖。测试使用合成材料，覆盖丢字节、冲突、未知行、权限隔离、链接拒绝、过期、重复导入、明确撤回、交易中断及实际子进程中途退出后重跑。程序的路径保护不替代操作系统账户访问控制，不针对有权限改写两个文件的相同本机账户防篡改。未运行 Windows 或接生产宿主。

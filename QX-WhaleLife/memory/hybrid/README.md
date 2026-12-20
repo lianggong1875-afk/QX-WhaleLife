@@ -13,9 +13,9 @@
 ## 集成接口
 
 ```js
-import {createMemoryProvider} from "./memory-v07/providers.mjs";
-import {openScopedVectorIndex} from "./memory-v07/index.mjs";
-import {indexDocument, searchHybrid, createHybridContextProvider} from "./memory-v07/hybrid.mjs";
+import {createMemoryProvider} from "./memory/hybrid/providers.mjs";
+import {openScopedVectorIndex} from "./memory/hybrid/index.mjs";
+import {indexDocument, searchHybrid, createHybridContextProvider} from "./memory/hybrid/hybrid.mjs";
 
 // 只展示操作员明确配置本地服务的方式；未启服务时省略 provider。
 const provider = createMemoryProvider({
@@ -43,6 +43,6 @@ const provider = createMemoryProvider({
 
 ## 测试
 
-`node --test --test-concurrency=1 memory-v07/hybrid.test.mjs`
+`node --test --test-concurrency=1 memory/hybrid/hybrid.test.mjs`
 
 覆盖真实 HTTP 环回假服务、无授权拒绝、缓存重启/撤回、隔离与源修订、RRF、异步撤回、历史以及原生参考封装。远端 HTTP 单测只用内存替身，未向外部域名发出请求。

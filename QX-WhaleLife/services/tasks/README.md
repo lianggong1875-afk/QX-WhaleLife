@@ -26,15 +26,15 @@
 
 ## 复跑
 
-项目根：`node --test services-v07/services.test.mjs`。无外部连接，含独立子进程真 HTTP 的本机约定测试。少量匿名公开 GET 探测单独进行，不纳入离线套件。
+项目根：`node --test services/tasks/services.test.mjs`。无外部连接，含独立子进程真 HTTP 的本机约定测试。少量匿名公开 GET 探测单独进行，不纳入离线套件。
 
 ### 从单独的 DSH 工作区手动收发
 
 由操作者将可信端口和令牌放到当前终端的 `QX_RUNNER_URL` 和 `QX_RUNNER_TOKEN` 环境变量（不要把令牌写入脚本、模型提示或 shell 历史）。以下 JSON 通过 stdin，请求 ID 由运行者选定并记录。执行真实工作仍由用户在 DSH 直接操作，此命令没有任务执行能力：
 
 ```powershell
-'{"worker":"operator","claimId":"opaque-unique-attempt"}' | node .\services-v07\runner-cli.mjs claim
-'{"id":"任务返回的ASCII标识","worker":"operator","claimId":"opaque-unique-attempt","status":"succeeded","summary":"人工确认且脱敏的摘要"}' | node .\services-v07\runner-cli.mjs complete
+'{"worker":"operator","claimId":"opaque-unique-attempt"}' | node .\services\tasks\runner-cli.mjs claim
+'{"id":"任务返回的ASCII标识","worker":"operator","claimId":"opaque-unique-attempt","status":"succeeded","summary":"人工确认且脱敏的摘要"}' | node .\services\tasks\runner-cli.mjs complete
 ```
 
 不使用日志文件，完成响应只返回任务 ID、终态、来源。输入/配置问题退出 2，HTTP 拒绝退出 1；失败看 JSON 中的固定错误代码。若领取结果 `isReplay:true`，禁止重复执行，先查操作记录。示例中的任务 ID 为说明占位，应换成实际英文数字标识。测试夹具验证独立 CLI 的跨进程路径；这不是自动注册到原生 DSH 的插件。

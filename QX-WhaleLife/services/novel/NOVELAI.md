@@ -14,7 +14,7 @@
 2. 在这个仓库的 `QX-WhaleLife` 目录，用 PowerShell 7.4+ 运行：
 
    ```powershell
-   pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\to\artworks'
+   pwsh -NoProfile -File .\services\novel\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\to\artworks'
    ```
 
    使用已有的本机私有目录，不要指向 Git、共享目录或真实千星数据目录。粘贴草案，核对待发送内容；在 NovelAI 自己核对当前额度及消耗，设定本机预留。只有输入「出图一张」才提交。默认在独立窗口手动输入 NovelAI **Persistent API Token**；可显式加 `-UseSavedToken` 使用下面的本机加密凭据。令牌不回显，不进 Git、聊天、环境变量、账本或浏览器。没有令牌不发送。当前保留单图确认，不自动调用、改模型、重试或退款。通信中断后服务可能仍扣费，保留原草案和账本查回执；不要用新编号盲重试。
@@ -27,8 +27,8 @@
 ## 可选：复用已授权的本机 NovelAI 凭据
 
 ```powershell
-pwsh -NoProfile -File .\services-v08\Import-NovelAIToken.ps1 -Source 'C:\path\to\dsh-data\novelai\config.json'
-pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\to\artworks' -UseSavedToken
+pwsh -NoProfile -File .\services\novel\Import-NovelAIToken.ps1 -Source 'C:\path\to\dsh-data\novelai\config.json'
+pwsh -NoProfile -File .\services\novel\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\to\artworks' -UseSavedToken
 ```
 
 第一行只读取 `-Source` 指向的已授权旧 DSH 配置中 `data/novelai/config.json` 的 `token` 字段，并核对 `baseUrl` 是 `https://image.novelai.net`。来源必须由操作者显式给出，脚本不内置任何机器路径；不要把示例当作真实位置，也不要把令牌写进命令行。不迁入其他设置、图片、额度或账本，不更改旧配置，也不访问 NovelAI。默认不覆盖已有凭据，更换须明确加 `-Replace`。只需要预览时可用 `-WhatIf`，不会读取旧令牌或写凭据。
@@ -47,7 +47,7 @@ pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\
 
 ## 复测与低层调用
 
-`node --test services-v08/novel-art.test.mjs assets/tests/gallery.test.mjs` 覆盖 V4.5 兼容、V5 真实本机回环流传输、失败不重发、回执与相册撤回；不会调用作画服务。Windows 还可设置 `$env:QX_TEST_NOVEL_WINDOWS='1'`，用同一测试跑真实 PowerShell 入口；使用真实 Windows DPAPI、合成令牌和回执；检查拒绝意外地址、非明示覆盖、解密失败及取消不发送，并验证一次确认后经实际操作者保存与导入，所有请求只到本机。
+`node --test services/novel/novel-art.test.mjs assets/tests/gallery.test.mjs` 覆盖 V4.5 兼容、V5 真实本机回环流传输、失败不重发、回执与相册撤回；不会调用作画服务。Windows 还可设置 `$env:QX_TEST_NOVEL_WINDOWS='1'`，用同一测试跑真实 PowerShell 入口；使用真实 Windows DPAPI、合成令牌和回执；检查拒绝意外地址、非明示覆盖、解密失败及取消不发送，并验证一次确认后经实际操作者保存与导入，所有请求只到本机。
 
 `node acceptance/novel-operator-desktop.mjs <固定上游目录> <已编译 Windows 桌面 exe>` 运行实际 WPF/WebView2 测试窗口，通过 Windows 无障碍操作点击出图链接，用一份独立预览复核同一草案哈希；不读取凭据或提交出图。
 
@@ -59,7 +59,7 @@ pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\
 
 在「千星生活 → 资料与作品 → NovelAI 出图工作台 → 本机法典和素材库」选择旧 NovelAI 资料目录（必须包含 library.json 与 codex）。先核对分类、角色和画风数量，再使用这份资料。原路径只读，千星内按清单存一次；备用索引和设定保留原文件但不会写进人格，只有有效分类、画师词典、单标签和素材供手动查阅。旧图沿用现有相册，不再重复导入。输入 @角色名 可把同名档案填进独立角色提示，不会拼到主提示。长词串可完整打开和复制；超过草案限值时请自行选择相关部分。历史引用图不会自动外发。
 
-需要独立诊断时用 node services-v08/novel-library.mjs <旧 NovelAI 资料目录> <千星数据目录> --preview；核对后同一入口可用 --apply。不要把千星数据目录当源码，也不要提交资料、原图或密钥。
+需要独立诊断时用 node services/novel/novel-library.mjs <旧 NovelAI 资料目录> <千星数据目录> --preview；核对后同一入口可用 --apply。不要把千星数据目录当源码，也不要提交资料、原图或密钥。
 
 已有受支持的本机 HTTPS 代理时，从 Windows 桌面打开的操作者可在确认时输入「代理出图一张」；命令行仍可用 `-UseLocalHttpsProxy`。不要全局改环境变量、关闭证书验证，或在结果未确认时换途径重发。
 
@@ -71,6 +71,6 @@ pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -ArtDirectory 'C:\path\
 
 普通浏览器仍可复制 V5 固定草案，再使用本机出图器：
 
-    pwsh -NoProfile -File .\services-v08\Invoke-NovelArt.ps1 -DraftFile C:\path\to\draft.json -ArtDirectory C:\path\to\artworks -ReferenceFile C:\path\to\reference.png
+    pwsh -NoProfile -File .\services\novel\Invoke-NovelArt.ps1 -DraftFile C:\path\to\draft.json -ArtDirectory C:\path\to\artworks -ReferenceFile C:\path\to\reference.png
 
 可加 `-PreviewOnly` 核对文件名、去元数据后实际发送内容的 SHA-256 和单张参考额外 5 ImageAnlas，不访问供应商。确认后如果内容变更，不发送；不会自动选旧图库、发第二次或处理 V4.5 参考。该费用只是[官方参考附加费](https://docs.novelai.net/en/image/precisereference/)，不是整张总价或实际扣款。此入口使用单张角色参考和固定外部 API 强度；旧插件多图、衣服与其他类型还未接入。
