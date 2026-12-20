@@ -1,5 +1,5 @@
 {
-  "version": "0.13.10",
+  "version": "0.14.0",
   "nativeDataFormat": "QX_WHALELIFE_NATIVE_HOST_V1",
   "whaleLifeCommit": "f80f6b17af2feb4ebc73c76a6f103d69a82adb03",
   "updateChannel": "main",
