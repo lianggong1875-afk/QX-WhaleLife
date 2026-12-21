@@ -147,7 +147,7 @@ async function qqTurn(text,turnId){
   return {visible:messages.map(x=>x.params.message.filter(part=>part.type==='text').map(part=>part.data.text).join('')).join('\n').trim(),failure:['generation_failed','failed','uncertain','not_sent'].includes(row.status)?'QQ status '+row.status:null,status:row.status};
 }
 
-let stopError=null;
+let stopError=null,streak=0;
 try{
   if(!existsSync(join(stage,'data','native-runtime.format'))){
     await mkdir(config,{recursive:true});await mkdir(join(host,'memory','personas'),{recursive:true});
@@ -176,7 +176,8 @@ try{
     const quiet=channel==='qq'&&['noted','actions_only'].includes(outcome.status);
     const failed=outcome.failure||(!outcome.visible&&!quiet)||fresh.length===0||fresh.some(x=>x.status!==200||x.error);
     const record={channel,turn:turn.id,scene:turn.scene,user:turn.text,reply:outcome.visible,status:outcome.status??null,at:new Date(started).toISOString(),elapsedMs:Date.now()-started,failure:outcome.failure??null,requests:fresh.map(({id,label,at,elapsedMs,firstVisibleMs,status,finish,usage,visible,reasoningChars,textCount,visibleChars,toolNames,model,maxTokens,reasoningEffort,stream,messages,toolDefinitions,rawPath,error})=>({id,label,at,elapsedMs,firstVisibleMs,status,finish,usage,visibleChars:Array.from(visible??'').length,reasoningChars,toolNames,model,maxTokens,reasoningEffort,messages,toolDefinitions,rawPath,error}))};
-    await appendFile(join(stage,'progress.jsonl'),JSON.stringify(record)+'\n');console.log(JSON.stringify({event:'turn',turn:turn.id,scene:turn.scene,replyChars:Array.from(outcome.visible).length,requests:fresh.map(x=>({status:x.status,finish:x.finish,usage:x.usage,maxTokens:x.maxTokens,effort:x.reasoningEffort,ms:x.elapsedMs,firstVisibleMs:x.firstVisibleMs,tools:x.toolNames})),failure:outcome.failure}));if(failed){stopError='turn '+turn.id+' did not establish a complete reply';break;}
+    await appendFile(join(stage,'progress.jsonl'),JSON.stringify(record)+'\n');console.log(JSON.stringify({event:'turn',turn:turn.id,scene:turn.scene,replyChars:Array.from(outcome.visible).length,requests:fresh.map(x=>({status:x.status,finish:x.finish,usage:x.usage,maxTokens:x.maxTokens,effort:x.reasoningEffort,ms:x.elapsedMs,firstVisibleMs:x.firstVisibleMs,tools:x.toolNames})),failure:outcome.failure}));
+    if(failed){streak++;console.error('observed incomplete turn '+turn.id+': '+outcome.failure+' (streak '+streak+')');if(streak>=3){stopError='three consecutive incomplete turns ending at '+turn.id;break;}}else streak=0;
   }
 }catch(error){stopError=error.stack??String(error);}finally{await close();}
 if(stopError){console.error(stopError);process.exitCode=1;}
