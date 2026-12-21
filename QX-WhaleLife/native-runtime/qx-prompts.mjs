@@ -131,6 +131,28 @@ function shareable(policy){
       Object.entries(row).map(([field,value])=>[field,typeof value==='string'?!!value:value]))]))};
 }
 
+// Budget the host's actual history representation, but only remove turns from its trusted source range.
+function fitQQHistory(options, messages, project, estimateTokens) {
+  const [from, to] = options.completedDialogue ?? [0, 0];
+  const start = messages.indexOf(options.messages[from]);
+  let count = to - from;
+  const window = options.provider.context_window;
+  const limited = options.qxPromptChannel === 'qq-owner' && Number.isSafeInteger(window) && window > 0;
+  const budget = window - (options.max_tokens ?? 0);
+
+  for (;;) {
+    const completedDialogue = count ? [start, start + count] : undefined;
+    const request = project({ ...options, messages, completedDialogue });
+    if (!count || !limited || estimateTokens(JSON.stringify({ messages: request.messages, tools: request.tools })) <= budget) {
+      return request;
+    }
+    const pair = count > 1 && messages[start].role === 'user' && messages[start + 1].role === 'assistant';
+    const remove = pair ? 2 : 1;
+    messages = [...messages.slice(0, start), ...messages.slice(start + remove)];
+    count -= remove;
+  }
+}
+
 export function openPromptStudio({db,read},host,{readOnly=false}={}){
   if(!readOnly)db.exec('CREATE TABLE IF NOT EXISTS qx_prompt_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT NOT NULL) STRICT');
   const present=!readOnly||db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qx_prompt_settings'").get();
@@ -152,7 +174,7 @@ export function openPromptStudio({db,read},host,{readOnly=false}={}){
       const short=(readOnly||currentPrivateTurn()?.sessionId===session)&&!looksEngineering(text);
       return plan('desktop',p.provider.model_id,session,p.prompt,short);
     },
-    direct(options){
+    direct(options, project = request => request){
       const channel=options.qxPromptChannel;
       if(!['qq-owner','qq-group'].includes(channel))return options;
       const [first,...rest]=options.messages;
@@ -165,21 +187,9 @@ export function openPromptStudio({db,read},host,{readOnly=false}={}){
         history.splice(Math.max(0,current),0,...dynamic);
         messages=[{role:'system',content:qxPrompt.rules},...history];
       }
-      const window=options.provider.context_window;
-      if(channel==='qq-owner'&&Number.isSafeInteger(window)&&window>0){
-        // Only remove complete older exchanges. Preserve the current question,
-        // its tool chain and the separately authorized private background.
-        const budget=window-(options.max_tokens??0);
-        const current=messages.findLastIndex(m=>m.role==='user');
-        const history=messages.slice(0,current).filter(m=>m.role!=='system');
-        while(history.length&&host.estimateTokens(JSON.stringify({messages,tools:options.tools}))>budget){
-          const oldest=history.shift();
-          const answer=oldest.role==='user'&&history[0]?.role==='assistant'?history.shift():null;
-          messages=messages.filter(m=>m!==oldest&&m!==answer);
-        }
-      }
-      qxPrompt.inputFromEnd=messages.length-messages.findLastIndex(m=>m.role==='user');
-      return {...options,qxPrompt,messages};
+      const request = fitQQHistory(options, messages, project, host.estimateTokens);
+      qxPrompt.inputFromEnd = request.messages.length - request.messages.findLastIndex(m => m.role === 'user');
+      return { ...request, qxPrompt };
     },
     inspect(input,{session,model,models}){
       const channel=input.channel??'desktop',action=input.action;
