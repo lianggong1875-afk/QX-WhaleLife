@@ -46,7 +46,8 @@ function hardThree(text) {
 
 export function summarizeArm(rows) {
   const planned = rows.length;
-  const visible = rows.filter((row) => String(row.reply ?? '').trim());
+  // A host failure can retain a partial reply or an injected timeout notice. Neither is a normal assistant turn.
+  const visible = rows.filter((row) => !row.failure && String(row.reply ?? '').trim());
   const cleanRequests = rows.filter((row) => row.requests?.length && row.requests.every((request) => request.status === 200 && !request.error));
   const failed = rows.filter((row) => row.failure);
   const clues = visible.map((row) => {
