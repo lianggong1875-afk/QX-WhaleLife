@@ -4,6 +4,7 @@ import {once} from "node:events";
 import {randomUUID} from "node:crypto";
 const METHODS=new Map([["/qx/v1/receive","receive"],["/qx/v1/claim","claim"],["/qx/v1/complete","complete"],["/qx/v1/watch","watch"],["/qx/v1/progress","progress"],["/qx/v1/decision","decision"],["/qx/v1/experiences","experiences"]]);
 const AUTH=/^Bearer ([A-Za-z0-9_-]{32,128})$/u;
+/** @param {any} exchange @param {{port?:number, projectScope?:()=>Promise<any>}} [options] */
 export async function startRunnerHttp(exchange,{port=0,projectScope}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw Error("invalid-port");
   let waiting,project,closing=false;

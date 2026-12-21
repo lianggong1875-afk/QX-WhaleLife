@@ -231,6 +231,7 @@ function withdrawDiaryEntry(ctx, day) {
   }
 }
 
+/** @param {string} dbPath @param {{models:()=>any, connection:(id:string)=>any, chat:any, events:()=>any, memories:()=>any, onSaved:any, now?:()=>number, active?:(manual:boolean)=>boolean}} options */
 export function openPrivateCycle(dbPath, { models, connection, chat, events, memories, onSaved, now = Date.now, active = () => true }) {
   const st = lstatSync(dbPath);
   if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1) throw Error('invalid-private-store');

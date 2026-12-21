@@ -655,6 +655,8 @@ export function createLifeEngine(path, { now = Date.now, timeZone = 'Asia/Shangh
 }
 /**
  * A dormant or paused engine owns no timer; any committed owner change re-arms.
+ * @param {any} engine
+ * @param {{now?:()=>number, setTimer?:(callback:()=>void, delay:number)=>any, clearTimer?:(timer:any)=>void, onError?:(error:unknown)=>void, isBusy?:()=>boolean}} [options]
  */
 export function createLifeScheduler(engine, {
   now = Date.now,

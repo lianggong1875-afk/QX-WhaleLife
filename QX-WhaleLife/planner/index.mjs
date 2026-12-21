@@ -101,6 +101,7 @@ function parse(kind,raw,source){
 }
 const unpack=row=>row&&({...row,proposal:row.proposal===null?null:JSON.parse(row.proposal)});
 
+/** @param {string} path @param {{invoke?:(input:any)=>Promise<any>, now?:()=>number, timeoutMs?:number, dailyCalls?:number, monthlyCalls?:number}} [options] */
 export function createLocalPlanner(path,{invoke,now=Date.now,timeoutMs=TIMEOUT_DEFAULT,dailyCalls=2,monthlyCalls=20}={}){
   if(typeof now!=='function'||(invoke!==undefined&&typeof invoke!=='function')||
     !Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30_000||
