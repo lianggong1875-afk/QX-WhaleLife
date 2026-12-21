@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {spawn} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {openPrivateCycle} from './private-cycle.mjs';
 import {admitOwnerTurn} from '../continuity/arbiter.mjs';
@@ -49,7 +50,8 @@ function fixture(t){
         assert.doesNotMatch(text,/RAW_CHAT|IMPORTANT_EVENT_TITLE|local-chat-id/);
         if(v.fail)throw Error('unconfirmed-paid-attempt');
         return v.reply??{text:'今天的合成回顾。'};
-      },events:()=>v.events,memories:()=>v.facts,activities:()=>v.activities,transcripts:async()=>v.transcripts,
+      },events:()=>v.events,memories:()=>v.facts,activities:()=>v.activities,
+      transcripts:async args=>typeof v.transcripts==='function'?v.transcripts(args):v.transcripts,
     });
     handles.push(settings);
     return settings;
@@ -343,6 +345,222 @@ test('旧版本留下的 uncertain 不自动重放，但允许用户选择日期
   const retry=await s.run({manual:true});
   assert.equal(retry.status,'saved');assert.equal(v.calls,1);
   assert.equal(s.lookupDiary('今天的日记').text,'今天的合成回顾。');
+});
+test('原话按整条消息取舍，超长句不截掉否定也不挡住晚上的较短材料',async t=>{
+  const {v,open,arm}=fixture(t),s=open();arm(s);
+  const negated='今天签了合同，其实没有签。';
+  const evening='后来确认合同没有签，已经撤回。';
+  v.transcripts=[
+    {role:'user',at:v.time-600000,text:'甲'.repeat(11992)+negated},
+    {role:'assistant',at:v.time-500000,text:evening},
+  ];
+  let sent;
+  v.onChat=req=>{sent=JSON.parse(req.messages[1].content).今天的原话;};
+  assert.equal((await s.run()).status,'saved');
+  assert.deepEqual(sent,[{发言者:'千星',时间:new Date(v.time-500000).toISOString(),原话:evening}]);
+  assert.equal(JSON.stringify(sent).includes('甲'),false);
+  assert.equal(JSON.stringify(sent).includes('签了合同，其'),false);
+  v.time+=86400000;
+  const exact='甲'.repeat(12000-[...negated].length)+negated;
+  v.transcripts=[{role:'user',at:v.time-5000,text:exact}];
+  sent=null;
+  assert.equal((await s.run()).status,'saved');
+  assert.equal([...exact].length,12000);
+  assert.equal(sent.length,1);assert.equal(sent[0].原话,exact);assert.ok(sent[0].原话.endsWith(negated));
+});
+test('原话超过32条时保留最近的完整对话，不被早晨消息占满且仍按时间顺序送入',async t=>{
+  const {v,open,arm}=fixture(t),s=open();arm(s);
+  const since=Date.parse('2026-12-15T00:00:00+08:00');
+  v.transcripts=Array.from({length:40},(_,i)=>({role:i%2?'assistant':'user',at:since+i*60000,text:'早晨-'+i}));
+  for(let i=0;i<3;i++)v.transcripts.push({role:i%2?'assistant':'user',at:v.time-300000+i*1000,text:'晚上-'+i});
+  let sent;
+  v.onChat=req=>{sent=JSON.parse(req.messages[1].content).今天的原话;};
+  assert.equal((await s.run()).status,'saved');
+  assert.equal(sent.length,32);
+  assert.equal(sent[0].原话,'早晨-11');assert.equal(sent.at(-1).原话,'晚上-2');
+  assert.equal(sent.some(row=>row.原话==='早晨-10'||row.原话==='早晨-0'),false);
+  assert.ok(sent.every((row,i)=>i===0||Date.parse(sent[i-1].时间)<=Date.parse(row.时间)));
+});
+test('同一SQLite上的两个句柄共享进行中租约，手动和自动都不并发第二次请求',async t=>{
+  const {v,open,arm,path}=fixture(t),a=open(),b=open();arm(a);
+  v.events=[{id:'shared-lease',type:'owner-completed',class:'owner-reported',at:v.time-10}];
+  const first=Promise.withResolvers();
+  v.onChat=()=>{v.reply=v.calls===1?first.promise:{text:'不应出现的第二次回复。'};};
+  const running=a.run();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(v.calls,1);assert.equal(a.view().diaryGenerating,true);
+  assert.equal(b.view().diaryGenerating,true);assert.equal(b.view().diaryCanWrite,false);
+  assert.equal((await b.run({manual:true})).status,'in-progress');
+  assert.equal((await b.run()).status,'in-progress');
+  assert.equal(v.calls,1);
+  first.resolve({text:'自动请求完整保存的日记。',finish_reason:'stop'});
+  assert.equal((await running).status,'saved');
+  assert.equal(b.lookupDiary('今天的日记').text,'自动请求完整保存的日记。');
+  assert.equal(b.view().diaryGenerating,false);
+  assert.equal((await b.run({manual:true})).status,'daily-budget-used');assert.equal(v.calls,1);
+  const db=new DatabaseSync(path);
+  try{
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_failures').get().n,0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);
+  }finally{db.close();}
+});
+test('过期租约被接替后，旧请求的迟到结果不能覆盖新一次尝试',async t=>{
+  const {v,open,arm,path}=fixture(t),a=open(),b=open();arm(a);
+  v.events=[{id:'late-owner',type:'owner-completed',class:'owner-reported',at:v.time-10}];
+  const first=Promise.withResolvers(),second=Promise.withResolvers();
+  v.onChat=()=>{v.reply=v.calls===1?first.promise:second.promise;};
+  const old=a.run().then(result=>({result}),error=>({error}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(v.calls,1);
+  v.time+=15*60*1000+1;
+  const newer=b.run({manual:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(v.calls,2);
+  first.resolve({text:'旧回调迟到的合成正文。',finish_reason:'stop'});
+  const outcome=await old;
+  assert.match(outcome.error?.message??'',/diary-update-conflict/u);
+  assert.equal(a.lookupDiary('今天的日记'),null);
+  const db=new DatabaseSync(path);
+  try{
+    assert.equal(db.prepare('SELECT state,body FROM qx_private_diary WHERE day=?').get('2026-12-15').state,'attempted');
+    assert.equal(db.prepare('SELECT body FROM qx_private_diary WHERE day=?').get('2026-12-15').body,null);
+    const failures=db.prepare('SELECT code,automatic,retryable FROM qx_private_diary_failures').all();
+    assert.deepEqual(failures.map(row=>({...row})),[{code:'interrupted',automatic:1,retryable:1}]);
+  }finally{db.close();}
+  second.resolve({text:'接替者保存的正文。',finish_reason:'stop'});
+  assert.equal((await newer).status,'saved');
+  assert.equal(b.lookupDiary('今天的日记').text,'接替者保存的正文。');
+  assert.equal(a.lookupDiary('今天的日记').text,'接替者保存的正文。');
+  const check=new DatabaseSync(path);
+  try{assert.equal(check.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);}finally{check.close();}
+});
+test('离线遗留的 attempted 只登记一次中断，恢复次数耗尽后不随定时轮询累加',async t=>{
+  const {v,open,arm,path}=fixture(t),s=open();arm(s);
+  v.events=[{id:'legacy-without-lease',type:'owner-completed',class:'owner-reported',at:v.time-10}];
+  const db=new DatabaseSync(path);
+  try{
+    db.prepare('INSERT INTO qx_private_diary(day,state,body,attempted_at) VALUES(?,?,?,?)')
+      .run('2026-12-15','attempted',null,v.time-1000);
+    const insert=db.prepare('INSERT INTO qx_private_diary_failures '+
+      '(day,attempted_at,automatic,code,retryable,model,max_tokens,finish_reason,status,completion_tokens,reasoning_tokens,visible_chars) '+
+      'VALUES(?,?,?, ?,?,?,?,?,?,?,?,?)');
+    for(let i=0;i<2;i++)insert.run('2026-12-15',v.time-3000-i,1,'network_error',1,id,8192,null,null,null,null,0);
+  }finally{db.close();}
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,0);
+  assert.equal(s.view().diaryAttempt.status,'uncertain');assert.equal(s.view().diaryFailure.code,'interrupted');
+  assert.equal(s.view().diaryGenerating,false);assert.equal(s.view().diaryCanWrite,true);
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,0);
+  const inspect=new DatabaseSync(path);
+  try{
+    const failures=inspect.prepare('SELECT code,automatic FROM qx_private_diary_failures ORDER BY seq').all().map(row=>({...row}));
+    assert.equal(failures.length,3);assert.deepEqual(failures.at(-1),{code:'interrupted',automatic:1});
+    assert.equal(inspect.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);
+  }finally{inspect.close();}
+  assert.equal((await s.run({manual:true})).status,'saved');assert.equal(v.calls,1);
+  assert.equal(s.lookupDiary('今天的日记').text,'今天的合成回顾。');
+});
+test('领取后出现意外异常会释放租约，下一次请求记一次中断并可恢复',async t=>{
+  const {v,open,arm,path}=fixture(t),s=open();arm(s);
+  v.events=[{id:'after-claim-error',type:'owner-completed',class:'owner-reported',at:v.time-10}];
+  v.transcripts=async()=>{throw Error('fixture-transcript-unavailable');};
+  await assert.rejects(s.run(),/fixture-transcript-unavailable/u);
+  assert.equal(s.view().diaryAttempt.status,'attempted');
+  assert.equal(s.view().diaryGenerating,false);assert.equal(s.view().diaryCanWrite,true);
+  let db=new DatabaseSync(path);
+  try{assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);}finally{db.close();}
+  v.transcripts=[];
+  assert.equal((await s.run()).status,'saved');assert.equal(v.calls,1);
+  db=new DatabaseSync(path);
+  try{
+    const failures=db.prepare('SELECT code,automatic FROM qx_private_diary_failures').all().map(row=>({...row}));
+    assert.deepEqual(failures,[{code:'interrupted',automatic:1}]);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);
+  }finally{db.close();}
+});
+test('原话采集期间暂停生效，模型请求取消释放租约且不自动重放',async t=>{
+  const {v,open,arm,path}=fixture(t),s=open();arm(s);
+  const source=[{role:'user',at:v.time-1000,text:'今晚给薄荷浇水。'}];
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  v.transcripts=async()=>{entered.resolve();await release.promise;v.active=false;return source;};
+  const pausing=s.run({manual:true});await entered.promise;release.resolve();
+  assert.equal((await pausing).status,'paused');assert.equal(v.calls,0);
+  let db=new DatabaseSync(path);
+  try{
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary').get().n,0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);
+  }finally{db.close();}
+  v.active=true;
+  v.transcripts=async()=>{arm(s,{recallPaused:true});return source;};
+  assert.equal((await s.run()).status,'paused');assert.equal(v.calls,0);
+  arm(s,{recallPaused:false});v.transcripts=source;
+  const pending=Promise.withResolvers();v.reply=pending.promise;
+  const control=new AbortController();
+  const request=s.run({manual:true,signal:control.signal});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(v.calls,1);assert.equal(s.view().diaryGenerating,true);
+  control.abort();
+  const cancelled=await request;
+  assert.equal(cancelled.status,'uncertain');assert.equal(cancelled.reason,'cancelled');
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,1);
+  db=new DatabaseSync(path);
+  try{
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);
+    const failures=db.prepare('SELECT code,retryable FROM qx_private_diary_failures').all().map(row=>({...row}));
+    assert.deepEqual(failures,[{code:'cancelled',retryable:0}]);
+  }finally{db.close();}
+  v.reply={text:'取消后由用户手动重写完成的日记。',finish_reason:'stop'};
+  assert.equal((await s.run({manual:true})).status,'saved');assert.equal(v.calls,2);
+  assert.equal(s.lookupDiary('今天的日记').text,'取消后由用户手动重写完成的日记。');
+});
+test('真实独立进程持租约被强制终止后，重启进程只登记一次中断并恢复',async t=>{
+  const {v,open,path}=fixture(t),marker='provider-request-started';
+  const script=[
+    "const {openPrivateCycle}=await import(process.env.QX_DIARY_MODULE);",
+    "const id='fixture-native',now=Number(process.env.QX_DIARY_NOW);",
+    'const cycle=openPrivateCycle(process.env.QX_DIARY_PATH,{',
+    "  now:()=>now,models:()=>[{id,name:'合成模型',callable:true}],",
+    "  connection:()=>({id,type:'chat',base_url:'http://127.0.0.1:41111/v1',provider_id:'synthetic',model:'fixture',protocol:'openai-compatible'}),",
+    "  chat:async()=>{process.stdout.write('provider-request-started\\n');return new Promise(()=>{});},",
+    "  events:()=>[{id:'before-crash',type:'owner-completed',class:'owner-reported',at:now-10}],",
+    '  memories:()=>[],activities:()=>[],transcripts:()=>[],',
+    '});',
+    "cycle.configure({enabled:true,autoMemory:true,recallPaused:false,modelId:id,dailyAt:'00:00',revision:cycle.view().revision});",
+    'setInterval(()=>{},1000);','await cycle.run();',
+  ].join('\n');
+  const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['ignore','pipe','pipe'],env:{
+    ...process.env,QX_DIARY_MODULE:new URL('./private-cycle.mjs',import.meta.url).href,QX_DIARY_PATH:path,QX_DIARY_NOW:String(v.time),
+  }});
+  t.after(()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');});
+  let output='',errors='';
+  const started=Promise.withResolvers();
+  child.stdout.on('data',chunk=>{output+=chunk;if(output.includes(marker))started.resolve();});
+  child.stderr.on('data',chunk=>{errors+=chunk;});
+  const exited=new Promise(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
+  const startup=await Promise.race([started.promise.then(()=>({ready:true})),exited.then(exit=>({ready:false,exit})),
+    new Promise(resolve=>setTimeout(()=>resolve({ready:false,timeout:true}),10000))]);
+  assert.equal(startup.ready,true,JSON.stringify({startup,output,errors}));
+  const next=open();
+  assert.equal(next.view().diaryAttempt.status,'attempted');
+  assert.equal(next.view().diaryGenerating,true);assert.equal(next.view().diaryCanWrite,false);
+  assert.equal((await next.run()).status,'in-progress');assert.equal(v.calls,0);
+  child.kill('SIGKILL');
+  const ending=await exited;
+  assert.ok(ending.code!==0||ending.signal);
+  assert.equal(next.view().diaryAttempt.status,'attempted');
+  assert.equal(next.view().diaryGenerating,false);assert.equal(next.view().diaryCanWrite,true);
+  assert.equal((await next.run()).status,'no-evidence');assert.equal(v.calls,0);
+  assert.equal(next.view().diaryAttempt.status,'uncertain');assert.equal(next.view().diaryFailure.code,'interrupted');
+  assert.equal((await next.run()).status,'no-evidence');assert.equal(v.calls,0);
+  v.events=[{id:'after-process-exit',type:'owner-completed',class:'owner-reported',at:v.time-10}];
+  assert.equal((await next.run()).status,'saved');assert.equal(v.calls,1);
+  assert.equal(next.lookupDiary('今天的日记').text,'今天的合成回顾。');
+  assert.equal((await next.run()).status,'daily-budget-used');assert.equal(v.calls,1);
+  const db=new DatabaseSync(path);
+  try{
+    const failures=db.prepare('SELECT code,automatic,retryable FROM qx_private_diary_failures').all().map(row=>({...row}));
+    assert.deepEqual(failures,[{code:'interrupted',automatic:1,retryable:1}]);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_leases').get().n,0);
+  }finally{db.close();}
 });
 test('装入私人插件：慢日记不阻塞作息，写入失败有脱敏警告，卸载停止唤醒',async t=>{
   const {deployManagedLife}=await import('../native-runtime/plugin-deploy.mjs');

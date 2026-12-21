@@ -1,7 +1,8 @@
 /** 本机私密生活节律与每日日记存储，管理模型配置乐观锁、日记生成、分页查阅与撤回归档。 */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { recallValue } from '../memory/cloud.mjs';
 
 function plain(v) {
@@ -20,6 +21,8 @@ const journalPageSize = 8;
 // 这是本机生成的天花板，不是目标字数；推理和最终正文共用供应商的输出计量。
 const diaryOutputBudget = 8192;
 const diaryAutomaticRetryLimit = 2;
+// 宿主的单次模型超时最多十分钟；留出结算余量后，才允许接管疑似孤立进程留下的租约。
+const diaryLeaseMilliseconds = 15 * 60 * 1000;
 const validDay = day => typeof day === 'string' && dayShape.test(day) &&
   Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
 const allowedOptions = new Set(['enabled', 'autoMemory', 'recallPaused', 'modelId', 'dailyAt', 'revision']);
@@ -47,6 +50,11 @@ function initPrivateCycleDb(db) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS qx_private_diary_failures_day
       ON qx_private_diary_failures(day, seq);
+    -- 每次真正要发起的请求各有一个短事务租约；旧版程序仍可读写原来的四列日记表。
+    CREATE TABLE IF NOT EXISTS qx_private_diary_leases(
+      day TEXT PRIMARY KEY, owner TEXT NOT NULL, process_id INTEGER NOT NULL,
+      process_started TEXT NOT NULL, started_at INTEGER NOT NULL, manual INTEGER NOT NULL
+    ) STRICT;
   `);
   const saved = "SELECT day,state AS status,body AS text FROM qx_private_diary WHERE state='saved' AND body IS NOT NULL";
   // Keep the old four-column diary table readable after program rollback.
@@ -67,12 +75,20 @@ function initPrivateCycleDb(db) {
       '(day,attempted_at,automatic,code,retryable,model,max_tokens,finish_reason,status,completion_tokens,reasoning_tokens,visible_chars) ' +
       'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'),
     takeFailureCount: db.prepare('SELECT count(*) AS n FROM qx_private_diary_failures WHERE day=? AND automatic=1'),
+    lease: db.prepare('SELECT owner,process_id AS processId,process_started AS processStarted,' +
+      'started_at AS startedAt,manual FROM qx_private_diary_leases WHERE day=?'),
+    claimLease: db.prepare('INSERT INTO qx_private_diary_leases(day,owner,process_id,process_started,started_at,manual) ' +
+      'VALUES(?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET owner=excluded.owner,process_id=excluded.process_id,' +
+      'process_started=excluded.process_started,started_at=excluded.started_at,manual=excluded.manual'),
+    releaseLease: db.prepare('DELETE FROM qx_private_diary_leases WHERE day=? AND owner=?'),
+    interruptAttempt: db.prepare("UPDATE qx_private_diary SET state='uncertain',body=NULL WHERE day=? AND state='attempted'"),
     choose: db.prepare('UPDATE qx_private_options SET enabled=?,auto=?,paused=?,model=?,model_pin=?,daily_at=?,revision=revision+1 WHERE id=1 AND revision=?'),
     take: db.prepare("INSERT INTO qx_private_diary SELECT ?,'attempted',NULL,? FROM qx_private_options " +
       'WHERE revision=? AND NOT EXISTS(SELECT 1 FROM qx_private_diary WHERE day>=?)'),
     retake: db.prepare("UPDATE qx_private_diary SET state='attempted',body=NULL,attempted_at=? WHERE day=? " +
       "AND state IN('uncertain','attempted') AND (SELECT revision FROM qx_private_options WHERE id=1)=?"),
-    finish: db.prepare("UPDATE qx_private_diary SET state=?,body=? WHERE day=? AND state='attempted'"),
+    finish: db.prepare("UPDATE qx_private_diary SET state=?,body=? WHERE day=? AND state='attempted' " +
+      'AND EXISTS(SELECT 1 FROM qx_private_diary_leases WHERE day=? AND owner=?)'),
   };
 }
 
@@ -92,11 +108,24 @@ function resolveUsableModel(connection, id) {
   }
 }
 
+function diaryLeaseIsLive(ctx, lease, at) {
+  if (!lease || !Number.isSafeInteger(lease.startedAt) || !(at - lease.startedAt < diaryLeaseMilliseconds)) return false;
+  if (lease.processId === process.pid) return lease.processStarted === ctx.processStarted;
+  try {
+    process.kill(lease.processId, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
 function buildCycleView(ctx) {
   const a = ctx.stmts.options.get();
-  const today = cst(ctx.now()).day;
+  const at = ctx.now();
+  const today = cst(at).day;
   const attemptToday = ctx.stmts.byDay.get(today) ?? null;
   const failures = attemptToday ? Number(ctx.stmts.failureCount.get(today).n) : 0;
+  const generating = Boolean(ctx.state.busy) || diaryLeaseIsLive(ctx, ctx.stmts.lease.get(today), at);
   return {
     revision: a.revision, enabled: a.enabled === 1, autoMemory: a.auto === 1, recallPaused: a.paused === 1,
     modelId: a.model ?? '', dailyAt: a.daily_at,
@@ -105,9 +134,9 @@ function buildCycleView(ctx) {
     callsToday: Number(!!ctx.stmts.daily.get(cst(ctx.now()).day)),
     diaryAttemptsToday: !attemptToday ? 0 : attemptToday.status === 'attempted' ? failures + 1 :
       attemptToday.status === 'saved' ? failures + 1 : Math.max(1, failures),
-    diaryCanWrite: a.enabled === 1 && !ctx.state.busy &&
+    diaryCanWrite: a.enabled === 1 && !generating &&
       (!attemptToday || ['uncertain', 'attempted'].includes(attemptToday.status)),
-    diaryGenerating: Boolean(ctx.state.busy),
+    diaryGenerating: generating,
     diaryFailure: ctx.stmts.lastFailure.get(attemptToday?.day ?? '') ?? null,
     models: ctx.models().filter(x => x?.callable && modelIdShape.test(x.id)).slice(0, 30).map(({ id, name }) => ({ id, name })),
   };
@@ -137,6 +166,66 @@ function selectReviewConnection(ctx) {
   if (!policy.enabled || !policy.auto || policy.paused || clock < policy.daily_at) return null;
   const selected = resolveUsableModel(ctx.connection, policy.model);
   return selected && configHash(selected) === policy.model_pin ? selected : null;
+}
+
+function recoverAbandonedDiaryAttempt(ctx, day, at) {
+  const { db, stmts } = ctx;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const existing = stmts.byDay.get(day);
+    const lease = existing?.status === 'attempted' ? stmts.lease.get(day) : null;
+    if (!existing || existing.status !== 'attempted' || diaryLeaseIsLive(ctx, lease, at)) {
+      db.exec('COMMIT');
+      return;
+    }
+    stmts.recordFailure.run(day, existing.attemptedAt, lease ? Number(!lease.manual) : 1,
+      'interrupted', 1, null, null, null, null, null, null, 0);
+    if (!stmts.interruptAttempt.run(day).changes) throw Error('diary-update-conflict');
+    if (lease) stmts.releaseLease.run(day, lease.owner);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* Preserve the original storage error. */ }
+    throw error;
+  }
+}
+
+function claimDiaryAttempt(ctx, day, at, selected, manual) {
+  const { db, stmts } = ctx;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    let existing = stmts.byDay.get(day);
+    const stop = status => {
+      db.exec('COMMIT');
+      return { ok: false, status };
+    };
+    if (!existing && stmts.daily.get(day)) return stop('daily-budget-used');
+    if (existing && !['uncertain', 'attempted'].includes(existing.status)) return stop('daily-budget-used');
+    const lease = stmts.lease.get(day);
+    if (diaryLeaseIsLive(ctx, lease, at)) return stop('in-progress');
+    // attempted 本身不是失败证据：只有确认原租约已死、过期或来自没有租约的旧版写入，才记一次中断。
+    if (existing?.status === 'attempted') {
+      stmts.recordFailure.run(day, existing.attemptedAt, lease ? Number(!lease.manual) : 1,
+        'interrupted', 1, null, null, null, null, null, null, 0);
+      if (!stmts.interruptAttempt.run(day).changes) throw Error('diary-update-conflict');
+      existing = { ...existing, status: 'uncertain' };
+    }
+    if (lease) stmts.releaseLease.run(day, lease.owner);
+    if (!manual && existing) {
+      const last = stmts.lastFailure.get(day);
+      const automaticFailures = Number(stmts.takeFailureCount.get(day).n);
+      if (!last || last.retryable !== 1 || automaticFailures > diaryAutomaticRetryLimit) return stop('daily-budget-used');
+    }
+    const claimed = existing
+      ? stmts.retake.run(at, day, selected.revision).changes
+      : stmts.take.run(day, at, selected.revision, day).changes;
+    if (!claimed) return stop(existing ? 'daily-budget-used' : 'paused');
+    stmts.claimLease.run(day, ctx.owner, process.pid, ctx.processStarted, at, Number(manual));
+    db.exec('COMMIT');
+    return { ok: true };
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* Preserve the original storage error. */ }
+    throw error;
+  }
 }
 
 const meaningfulEvents = new Set(['owner-scheduled', 'owner-completed', 'owner-cancelled', 'owner-rescheduled']);
@@ -171,15 +260,19 @@ function collectDailyEvidence(ctx, day, at, transcript = []) {
   }).slice(0, 16);
   const lines = [];
   let transcriptRemaining = 12_000;
-  for (const row of transcript.slice().sort((a, b) => a.at - b.at)) {
+  const recent = [];
+  // 先取最近说过的完整消息，再恢复时间顺序；单条太长就跳过，不截断否定也不挡住更早的短消息。
+  for (const row of transcript.slice().sort((a, b) => b.at - a.at)) {
     if (!Number.isSafeInteger(row?.at) || row.at < since || row.at > at || !['user', 'assistant'].includes(row.role) ||
         typeof row.text !== 'string' || !row.text.trim() || secret.test(row.text) || risky.test(row.text)) continue;
-    const text = row.text.trim().slice(0, transcriptRemaining);
-    if (!text) break;
-    transcriptRemaining -= text.length;
-    lines.push({ 发言者: row.role === 'user' ? '千夏' : '千星', 时间: new Date(row.at).toISOString(), 原话: text });
-    if (lines.length === 32 || transcriptRemaining < 80) break;
+    const text = row.text.trim();
+    const size = [...text].length;
+    if (size > transcriptRemaining) continue;
+    transcriptRemaining -= size;
+    recent.push({ 发言者: row.role === 'user' ? '千夏' : '千星', 时间: new Date(row.at).toISOString(), 原话: text });
+    if (recent.length === 32) break;
   }
+  lines.push(...recent.reverse());
   return { captured, facts, traces, activities, transcript: lines };
 }
 
@@ -214,7 +307,7 @@ function classifyDiaryError(error, { state, outerSignal, controller, manual }) {
 function settleDiary(ctx, day, attemptAt, manual, model, status, body, failure = null) {
   ctx.db.exec('BEGIN IMMEDIATE');
   try {
-    if (!ctx.stmts.finish.run(status, body, day).changes) throw Error('diary-update-conflict');
+    if (!ctx.stmts.finish.run(status, body, day, day, ctx.owner).changes) throw Error('diary-update-conflict');
     if (failure) {
       ctx.stmts.recordFailure.run(
         day, attemptAt, Number(!manual), failure.code, Number(failure.retryable), model?.id ?? null,
@@ -222,6 +315,7 @@ function settleDiary(ctx, day, attemptAt, manual, model, status, body, failure =
         failure.completion_tokens, failure.reasoning_tokens, failure.visible_chars,
       );
     }
+    ctx.stmts.releaseLease.run(day, ctx.owner);
     ctx.db.exec('COMMIT');
   } catch (error) {
     try { ctx.db.exec('ROLLBACK'); } catch { /* Preserve the original storage error. */ }
@@ -229,46 +323,8 @@ function settleDiary(ctx, day, attemptAt, manual, model, status, body, failure =
   }
 }
 
-async function generateDiaryEntry(ctx, manual, outerSignal) {
-  const { stmts, state, connection, chat, memories, onSaved, now, active } = ctx;
-  if (state.closed || !active(manual)) return { status: 'paused' };
-  const at = now();
-  const { day, at: current } = cst(at);
-  const selected = stmts.options.get();
-  if (!selected.enabled || (!manual && current < selected.daily_at)) return { status: 'disabled-or-not-due' };
-  const model = resolveUsableModel(connection, selected.model);
-  if (!model || selected.model_pin !== configHash(model)) return { status: 'reselect-model' };
-  let existing = stmts.byDay.get(day);
-  if (!existing && stmts.daily.get(day)) return { status: 'daily-budget-used' };
-  if (!['uncertain', 'attempted'].includes(existing?.status) && existing) return { status: 'daily-budget-used' };
-  if (!manual && existing?.status === 'attempted') {
-    // 另一个进程留下的 attempted 只代表请求曾开始；把它计入有限的自动恢复次数。
-    stmts.recordFailure.run(day, existing.attemptedAt, 1, 'interrupted', 1, null, null,
-      null, null, null, null, 0);
-  }
-  if (!manual && existing) {
-    const last = stmts.lastFailure.get(day);
-    const automaticFailures = Number(stmts.takeFailureCount.get(day).n);
-    if (!last || last.retryable !== 1 || automaticFailures > diaryAutomaticRetryLimit) {
-      return { status: 'daily-budget-used' };
-    }
-  }
-  const initial = collectDailyEvidence(ctx, day, at);
-  let transcript = null;
-  if (!initial.traces.length && !initial.facts.length && !initial.activities.length) {
-    if (typeof ctx.transcripts !== 'function') return { status: 'no-evidence' };
-    transcript = await ctx.transcripts({ since: Date.parse(day + 'T00:00:00+08:00'), at });
-    const spoken = collectDailyEvidence(ctx, day, at, transcript);
-    if (!spoken.transcript.length) return { status: 'no-evidence' };
-    if (state.closed || !active(manual)) return { status: 'paused' };
-  }
-  outerSignal?.throwIfAborted();
-  const claimed = existing
-    ? stmts.retake.run(at, day, selected.revision).changes
-    : stmts.take.run(day, at, selected.revision, day).changes;
-  if (!claimed) {
-    return { status: stmts.byDay.get(day) ? 'daily-budget-used' : 'paused' };
-  }
+async function completeDiaryAttempt(ctx, { manual, outerSignal, model, selected, at, day, transcript }) {
+  const { stmts, state, connection, chat, memories, onSaved, active } = ctx;
   const controller = state.interrupted = new AbortController();
   // 超时由宿主模型连接统一负责；这里只响应应用关闭、用户取消与设置变更。
   const signals = [controller.signal];
@@ -359,6 +415,48 @@ async function generateDiaryEntry(ctx, manual, outerSignal) {
   return { status: 'saved', day };
 }
 
+async function generateDiaryEntry(ctx, manual, outerSignal) {
+  const { stmts, state, now, active } = ctx;
+  if (state.closed || !active(manual)) return { status: 'paused' };
+  const at = now();
+  const { day, at: current } = cst(at);
+  const selected = stmts.options.get();
+  if (!selected.enabled || (!manual && current < selected.daily_at)) return { status: 'disabled-or-not-due' };
+  const model = resolveUsableModel(ctx.connection, selected.model);
+  if (!model || selected.model_pin !== configHash(model)) return { status: 'reselect-model' };
+  let existing = stmts.byDay.get(day);
+  if (!existing && stmts.daily.get(day)) return { status: 'daily-budget-used' };
+  if (existing && !['uncertain', 'attempted'].includes(existing.status)) return { status: 'daily-budget-used' };
+  if (diaryLeaseIsLive(ctx, stmts.lease.get(day), at)) return { status: 'in-progress' };
+  recoverAbandonedDiaryAttempt(ctx, day, at);
+  existing = stmts.byDay.get(day);
+  if (!manual && existing) {
+    const last = stmts.lastFailure.get(day);
+    const automaticFailures = Number(stmts.takeFailureCount.get(day).n);
+    if (!last || last.retryable !== 1 || automaticFailures > diaryAutomaticRetryLimit) {
+      return { status: 'daily-budget-used' };
+    }
+  }
+  const initial = collectDailyEvidence(ctx, day, at);
+  let transcript = null;
+  if (!initial.traces.length && !initial.facts.length && !initial.activities.length) {
+    if (typeof ctx.transcripts !== 'function') return { status: 'no-evidence' };
+    transcript = await ctx.transcripts({ since: Date.parse(day + 'T00:00:00+08:00'), at });
+    const spoken = collectDailyEvidence(ctx, day, at, transcript);
+    if (!spoken.transcript.length) return { status: 'no-evidence' };
+    if (state.closed || !active(manual)) return { status: 'paused' };
+  }
+  outerSignal?.throwIfAborted();
+  const claim = claimDiaryAttempt(ctx, day, at, selected, manual);
+  if (!claim.ok) return { status: claim.status };
+  try {
+    return await completeDiaryAttempt(ctx, { manual, outerSignal, model, selected, at, day, transcript });
+  } finally {
+    // 成功和普通失败已在 settleDiary 内释放；这里兜住意外异常，绝不删除接替者的租约。
+    stmts.releaseLease.run(day, ctx.owner);
+  }
+}
+
 function lookupDiaryByQuery(ctx, query) {
   if (typeof query !== 'string' || !/(?:日记|生活回顾)/u.test(query)) return null;
   const exact = /\b\d{4}-\d{2}-\d{2}\b/u.exec(query)?.[0];
@@ -412,7 +510,10 @@ export function openPrivateCycle(dbPath, { models, connection, chat, events, mem
     throw error;
   }
   const state = { busy: null, closed: false, interrupted: null };
-  const ctx = { db, stmts, state, models, connection, chat, events, memories, transcripts, activities, onSaved, now, active };
+  const ctx = {
+    db, stmts, state, models, connection, chat, events, memories, transcripts, activities, onSaved, now, active,
+    owner: randomUUID(), processStarted: String(performance.timeOrigin),
+  };
   return {
     view: () => buildCycleView(ctx),
     diaryEnabled: () => diaryEnabled(ctx),

@@ -41,6 +41,7 @@ const DIARY_STATE_MESSAGES = {
   saved: '已写入今天的回顾。',
   uncertain: '本次未保存，可以重新生成。',
   paused: '自动生活已暂停。',
+  'in-progress': '今天的日记正在生成，请稍候。',
   'daily-budget-used': '今天已有一则保存的日记。',
   'reselect-model': '日记模型不可用，请重新选择。',
   'no-evidence': '还没有可供回顾的记录。',
