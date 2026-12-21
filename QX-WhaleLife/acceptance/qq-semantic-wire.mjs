@@ -29,6 +29,7 @@ if(isDaily&&dailyProduct){
 }
 const source=file=>import(pathToFileURL(join(root,file)).href);
 const {HOST_PIN}=await source('native-runtime/host-release.mjs');
+const {estimatedTokens}=await source('memory/core/select.mjs');
 const {openAssetVault}=await source('assets/vault.mjs');
 const {openNotebook}=await source('assets/notebook.mjs');
 const daily=isDaily?dailyQQExercise(await source('memory/core/select.mjs')):null;
@@ -256,9 +257,12 @@ const loop=createServer(async(req,res)=>{
         assert.ok(!Object.hasOwn(input.原话, '内容') && !Object.hasOwn(input, '同一会话前文'));
         qqPromptShape ??= {
           roles: body.messages.map(message => message.role),
-          systemChars: body.messages.filter(message => message.role === 'system')
-            .reduce((count, message) => count + [...message.content].length, 0),
+          chars: Object.fromEntries(['system', 'user', 'assistant'].map(role => [role, body.messages
+            .filter(message => message.role === role).reduce((count, { content }) => count + [...content].length, 0)])),
           tools: offeredFns.length,
+          estimatedInput: estimatedTokens(JSON.stringify({ messages: body.messages, tools: body.tools })),
+          historicalCopiesInOrganizer: input.同一会话前文?.length ?? 0,
+          hasCurrentCopyInOrganizer: Object.hasOwn(input.原话, '内容'),
         };
       } else {
         assert.equal(input.原话.内容, latest);
