@@ -484,6 +484,9 @@ function paintLifeSettings(life, ctx) {
   if (life.diaryGenerating) $('life-diary-usage').textContent += ' 正在生成，尚未保存。';
   else if (unresolved) $('life-diary-usage').textContent += ' ' + diaryFailureMessage(life.diaryFailure);
   else if (life.diaryAttempt?.status === 'saved') $('life-diary-usage').textContent += ' 今天已保存。';
+  if (life.enabled && life.modelId && life.modelReady === false) {
+    $('life-diary-usage').textContent += ' 已选模型配置已变化，自动日记不会执行；请重新选择并保存。';
+  }
 }
 
 const budgetInputs = {

@@ -104,6 +104,7 @@ function parse(kind,raw,source){
 }
 const unpack=row=>row&&({...row,proposal:row.proposal===null?null:JSON.parse(row.proposal)});
 
+/** @param {string} path @param {{invoke?:(input:any)=>Promise<any>, now?:()=>number, timeoutMs?:number, dailyCalls?:number, monthlyCalls?:number}} [options] */
 export function createLocalPlanner(path, {
   invoke,
   now = Date.now,

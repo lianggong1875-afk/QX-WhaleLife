@@ -4,7 +4,7 @@ import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbit
 import { ownerTurnId } from './continuity/arbiter-schema.mjs';
 import { currentPrivateTurn } from './continuity/turn-scope.mjs';
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';
-import { mountContinuity, openContinuityStore } from './continuity-native.ts';
+import { openContinuity, attachContinuityRoutes, openContinuityStore } from './continuity-native.ts';
 import { openPrivateCycle } from './life/private-cycle.mjs';
 import { meaningDescription, meaningFrame, meaningFunction, meaningTool } from './continuity/semantic-memory.mjs';
 import { openCloudMemory } from './memory/cloud.mjs';
@@ -383,6 +383,7 @@ function createPrivateFacade({
   turnUserText,
   registerWebLookup,
   taskBudget,
+  startIdleCycle,
 }: any) {
   return {
     semantic,
@@ -409,6 +410,7 @@ function createPrivateFacade({
       return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
     },
     context,
+    startIdleCycle,
   };
 }
 
@@ -422,7 +424,6 @@ export function mountPrivate(
   world: any,
   {
     rankSessionNotes,
-    onIdleCycle = () => {},
     assetSummary,
     letterShelf,
     readLetter,
@@ -432,10 +433,11 @@ export function mountPrivate(
     galleryRead,
     galleryOriginal,
     selfModel,
+    memory: openedMemory,
   }: any = {},
 ) {
-  const memory = openArbiter(dataRoot, owner);
-  ctx.effect(() => () => memory.close());
+  const memory = openedMemory ?? openArbiter(dataRoot, owner);
+  if (!openedMemory) ctx.effect(() => () => memory.close());
   const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
   const warn = (message: string) => ctx.logger?.warn(message);
   const record = (producer: string, id: string, kind: string) => {
@@ -453,9 +455,9 @@ export function mountPrivate(
     readRecords: () => memory.indexable({ audit: true }),
   });
   ctx.effect(() => () => settings.close());
-  const continuity = openContinuityStore(dataRoot);
-  ctx.effect(() => () => continuity.close());
-  const taskBudget = (task: string): number | null => continuity.budgets.resolve(task);
+  const continuityStore = openContinuityStore(dataRoot);
+  ctx.effect(() => () => continuityStore.close());
+  const taskBudget = (task: string): number | null => continuityStore.budgets.resolve(task);
   const cycle = openPrivateDiaryCycle({
     ctx,
     dataRoot,
@@ -483,28 +485,20 @@ export function mountPrivate(
     background();
   };
   const ledger = bindOwnerLedger(memory, owner);
-  let readMeaningFn: any = async () => [];
-  const {
-    hip,
-    cachePolicy,
-    reviewPending,
-    modelIdentity,
-    modelHistory,
-  } = mountContinuity(ctx, {
+  const continuity = openContinuity(ctx, {
     dataRoot,
+    store: continuityStore,
     memory,
     world,
     cycle,
     trusted,
     changed,
-    settings: continuity.settings,
-    budgets: continuity.budgets,
-    readMeaning: (arg: any) => readMeaningFn(arg),
     onSemanticsApplied: ({ source, targets, args }: any) => {
       const enrichedTargets = enrichCommitmentTargets(targets, source, ledger.originalIds);
       syncCancelledCommitments(world, source, enrichedTargets, args, warn);
     },
   });
+  const { hip, cachePolicy, modelIdentity, modelHistory } = continuity;
   const recallLimit = () => {
     const limits = cachePolicy();
     return limits.revision === 0 ? 5 : limits.recallCount;
@@ -520,7 +514,7 @@ export function mountPrivate(
     warn,
     ledger,
   });
-  readMeaningFn = readMeaning;
+  const { reviewPending } = attachContinuityRoutes(continuity.env, { readMeaning, refreshMeaningTool });
   refreshMeaningTool();
   ctx.effect(() => ctx.memory.registerMeaning(semantic.webPrompt));
   const { stage, originalIds, pendingTargets } = ledger;
@@ -581,23 +575,24 @@ export function mountPrivate(
     letterPolicy,
     warn,
   });
-  const reviewLoop = startPrivateReview({
-    ctx,
-    world,
-    cycle,
-    hip,
-    reviewPending,
-    onIdleCycle,
-    background,
-    warn,
-  });
+  function startIdleCycle(onIdleCycle: (snapshot: any) => void) {
+    const reviewLoop = startPrivateReview({
+      ctx,
+      world,
+      cycle,
+      hip,
+      reviewPending,
+      onIdleCycle,
+      background,
+      warn,
+    });
+    ctx.effect(() => () => reviewLoop.stop());
+  }
   ctx.effect(() => async () => {
-    const stopping = reviewLoop.stop();
     previews.clear();
     selection.clear();
     toolTurns.clear();
     liveMeaning.clear();
-    await stopping;
   });
   registerPrivateApi({
     ctx,
@@ -610,7 +605,7 @@ export function mountPrivate(
     toolTurns,
     trusted,
     changed,
-    budgets: continuity.budgets,
+    budgets: continuityStore.budgets,
     background,
     refreshMeaningTool,
     localArchivePreview,
@@ -656,5 +651,6 @@ export function mountPrivate(
     turnUserText,
     registerWebLookup,
     taskBudget,
+    startIdleCycle,
   });
 }

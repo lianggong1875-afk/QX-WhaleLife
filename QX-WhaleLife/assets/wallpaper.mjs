@@ -27,7 +27,7 @@ async function bytes(req,signal,limit){
 const json=(res,status,value)=>res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'})
   .end(JSON.stringify(value));
 
-function openWallpapers({db,owner}){
+export function openWallpapers({db,owner}){
   const {atomic,stamp}=privateStore({db,owner},`
     CREATE TABLE IF NOT EXISTS qx_wallpaper_images(
       owner TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,
@@ -88,8 +88,7 @@ function openWallpapers({db,owner}){
   };
 }
 
-export function mountWallpaper(ctx,{db,owner,trusted}){
-  const library=openWallpapers({db,owner});
+export function mountWallpaper(ctx,{library,trusted}){
   ctx.web.api(route,async(req,res,{signal})=>{
     try{
       requireValue(req.method==='POST'&&req.headers.origin==='http://'+req.headers.host,'请从本机千星打开。',403);

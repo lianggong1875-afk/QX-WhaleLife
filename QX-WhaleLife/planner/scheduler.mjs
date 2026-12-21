@@ -2,6 +2,7 @@
 import {createAlarmTimer,realTimers} from './alarm-timer.mjs';
 
 /** A separable zero-when-idle scheduler; eligibility/quiet/current owner comes from the trusted host. */
+/** @param {{run:(input:any)=>Promise<any>, settings:(scope:string)=>{enabled:boolean}}} planner @param {{next:(now:number)=>any, now?:()=>number, timers?:any, onResult?:(result:any)=>void|Promise<void>, onError?:(error:any, stage:string)=>void|Promise<void>}} [options] */
 export function createPlannerScheduler(planner, {
   next, now = Date.now, timers = realTimers, onResult = () => {},
   onError = (_error, stage) => console.warn('[planner scheduler] ' + stage),

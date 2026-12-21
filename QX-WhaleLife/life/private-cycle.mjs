@@ -259,6 +259,7 @@ function buildCycleView(ctx) {
       ? failures + 1
       : Math.max(1, failures);
   }
+  const selected = a.model ? resolveUsableModel(ctx.connection, a.model) : null;
   return {
     revision: a.revision,
     enabled: a.enabled === 1,
@@ -266,6 +267,7 @@ function buildCycleView(ctx) {
     recallPaused: a.paused === 1,
     modelId: a.model ?? '',
     dailyAt: a.daily_at,
+    modelReady: Boolean(selected && configHash(selected) === a.model_pin),
     latestDiary: ctx.stmts.newest.get() ?? null,
     diaryAttempt: ctx.stmts.attempt.get() ?? null,
     callsToday: Number(!!ctx.stmts.daily.get(cst(ctx.now()).day)),
@@ -798,6 +800,22 @@ function withdrawDiaryEntry(ctx, day) {
   }
 }
 
+/**
+ * @param {string} dbPath
+ * @param {{
+ *   models:()=>any,
+ *   connection:(id:string)=>any,
+ *   chat:(input:any)=>Promise<any>,
+ *   events:()=>any,
+ *   memories:()=>any,
+ *   transcripts?:(input:{since:number,at:number})=>Promise<any>,
+ *   activities?:()=>any,
+ *   onSaved?:(day:string)=>any,
+ *   now?:()=>number,
+ *   active?:(manual:boolean)=>boolean,
+ *   outputBudget?:()=>number,
+ * }} options
+ */
 export function openPrivateCycle(dbPath, {
   models,
   connection,

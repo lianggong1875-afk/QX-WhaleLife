@@ -71,7 +71,7 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
   },{title:"千星·私人记忆"});
 }
 
-export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,normal,isolatedMove,getWorldMeta,considerContact}:any){
+export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,normal,isolatedMove,scheduler,getWorldMeta,considerContact}:any){
   ctx.web.api(base+"memory",async (req:any,res:any,{signal}:any)=>{
     try {
       const v=await readBoundedJson(req,res,signal,8192);
@@ -163,8 +163,10 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(v.action==="plan"||v.action==="reschedule")world.tick();
       if(v.action==="withdraw")world.revokeDiary(v.date);
       if(v.action==="complete"||v.action==="review")considerContact?.();
-      const {lastChatActionOutcome,schedulerFault}=getWorldMeta();
-      return send(res,200,{world:world.snapshot(),lastChatActionOutcome,schedulerFault,evidenceSaved,session});
+      const {lastChatActionOutcome}=getWorldMeta();
+      const schedulerState=scheduler.status();
+      const schedulerFault=schedulerState.state==="retrying";
+      return send(res,200,{world:world.snapshot(),lastChatActionOutcome,scheduler:schedulerState,schedulerFault,evidenceSaved,session});
     }catch(error:any){
       if(signal.aborted||res.writableEnded)return;
       const code=[400,403,404,409].includes(error?.statusCode)?error.statusCode:error instanceof SyntaxError?400:500;
