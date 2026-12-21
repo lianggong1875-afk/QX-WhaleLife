@@ -4,7 +4,7 @@ import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbit
 import { ownerTurnId } from './continuity/arbiter-schema.mjs';
 import { currentPrivateTurn } from './continuity/turn-scope.mjs';
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';
-import { mountContinuity } from './continuity-native.ts';
+import { openContinuity, attachContinuityRoutes } from './continuity-native.ts';
 import { openPrivateCycle } from './life/private-cycle.mjs';
 import { meaningDescription, meaningFrame, meaningFunction, meaningTool } from './continuity/semantic-memory.mjs';
 import { openCloudMemory } from './memory/cloud.mjs';
@@ -400,15 +400,14 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   };
   const changed = () => { selfKnowledge.invalidate(); selection.clear(); background(); };
   const ledger = bindOwnerLedger(memory, owner);
-  let readMeaningFn: any = async () => [];
-  const { hip, cachePolicy, reviewPending, modelIdentity, modelHistory } = mountContinuity(ctx, {
+  const continuity = openContinuity(ctx, {
     dataRoot, memory, world, cycle, trusted, changed,
-    readMeaning: (arg: any) => readMeaningFn(arg),
     onSemanticsApplied: ({ source, targets, args }: any) => {
       const enrichedTargets = enrichCommitmentTargets(targets, source, ledger.originalIds);
       syncCancelledCommitments(world, source, enrichedTargets, args, warn);
     },
   });
+  const { hip, cachePolicy, modelIdentity, modelHistory } = continuity;
   const recallLimit = () => {
     const limits = cachePolicy();
     return limits.revision === 0 ? 5 : limits.recallCount;
@@ -416,7 +415,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const { takeMeaning, readMeaning, refreshMeaningTool, semantic } = createSemanticBridge({
     ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger,
   });
-  readMeaningFn = readMeaning;
+  const { reviewPending } = attachContinuityRoutes(continuity.env, { readMeaning, refreshMeaningTool });
   refreshMeaningTool();
   ctx.effect(() => ctx.memory.registerMeaning(semantic.webPrompt));
   const { stage, originalIds, pendingTargets } = ledger;
