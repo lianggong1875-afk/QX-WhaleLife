@@ -608,7 +608,7 @@ export function registerPrivateTools(deps) {
       const result = await accessHomeFiles(deps.dataRoot, args, session.signal,
         () => isTrustedPrivateSession(session, deps.webSession, deps.trusted));
       // Only the current tool continuation sees file bodies; history receives a small operation receipt.
-      return { content: result, receipt: { action: args?.action, ok: result.ok, code: result.code } };
+      return { content: result, receipt: { action: args.action, status: result.ok ? 'completed' : result.code } };
     },
   });
   ctx.tools.registerTransient({

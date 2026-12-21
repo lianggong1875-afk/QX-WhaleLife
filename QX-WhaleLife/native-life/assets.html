@@ -13,6 +13,7 @@
   </h1>
   <nav aria-label="生活空间">
     <button type="button" data-tab="today" disabled aria-current="page">首页</button>
+    <button type="button" data-tab="files" disabled>个人目录</button>
     <button type="button" data-tab="room" disabled>小屋与菜圃</button>
     <button type="button" data-tab="gallery" disabled>作品与相册</button>
     <button type="button" data-tab="notebook" disabled>私人记录</button>
@@ -21,6 +22,35 @@
   <a href="/#chat" target="_top">回到对话 ↗</a>
 </header>
 <p role="status" aria-live="polite" id="status"></p>
+<section data-panel="files" hidden aria-labelledby="files-heading">
+  <div class="section-line"><h2 id="files-heading">个人目录</h2>
+    <label class="file-scope">位置 <select id="files-space"><option value="home">我的家</option>
+      <option value="external" id="files-external" hidden>已授权的外部目录</option></select></label></div>
+  <div class="files-layout">
+    <aside aria-label="个人文件目录">
+      <div class="file-path" id="files-breadcrumb" aria-label="当前位置"></div>
+      <form class="files-search" id="files-search"><input id="files-query" aria-label="搜索文件名或正文" placeholder="搜索文件名或正文">
+        <button>查找</button></form>
+      <div class="actions"><button id="files-new" type="button">新笔记</button><button id="files-folder" type="button">新目录</button></div>
+      <ul id="files-list" class="files-list"></ul><button id="files-more" type="button" hidden>更多条目</button>
+      <p class="muted" id="files-summary" role="status"></p>
+    </aside>
+    <div class="file-document">
+      <p id="files-empty" class="muted">选一份文件阅读，或写一篇新笔记。</p>
+      <form id="files-command" class="stack" hidden>
+        <label id="files-command-title" for="files-name">名称</label><input id="files-name" required autocomplete="off">
+        <div class="actions"><button class="primary" id="files-execute">确定</button><button id="files-dismiss" type="button">取消</button></div>
+      </form>
+      <section id="files-reader" hidden>
+        <div class="section-line"><h3 id="files-title"></h3><button id="files-move" type="button">移动或改名</button></div>
+        <p id="files-meta" class="muted"></p><label for="files-text" class="muted">正文</label>
+        <textarea id="files-text" rows="12" spellcheck="false"></textarea>
+        <div class="actions"><button id="files-next" type="button" hidden>继续阅读</button>
+          <button class="primary" id="files-save" type="button" disabled>保存更改</button></div>
+      </section>
+    </div>
+  </div>
+</section>
 <section data-panel="today" aria-labelledby="today-title">
 <div class="cards home-cards">
   <article class="welcome">

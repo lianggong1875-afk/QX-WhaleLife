@@ -11,7 +11,7 @@ export {leanRequest};
 
 export const HOST_SHA = HOST_PIN;
 // Pinned whalelife-owned@66a50c941b975521de9670d2005ec48e19a957dc core/*.ts sha256 digest.
-const FILE_DIGEST = '15cfb121349079d484e1673acea5ca24f686cb2b0c58143a0405af117cffeb6d';
+const FILE_DIGEST = 'a42c768f35777d7c24f25b607d0ecd35568a072dbb42c3e12e7637f8f1974b95';
 export const MODEL = 'deepseek-flash';
 export const PROVIDER = {base_url:'https://api.deepseek.com',model:MODEL,protocol:'openai-compatible'};
 

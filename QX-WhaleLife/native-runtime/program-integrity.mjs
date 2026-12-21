@@ -51,6 +51,7 @@ export const managedProgramFiles=Object.freeze([
   'assets.html',
   'assets.js',
   'assets-dom.js',
+  'personal-files-ui.js',
   'cottage-ui.js',
   'notebook-ui.js',
   'assets.css',
