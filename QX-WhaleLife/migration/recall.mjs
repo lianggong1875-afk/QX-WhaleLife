@@ -154,7 +154,7 @@ const recallFields = {
   world: { type: "string", enum: claimWorlds, description: "现实、虚拟生活或游戏、梦境，或创作" },
   certainty: { type: "string", enum: ["stated", "uncertain"] },
   view: { type: "string", enum: recallViews, description: "生活资料类型：memory 记忆、letters 信匣、diary 日记、workspace 工作区、notebook 手记/愿望、gallery 相册画作、artwork 单件作品、world 当前生活与计划、self 自我认识、models 当前/历史模型、chat 聊天记录。" },
-  id: { type: "string", maxLength: 160, description: "作品、计划或手记的标识。" },
+  id: { type: "string", maxLength: 160, description: "信件、作品、计划或手记的标识。" },
   ordinal: { type: "integer", minimum: 1, maximum: 4096, description: "信匣顺序或相册偏移。" },
   page: {
     anyOf: [{ type: "integer", minimum: 1, maximum: 999 }, { type: "string", enum: ["last"] }],
@@ -169,7 +169,7 @@ export function recallQuery(args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   for (const [key, value] of Object.entries(args)) {
     if (key === "page" && value === "last") {
-      if ((args.view !== "letter" && args.view !== "letters") || args.ordinal === undefined) return null;
+      if ((args.view !== "letter" && args.view !== "letters") || (args.ordinal === undefined && !args.id)) return null;
       continue;
     }
     const schema = Object.hasOwn(recallFields, key) && recallFields[key];

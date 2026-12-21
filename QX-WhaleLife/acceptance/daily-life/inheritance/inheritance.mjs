@@ -327,7 +327,7 @@ try{
   await talk('diary','2026-01-16 那篇旧日记里写了什么',[{view:'diary',query:'2026-01-16'},{view:'notebook',query:'日记',limit:16}],[m.diaries]);
   await talk('expired','不翻历史的话，现在还保留青梅作为临时口味吗',[{query:'青梅',period:'current'}],[],[m.expired]);
   await priv('lifePermission',{permission:'workspace'});
-  await talk('workspace-denial','先看看私人信匣是否在',[page(2,2)],['只开放已指定'],[m.letters[1]]);
+  await talk('workspace-letter','看看千星自己信匣中第二封信的末页',[page(2,2)],[m.letters[1]]);
   await priv('lifePermission',{permission:'full'});
   phase='live-model-switch';await personaSwitch();
   const {summary:pending}=await talk('switch-warm','我重新坐到窗边了。');

@@ -2991,7 +2991,7 @@ index 8b20794..ed7fb1e 100644
    }
  }
 diff --git a/core/model-config.ts b/core/model-config.ts
-index 2b21c1c..bccd333 100644
+index 2b21c1c..592863d 100644
 --- a/core/model-config.ts
 +++ b/core/model-config.ts
 @@ -12,8 +12,11 @@ import { join, resolve, dirname } from "node:path";
@@ -3006,7 +3006,7 @@ index 2b21c1c..bccd333 100644
  import { reasoningLanguageMessages } from "./reasoning-language.ts";
  import { validateReasoningCompatibility, type ReasoningCompatibility } from "./reasoning-compatibility.ts";
  
-@@ -329,6 +332,16 @@ export function modelConfigurationError(
+@@ -329,6 +332,37 @@ export function modelConfigurationError(
    return null;
  }
  
@@ -3020,10 +3020,92 @@ index 2b21c1c..bccd333 100644
 +    ? CLAUDE_CUSTOM_CACHE_CONTROL_ERROR
 +    : null;
 +}
++/** Only the selected service's own /models catalog declares adjustable effort levels. */
++function advertisedEfforts(metadata: any, provider: ProviderConfig): string[] {
++  const declared = metadata.effort?.supported_levels;
++  if (!Array.isArray(declared)) return [];
++  const levels = declared.filter((level): level is string => typeof level === "string" && level.length > 0);
++  // DeepSeek lists enabled levels only; its Chat Completions API additionally documents none.
++  if (levels.length && /^https:\/\/api\.deepseek\.com(?:\/v1)?$/.test(provider.base_url)) levels.unshift("none");
++  return [...new Set(levels)];
++}
++
++function reasoningChoice(parameters: Record<string, any>, levels: string[]) {
++  const { thinking, enable_thinking, reasoning_effort } = parameters;
++  const off = thinking?.type === "disabled" || enable_thinking === false;
++  const configured = typeof reasoning_effort === "string" ? reasoning_effort : null;
++  // A vendor budget/structured mode belongs in the advanced editor, not a one-field selector.
++  const structuredMode = thinking != null && (!object(thinking) || Object.keys(thinking).length !== 1 ||
++    !["enabled", "disabled"].includes(thinking.type));
++  const current = off ? "none" : configured ?? (structuredMode || reasoning_effort != null ? "custom" : null);
++  return { current, options: structuredMode ? [] : levels };
++}
++
  function modelRecord(model: ModelDefinition) {
    return {
      id: model.id,
-@@ -661,6 +674,42 @@ export class ModelConfig {
+@@ -498,6 +532,7 @@ export class ModelConfig {
+   source: any;
+   queue: Promise<unknown> = Promise.resolve();
+   private compatibilityRunning = false;
++  private effortCatalog = new Map<string, { provider: ProviderConfig; levels: Map<string, string[]> }>();
+   constructor(root: string, config: any, logger: Logger) {
+     this.file = join(root, "config", "config.json");
+     this.config = config;
+@@ -521,6 +556,10 @@ export class ModelConfig {
+     this.config.channel_reasoning_visible = this.source.channelReasoningVisible;
+     if (this.config.web) this.config.web.open_browser_on_start = this.source.openBrowserOnStart;
+     this.protectKeys(this.source.providers);
++    for (const [id, stored] of this.effortCatalog) {
++      if (!isDeepStrictEqual(stored.provider, this.source.providers.find((p: ProviderConfig) => p.id === id)))
++        this.effortCatalog.delete(id);
++    }
+     this.config.providers = this.source.providers;
+     this.config.models = this.source.models;
+     this.config.model_bindings = this.source.bindings;
+@@ -555,6 +594,9 @@ export class ModelConfig {
+         type: m.type,
+         enabled: m.enabled !== false,
+         parameters: validateModelParameters(m.parameters),
++        ...(m.type === "chat" ? { reasoning: reasoningChoice(
++          m.parameters ?? {}, this.effortCatalog.get(m.provider)?.levels.get(m.model) ?? [],
++        ) } : {}),
+         dimensions: m.dimensions ?? null,
+         context_window: m.context_window ?? null,
+         ...(m.reasoning_language != null ? { reasoning_language: m.reasoning_language } : {}),
+@@ -606,6 +648,31 @@ export class ModelConfig {
+     this.queue = task.catch(() => {});
+     return task;
+   }
++  setChatSelection(input: { revision: string; modelId: string; effort?: string | null }) {
++    const snapshot = this.snapshot();
++    const model = snapshot.models.find((candidate: any) => candidate.id === input?.modelId);
++    if (!model || model.type !== "chat") throw new ModelConfigError("请选择已配置的对话模型");
++    if (input.effort !== undefined) {
++      if (!model.reasoning.options.length || (input.effort !== null && !model.reasoning.options.includes(input.effort)))
++        throw new ModelConfigError("此连接未声明此模型的推理档位，请刷新模型列表");
++      const parameters = model.parameters;
++      if (input.effort === null) {
++        delete parameters.reasoning_effort;
++        if (object(parameters.thinking)) delete parameters.thinking;
++        if (typeof parameters.enable_thinking === "boolean") delete parameters.enable_thinking;
++      } else {
++        parameters.reasoning_effort = input.effort;
++        const enabled = input.effort !== "none";
++        if (object(parameters.thinking)) parameters.thinking = { type: enabled ? "enabled" : "disabled" };
++        if (typeof parameters.enable_thinking === "boolean") parameters.enable_thinking = enabled;
++      }
++    }
++    const personaModels = Object.fromEntries(snapshot.personas.map((p: any) => [p.id, p.model]));
++    // Keep an inherited global model inherited if only its effort changed.
++    if ((personaModels[snapshot.activePersona] ?? snapshot.bindings.chat) !== model.id)
++      personaModels[snapshot.activePersona] = model.id;
++    return this.save({ ...snapshot, revision: input.revision, personaModels });
++  }
+   setOpenBrowserOnStart(enabled: unknown) {
+     if (typeof enabled !== "boolean") throw new ModelConfigError("启动时自动打开控制台须设为开启或关闭");
+     const task = this.queue.then(async () => {
+@@ -661,6 +728,42 @@ export class ModelConfig {
      this.queue = task.catch(() => {});
      return task;
    }
@@ -3066,7 +3148,7 @@ index 2b21c1c..bccd333 100644
    setCacheOptimization(modelId: string, revision: string, enabled: boolean, baseline?: CacheCostBaseline) {
      const task = this.queue.then(async () => {
        const raw = await readFile(this.file, "utf8");
-@@ -841,6 +890,14 @@ export class ModelConfig {
+@@ -841,6 +944,14 @@ export class ModelConfig {
            "模型引用的提供商不存在；请先移除其模型再删除提供商",
          );
        const provider = providers.find((p) => p.id === model.provider)!;
@@ -3081,7 +3163,7 @@ index 2b21c1c..bccd333 100644
        if (previousModel?.cache_prefix_for && previousModel.cache_prefix_for === cacheConnectionKey(provider, model)) {
          model.cache_prefix_for = previousModel.cache_prefix_for;
          if (provider.enabled && model.enabled && previousModel.cache_cost_baseline)
-@@ -848,6 +905,18 @@ export class ModelConfig {
+@@ -848,6 +959,18 @@ export class ModelConfig {
        }
        const error = modelConfigurationError(model, provider);
        if (error) {
@@ -3100,7 +3182,7 @@ index 2b21c1c..bccd333 100644
          const old = previous.models.find((m) => m.id === model.id);
          const oldProvider = previous.providers.find(
            (p) => p.id === old?.provider,
-@@ -855,11 +924,11 @@ export class ModelConfig {
+@@ -855,11 +978,11 @@ export class ModelConfig {
          const unchanged =
            old &&
            oldProvider &&
@@ -3114,7 +3196,31 @@ index 2b21c1c..bccd333 100644
        }
        return model;
      });
-@@ -1131,6 +1200,8 @@ export class ModelConfig {
+@@ -1005,7 +1128,14 @@ export class ModelConfig {
+   }
+   async listModels(providerId: string, signal?: AbortSignal) {
+     const provider = this.provider(providerId);
+-    return this.fetchModels(provider, signal);
++    const result = await this.fetchModels(provider, signal);
++    const current = this.config.providers.find((p: ProviderConfig) => p.id === providerId);
++    if (isDeepStrictEqual(provider, current)) {
++      const levels = new Map<string, string[]>();
++      for (const model of result.details) if (model.efforts) levels.set(model.id, model.efforts);
++      this.effortCatalog.set(providerId, { provider, levels });
++    }
++    return result;
+   }
+   async listDraftModels(input: any) {
+     if (!object(input?.provider))
+@@ -1034,6 +1164,7 @@ export class ModelConfig {
+         .map((m: any) => ({
+           id: m.id,
+           context_window: modelContextMetadata(m),
++          ...(m.effort ? { efforts: advertisedEfforts(m, provider) } : {}),
+         })),
+       models: [
+         ...new Set<string>(
+@@ -1131,6 +1262,8 @@ export class ModelConfig {
        throw new ModelConfigError("兼容检测仅支持已启用的 OpenAI 兼容对话模型");
      const error = modelConfigurationError(model, provider);
      if (error) throw new ModelConfigError(error);
@@ -3123,7 +3229,7 @@ index 2b21c1c..bccd333 100644
      // Diagnostic requests must prove the mapping works without the empty-field fallback.
      const target = { ...provider, model: model.model, parameters: model.parameters, reasoning_language: model.reasoning_language };
      const assistant = input.assistantModelId
-@@ -1157,6 +1228,11 @@ export class ModelConfig {
+@@ -1157,6 +1290,11 @@ export class ModelConfig {
        : expectedDimensions(model.dimensions, model.type);
      const start = Date.now();
      const parameters = validateModelParameters(model.parameters);
@@ -5491,7 +5597,7 @@ index 97a9b8a..be6756a 100644
    readonly messageId: string;
  
 diff --git a/core/web.ts b/core/web.ts
-index 54347d3..bc09981 100644
+index 54347d3..0b1efdb 100644
 --- a/core/web.ts
 +++ b/core/web.ts
 @@ -12,6 +12,7 @@ import { WebSocketServer, WebSocket } from "ws";
@@ -5510,15 +5616,16 @@ index 54347d3..bc09981 100644
  
  const marketFiles = new Map([
    ["index.html", "text/html"],
-@@ -167,6 +169,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -167,6 +169,8 @@ export async function startWeb(config: any, services: any, runtime: any) {
      "plugin-updates.js",
      "host-updates.js",
      "console-access.js",
 +    "network-settings.js",
++    "chat-controls.js",
      "personas.js",
      "memory.js",
      "context.js",
-@@ -283,6 +286,42 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -283,6 +287,42 @@ export async function startWeb(config: any, services: any, runtime: any) {
            return send(415, { error: "请使用 JSON 提交访问设置。" });
          return send(200, await access.update(await body(req), res, () => authorized(req) && access.allows(req)));
        }
@@ -5561,7 +5668,7 @@ index 54347d3..bc09981 100644
        if (pathname === "/api/community-plugins/manage" && req.method === "GET") {
          const { plugins } = await installedCommunityPackages(runtime, lastCommunityReviews);
          return send(200, { plugins });
-@@ -386,6 +425,32 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -386,6 +426,32 @@ export async function startWeb(config: any, services: any, runtime: any) {
          finally { lastOfficial = undefined; }
        }
        const memoryUrl = new URL(req.url!, access.localUrl);
@@ -5594,7 +5701,7 @@ index 54347d3..bc09981 100644
        if (memoryUrl.pathname === "/api/session/list" && req.method === "GET") {
          const entries = await memory.listSessionMeta();
          return send(200, { items: Object.entries<any>(entries).filter(([, meta]) => !meta.deleted)
-@@ -468,7 +533,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -468,7 +534,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
        if (req.method === "GET" && memoryUrl.pathname === "/api/session/context")
          return send(
            200,
@@ -5603,7 +5710,19 @@ index 54347d3..bc09981 100644
          );
        if (req.method === "POST" && memoryUrl.pathname === "/api/memory/diary/retry")
          return send(200, await sessions.retryDiary((await body(req, 4096)).id));
-@@ -723,6 +788,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -590,6 +656,11 @@ export async function startWeb(config: any, services: any, runtime: any) {
+           return;
+         } finally { res.off("close", cancel); }
+       }
++      if (pathname === "/api/model-config/chat-selection" && req.method === "POST") {
++        const saved = await services.modelConfig.setChatSelection(await body(req, 1024));
++        services.llm.providers = config.providers;
++        return send(200, saved);
++      }
+       if (req.url === "/api/model-config" && req.method === "POST") {
+         const value = await services.modelConfig.save(await body(req));
+         services.llm.providers = config.providers;
+@@ -723,6 +794,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
          await runtime.action(data.id, data.action);
          return send(200, { ok: true });
        }
@@ -5620,7 +5739,7 @@ index 54347d3..bc09981 100644
        if (await routes.serve(req.method!, memoryUrl.pathname, req, res)) return;
        send(404, { error: "接口不存在" });
      } catch (error: any) {
-@@ -764,19 +839,43 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -764,19 +845,43 @@ export async function startWeb(config: any, services: any, runtime: any) {
        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
      };
      if (req.url === "/ws/logs") {
@@ -5667,7 +5786,7 @@ index 54347d3..bc09981 100644
      ws.on("message", async (raw) => {
        let data: any;
        try {
-@@ -785,8 +884,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -785,8 +890,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
          send({ type: "error", error: "请求不是合法 JSON" });
          return;
        }
@@ -5685,7 +5804,7 @@ index 54347d3..bc09981 100644
        if (data.append) {
          // 只认发起时那一轮的 id。以前没有就退回「本会话当前轮」，
          // 结果是另一个窗口排队时它的补充被塞进别人的回合。
-@@ -826,13 +934,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -826,13 +940,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
          return;
        }
        busy = true;
@@ -5709,7 +5828,7 @@ index 54347d3..bc09981 100644
          const images = await saveUploads(data.session, data.images);
          // 图落盘了，但这一轮还没算真正开始。清理的界是「用户消息有没有落库」，
          // 见下面 catch：落库之后不许擦。
-@@ -843,10 +959,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -843,10 +965,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
              })),
            );
          };
@@ -5721,7 +5840,7 @@ index 54347d3..bc09981 100644
            // 图片既落盘，也把路径写进本条文本：历史重开时仍看得到图，模型那头另有 image_url。
            const marked = images.length
              ? [typed.trim(), ...images.map((image) => "[[img:" + image.path + "]]")].filter(Boolean).join("\n")
-@@ -858,13 +973,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -858,13 +979,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
              text: marked,
              receivedAt: new Date().toISOString(),
              timezone: timezone(config.timezone),
@@ -5744,7 +5863,7 @@ index 54347d3..bc09981 100644
            await channels.web(
              data.session,
              marked,
-@@ -888,8 +1010,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -888,8 +1016,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
            inbox?.closeInput();
            if (turnId) webInboxes.delete(turnId);
          }
@@ -5756,7 +5875,7 @@ index 54347d3..bc09981 100644
          logger.error("聊天失败", { error, entered });
          send({
            type: "error",
-@@ -899,9 +1023,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -899,9 +1029,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
            entered,
          });
        } finally {

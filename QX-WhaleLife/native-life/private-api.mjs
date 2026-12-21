@@ -1,12 +1,13 @@
 /** Private desktop HTTP API routes (/plugins/qx-life/private, /private-note). */
 import {randomUUID} from 'node:crypto';
+import { accessHomeFiles } from './home/personal-files.mjs';
 import { readJson, sendJson as response} from './life-routes.ts';
-import {readWorkspaceNotes,lifePermission,configureLifePermission,workspaceNotesStatus,configureWorkspace} from './migration/workspace-notes.mjs';
+import {readWorkspaceNotes,lifePermission,configureLifePermission,workspaceNotesStatus,configureWorkspace,configureExternalFileRoot} from './migration/workspace-notes.mjs';
 
 const url='/plugins/qx-life/private';
 const maxRequest=2*1024*1024;
 const maxPreviews=3, previewValidityMs=20*60*1000, pageSize=12;
-const accepted={workspace:['directory','mode'],lifePermission:['permission'],read:['view','offset','before'],preview:['files','source'],import:['previewId'],retract:['batchId'],search:['query'],
+const accepted={home:['operation'],workspace:['directory','mode'],externalDirectory:['directory'],lifePermission:['permission'],read:['view','offset','before'],preview:['files','source'],import:['previewId'],retract:['batchId'],search:['query'],
   configure:['settings','revision'],sync:['retryUncertain','revision'],revoke:['revision'],lifeSettings:['settings'],diaryNow:[],diaryWithdraw:['day'],review:['id','approved']};
 
 async function handleReadAction(deps,{v,session,signal,res}){
@@ -16,7 +17,8 @@ async function handleReadAction(deps,{v,session,signal,res}){
     return response(res,400,{error:'无效的记忆页码。'});
   if(v.before!==undefined&&v.view!=='journal')return response(res,400,{error:'日记页码只适用于日记。'});
   if (v.view === 'capabilities') {
-    return response(res, 200, { ...opened, diaryEnabled: cycle.diaryEnabled() });
+    const permission = await lifePermission(dataRoot, signal);
+    return response(res, 200, { ...opened, diaryEnabled: cycle.diaryEnabled(), permission });
   }
   if(v.view==='journal')return response(res,200,{...opened,life:cycle.journal(v.before)});
   if(v.view==='preferences')return response(res,200,{...opened,semantic:settings.status(),life:cycle.view()});
@@ -70,12 +72,26 @@ async function handlePreviewOrImport(deps,{v,session,signal,res}){
 async function dispatchPrivateAction(deps,{v,session,origin,signal,res}){
   const {ctx,dataRoot,memory,settings,cycle,selection,toolTurns,trusted,changed,background,refreshMeaningTool}=deps;
   if(v.action==='read')return await handleReadAction(deps,{v,session,signal,res});
+  if (v.action === 'home') {
+    if (!origin) return response(res, 403, { error: '请从千星本机的个人空间操作。' });
+    const result = await accessHomeFiles(dataRoot, v.operation, signal, async () => session === await trusted());
+    return response(res, result.ok ? 200 : 409, result);
+  }
   if(v.action==='workspace'){
     if(!origin)return response(res,403,{error:'请从本机记忆页设置工作区。'});
     try{await configureWorkspace(dataRoot,v,signal,async()=>session===await trusted());}
     catch{return response(res,409,{error:'工作区未更改。请核对本机生活目录、读取权限和当前私聊。'});}
     toolTurns.clear();selection.clear();
     return response(res,200,{saved:true});
+  }
+  if (v.action === 'externalDirectory') {
+    if (!origin) return response(res, 403, { error: '请从本机记忆页设置外部文件目录。' });
+    try {
+      await configureExternalFileRoot(dataRoot, v.directory, signal, async () => session === await trusted());
+    } catch {
+      return response(res, 409, { error: '外部目录未更改。请核对目录和当前私聊。' });
+    }
+    return response(res, 200, { saved: true });
   }
   if(v.action==='lifePermission'){
     if(!origin)return response(res,403,{error:'请从本机生活页面设置生活权限。'});

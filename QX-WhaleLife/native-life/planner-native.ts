@@ -349,6 +349,7 @@ export function mountPlanner(
   mountRoom(ctx, world, readCottage);
   mountConnections(ctx, {
     owner,
+    dataRoot: localPath(".."),
     readJson,
     exchangePath: databases.exchange,
     publicLookup,

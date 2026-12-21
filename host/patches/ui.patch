@@ -1,5 +1,5 @@
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..05bc9bd 100644
+index 6a3f55c..65cee53 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -18,7 +18,7 @@ index 6a3f55c..05bc9bd 100644
  import { renderStore, bindStore } from "./plugin-store.js";
  import { resetHostUpdateSession } from "./host-updates.js";
  import { togglePassword } from "./console-access.js";
-@@ -26,35 +26,1104 @@ import {
+@@ -26,35 +26,1088 @@ import {
    bindLogs,
  } from "./views.js";
  
@@ -69,26 +69,9 @@ index 6a3f55c..05bc9bd 100644
 +      }
 +    },"确认回退");
 +}
-+if (typeof document.createElement === "function" && typeof document.head?.append === "function") {
-+const qxChatViewport = document.createElement("style");
-+qxChatViewport.textContent = "\n.workspace:has(> #content > .chat-panel) {\n  height: 100dvh;\n  min-height: 0;\n  display: grid;\n  grid-template-rows: auto minmax(0,1fr);\n}\n#content:has(> .chat-panel) {\n  width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-rows: auto minmax(0,1fr);\n  padding-block: clamp(10px,2dvh,22px);\n}\n#content > .page-heading:has(+ .chat-panel) {\n  align-items: center;\n  flex-wrap: nowrap;\n  gap: 8px 12px;\n  margin-bottom: 12px;\n}\n#content > .page-heading:has(+ .chat-panel) h1 { overflow-wrap: anywhere; }\n#content > .page-heading:has(+ .chat-panel) .heading-actions { max-width: 52%; min-width: 0; }\n#content > .page-heading:has(+ .chat-panel) .heading-actions .btn { max-width: 100%; min-width: 0; }\n#content > .page-heading:has(+ .chat-panel) .heading-actions .btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n#content > .chat-panel { height: auto; min-height: 0; }\n#content > .chat-panel .chat-header .avatar,\n#content > .chat-panel .chat-header > .btn,\n#content > .chat-panel .composer-footer :is(label,button) { flex: none; }\n#content > .chat-panel .chat-header > div { min-width: 0; overflow-wrap: anywhere; }\n#content > .chat-panel .messages { overscroll-behavior-y: contain; }\n#content > .chat-panel :is(#pending-attachments,#nudge-unsent) { max-height: min(18dvh,8rem); overflow-y: auto; }\n#content > .chat-panel .composer-footer { gap: 6px; }\n@media (max-width: 520px), (max-height: 650px) {\n  #content > .chat-panel .chat-header { gap: 8px; padding-inline: 10px; }\n  #content > .chat-panel .chat-header > div:not(.spacer) { flex: 1; }\n  #content > .chat-panel .chat-header > .spacer { display: none; }\n  #content > .chat-panel .composer { padding: 10px 12px; }\n  #content > .chat-panel .composer textarea { min-height: 2lh; }\n  #content > .chat-panel #composer-images { gap: 8px; padding-inline: 4px; }\n  #content > .chat-panel #composer-images img { width: 50px; height: 50px; }\n}\n@media (max-height: 540px) {\n  .workspace:has(> #content > .chat-panel) > .topbar { height: 48px; }\n  #content:has(> .chat-panel) { padding-block: 8px; }\n  #content > .page-heading:has(+ .chat-panel) { margin-bottom: 8px; }\n  #content > .chat-panel :is(.chat-header,.composer) { padding-block: 8px; }\n  #content > .chat-panel .messages { padding-block: 12px; }\n}\n\n#messages .qx-chat-rewind {\n  position: relative; display: grid; place-items: center; width: 30px; height: 30px; margin: .25rem 0 0 auto;\n  padding: 0; border: 0; border-radius: 8px; background: transparent; color: #716990; font-size: 17px; line-height: 1;\n}\n#messages .qx-chat-rewind:is(:hover,:focus-visible) { background: var(--surface); color: var(--accent); }\n#messages .qx-chat-rewind:is(:hover,:focus-visible)::after {\n  content: attr(data-tip); position: absolute; z-index: 1; inset-inline-end: calc(100% + 4px); white-space: nowrap;\n  padding: 4px 7px; border-radius: 5px; background: var(--text); color: var(--surface); font-size: 11px; pointer-events: none;\n}\n@media (pointer: coarse) { #messages .qx-chat-rewind { width: 44px; height: 44px; } }\n.qx-chat-rewind-target { margin-bottom: .65rem; overflow-wrap: anywhere; }\nbody:has(#chat-form) #toast[role=\"status\"]:not([tabindex], :has(*)) {\n  inset: 12px auto auto 50%; translate: -50%; width: max-content; pointer-events: none;\n}\n\n.qx-chat-documents { max-height: min(22dvh, 10.5rem); overflow: auto; padding: 4px 0; }\n.qx-chat-documents [data-qx-doc-list] { display: flex; flex-wrap: wrap; gap: 4px; }\n.qx-chat-documents article { display: flex; align-items: flex-start; gap: 6px; padding: 1px 3px; max-width: 100%; }\n.qx-chat-documents article:has(details[open]) { flex: 1 0 100%; }\n.qx-chat-documents details { flex: 1; min-width: 0; }\n.qx-chat-documents summary,.qx-file-chips li { overflow-wrap: anywhere; }\n.qx-chat-documents pre { max-height: 6rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; }\n.qx-chat-documents [role=status]:empty { display: none; }\n.qx-chat-documents [role=status] { margin: 4px 0 0; }\n.qx-file-chips { display: flex; gap: 5px; flex-wrap: wrap; padding: 0; margin: 5px 0 0; list-style: none; }\n.qx-file-chips li { max-width: 100%; border: 1px solid currentColor; border-radius: 8px; padding: 1px 6px; font-size: .82em; }\n\n#qx-tool-activity { display:flex; align-items:center; gap:9px; padding:3px 16px; min-width:0;\n  border-bottom:1px solid var(--line); background:color-mix(in srgb,var(--accent-soft) 42%,white); color:var(--text); font-size:11px; }\n#qx-tool-activity .qx-tool-title { flex:none; color:var(--muted); }\n#qx-tool-activity ul { display:flex; gap:7px; align-items:center; min-width:0; max-width:100%; margin:0; padding:3px 0;\n  overflow-x:auto; overscroll-behavior-inline:contain; list-style:none; }\n#qx-tool-activity li { flex:none; display:flex; align-items:center; gap:6px; padding:2px 8px;\n  border:1px solid var(--line); border-radius:999px; background:white; white-space:nowrap; }\n#qx-tool-activity li b { overflow:hidden; text-overflow:ellipsis; max-width:min(40vw,22ch); font-weight:600; font-family:ui-monospace,monospace; }\n#qx-tool-activity [data-phase=running] span { color:#4b3999; }\n#qx-tool-activity [data-phase=completed] span { color:#24624e; }\n#qx-tool-activity [data-phase=failed] span { color:#9c2d52; }\n#qx-tool-activity [data-phase=interrupted] span { color:#855c13; }\n#qx-tool-activity .qx-tool-announce { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }\n@media(max-width:640px) { #qx-tool-activity { padding-inline:9px; gap:5px; } }\n";
-+document.head.append(qxChatViewport);}
 +
 +
-+const nativeContextLink = (app, markup) => app.state.status?.persona === "qx"
-+  ? markup.replace('href="#memory">会话与上下文设置', 'href="#session-context">会话与上下文设置')
-+  : markup;
 +
-+function nativeChatMarkup(app, markup) {
-+  const content = nativeContextLink(app, markup);
-+  if (app.state.status?.persona !== "qx") return content;
-+  const name = sessionName(app.state);
-+  const label = name === app.state.session || !app.state.session ? "会话设置" : "当前会话：" + name;
-+  return content
-+    .replace('<div class="eyebrow">PLAYGROUND</div>', '')
-+    .replace('<p>测试当前人格的回复，也可以要求记下一条事实。</p>', '')
-+    .replace('当前会话：' + e(name) + ' ', () => '<span title="' + e(label) + '">' + e(label) + '</span> ');
-+}
 +function bindQxSessionContext(app) {
 +  const content = app.content.querySelector("#qx-session-context"), session = app.state.session;
 +  const state = { session, sessions: app.state.sessions.filter(x => x.id === session), chatBusy: app.state.chatBusy };
@@ -960,7 +943,7 @@ index 6a3f55c..05bc9bd 100644
 +    button.type='button';button.className='btn small';button.dataset.qxProjectLookup='';
 +    button.textContent='DSH 进度';button.setAttribute('aria-label','本机查看 DSH 工程进度');
 +    button.onclick=()=>void show(app);
-+    header.querySelector('a.btn')?.before(button);
++    header.append(button);
 +  }
 +  function consume(app,text,hasFiles){
 +    if(app.state.status?.persona!=='qx'||!match(text))return false;
@@ -1028,18 +1011,19 @@ index 6a3f55c..05bc9bd 100644
 +  function bind(app){
 +    const form=document.getElementById('chat-form');
 +    if(!form||form.querySelector('[data-qx-doc-pick]'))return;
-+    const pick=node('button','文件'),input=node('input'),view=node('section'),list=node('div'),error=node('p');
-+    pick.className='btn small';pick.type='button';pick.dataset.qxDocPick='';pick.setAttribute('aria-label','添加文本文件');
++    const pick=node('button','添加文本文件'),input=node('input'),view=node('section'),list=node('div'),error=node('p');
++    pick.className='composer-choice';pick.type='button';pick.dataset.qxDocPick='';pick.setAttribute('aria-label','添加文本文件');
 +    input.type='file';input.multiple=true;input.accept='.txt,.md,.csv,.json';input.hidden=true;
 +    input.id='qx-document-input';
 +    pick.setAttribute('title','添加 TXT、MD、CSV 或 JSON');
-+    pick.onclick=()=>input.click();
++    const menu = form.querySelector('#composer-attachments');
++    pick.onclick = () => { menu.hidePopover(); input.click(); };
 +    input.onchange=()=>{const files=[...input.files];input.value='';void add(app,files);};
 +    view.className='qx-chat-documents';view.dataset.qxDocView='';view.hidden=true;
 +    const hint=node('small','发送时把这些文件的文字交给当前对话模型；不会自动收为长期记忆。');
 +    list.dataset.qxDocList='';error.setAttribute('role','status');view.append(hint,list,error);
-+    form.querySelector('.composer-footer').before(view);
-+    form.querySelector('#send').before(pick,input);
++    form.querySelector('#chat-input').before(view);
++    menu.append(pick, input);
 +    const original=form.ondrop;
 +    form.ondrop=event=>{
 +      const files=[...(event.dataTransfer?.files??[])];
@@ -1126,7 +1110,7 @@ index 6a3f55c..05bc9bd 100644
        if (list.length) entries[id] = list;
      }
    } catch {}
-@@ -83,6 +1152,7 @@ function plainText(text) {
+@@ -83,6 +1136,7 @@ function plainText(text) {
  }
  
  class ConsoleApp {
@@ -1134,7 +1118,7 @@ index 6a3f55c..05bc9bd 100644
    content = $("content");
    chatWS = null;
    logWS = null;
-@@ -112,6 +1182,7 @@ class ConsoleApp {
+@@ -112,6 +1166,7 @@ class ConsoleApp {
      logFollow: true,
      chatBusy: false,
      chatDraft: "",
@@ -1142,7 +1126,7 @@ index 6a3f55c..05bc9bd 100644
      session: null,
      sessions: [],
      memorySession: null,
-@@ -150,10 +1221,14 @@ class ConsoleApp {
+@@ -150,10 +1205,14 @@ class ConsoleApp {
        if (this.authenticated) {
          this.render();
          this.syncView();
@@ -1158,7 +1142,7 @@ index 6a3f55c..05bc9bd 100644
        const link = event.target.closest('a[href="#market"]');
        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
        event.preventDefault();
-@@ -459,13 +1534,33 @@ class ConsoleApp {
+@@ -459,13 +1518,33 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ id });
@@ -1193,7 +1177,7 @@ index 6a3f55c..05bc9bd 100644
    async syncSession(input, options = {}) {
      if (this.state.chatBusy || (!input && this.sessionChanging)) return;
      const sequence = ++this.sessionSync;
-@@ -502,6 +1597,18 @@ class ConsoleApp {
+@@ -502,6 +1581,18 @@ class ConsoleApp {
      if (sequence !== this.sessionSync || this.state.chatBusy) return;
      this.sessionReady = true;
      if (this.state.session !== id) {
@@ -1212,7 +1196,7 @@ index 6a3f55c..05bc9bd 100644
        this.state.sessionContext = null;
        // 换个会话，上一份「查看模型原文」的展开状态就不作数了
        this.detailsOpen = new Set();
-@@ -516,6 +1623,7 @@ class ConsoleApp {
+@@ -516,6 +1607,7 @@ class ConsoleApp {
      const reasoningById = new Map(this.state.session === id
        ? this.state.messages.filter(m => m.role === "assistant" && m.id && m.reasoning).map(m => [m.id, m.reasoning])
        : []);
@@ -1220,7 +1204,7 @@ index 6a3f55c..05bc9bd 100644
      this.state.session = id;
      this.state.sessions = choices.items;
      this.state.sessionName = choices.items.find(item => item.id === id)?.name || id;
-@@ -525,16 +1633,14 @@ class ConsoleApp {
+@@ -525,16 +1617,14 @@ class ConsoleApp {
        this.state.memoryLoadedTab = null;
      }
      localStorage.whaleSession = id;
@@ -1241,16 +1225,40 @@ index 6a3f55c..05bc9bd 100644
      this.renderPendingImages();
  
  
-@@ -1054,7 +2160,7 @@ class ConsoleApp {
-       if (id !== this.state.session) return;
-       this.state.sessionContext = value;
-       if ($("chat-context"))
+@@ -1047,17 +2137,21 @@ class ConsoleApp {
+   }
+   async refreshSessionContext() {
+     const id = this.state.session;
+-    try {
+-      const value = await api(
+-        "/api/session/context?id=" + encodeURIComponent(id),
+-      );
+-      if (id !== this.state.session) return;
+-      this.state.sessionContext = value;
+-      if ($("chat-context"))
 -        $("chat-context").innerHTML = renderContextMeter(value, true);
-+        $("chat-context").innerHTML = nativeContextLink(this, renderContextMeter(value, true));
-     } catch (error) {
-       if (id === this.state.session && $("chat-context"))
-         $("chat-context").textContent = error.message;
-@@ -1068,7 +2174,15 @@ class ConsoleApp {
+-    } catch (error) {
+-      if (id === this.state.session && $("chat-context"))
+-        $("chat-context").textContent = error.message;
++    const value = await api("/api/session/context?id=" + encodeURIComponent(id))
++      .catch(error => ({ error: error.message }));
++    if (id !== this.state.session) return;
++    this.state.sessionContext = value;
++    const target = $("chat-context");
++    if (!target) return;
++    const menu = target.querySelector("#context-summary");
++    // A focus refresh can finish between pressing and releasing a link in the open menu.
++    if (menu?.matches(":popover-open")) {
++      menu.ontoggle = event => {
++        if (event.newState === "closed" && target.isConnected)
++          target.innerHTML = renderContextMeter(this.state.sessionContext, true, this.state.status?.persona === "qx");
++      };
++    } else {
++      target.innerHTML = renderContextMeter(value, true, this.state.status?.persona === "qx");
+     }
+   }
+   async syncView(options) {
+@@ -1068,7 +2162,15 @@ class ConsoleApp {
        if (!this.authenticated || this.syncing || this.state.chatBusy) return;
        this.syncing = true;
        try {
@@ -1266,7 +1274,7 @@ index 6a3f55c..05bc9bd 100644
          if (page === "chat") {
            await this.refreshSessionContext();
            await this.reconcileSession();
-@@ -1133,7 +2247,7 @@ class ConsoleApp {
+@@ -1133,7 +2235,7 @@ class ConsoleApp {
      button.disabled = true;
      try {
        await this.load();
@@ -1275,7 +1283,7 @@ index 6a3f55c..05bc9bd 100644
        this.render(extensionActiveKey(this.state.status, this.state.page).startsWith("plugin:"));
        this.toast("状态已刷新");
      } catch (error) {
-@@ -1150,6 +2264,7 @@ class ConsoleApp {
+@@ -1150,6 +2252,7 @@ class ConsoleApp {
        $("extension-nav-group").hidden = !navigation;
        this.navigationMarkup = navigation;
      }
@@ -1283,7 +1291,7 @@ index 6a3f55c..05bc9bd 100644
      const active = extensionActiveKey(this.state.status, this.state.page);
      $("sidebar").querySelectorAll("[data-page]").forEach((a) => {
        a.classList.toggle("active", a.dataset.page === active);
-@@ -1161,7 +2276,8 @@ class ConsoleApp {
+@@ -1161,7 +2264,8 @@ class ConsoleApp {
    render(preserveExtension = false) {
      if ($("store-drawer").open) return;
      if (!this.state.config || !this.state.status) return;
@@ -1293,22 +1301,23 @@ index 6a3f55c..05bc9bd 100644
      this.renderNavigation();
      $("breadcrumb").textContent = page.name;
      document.title = page.name + " · WhaleLife";
-@@ -1169,10 +2285,34 @@ class ConsoleApp {
+@@ -1169,10 +2273,38 @@ class ConsoleApp {
      $("nav-model-count").textContent = count;
      $("nav-model-count").title = `${count} 个已启用且配置有效的模型`;
      $("nav-model-count").setAttribute("aria-label", `${count} 个可用模型`);
--    const markup = page.render(this);
++    const isChat = this.state.page === "chat";
++    const sameControls = this.renderedChatRevision === this.state.config.revision &&
++      this.renderedChatPersona === this.state.status.persona;
++    const keepComposer = isChat && sameControls && this.renderedChatSession === this.state.session &&
++      document.activeElement?.closest("#chat-form");
+     const markup = page.render(this);
 -    if (!preserveExtension || !updateExtensionContent(this.content, markup)) this.content.innerHTML = markup;
 -    page.bind?.(this);
-+    const isChat = this.state.page === "chat";
-+    const keepComposer = isChat && this.renderedChatSession === this.state.session &&
-+      document.activeElement?.id === "chat-input";
-+    const markup = isChat ? nativeChatMarkup(this, page.render(this)) : page.render(this);
 +    if (keepComposer) {
 +      // Reply refreshes may arrive mid-keystroke or during IME composition.
 +      const next = document.createElement("template");
 +      next.innerHTML = markup;
-+      for (const selector of [".page-heading", ".chat-header", "#chat-context"]) {
++      for (const selector of [".page-heading", ".chat-header"]) {
 +        this.content.querySelector(selector).replaceWith(next.content.querySelector(selector));
 +      }
 +      bindChat(this, true);
@@ -1321,6 +1330,8 @@ index 6a3f55c..05bc9bd 100644
 +      page.bind?.(this);
 +    }
 +    this.renderedChatSession = isChat ? this.state.session : null;
++    this.renderedChatRevision = this.state.config.revision;
++    this.renderedChatPersona = this.state.status.persona;
      this.updateConnection();
 +    if(this.qxPortrait) void this.qxPortrait.sync();
 +    else if(!this.qxPortraitLoading && this.authenticated && this.state.status?.persona === "qx" && ["chat","personas"].includes(this.state.page)) {
@@ -1331,7 +1342,7 @@ index 6a3f55c..05bc9bd 100644
    }
    configDraft() {
      const c = structuredClone(this.state.config);
-@@ -1235,6 +2375,7 @@ class ConsoleApp {
+@@ -1235,6 +2367,7 @@ class ConsoleApp {
    }
    closeDialog() {
      if (this.dialogBusy) return;
@@ -1339,7 +1350,7 @@ index 6a3f55c..05bc9bd 100644
      $("dialog").close();
      $("dialog-content").replaceChildren();
    }
-@@ -1250,7 +2391,8 @@ class ConsoleApp {
+@@ -1250,7 +2383,8 @@ class ConsoleApp {
        if (!current()) return;
        if (kind === "logs") this.state.logs = [];
        this.updateConnection();
@@ -1349,7 +1360,7 @@ index 6a3f55c..05bc9bd 100644
          this.syncView();
        if (this.state.page === "chat") this.updateChatControls();
        if (this.state.page === "logs") this.render();
-@@ -1265,39 +2407,10 @@ class ConsoleApp {
+@@ -1265,39 +2399,10 @@ class ConsoleApp {
          return;
        }
        if (data.type === "append") {
@@ -1391,7 +1402,7 @@ index 6a3f55c..05bc9bd 100644
        if (data.type === "started") {
          // 记住这一轮的 id：两个窗口跑同一会话时，补充要落到自己那一轮上
          this.turn = typeof data.turn === "string" ? data.turn : null;
-@@ -1319,6 +2432,7 @@ class ConsoleApp {
+@@ -1319,6 +2424,7 @@ class ConsoleApp {
            return;
          }
          this.replyPersonaName = data.personaName;
@@ -1399,7 +1410,7 @@ index 6a3f55c..05bc9bd 100644
          this.state.status.persona = data.personaId;
          this.state.status.personaName = data.personaName;
          if (this.state.page === "chat") this.render();
-@@ -1354,10 +2468,13 @@ class ConsoleApp {
+@@ -1354,10 +2460,13 @@ class ConsoleApp {
          return;
        }
        if (data.type === "done" || data.type === "error") {
@@ -1416,7 +1427,7 @@ index 6a3f55c..05bc9bd 100644
          if (data.type === "done") {
            const sent = this.pendingSend;
            this.pendingSend = null;
-@@ -1380,7 +2497,8 @@ class ConsoleApp {
+@@ -1380,7 +2489,8 @@ class ConsoleApp {
            // 服务端说 entered 的这轮已经交给会话了：历史里可能已经有这一条、工具也可能
            // 已经跑过。这时再撤气泡回填，等于让用户顺手把同一条再发一遍。勘 2026-12-08
            const sid = pending?.session || this.state.session;
@@ -1426,7 +1437,7 @@ index 6a3f55c..05bc9bd 100644
            // 输入框里已经有字的话，"文字请从上面复制"这句就是废话；
            // 纯图消息根本没有文字可复制，两种情况都不提。勘 2026-12-09
            const textNote =
-@@ -1388,6 +2506,7 @@ class ConsoleApp {
+@@ -1388,6 +2498,7 @@ class ConsoleApp {
                ? "；这条已经送进去了，别急着再发，文字请从上面那条气泡里复制"
                : "";
            if (!data.entered) {
@@ -1434,7 +1445,7 @@ index 6a3f55c..05bc9bd 100644
              // 确认真没发出去：撤掉乐观上屏的气泡，把原文放回输入框，省得重打一遍
              if (pending && this.state.messages[pending.index]?.role === "user")
                this.state.messages.splice(pending.index, 1);
-@@ -1415,14 +2534,19 @@ class ConsoleApp {
+@@ -1415,14 +2526,19 @@ class ConsoleApp {
      ws.onclose = () => {
        if (!current()) return;
        this.updateConnection();
@@ -1455,7 +1466,7 @@ index 6a3f55c..05bc9bd 100644
          this.state.chatBusy = false;
          this.reply = null;
          this.turn = null;
-@@ -1450,9 +2574,11 @@ class ConsoleApp {
+@@ -1450,9 +2566,11 @@ class ConsoleApp {
      const wasUpdating = resetHostUpdateSession(this);
      this.reloadAfterHostUpdate = wasUpdating;
      this.authenticated = false;
@@ -1467,7 +1478,7 @@ index 6a3f55c..05bc9bd 100644
      this.state.messages = [];
      this.detailsOpen = new Set();
      delete this.consoleAccess;
-@@ -1494,16 +2620,27 @@ class ConsoleApp {
+@@ -1494,16 +2612,27 @@ class ConsoleApp {
        button.innerHTML =
          (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
      }
@@ -1498,7 +1509,7 @@ index 6a3f55c..05bc9bd 100644
      // 同一轮会回调两次（先 error 再 onclose），按 clientId 认成同一条；
      // 不同轮各占一条，谁也不盖谁。勘 2026-12-11
      const seat = clientId ? list.findIndex((item) => item.clientId === clientId) : -1;
-@@ -1558,19 +2695,104 @@ class ConsoleApp {
+@@ -1558,19 +2687,104 @@ class ConsoleApp {
    pendingRoundKey(entry, index) {
      return entry?.clientId || "idx" + index;
    }
@@ -1572,11 +1583,11 @@ index 6a3f55c..05bc9bd 100644
 +      if (entry.clientId && entry.sentText === undefined) entry.sentText = entry.text;
 +      entry.autoDraft = true;
 +      if (!draft.includes(entry.text)) draft = draft.trim() ? draft + "\n" + entry.text : entry.text;
-     }
++    }
 +    if (session === this.state.session) {
 +      if (input) input.value = draft;
 +      this.state.chatDraft = draft;
-+    }
+     }
 +    drafts[session] = draft;
      this.savePendingAttachments();
    }
@@ -1609,7 +1620,7 @@ index 6a3f55c..05bc9bd 100644
    restorePendingRound(session, key) {
      const list = this.state.pendingAttachmentsBySession[session] || [];
      const pending = list.find((entry, index) => this.pendingRoundKey(entry, index) === key);
-@@ -1587,11 +2809,20 @@ class ConsoleApp {
+@@ -1587,11 +2801,20 @@ class ConsoleApp {
        this.toast(`一次最多发送 4 张图片，先恢复 ${back.length} 张，还剩 ${left.length} 张留在这里`, true);
        return;
      }
@@ -1630,7 +1641,7 @@ index 6a3f55c..05bc9bd 100644
        if (hasDraft) this.toast("原配文已追加到输入框末尾");
      }
      this.clearPendingAttachments(session, key);
-@@ -1605,7 +2836,8 @@ class ConsoleApp {
+@@ -1605,7 +2828,8 @@ class ConsoleApp {
    }
    renderPendingAttachments() {
      const session = this.state.session;
@@ -1640,7 +1651,7 @@ index 6a3f55c..05bc9bd 100644
      let banner = $("pending-attachments");
      if (!list.length) {
        banner?.remove?.();
-@@ -1628,15 +2860,23 @@ class ConsoleApp {
+@@ -1628,15 +2852,23 @@ class ConsoleApp {
        const degradedNote = pending.imagesDegraded === true
          ? `<p class="pending-note">${pending.images.length ? "这一轮的图只在当前页面有效，刷新后无法恢复" : "这一轮的图未能保存，刷新后无法恢复"}</p>`
          : "";
@@ -1666,7 +1677,7 @@ index 6a3f55c..05bc9bd 100644
          ${degradedNote}
          <div class="composer-images">${pending.images.map(image =>
            `<figure class="pending-image"><img src="${e(image.dataUrl)}" alt="待确认图片"></figure>`,
-@@ -1655,50 +2895,86 @@ class ConsoleApp {
+@@ -1655,50 +2887,86 @@ class ConsoleApp {
        else this.discardPendingRound(session, key);
      };
    }
@@ -1763,7 +1774,7 @@ index 6a3f55c..05bc9bd 100644
          persona: this.state.status.persona,
          ...(images.length
            ? { images: images.map((image) => ({ mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) })) }
-@@ -1815,6 +3091,8 @@ class ConsoleApp {
+@@ -1815,6 +3083,8 @@ class ConsoleApp {
        }
        this.addImages(files);
      };
@@ -1772,7 +1783,7 @@ index 6a3f55c..05bc9bd 100644
    }
    async newSession() {
      if (this.state.chatBusy || this.sessionChanging) return;
-@@ -1822,7 +3100,6 @@ class ConsoleApp {
+@@ -1822,7 +3092,6 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ create: true });
@@ -1780,7 +1791,7 @@ index 6a3f55c..05bc9bd 100644
        this.render();
      } catch (error) {
        this.toast(error.message, true);
-@@ -1850,7 +3127,7 @@ class ConsoleApp {
+@@ -1850,7 +3119,7 @@ class ConsoleApp {
    }
    streamingReply() {
      if (!this.reply) {
@@ -1789,7 +1800,7 @@ index 6a3f55c..05bc9bd 100644
        this.state.messages.push(this.reply);
      }
      return this.reply;
-@@ -1863,6 +3140,7 @@ class ConsoleApp {
+@@ -1863,6 +3132,7 @@ class ConsoleApp {
      const personaName = this.state.status.personaName || "助手";
      const box = $("messages");
      if (!box) return;
@@ -1797,7 +1808,7 @@ index 6a3f55c..05bc9bd 100644
      // 重画会整块换掉 innerHTML，滚动位置跟着归零。这里先记住：贴底才跟到底，
      // 否则原地不动——否则定时刷新一次就把正在读的旧消息甩到最新。
      const prevTop = box.scrollTop;
-@@ -1887,9 +3165,10 @@ class ConsoleApp {
+@@ -1887,9 +3157,10 @@ class ConsoleApp {
        const disclosure = thoughts
          ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-reasoning-text">${e(thoughts)}</div></details>`
          : "";
@@ -1810,7 +1821,7 @@ index 6a3f55c..05bc9bd 100644
        );
      });
      box.innerHTML = parts.join("");
-@@ -1899,12 +3178,13 @@ class ConsoleApp {
+@@ -1899,12 +3170,13 @@ class ConsoleApp {
          "beforeend",
          `<div class="message" data-thinking="1"><span class="mini-avatar" title="${e(personaName)}">${e(avatarLabel(personaName))}</span><div class="bubble thinking"><i></i><i></i><i></i><span>思考中 <em class="think-face">${pickThinkingFace()}</em></span></div></div>`,
        );
@@ -1825,7 +1836,7 @@ index 6a3f55c..05bc9bd 100644
    }
    takeScrollPin() {
      const pin = this.pendingScrollBottom === true;
-@@ -1977,6 +3257,8 @@ class ConsoleApp {
+@@ -1977,6 +3249,8 @@ class ConsoleApp {
          hasMore: page.hasMore,
        };
        const rows = messageRows(page.items, page.positions);
@@ -1834,7 +1845,7 @@ index 6a3f55c..05bc9bd 100644
        // 只有拉到顶（start 0）才敢说「前面没有更早的了」，这时已加载的轮序就是全会话轮序。
        // 中间那几页只攒了个半截数，不能拿去显示成绝对轮号，宁可继续标「已加载」。（勘 2026-11-26 修）
        this.railPrefix = page.start === 0 ? 0 : undefined;
-@@ -2022,13 +3304,93 @@ class ConsoleApp {
+@@ -2022,13 +3296,93 @@ class ConsoleApp {
      if (nearBottom) box.scrollTop = box.scrollHeight;
      this.syncRail();
    }
@@ -1930,7 +1941,7 @@ index 6a3f55c..05bc9bd 100644
      if (!list.length) {
        bar.hidden = true;
        bar.innerHTML = "";
-@@ -2036,13 +3398,14 @@ class ConsoleApp {
+@@ -2036,13 +3390,14 @@ class ConsoleApp {
      }
      bar.hidden = false;
      bar.innerHTML =
@@ -1950,7 +1961,7 @@ index 6a3f55c..05bc9bd 100644
          )
          .join("");
      if (bar.dataset.bound) return;
-@@ -2051,21 +3414,19 @@ class ConsoleApp {
+@@ -2051,21 +3406,19 @@ class ConsoleApp {
        const resend = event.target.closest("[data-nudge-resend]");
        const drop = event.target.closest("[data-nudge-drop]");
        if (!resend && !drop) return;
@@ -1983,7 +1994,7 @@ index 6a3f55c..05bc9bd 100644
      });
    }
    filteredLogs() {
-@@ -2131,9 +3492,13 @@ function messageRows(rows, positions) {
+@@ -2131,9 +3484,13 @@ function messageRows(rows, positions) {
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
          role: row.role,
@@ -1997,11 +2008,164 @@ index 6a3f55c..05bc9bd 100644
          originChannel: conflictingChannels ? undefined : originChannel ?? channel,
          ...(typeof row.external_message_id === "string" ? { external_message_id: row.external_message_id } : {}),
        };
+diff --git a/core/ui/chat-controls.js b/core/ui/chat-controls.js
+new file mode 100644
+index 0000000..15aceb1
+--- /dev/null
++++ b/core/ui/chat-controls.js
+@@ -0,0 +1,141 @@
++/*! Copyright (c) 2026 iinukami and contributors. SPDX-License-Identifier: AGPL-3.0-only.
++ * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL. */
++/** The native composer displays confirmed host selections; it does not grant capabilities or route models. */
++import { api, availableModels, escapeHTML as e } from "./api.js";
++import { icon } from "./icons.js";
++
++const permissionNames = {
++  "read-only": ["eye", "仅可查看"],
++  workspace: ["edit", "工作区内修改"],
++  full: ["shield", "完全权限"],
++};
++const effortNames = { none: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "更高", max: "最高" };
++
++function choice(value, selected, text, glyph, detail = "") {
++  return `<button type="button" data-choice="${e(value)}" aria-pressed="${selected}" class="composer-choice">
++    ${icon(glyph)}<span>${e(text)}${detail ? `<small>${e(detail)}</small>` : ""}</span>${icon("check")}</button>`;
++}
++function menu(id, glyph, name, label, contents) {
++  return `<button type="button" class="composer-tool" popovertarget="${id}" title="${e(name)}" aria-label="${e(name)}">
++    ${icon(glyph)}<span>${e(label)}</span></button>
++    <div id="${id}" popover class="composer-menu" aria-label="${e(name)}">${contents}</div>`;
++}
++function effortChoices(model) {
++  const { current, options } = model.reasoning;
++  const currentLabel = current == null ? "服务默认" : effortNames[current] || current;
++  if (!options.length) return `<small>当前：${e(currentLabel)}。接入服务未声明其他可选档位。</small>`;
++  const rows = options.map(value => choice(value, value === current, effortNames[value] || value, "bolt"));
++  return choice("", current == null, "跟随服务默认", "sliders") + rows.join("");
++}
++export function chatModel(config, persona) {
++  const id = config.personas.find(p => p.id === persona)?.model || config.bindings.chat;
++  return config.models.find(m => m.id === id);
++}
++export function renderChatControls(app, model) {
++  const { config, status } = app.state;
++  const permission = status.persona === "qx" && status.plugins?.some(p => p.id === "qx-life" && p.status === "active");
++  const models = availableModels(config).filter(m => m.type === "chat");
++  const provider = id => config.providers.find(p => p.id === id)?.name || id;
++  const name = model?.name || "选择模型";
++  const providerName = model ? provider(model.provider) : "";
++  const modelList = models.map(m => choice(m.id, m.id === model?.id, m.name, "cube", provider(m.provider))).join("");
++  const routing = menu("composer-model", "cube", ["对话模型", name, providerName].filter(Boolean).join(" · "), name,
++    `<strong>对话模型</strong>${modelList || '<a href="#models">添加模型服务</a>'}`);
++  const reasoning = model?.reasoning;
++  const effortLabel = reasoning?.current == null ? "服务默认" : effortNames[reasoning.current] || reasoning.current;
++  return (permission ? menu("composer-permission", "shield", "桌面权限", "读取中", "<strong>桌面权限</strong>") : "") +
++    routing + (reasoning ? menu("composer-effort", "bolt", "推理强度：" + effortLabel, effortLabel,
++      `<strong>推理强度</strong><div data-efforts>${effortChoices(model)}</div>`) : "");
++}
++export function bindChatControls(app) {
++  const root = app.content.querySelector(".composer-footer");
++  if (!root) return;
++  const permission = root.querySelector("#composer-permission");
++  if (permission) {
++    const session = app.state.session;
++    const trigger = root.querySelector('[popovertarget="composer-permission"]');
++    const request = data => api("/plugins/qx-life/private", { session, ...data });
++    let latest = 0;
++    const load = async next => {
++      const seq = ++latest;
++      if (next) permission.inert = true;
++      try {
++        const result = await request(next ? { action: "lifePermission", permission: next } :
++          { action: "read", view: "capabilities" });
++        if (!root.isConnected || seq !== latest || app.state.session !== session) return;
++        const selected = result.permission;
++        if (!permissionNames[selected]) throw Error("宿主未报告当前桌面权限");
++        trigger.dataset.mode = selected;
++        trigger.querySelector("span").textContent = permissionNames[selected][1];
++        trigger.setAttribute("aria-label", "桌面权限：" + permissionNames[selected][1]);
++        trigger.title = trigger.getAttribute("aria-label");
++        const options = permission.querySelectorAll("[data-choice]");
++        if (options.length) {
++          for (const option of options) option.setAttribute("aria-pressed", String(option.dataset.choice === selected));
++        } else {
++          permission.innerHTML = "<strong>桌面权限</strong>" + Object.entries(permissionNames)
++            .map(([id, [glyph, label]]) => choice(id, id === selected, label, glyph)).join("");
++        }
++        if (next) permission.hidePopover();
++      } catch (error) {
++        if (!root.isConnected || seq !== latest) return;
++        trigger.querySelector("span").textContent = "权限未确认";
++        trigger.title = "桌面权限未确认";
++        trigger.removeAttribute("data-mode");
++        trigger.setAttribute("aria-label", "桌面权限未确认");
++        permission.textContent = error.message;
++        if (next) app.toast(error.message, true);
++      } finally {
++        if (seq === latest) permission.inert = false;
++      }
++    };
++    permission.onclick = event => {
++      const option = event.target.closest("[data-choice]");
++      if (option) void load(option.dataset.choice);
++    };
++    permission.onbeforetoggle = event => { if (event.newState === "open") void load(); };
++    void load();
++  }
++  const modelMenu = root.querySelector("#composer-model");
++  const effortMenu = root.querySelector("#composer-effort");
++  const current = () => chatModel(app.state.config, app.state.status.persona);
++  async function select(source, data) {
++    source.inert = true;
++    try {
++      app.state.config = await api("/api/model-config/chat-selection", { revision: app.state.config.revision, ...data });
++      source.hidePopover();
++      await app.refreshStatus();
++      if (app.state.page === "chat") app.render();
++    } catch (error) {
++      app.toast(error.message, true);
++      if (error.status === 409) await app.reload();
++    } finally {
++      source.inert = false;
++    }
++  }
++  modelMenu.onclick = event => {
++    const option = event.target.closest("[data-choice]");
++    if (option) void select(modelMenu, { modelId: option.dataset.choice });
++  };
++  if (effortMenu) {
++    effortMenu.onclick = event => {
++      const option = event.target.closest("[data-choice]");
++      if (option) void select(effortMenu, { modelId: current().id, effort: option.dataset.choice || null });
++    };
++    effortMenu.onbeforetoggle = async event => {
++      if (event.newState !== "open" || current().reasoning.options.length) return;
++      const model = current();
++      const list = effortMenu.querySelector("[data-efforts]");
++      list.textContent = "正在读取接入服务声明的档位…";
++      try {
++        await api("/api/model-config/models", { providerId: model.provider });
++        const config = await api("/api/model-config");
++        if (!root.isConnected || current().id !== model.id) return;
++        app.state.config = config;
++        list.innerHTML = effortChoices(current());
++      } catch (error) {
++        if (root.isConnected) list.textContent = "未能查询档位：" + error.message;
++      }
++    };
++  }
++}
 diff --git a/core/ui/context.js b/core/ui/context.js
-index a7e8a08..5f0c532 100644
+index a7e8a08..83a39fb 100644
 --- a/core/ui/context.js
 +++ b/core/ui/context.js
-@@ -7,24 +7,61 @@ const number = (value) => Number(value).toLocaleString();
+@@ -3,43 +3,92 @@
+  * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
+  */
+ import { api, escapeHTML as e, viewedSession, sessionName } from "./api.js";
+-const number = (value) => Number(value).toLocaleString();
++import { icon } from "./icons.js";
++const number = value => Number.isFinite(value) ? value.toLocaleString() : "未知";
  const currencies = Intl.supportedValuesOf?.("currency");
  const diaryEnabled = (policy = {}) => policy.diary_enabled ?? policy.memory_mode === "diary";
  const percentage = (value, limit) => limit > 0 && Number.isFinite(value) ? value.toFixed(2) + "%" : null;
@@ -2070,7 +2234,11 @@ index a7e8a08..5f0c532 100644
      : "参考费用：价格未知，暂不估算费用。";
    const scope = "以上缓存与费用仅对应最近一次模型请求，不含同轮其他工具调用或日记整理请求。";
    const costLabel = reportedAmount ? "本次回传 " + reportedAmount : amount ? "估算" + amount : "价格未知";
-@@ -35,11 +72,22 @@ export function renderContextMeter(value, compact = false) {
+   return { compact: `缓存${cachePercent ? " " + cachePercent : "未报告"} · ${costLabel}`,
+     cacheDetail, costDetail, scope };
+ }
+-export function renderContextMeter(value, compact = false) {
++export function renderContextMeter(value, compact = false, qx = false) {
    const usage = value?.usage, estimate = value?.context_estimate,
      limit = value?.model?.context_window,
      percent = percentage(estimate ? estimate.percent : usage?.percent, limit),
@@ -2096,12 +2264,28 @@ index a7e8a08..5f0c532 100644
    if (compact) {
      const label = !value
        ? "正在读取上下文…"
-@@ -49,11 +97,16 @@ export function renderContextMeter(value, compact = false) {
+@@ -49,11 +98,32 @@ export function renderContextMeter(value, compact = false) {
      const detail = estimate
        ? `当前估算：输入 ${number(estimate.input_tokens)} + 预留输出 ${number(estimate.reserved_output_tokens)} tokens。${measured}`
        : `${measured}${usage && percent ? `；${number(usage.used_tokens)} / ${number(limit)} tokens · ${percent}` : ""}`;
 -    return `<div class="chat-context-compact"><span title="${e(`${detail} ${metrics.cacheDetail}${metrics.costDetail}${metrics.scope}`)}">${e(label)}</span>${value && !value.error && !limit ? '<a href="#models">填写模型容量</a>' : '<a href="#memory">会话与上下文设置</a>'}</div>`;
-+    return `<div class="chat-context-compact"><span title="${e(`${detail} ${attachment} ${metrics.cacheDetail}${metrics.costDetail}${metrics.scope}${performance}`)}">${e(label + (previewOmission ? " · 预览不含上次附件" : sentOmission ? " · 上次附件正文未带入" : ""))}</span>${value && !value.error && !limit ? '<a href="#models">填写模型容量</a>' : '<a href="#memory">会话与上下文设置</a>'}</div>`;
++    const indicator = percent || "未统计";
++    const plan = value?.qx_context?.plan;
++    const last = value?.request_plan;
++    const estimateLine = `模型窗口：${tokens(limit)}；工具定义：${tokens(last?.estimated_tools)}（最近发送前估算）；记忆：${tokens(plan?.tokens?.longTermMemory)}（当前计划估算）。`;
++    const compression = last?.diary ? "最近压缩：已归档 " + (validCount(last.diary.covered) ? number(last.diary.covered) + " 条原文。" : "数量未知的原文。") : "最近压缩：未报告。";
++    const timing = value?.performance;
++    const tps = validCount(usage?.output_tokens) && timing?.total_ms > 0
++      ? (usage.output_tokens * 1000 / timing.total_ms).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) : "未报告";
++    const href = qx ? "#session-context" : "#memory";
++    return `<div class="chat-context-compact"><button id="context-summary-button" type="button" class="composer-tool"
++      popovertarget="context-summary" title="查看上下文：${e(indicator)}" aria-label="查看上下文：${e(indicator)}">
++      ${icon("gauge")}<span>${e(indicator)}</span></button>
++      <div id="context-summary" class="composer-menu" popover><strong>上下文用量</strong><span title="${e(`${detail} ${attachment} ${metrics.cacheDetail}${metrics.costDetail}${metrics.scope}${performance}`)}">${e(label + (previewOmission ? " · 预览不含上次附件" : sentOmission ? " · 上次附件正文未带入" : ""))}</span><div class="context-reading">${e(detail)}</div>
++      <div class="context-reading">${e(estimateLine)}${e(compression)}</div>
++      <div class="context-reading">请求耗时：${e(milliseconds(timing?.total_ms))}；整次请求平均输出 TPS（含等待）：${e(tps)}。</div>
++      ${value && !value.error && !limit ? '<a href="#models">填写模型容量</a> · ' : ""}
++      <a href="${href}">会话与上下文设置</a></div></div>`;
    }
    if (!value) return '<p class="muted">正在读取上下文统计…</p>';
    if (value.error) return `<p class="muted">${e(value.error)}</p>`;
@@ -2115,7 +2299,7 @@ index a7e8a08..5f0c532 100644
  }
  function renderDiarySettings(p) {
    return `<div class="row context-options"><label><input id="context-diary-enabled" type="checkbox" name="diary_enabled" ${diaryEnabled(p) ? "checked" : ""}>自动整理为日记</label><small>默认关闭。只控制后续生成；已有有效日记仍按历史范围用于上下文。</small></div><p class="muted">上下文保留有效日记与尚未覆盖的原文；没有日记时带入完整有效历史。开启自动整理后，占用达到触发比例时，将较早的原始对话写成一篇新日记，保留近期原文。已有日记按篇追加，不重新总结；原始档案始终保留。超出模型容量时会明确提示。</p><div data-diary-settings ${diaryEnabled(p) ? "" : "hidden"}><div class="context-fields"><label>开始整理的占用比例（%）<input name="compression_trigger_percent" type="number" required min="10" max="95" step="1" value="${e(p.compression_trigger_percent ?? 80)}"></label><label>整理后的目标占用比例（%）<input name="compression_target_percent" type="number" required min="5" max="94" step="1" value="${e(p.compression_target_percent ?? 50)}"></label></div><div class="row"><button class="btn small" type="button" data-diary-defaults>恢复推荐值 80% / 50%</button><small>目标比例须低于触发比例。修改后点击保存才生效。</small></div></div>`;
-@@ -124,6 +177,7 @@ export function bindContextSettings(app, reload) {
+@@ -124,6 +194,7 @@ export function bindContextSettings(app, reload) {
            include_facts: data.has("include_facts"),
            history_scope: data.get("history_scope"),
            diary_enabled: data.has("diary_enabled"),
@@ -2123,8 +2307,62 @@ index a7e8a08..5f0c532 100644
            compression_trigger_percent: Number(data.get("compression_trigger_percent") ?? 80),
            compression_target_percent: Number(data.get("compression_target_percent") ?? 50),
          };
+diff --git a/core/ui/icons.js b/core/ui/icons.js
+index 984df50..a6e98e5 100644
+--- a/core/ui/icons.js
++++ b/core/ui/icons.js
+@@ -38,6 +38,10 @@ const paths = {
+   trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
+   chevron: '<path d="m9 5 7 7-7 7"/>',
+   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.1"/>',
++  shield: '<path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6z"/>',
++  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
++  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 3 4-5 5 6"/>',
++  gauge: '<path d="M4 17a9 9 0 1 1 16 0zM12 14l4-5"/>',
+   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+ };
+diff --git a/core/ui/models.css b/core/ui/models.css
+index 2dff05f..cb820e8 100644
+--- a/core/ui/models.css
++++ b/core/ui/models.css
+@@ -61,30 +61,10 @@
+   justify-content: flex-end;
+   gap: 8px;
+ }
+-#chat-context {
+-  padding: 7px 22px;
+-  flex-shrink: 0;
+-  border-bottom: 1px solid var(--line);
+-}
+-.chat-context-compact {
+-  display: flex;
+-  align-items: baseline;
+-  gap: 12px;
+-  color: var(--muted);
+-  font-size: 12px;
+-  line-height: 1.5;
+-}
+-.chat-context-compact span {
+-  flex: 1;
+-  min-width: 0;
+-  overflow: hidden;
+-  white-space: nowrap;
+-  text-overflow: ellipsis;
+-}
+-.chat-context-compact a {
+-  flex-shrink: 0;
+-  font-size: 12px;
+-}
++#context-summary { position-area: top span-left; padding: 12px; }
++.chat-context-compact { font-size: 12px; color: var(--muted); line-height: 1.5; }
++.chat-context-compact .context-reading { margin-block: 5px; }
++.chat-context-compact a { font-weight: 600; }
+ .chat-panel > .chat-header,
+ .chat-panel > .composer {
+   flex-shrink: 0;
 diff --git a/core/ui/models.js b/core/ui/models.js
-index 8fc063d..5ea310f 100644
+index 8fc063d..f1b7b5f 100644
 --- a/core/ui/models.js
 +++ b/core/ui/models.js
 @@ -89,7 +89,7 @@ const templates = [
@@ -2161,7 +2399,15 @@ index 8fc063d..5ea310f 100644
  function draftFor(app, model, repair = false) {
    const p =
      app.state.config.providers.find((p) => p.id === model.provider) || {};
-@@ -292,6 +310,7 @@ function renderCompatibility(app, d) {
+@@ -194,6 +212,7 @@ function draftFor(app, model, repair = false) {
+     dimensions: String(model.dimensions ?? ""),
+     context_window: String(model.context_window ?? ""),
+     parametersText: JSON.stringify(model.parameters || {}, null, 2),
++    effortOptions: repair ? [] : model.reasoning?.options ?? [],
+     reasoningLanguage: model.reasoning_language ?? "",
+     reasoningCompatibility: structuredClone(model.reasoning_compatibility || null),
+     compatibilityOriginallyConfigured: !!model.reasoning_compatibility,
+@@ -292,6 +311,7 @@ function renderCompatibility(app, d) {
      <label for="compatibility-assistant">辅助分析模型</label><div class="compatibility-actions"><select id="compatibility-assistant" name="compatibilityAssistant"><option value="">使用当前模型</option>${assistants.map((m) => `<option value="${e(m.id)}" ${d.compatibilityAssistant === m.id ? "selected" : ""}>${e(m.name)}</option>`).join("")}</select><button type="button" class="btn tonal" data-ai-compatibility ${d.compatibilityLoading || app.state.modelSaving ? "disabled" : ""}>${d.compatibilityLoading ? "分析并验证中…" : "AI 辅助兼容配置"}</button><button type="button" class="btn small" data-cancel-compatibility ${d.compatibilityLoading ? "" : "hidden"}>取消检测</button></div>
      <p class="hint">最多调用模型 4 次，会产生用量；只用合成测试，不写入聊天。验证通过后填入草稿，保存后生效。</p>
      <div class="compatibility-mapping"><span id="compatibility-mapping">${e(compatibilityMappingText(d))}</span><button type="button" class="btn small link" data-clear-compatibility ${d.reasoningCompatibility?.response_field || d.reasoningCompatibility?.request_field ? "" : "disabled"}>清除映射</button></div></div>
@@ -2169,7 +2415,7 @@ index 8fc063d..5ea310f 100644
      <div class="compatibility-option"><label class="setting-toggle"><input name="compatibilityFill" type="checkbox" ${d.reasoningCompatibility?.fill_missing === true ? "checked" : ""}><span>强兼容：缺失思考字段补空（实验性）</span></label><p class="hint">检测提示接口没有返回思考内容时，才考虑开启：仅在字段缺失时填入空字符串，尝试继续工具调用。已有内容不变，缺失内容无法恢复，接口仍可能拒绝。开启后需点击右上角“保存”。</p></div>
      <p class="hint">以上设置只影响当前选中的模型。密钥错误、余额不足、网络故障或 HTTP 429 繁忙，需要按对应报错处理。</p>
      <div id="compatibility-result" class="connection-result ${d.compatibilityError ? "error" : ""}" role="status">${e(d.compatibilityLoading ? "正在分析并验证工具续轮…" : d.compatibilityMessage || "")}</div></section>`;
-@@ -366,11 +385,24 @@ function cachePanelBody(app, d) {
+@@ -366,11 +386,24 @@ function cachePanelBody(app, d) {
    const hint = dirty ? "请先保存或放弃当前修改，再检查已保存的模型。"
      : d.revision !== app.state.config.revision ? "配置已经变化，请刷新页面后重新检查。"
      : !enabled ? "请先启用并保存此模型和服务连接。" : "免费查看本机聊天记录，不调用模型，也不更改设置。";
@@ -2197,7 +2443,41 @@ index 8fc063d..5ea310f 100644
      <p>已保存的连接和模型 · ${e(provider?.name || saved.provider)} / ${e(saved.name)}（${e(saved.model)}）</p>
      <div data-cache-details ${locked || state.busy ? "hidden" : ""}>${cacheDetails(state.report, state.result)}</div>
      <p class="connection-result ${state.error ? "error" : ""}" role="status">${e(state.error || state.busy || "")}</p>
-@@ -561,6 +593,10 @@ function capture(form, d) {
+@@ -450,27 +483,25 @@ async function cacheAction(app, form, d, action) {
+   }
+ }
+ function reasoningEffortState(d) {
+-  let deepseek = false;
+-  try { deepseek = new URL(d.base_url).hostname === "api.deepseek.com"; } catch {}
+-  const levels = deepseek
+-    ? [["low", "低"], ["high", "高"], ["max", "最高"]]
+-    : [["minimal", "极低"], ["low", "低"], ["medium", "中"], ["high", "高"], ["xhigh", "更高"], ["max", "最高"]];
++  const levels = d.effortOptions ?? [];
++  const labels = { none: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "更高", max: "最高" };
+   let value = "custom", note;
+   try {
+     const parameters = JSON.parse(d.parametersText || "{}");
+     if (!parameters || typeof parameters !== "object" || Array.isArray(parameters)) throw Error();
+     value = !Object.hasOwn(parameters, "reasoning_effort") ? ""
+-      : levels.some(([level]) => level === parameters.reasoning_effort) ? parameters.reasoning_effort : "custom";
++      : levels.includes(parameters.reasoning_effort) ? parameters.reasoning_effort : "custom";
+     note = parameters.thinking?.type === "disabled"
+       ? "高级参数已关闭思考；调整等级不会自动开启思考。"
++      : !levels.length ? "尚无此连接提供的档位。可读取模型列表；已有高级参数保持不变。"
+       : value === "custom" ? "已有自定义等级，保持原值；主动选择其他等级才会替换。" : "";
+   } catch {
+     note = "高级请求参数不是有效的 JSON 对象，请先修正；原文已保留。";
+   }
+   return {
+-    options: [["", "跟随服务默认"], ...levels.map(([level, label]) => [level, `${label}（${level}）`]),
++    options: [["", "跟随服务默认"], ...levels.map(level => [level, Object.hasOwn(labels, level) ? `${labels[level]}（${level}）` : level]),
+       ...(value === "custom" ? [["custom", "自定义（保留现有参数）"]] : [])]
+-      .map(([level, label]) => `<option value="${level}" ${value === level ? "selected" : ""}>${label}</option>`).join(""),
++      .map(([level, label]) => `<option value="${e(level)}" ${value === level ? "selected" : ""}>${e(label)}</option>`).join(""),
+     note,
+   };
+ }
+@@ -561,6 +592,10 @@ function capture(form, d) {
    for (const name of ["enabled", "clear_key", "use"]) d[name] = data.has(name);
    if (d.type === "chat" && d.protocol === "openai-compatible") {
      const compatibility = { ...d.reasoningCompatibility };
@@ -2208,7 +2488,34 @@ index 8fc063d..5ea310f 100644
      if (data.has("compatibilityFill")) compatibility.fill_missing = true;
      else delete compatibility.fill_missing;
      d.reasoningCompatibility = Object.keys(compatibility).length ? compatibility : null;
-@@ -841,7 +877,8 @@ export function bindModels(app) {
+@@ -635,10 +670,12 @@ async function fetchModels(app, form, d) {
+   errorBox.textContent = "";
+   try {
+     const { provider } = payloadFor(d);
+-    const { models } = await api("/api/model-config/models/draft", {
++    const { models, details } = await api("/api/model-config/models/draft", {
+       provider,
+     });
+     if (app.state.modelDraft !== d || d.version !== version) return;
++    d.effortOptions = details?.find(entry => entry.id === d.model)?.efforts ?? [];
++    syncReasoningEffort(form, d);
+     const existing = new Set(
+       app.state.config.models
+         .filter((m) => m.provider === d.providerId && m.type === d.type)
+@@ -816,7 +853,11 @@ export function bindModels(app) {
+       return;
+     }
+     markDirty(app, form, d);
+-    if (["parametersText", "base_url"].includes(event?.target?.name)) syncReasoningEffort(form, d);
++    const field = event?.target?.name;
++    if (["model", "base_url", "protocol", "api_key", "clear_key", "proxy_url"].includes(field)) {
++      d.effortOptions = [];
++      syncReasoningEffort(form, d);
++    } else if (field === "parametersText") syncReasoningEffort(form, d);
+   };
+   if (d.type === "chat" && d.protocol === "openai-compatible") {
+     const effort = form.querySelector("[name=reasoningEffort]");
+@@ -841,7 +882,8 @@ export function bindModels(app) {
      form.querySelector("[data-cancel-compatibility]")?.addEventListener("click", () => d.compatibilityRun?.abort());
      form.querySelector("[data-clear-compatibility]")?.addEventListener("click", () => {
        markDirty(app, form, d);
@@ -2218,7 +2525,24 @@ index 8fc063d..5ea310f 100644
        form.querySelector("#compatibility-mapping").textContent = compatibilityMappingText(d);
        form.querySelector("[data-clear-compatibility]").disabled = true;
      });
-@@ -1069,8 +1106,7 @@ async function assistCompatibility(app, form, d) {
+@@ -858,6 +900,7 @@ export function bindModels(app) {
+       if (d.providerName === before) d.providerName = after;
+       if (d.name === `${before} 对话`) d.name = `${after} 对话`;
+     }
++    d.effortOptions = [];
+     d.protocol = t.protocol;
+     d.base_url = t.base_url;
+     d.api_key = "";
+@@ -946,6 +989,8 @@ async function fetchContextCapacity(app, form, d) {
+     const { provider } = payloadFor(d);
+     const result = await api("/api/model-config/models/draft", { provider });
+     if (app.state.modelDraft !== d || d.version !== version) return;
++    d.effortOptions = result.details?.find(entry => entry.id === d.model)?.efforts ?? [];
++    syncReasoningEffort(form, d);
+     const values = (result.details || [])
+       .filter((model) => model.id === d.model.trim())
+       .map((model) => model.context_window)
+@@ -1069,8 +1114,7 @@ async function assistCompatibility(app, form, d) {
      if (typeof mapping?.response_field !== "string" || !mapping.response_field ||
          typeof mapping?.request_field !== "string" || !mapping.request_field)
        throw Error("检测返回的映射不完整，当前设置未改变。");
@@ -2409,7 +2733,7 @@ index 0000000..85fc2d3
 +  return load(app);
 +}
 diff --git a/core/ui/styles.css b/core/ui/styles.css
-index 6bbb4f4..b81cdb1 100644
+index 6bbb4f4..7e0dfa7 100644
 --- a/core/ui/styles.css
 +++ b/core/ui/styles.css
 @@ -824,7 +824,7 @@ label.pref-title { cursor: pointer; }
@@ -2488,7 +2812,35 @@ index 6bbb4f4..b81cdb1 100644
  .pref-detail a, .pref-description a { color: var(--accent); overflow-wrap: anywhere; }
  .pref-detail.access-warning { color: #805b20; overflow-wrap: anywhere; }
  .pref-links { min-width: 0; }
-@@ -2467,6 +2526,30 @@ dialog::backdrop {
+@@ -1992,15 +2051,7 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+   min-height: 60px;
+   font-size: 13px;
+ }
+-.composer-footer {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-}
+-.composer-footer small {
+-  font-size: 10px;
+-  color: #b2b5c1;
+-}
++
+ .logs-toolbar {
+   display: flex;
+   align-items: center;
+@@ -2331,9 +2382,7 @@ dialog::backdrop {
+   .composer {
+     padding: 14px 16px;
+   }
+-  .composer-footer small {
+-    font-size: 9px;
+-  }
++
+   .message .bubble {
+     max-width: 86%;
+     font-size: 12px;
+@@ -2467,6 +2516,30 @@ dialog::backdrop {
  .memory-background-full summary { color: var(--accent); cursor: pointer; }
  .memory-background-excerpt { color: var(--text); white-space: pre-wrap; }
  .memory-background-full[open] .memory-background-excerpt { display: none; }
@@ -2519,11 +2871,207 @@ index 6bbb4f4..b81cdb1 100644
  .memory-recall-reason,
  .memory-usage {
    font-size: 13px;
+@@ -2533,8 +2606,7 @@ dialog::backdrop {
+ .pending-image { position: relative; margin: 0; }
+ .pending-image img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.12); }
+ .pending-image button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 13px; line-height: 20px; cursor: pointer; }
+-.composer .attach { cursor: pointer; margin-right: 8px; }
+-.composer .attach input { display: none; }
++
+ .msg-audio { display: block; width: min(320px, 100%); margin-top: 8px; }
+ 
+ /* 思考中提示 */
+@@ -2795,3 +2867,179 @@ dialog::backdrop {
+     display: none;
+   }
+ }
++
++.workspace:has(> #content > .chat-panel) {
++  height: 100dvh;
++  min-height: 0;
++  display: grid;
++  grid-template-rows: auto minmax(0,1fr);
++}
++#content:has(> .chat-panel) {
++  width: 100%;
++  min-width: 0;
++  display: grid;
++  grid-template-rows: auto minmax(0,1fr);
++  padding-block: clamp(10px,2dvh,22px);
++}
++#content > .page-heading:has(+ .chat-panel) {
++  align-items: center;
++  flex-wrap: nowrap;
++  gap: 8px 12px;
++  margin-bottom: 12px;
++}
++#content > .page-heading:has(+ .chat-panel) h1 { overflow-wrap: anywhere; }
++#content > .page-heading:has(+ .chat-panel) .heading-actions { max-width: 52%; min-width: 0; }
++#content > .page-heading:has(+ .chat-panel) .heading-actions .btn { max-width: 100%; min-width: 0; }
++#content > .page-heading:has(+ .chat-panel) .heading-actions .btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++#content > .chat-panel { height: auto; min-height: 0; }
++#content > .chat-panel .chat-header .avatar,
++#content > .chat-panel .chat-header > .btn { flex: none; }
++#content > .chat-panel .chat-header > div { min-width: 0; overflow-wrap: anywhere; }
++#content > .chat-panel .messages { overscroll-behavior-y: contain; }
++#content > .chat-panel :is(#pending-attachments,#nudge-unsent) { max-height: min(18dvh,8rem); overflow-y: auto; }
++@media (max-width: 520px), (max-height: 650px) {
++  #content > .chat-panel .chat-header { gap: 8px; padding-inline: 10px; }
++  #content > .chat-panel .chat-header > div:not(.spacer) { flex: 1; }
++  #content > .chat-panel .chat-header > .spacer { display: none; }
++  #content > .chat-panel .composer { padding: 10px 12px; }
++  #content > .chat-panel .composer textarea { min-height: 2lh; }
++  #content > .chat-panel #composer-images { gap: 8px; padding-inline: 4px; }
++  #content > .chat-panel #composer-images img { width: 50px; height: 50px; }
++}
++@media (max-height: 540px) {
++  .workspace:has(> #content > .chat-panel) > .topbar { height: 48px; }
++  #content:has(> .chat-panel) { padding-block: 8px; }
++  #content > .page-heading:has(+ .chat-panel) { margin-bottom: 8px; }
++  #content > .chat-panel :is(.chat-header,.composer) { padding-block: 8px; }
++  #content > .chat-panel .messages { padding-block: 12px; }
++}
++
++#messages .qx-chat-rewind {
++  position: relative; display: grid; place-items: center; width: 30px; height: 30px; margin: .25rem 0 0 auto;
++  padding: 0; border: 0; border-radius: 8px; background: transparent; color: #716990; font-size: 17px; line-height: 1;
++}
++#messages .qx-chat-rewind:is(:hover,:focus-visible) { background: var(--surface); color: var(--accent); }
++#messages .qx-chat-rewind:is(:hover,:focus-visible)::after {
++  content: attr(data-tip); position: absolute; z-index: 1; inset-inline-end: calc(100% + 4px); white-space: nowrap;
++  padding: 4px 7px; border-radius: 5px; background: var(--text); color: var(--surface); font-size: 11px; pointer-events: none;
++}
++@media (pointer: coarse) { #messages .qx-chat-rewind { width: 44px; height: 44px; } }
++.qx-chat-rewind-target { margin-bottom: .65rem; overflow-wrap: anywhere; }
++body:has(#chat-form) #toast[role="status"]:not([tabindex], :has(*)) {
++  inset: 12px auto auto 50%; translate: -50%; width: max-content; pointer-events: none;
++}
++
++.qx-chat-documents { max-height: min(22dvh, 10.5rem); overflow: auto; padding: 4px 0; }
++.qx-chat-documents [data-qx-doc-list] { display: flex; flex-wrap: wrap; gap: 4px; }
++.qx-chat-documents article { display: flex; align-items: flex-start; gap: 6px; padding: 1px 3px; max-width: 100%; }
++.qx-chat-documents article:has(details[open]) { flex: 1 0 100%; }
++.qx-chat-documents details { flex: 1; min-width: 0; }
++.qx-chat-documents summary,.qx-file-chips li { overflow-wrap: anywhere; }
++.qx-chat-documents pre { max-height: 6rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; }
++.qx-chat-documents [role=status]:empty { display: none; }
++.qx-chat-documents [role=status] { margin: 4px 0 0; }
++.qx-file-chips { display: flex; gap: 5px; flex-wrap: wrap; padding: 0; margin: 5px 0 0; list-style: none; }
++.qx-file-chips li { max-width: 100%; border: 1px solid currentColor; border-radius: 8px; padding: 1px 6px; font-size: .82em; }
++
++#qx-tool-activity { display:flex; align-items:center; gap:9px; padding:3px 16px; min-width:0;
++  border-bottom:1px solid var(--line); background:color-mix(in srgb,var(--accent-soft) 42%,white); color:var(--text); font-size:11px; }
++#qx-tool-activity .qx-tool-title { flex:none; color:var(--muted); }
++#qx-tool-activity ul { display:flex; gap:7px; align-items:center; min-width:0; max-width:100%; margin:0; padding:3px 0;
++  overflow-x:auto; overscroll-behavior-inline:contain; list-style:none; }
++#qx-tool-activity li { flex:none; display:flex; align-items:center; gap:6px; padding:2px 8px;
++  border:1px solid var(--line); border-radius:999px; background:white; white-space:nowrap; }
++#qx-tool-activity li b { overflow:hidden; text-overflow:ellipsis; max-width:min(40vw,22ch); font-weight:600; font-family:ui-monospace,monospace; }
++#qx-tool-activity [data-phase=running] span { color:#4b3999; }
++#qx-tool-activity [data-phase=completed] span { color:#24624e; }
++#qx-tool-activity [data-phase=failed] span { color:#9c2d52; }
++#qx-tool-activity [data-phase=interrupted] span { color:#855c13; }
++#qx-tool-activity .qx-tool-announce { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
++@media(max-width:640px) { #qx-tool-activity { padding-inline:9px; gap:5px; } }
++
++.composer {
++  container-type: inline-size;
++  background: var(--surface);
++}
++.composer textarea {
++  field-sizing: content;
++  min-height: 2lh;
++  max-height: min(25dvh, 10lh);
++  padding-block: 4px;
++  background: transparent;
++  color: var(--text);
++}
++.composer-footer {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 4px;
++  margin-top: 6px;
++}
++.composer-actions { display: flex; align-items: center; gap: inherit; margin-inline-start: auto; }
++.composer-tool, .composer-choice {
++  display: inline-flex;
++  align-items: center;
++  gap: 5px;
++  min-width: 0;
++  padding: 5px 8px;
++  border: 0;
++  border-radius: 8px;
++  background: transparent;
++  color: var(--muted);
++  font: inherit;
++  font-size: 12px;
++  cursor: pointer;
++}
++.composer-tool { min-height: 32px; }
++.composer-tool:is(:hover, :focus-visible), .composer-choice:is(:hover, :focus-visible) {
++  background: var(--accent-soft);
++  color: var(--accent);
++}
++.composer-tool > span {
++  overflow: hidden;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++  max-width: 16ch;
++}
++.composer-tool .icon, .composer-choice .icon { width: 16px; height: 16px; flex: none; }
++.composer-tool[data-mode="read-only"] { color: var(--muted); }
++.composer-tool[data-mode="workspace"] { color: var(--accent); }
++.composer-tool[data-mode="full"] { color: #97602b; }
++.composer-menu {
++  inset: auto;
++  position-area: top span-right;
++  position-try-fallbacks: flip-inline, flip-block;
++  margin: 0 0 4px;
++  width: max-content;
++  min-width: min(13rem, 88vw);
++  max-width: min(24rem, calc(100vw - 16px));
++  max-height: min(55dvh, 24rem);
++  padding: 6px;
++  border: 1px solid var(--line);
++  border-radius: var(--radius, 12px);
++  background: var(--surface);
++  color: var(--text);
++  box-shadow: 0 8px 24px #29264222;
++  overflow: auto;
++  overflow-wrap: anywhere;
++}
++.composer-menu strong, .composer-menu > small, .composer-menu [data-efforts] > small {
++  display: block;
++  padding: 5px 8px;
++}
++.composer-menu strong { font-size: 12px; }
++.composer-choice { width: 100%; min-height: 34px; text-align: start; color: var(--text); }
++.composer-choice > span { flex: 1; }
++.composer-choice small { display: block; color: var(--muted); font-size: 11px; }
++.composer-choice[aria-pressed="true"] { color: var(--accent); }
++.composer-choice[aria-pressed="false"] > svg:last-child { display: none; }
++@container (max-width: 590px) {
++  .composer-tool { padding: 4px 6px; }
++  .composer-tool[popovertarget="composer-permission"] > span,
++  .composer-tool[popovertarget="composer-effort"] > span { display: none; }
++}
++@container (max-width: 380px) {
++  .composer-footer { gap: 2px; }
++  .composer-tool[popovertarget="composer-model"] > span { max-width: 5ch; }
++  #context-summary-button > span { display: none; }
++}
 diff --git a/core/ui/views.js b/core/ui/views.js
-index 230b447..1011cb3 100644
+index 230b447..e41d53e 100644
 --- a/core/ui/views.js
 +++ b/core/ui/views.js
-@@ -17,6 +17,7 @@ import { bindManagementIcons } from "./plugin-store.js";
+@@ -12,23 +12,18 @@ import {
+   extensionPlugins,
+   sessionName,
+ } from "./api.js";
++import { bindChatControls, chatModel, renderChatControls } from "./chat-controls.js";
+ import { icon, whale } from "./icons.js";
+ import { bindManagementIcons } from "./plugin-store.js";
  import { renderContextMeter } from "./context.js";
  import { bindHostUpdate, hostUpdateContent } from "./host-updates.js";
  import { bindConsoleAccess, consoleAccessContent, refreshConsoleAccess, setStartupControlsBusy } from "./console-access.js";
@@ -2531,7 +3079,20 @@ index 230b447..1011cb3 100644
  import { bindPluginUpdateCheck, checkPluginsButton, checkPluginsStatus } from "./plugin-updates.js";
  
  const typeIcon = (type) =>
-@@ -104,11 +105,14 @@ export function renderOverview(app) {
+   type === "embedding" ? "vector" : type === "chat" ? "chat" : "sliders";
+-const activeChat = (app) => {
+-  const persona = app.state.config.personas.find(
+-    (p) => p.id === app.state.status.persona,
+-  );
+-  return app.state.config.models.find(
+-    (m) => m.id === (persona?.model || app.state.config.bindings.chat),
+-  );
+-};
++const activeChat = app => chatModel(app.state.config, app.state.status.persona);
+ export function renderOverview(app) {
+   const { status: s, config: c } = app.state;
+   const chat = activeChat(app);
+@@ -104,11 +99,14 @@ export function renderOverview(app) {
   <div class="pref-row"><div class="pref-info"><label class="pref-title" for="open-browser-on-start">启动时自动打开控制台</label>
   <small class="pref-description" id="open-browser-help">启动 WhaleLife 时，在这台电脑上打开网页。</small></div>
   <div class="pref-action"><input class="pref-toggle" id="open-browser-on-start" type="checkbox" role="switch" aria-describedby="open-browser-help" ${(app.pendingOpenBrowser ?? c.openBrowserOnStart) !== false ? "checked" : ""} ${app.pendingOpenBrowser !== undefined ? "disabled" : ""}></div></div>
@@ -2547,12 +3108,37 @@ index 230b447..1011cb3 100644
    const toggle = app.content.querySelector("#open-browser-on-start");
    toggle.onchange = async () => {
      if (app.pendingOpenBrowser !== undefined || app.consoleAccess?.saving) return;
-@@ -285,16 +289,21 @@ export function bindPlugins(app) {
+@@ -285,16 +283,52 @@ export function bindPlugins(app) {
  export function renderChat(app) {
    const model = activeChat(app);
    const personaName = app.state.status.personaName || "助手";
 -  return `<div class="page-heading"><div><div class="eyebrow">PLAYGROUND</div><h1>和${e(personaName)}聊聊</h1><p>测试当前人格的回复，也可以要求记下一条事实。</p></div><div class="heading-actions"><a class="btn" href="#bindings">当前会话：${e(sessionName(app.state))} ${icon("sliders")}</a></div></div><section class="panel chat-panel"><div class="chat-header"><span class="avatar">${e(personaName.slice(0, 1))}</span><div><h3>${e(app.state.status.personaName || "鲸鲸")}</h3><small>${e(model?.name || "请先选择对话模型")} <span>·</span> ${e(app.state.status.persona)}</small></div><div class="spacer"></div><a href="#bindings" class="btn small link">更换模型 ${icon("sliders")}</a></div><div id="chat-context">${renderContextMeter(app.state.sessionContext, true)}</div><div class="chat-body"><div id="chat-rail" class="chat-rail" role="navigation" aria-label="会话导航" hidden></div><div id="messages" class="messages" aria-live="polite"></div></div><div id="nudge-unsent" class="nudge-unsent" hidden></div><form id="chat-form" class="composer"><textarea id="chat-input" aria-label="聊天消息" placeholder="和${e(personaName)}说点什么…" rows="2"></textarea><div id="composer-images" class="composer-images" hidden></div><div class="composer-footer"><small>Enter 发送 · Shift + Enter 换行</small><label class="btn small attach" title="添加图片（也可直接粘贴或拖进来）">图片<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label><button id="send" class="btn primary small" type="submit" ${!app.chatConnected || !model ? "disabled" : ""}>${app.state.chatBusy ? "补充" : "发送"} ${icon("send")}</button></div></form></section>`;
-+  return `<div class="page-heading"><div><div class="eyebrow">PLAYGROUND</div><h1>和${e(personaName)}聊聊</h1><p>测试当前人格的回复，也可以要求记下一条事实。</p></div><div class="heading-actions"><button type="button" class="btn small" id="rename-session" title="给这个会话改名">${icon("edit")}改名</button><a class="btn" href="#bindings">当前会话：${e(sessionName(app.state))} ${icon("sliders")}</a></div></div><section class="panel chat-panel"><div class="chat-header"><span class="avatar">${e(personaName.slice(0, 1))}</span><div><h3>${e(app.state.status.personaName || "鲸鲸")}</h3><small>${e(model?.name || "请先选择对话模型")} <span>·</span> ${e(app.state.status.persona)}</small></div><div class="spacer"></div><a href="#bindings" class="btn small link">更换模型 ${icon("sliders")}</a></div><div id="chat-context">${renderContextMeter(app.state.sessionContext, true)}</div><div class="chat-body"><div id="chat-rail" class="chat-rail" role="navigation" aria-label="会话导航" hidden></div><div id="messages" class="messages" aria-live="polite"></div></div><div id="nudge-unsent" class="nudge-unsent" hidden></div><form id="chat-form" class="composer"><textarea id="chat-input" aria-label="聊天消息" placeholder="和${e(personaName)}说点什么…" rows="2"></textarea><div id="composer-images" class="composer-images" hidden></div><div class="composer-footer"><small>Enter 发送 · Shift + Enter 换行</small><label class="btn small attach" title="添加图片（也可直接粘贴或拖进来）">图片<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label><button id="stop" class="btn small" type="button" aria-label="停止生成" ${app.state.chatBusy ? "" : "hidden"}>停止</button><button id="send" class="btn primary small" type="submit" ${!app.chatConnected || !model ? "disabled" : ""}>${app.state.chatBusy ? "补充" : "发送"} ${icon("send")}</button></div></form></section>`;
++  const qx = app.state.status.persona === "qx";
++  const session = sessionName(app.state);
++  const label = qx && (!app.state.session || session === app.state.session) ? "会话设置" : "当前会话：" + session;
++  return `<div class="page-heading"><div>${qx ? "" : '<div class="eyebrow">PLAYGROUND</div>'}
++    <h1>和${e(personaName)}聊聊</h1>${qx ? "" : "<p>测试当前人格的回复，也可以要求记下一条事实。</p>"}</div>
++    <div class="heading-actions"><button type="button" class="btn small" id="rename-session" title="给这个会话改名">
++      ${icon("edit")}改名</button><a class="btn" href="#bindings"><span title="${e(label)}">${e(label)}</span>
++      ${icon("sliders")}</a></div></div>
++    <section class="panel chat-panel"><div class="chat-header"><span class="avatar">${e(personaName.slice(0, 1))}</span>
++      <div><h3>${e(personaName)}</h3><small>${e(model?.name || "请先选择对话模型")}</small></div>
++      <div class="spacer"></div></div>
++      <div class="chat-body"><div id="chat-rail" class="chat-rail" role="navigation" aria-label="会话导航" hidden></div>
++      <div id="messages" class="messages" aria-live="polite"></div></div><div id="nudge-unsent" class="nudge-unsent" hidden></div>
++      <form id="chat-form" class="composer"><div id="composer-images" class="composer-images" hidden></div>
++      <textarea id="chat-input" aria-label="聊天消息" placeholder="和${e(personaName)}说点什么…" rows="2"></textarea>
++      <div class="composer-footer"><button type="button" class="composer-tool attach" popovertarget="composer-attachments"
++        title="添加附件" aria-label="添加附件">${icon("plus")}</button>
++      <div id="composer-attachments" class="composer-menu" popover aria-label="添加附件"><strong>添加附件</strong>
++        <button type="button" data-image-pick class="composer-choice">${icon("image")}添加图片</button>
++        <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
++      </div>${renderChatControls(app, model)}
++      <div class="composer-actions"><div id="chat-context">${renderContextMeter(app.state.sessionContext, true, qx)}</div>
++      <button id="stop" class="btn small" type="button" aria-label="停止生成" title="停止生成"
++        ${app.state.chatBusy ? "" : "hidden"}>${icon("stop")}</button>
++      <button id="send" class="btn primary small" type="submit" ${!app.chatConnected || !model ? "disabled" : ""}>
++        ${app.state.chatBusy ? "补充" : "发送"} ${icon("send")}</button></div></div></form></section>`;
  }
  
 -export function bindChat(app) {
@@ -2562,11 +3148,17 @@ index 230b447..1011cb3 100644
 +  const renameBtn = document.querySelector("#rename-session");
 +  if (renameBtn) renameBtn.onclick = () => app.renameSession();
 +  if (keepComposer) return;
++  bindChatControls(app);
    const input = document.querySelector("#chat-input");
    input.value = app.state.chatDraft || "";
 -  input.oninput = () => (app.state.chatDraft = input.value);
 +  input.oninput = () => app.onDraftInput(input.value);
    app.bindImageComposer();
++  const imageMenu = app.content.querySelector("#composer-attachments");
++  imageMenu.querySelector("[data-image-pick]").onclick = () => {
++    imageMenu.hidePopover();
++    document.getElementById("image-input").click();
++  };
 +  const stopBtn = document.querySelector("#stop");
 +  if (stopBtn) stopBtn.onclick = () => app.stopGeneration();
    input.onkeydown = (event) => {

@@ -4,12 +4,13 @@ import {lstat} from 'node:fs/promises';
 import {lstatSync,openSync,closeSync} from 'node:fs';
 import {openTaskExchange,readTaskReceipt,taskDraft} from './services/tasks/task-exchange.mjs';
 import {startRunnerHttp} from './services/tasks/runner-http.mjs';
+import {lifePermission} from './migration/workspace-notes.mjs';
 import {sendJson as json} from './life-routes.ts';
 
 const base='/plugins/qx-life/';
 const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
 
-export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences,turnUserText}:any){
+export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences,turnUserText,dataRoot}:any){
   type Draft={id:string,title:string,summary:string};
   type Runner={session:string,exchange:any,http:any,draft?:Draft};
   let runner:Runner|null=null,pendingStart:Promise<any>|null=null,closing=false;
@@ -61,6 +62,10 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
       if(session.channel!=='web'||session.account!=='local'||session.origin?.channel!=='web'||
          session.contextScope||session.personaId!=='qx'||!currentOwner||session.id!==currentOwner||
          closing||session.signal?.aborted)return {content:{status:'unavailable'},receipt:null};
+      if (args?.action !== 'status' && await lifePermission(dataRoot, session.signal) !== 'full') {
+        return { content: { status: 'permission-denied', 说明: '委托外部工程任务需完全权限。' }, receipt: null };
+      }
+      session.signal?.throwIfAborted();
       const scope:Scope={kind:'private',id:session.id};
       const activeRunner=runner?.session===session.id?runner:null;
       const standalone=standaloneDraft?.session===session.id?standaloneDraft:null;

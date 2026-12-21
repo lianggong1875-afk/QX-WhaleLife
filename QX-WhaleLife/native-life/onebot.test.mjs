@@ -407,6 +407,12 @@ for (const loseSecond of [false, true]) {
     const rows = client.history('private', '101');
     assert.equal(rows.length, 1);
     assert.equal(rows[0].answer, loseSecond ? parts[0] : text);
+    const confirmed = sends.slice(0, loseSecond ? 1 : 3).map(message => message.at(-1).data.text);
+    assert.deepEqual(rows[0].display.ranges.map(([start, end]) => rows[0].answer.slice(start, end)), confirmed);
+    assert.ok(rows[0].display.processing <= rows[0].display.prepared);
+    assert.ok(rows[0].display.prepared <= rows[0].display.submitted);
+    assert.ok(rows[0].display.submitted <= rows[0].display.acknowledged);
+    if (loseSecond) assert.equal(rows[0].display.reason, 'no_confirmation');
     if (loseSecond) {
       assert.equal(rows[0].answerId.split(',').length, 1);
       client.close();
@@ -486,4 +492,25 @@ test('QQ keeps Markdown and links while excluding provider text framing', () => 
   assert.ok(parts.some(part => part.includes(link)));
   assert.ok(parts.some(part => part.includes(inline)));
   assert.equal(parts.join(''), reply);
+});
+
+test('QQ preserves the bridge rejection code, not its private text or an invented disconnect', async t => {
+  const f = await fixture(t), config = parseQQConfig(opts(f.url)), database = join(f.root, 'receipt.sqlite');
+  f.withhold = true;
+  f.onSend = (call, socket) => socket.send(JSON.stringify({
+    echo: call.echo, status: 'failed', retcode: 1200, wording: 'PRIVATE_SERVER_OUTPUT',
+  }));
+  const client = mountQQ({ WebSocket, config, database, keepHistory: true,
+    runTurn: async () => ({ status: 'generated', text: '这条未发出' }) });
+  f.app = client;
+  await until(() => client.status().state === 'ready');
+  f.emit(ownerMessage('889'));
+  await until(() => client.status().counts.send_rejected === 1);
+  const row = readSavedQQ(database, qqSavedRoomKey(config, 'private:101')).savedRoom.rows[0];
+  assert.equal(row.display.code, 1200);
+  assert.equal(row.display.reason, 'bridge_rejected');
+  assert.equal(row.answer, null);
+  assert.doesNotMatch(JSON.stringify(row), /PRIVATE_SERVER_OUTPUT/u);
+  assert.equal(client.status().state, 'ready');
+  assert.equal(f.calls.filter(call => call.action === 'send_private_msg').length, 1);
 });

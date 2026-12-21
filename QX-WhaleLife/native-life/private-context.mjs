@@ -7,7 +7,7 @@ import { appointmentContext } from './chat-appointments.mjs';
 import { evaluateAutoRecall, raceWithSignal } from './memory/auto-recall.mjs';
 import { isNoRecallTurn } from './migration/recall.mjs';
 import {
-  inventoryIntent, readWorkspaceNotes, lifePermission, workspaceQuery, mentionsLetters, letterPage,
+  inventoryIntent, readWorkspaceNotes, workspaceQuery, mentionsLetters,
   letterTurnAccess, workspacePermission, parseOrdinal, parseLetterRef,
 } from './migration/workspace-notes.mjs';
 import {
@@ -86,7 +86,7 @@ function workspaceNoteValue(workspace) {
 }
 function readOwnerLetter(
   { letterShelf, readLetter },
-  { rawKind, input, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal },
+  { rawKind, input, id, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal },
 ) {
   if (typeof readLetter !== 'function' || typeof letterShelf !== 'function') {
     return { ok: false, kind: 'letter', error: '信匣暂不可读' };
@@ -95,11 +95,9 @@ function readOwnerLetter(
     return { ok: false, kind: 'letter', error: '本轮不展开这封信：主人明确拒绝了当轮读信。' };
   }
   const ordinalArg = input.ordinal ?? input.letter;
-  const explicitOrdinal = ordinalArg !== undefined
-    ? parseOrdinal(ordinalArg)
-    : (refFromQuery?.number ?? -1);
+  const ordinal = ordinalArg !== undefined ? parseOrdinal(ordinalArg) : refFromQuery?.number;
   const wantsShelfList = rawKind === 'letters' || mentionsLetterShelf;
-  if (wantsShelfList && explicitOrdinal < 1) {
+  if (wantsShelfList && ordinal === undefined && !id) {
     const shelf = readLettersView({ letterShelf, readLetter }, {
       lookup: {}, query: '', offset, limitArg,
       turn: { letters: new Map(), selfRead: true, letterAccess },
@@ -109,21 +107,20 @@ function readOwnerLetter(
   if (letterAccess?.inventoryOnly) {
     return { ok: false, kind: 'letter', error: '本轮只查看信匣目录，不展开信件正文。' };
   }
-  if (!Number.isSafeInteger(explicitOrdinal) || explicitOrdinal < 1 || explicitOrdinal > 4096) {
-    return { ok: false, kind: 'letter', error: '请指定第几封信，或用信匣查看目录' };
+  if (ordinal === undefined ? !id : ordinal < 1 || ordinal > 4096) {
+    return { ok: false, kind: 'letter', error: '请用目录里的 id 或序号选一封信。' };
   }
-  const page = input.page !== undefined ? parseOrdinal(input.page) : (refFromQuery?.page ?? 1);
-  if (!Number.isSafeInteger(page) || page < 1 || page > 999) {
+  const requestedPage = input.page ?? refFromQuery?.page ?? 1;
+  const page = requestedPage === 'last' ? 'last' : parseOrdinal(requestedPage);
+  if (page !== 'last' && (!Number.isSafeInteger(page) || page < 1 || page > 999)) {
     return { ok: false, kind: 'letter', error: '页码无效' };
   }
   try {
-    if (!letterShelf(explicitOrdinal)?.count) {
-      return { ok: false, kind: 'letter', error: '信匣里还没有这封信' };
-    }
-    const result = letterPage(`第${explicitOrdinal}封信第${page}页`, new Map(), readLetter, true,
-      letterAccess);
-    if (result?.content?.信件原文) return { ok: true, kind: 'letter', ...result.content };
-    return { ok: false, kind: 'letter', error: result?.content?.说明 ?? '这封信暂时不可读' };
+    const result = readLettersView({ letterShelf, readLetter }, {
+      lookup: { id, ordinal, page },
+      turn: { letters: new Map(), selfRead: true, letterAccess },
+    });
+    return toOwnerResult('letter', result);
   } catch (error) {
     if (signal?.aborted) throw error;
     return { ok: false, kind: 'letter', error: '这封信暂时不可读，原件没有改动' };
@@ -377,12 +374,11 @@ function recallRefsValid(memory, refs) {
       (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null);
   });
 }
-const qqShareAllowed = async ({ cycle, dataRoot }, signal) =>
-  !cycle.recallPaused() && await lifePermission(dataRoot, signal) !== 'workspace';
+const qqShareAllowed = ({ cycle }) => !cycle.recallPaused();
 
 async function qqRecallOwner(deps, query, criteria, turn, explicit = false, signal) {
   const { cycle, memory, hip, pendingTargets } = deps;
-  if (!await qqShareAllowed(deps, signal)) return null;
+  if (!qqShareAllowed(deps)) return null;
   const gate = evaluateAutoRecall({
     input: { channel: 'qq', personaId: 'qx', sessionId: 'qq-owner', text: explicit ? turn?.text : query },
     scope: { kind: 'private', id: 'qq-owner', persona: 'qx' },
@@ -473,7 +469,7 @@ async function readOwnerMemory(deps, { rawKind, input, query, turn, signal }) {
   };
 }
 async function ownerReadLife(deps, input = {}, signal, turn) {
-  const { cycle, dataRoot } = deps;
+  const { cycle } = deps;
   const { rawKind, query, offset, limitArg, id } = normalizeOwnerReadInput(input);
   signal?.throwIfAborted();
   const refFromQuery = parseLetterRef(query);
@@ -483,9 +479,6 @@ async function ownerReadLife(deps, input = {}, signal, turn) {
       /(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query)));
   const workspace = workspaceQuery(query);
   const wantsWorkspace = !wantsLetter && (rawKind === 'workspace' || !!workspace);
-  if ((await lifePermission(dataRoot, signal)) === 'workspace' && !wantsWorkspace) {
-    return { ok: false, kind: rawKind, error: '当前只开放已指定的生活工作区。' };
-  }
   const turnText = typeof turn?.text === 'string' ? turn.text : '';
   const letterAccess = wantsLetter ? letterTurnAccess(turnText) : null;
   const recallView =
@@ -502,7 +495,7 @@ async function ownerReadLife(deps, input = {}, signal, turn) {
   }
   if (wantsLetter) {
     return readOwnerLetter(deps, {
-      rawKind, input, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal,
+      rawKind, input, id, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal,
     });
   }
   if (wantsWorkspace) {
@@ -517,7 +510,7 @@ function isPrivateContextInput(input, webSession) {
     !input.contextScope && (!input.account || input.account === 'local') &&
     (!input.origin || input.origin.channel === 'web');
 }
-function storePrivateTurn(deps, { input, sig, permission, route, paused }) {
+function storePrivateTurn(deps, { input, sig, route, paused }) {
   const turn = {
     workspace: sig.permitted.allowed,
     explicitWorkspace: !!sig.workspaceTerm,
@@ -531,7 +524,6 @@ function storePrivateTurn(deps, { input, sig, permission, route, paused }) {
     noRecall: sig.noRecall,
     refuseAll: sig.refuseAll,
     paused,
-    permission,
   };
   deps.toolTurns.set(input.sessionId, turn);
   if (deps.toolTurns.size > 32) deps.toolTurns.delete(deps.toolTurns.keys().next().value);
@@ -604,18 +596,11 @@ async function buildPrivateContext(deps, input) {
     noteTurnEvidence({ recall: { ...recallSeen, policyOutcome: 'selection-unavailable' } });
     return null;
   }
-  const permission = await lifePermission(dataRoot, input.signal);
-  input.signal?.throwIfAborted();
   sig.letterAccess = await letterPolicy.access(input.sessionId, sig.letterAccess);
   input.signal?.throwIfAborted();
-  const turn = storePrivateTurn(deps, { input, sig, permission, route, paused });
+  const turn = storePrivateTurn(deps, { input, sig, route, paused });
   if (sig.refuseAll) return null;
   const workspace = await loadTurnWorkspace(dataRoot, input, sig);
-  if (permission === 'workspace') {
-    if (!workspace || !(await isCurrentPrivateTurn(deps, input, turn))) return null;
-    input.signal?.throwIfAborted();
-    return JSON.stringify([workspaceNoteValue(workspace)]);
-  }
   if ((workspace || sig.letters) && !(await isCurrentPrivateTurn(deps, input, turn))) return null;
   input.signal?.throwIfAborted();
   const planned = planTurnRecall(deps, { input, sig, workspace });
@@ -643,7 +628,7 @@ export function createPrivateContext(deps) {
   return {
     qqRecall: (query, criteria, turn, explicit, signal) =>
       qqRecallOwner(deps, query, criteria, turn, explicit, signal),
-    qqShareAllowed: signal => qqShareAllowed(deps, signal),
+    qqShareAllowed: () => qqShareAllowed(deps),
     recallRefsValid: refs => !deps.cycle.recallPaused() && recallRefsValid(deps.memory, refs),
     ownerRead: (input, signal, turn) => ownerReadLife(deps, input, signal, turn),
     context: input => buildPrivateContext(deps, input),
