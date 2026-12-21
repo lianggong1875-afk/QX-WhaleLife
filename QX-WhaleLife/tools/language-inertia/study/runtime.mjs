@@ -110,7 +110,7 @@ function requestSummary(meta) {
   return {
     id: meta.id, label: meta.label, at: meta.at, elapsedMs: meta.elapsedMs, firstVisibleMs: meta.firstVisibleMs,
     status: meta.status ?? null, finish: meta.finish ?? null, usage: meta.usage ?? null,
-    visibleChars: Array.from(meta.visible ?? '').length, reply: meta.reply ?? null, reasoningChars: meta.reasoningChars ?? 0,
+    visibleChars: Array.from(meta.reply ?? '').length, reply: meta.reply ?? null, reasoningChars: meta.reasoningChars ?? 0,
     toolNames: meta.toolNames ?? [], model: meta.model ?? null, maxTokens: meta.maxTokens ?? null,
     reasoningEffort: meta.reasoningEffort ?? null, stream: meta.stream ?? null, messages: meta.messages ?? null,
     toolDefinitions: meta.toolDefinitions ?? null, rawPath: meta.rawPath ?? null, error: meta.error ?? null,
@@ -278,6 +278,8 @@ export class SessionRuntime {
       meta.reply = Array.isArray(meta.visible) ? meta.visible.join('') : '';
       meta.toolNames = meta.tools ? [...meta.tools.values()].map((item) => item.name || 'unknown') : [];
       delete meta.forward;
+      // The host waits for the HTTP response to end, not merely for the final SSE bytes.
+      if (!res.writableEnded) res.end();
     }
   }
 
@@ -377,7 +379,7 @@ export class SessionRuntime {
     if (!outcome.failure && transportFailure) outcome.failure = 'non-200 or loopback failure among turn requests';
     if (!outcome.failure && !outcome.visible.trim() && !quiet && !fresh.some((item) => ['tool_calls', 'function_call'].includes(item.finish))) outcome.failure = 'no visible reply';
     if (!outcome.failure && fresh.length === 0) outcome.failure = 'no upstream request observed';
-    return { ...outcome, requests: fresh.map(requestSummary) };
+    return { ...outcome, quiet, requests: fresh.map(requestSummary) };
   }
 
   async close() {
@@ -398,7 +400,8 @@ export async function recoverInflight(sessionDir, runtime, info) {
   const pending = JSON.parse(readFileSync(marker, 'utf8'));
   appendJson(join(sessionDir, 'turns.jsonl'), {
     turn: pending.turn, user: info.script.lines[pending.turn - 1], reply: '', status: null, startedAt: pending.startedAt,
-    at: new Date().toISOString(), elapsedMs: null, failure: 'worker_interrupted_before_result', billingUnknown: true, requests: [],
+    at: new Date().toISOString(), elapsedMs: null, failure: 'worker_interrupted_before_result', failureKind: 'worker_interrupted_unknown',
+    delivery: 'failed_no_visible', normalVisible: false, billingUnknown: true, requests: [],
   });
   renameSync(marker, `${marker}.recovered-${Date.now()}`);
 }

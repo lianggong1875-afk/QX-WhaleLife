@@ -17,7 +17,8 @@ const mode = option('--mode') ?? 'run';
 const rootArg = option('--evidence-root');
 const gatewayConfig = option('--gateway-config');
 const upstream = option('--upstream');
-assert.ok(['pilot', 'run'].includes(mode));
+const amendmentReason = option('--amendment-reason');
+assert.ok(['pilot', 'verify', 'run'].includes(mode));
 for (const [label, value] of [['evidence root', rootArg], ['gateway config', gatewayConfig], ['upstream checkout', upstream]]) {
   assert.ok(isAbsolute(value ?? ''), `${label} must be an absolute path`);
 }
@@ -34,19 +35,40 @@ const hostPin = execFileSync('git', ['-C', upstream, 'rev-parse', 'HEAD'], { enc
 const productSHA = execFileSync('git', ['-C', product, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const dirty = Boolean(execFileSync('git', ['-C', product, 'status', '--porcelain'], { encoding: 'utf8' }).trim());
 const freezePath = join(root, 'freeze.json');
-const frozen = {
+const currentCode = {
   format: 1, study: 'qx-language-inertia-3000-v1', syntheticOnly: true, frozenAt: new Date().toISOString(), mode,
   model: MODEL, reasoningEffort: REASONING_EFFORT, maxTokens: null, contextWindow: CONTEXT_WINDOW,
   maxAttemptsPerTurn: MAX_ATTEMPTS_PER_TURN, sourceHashes, productSHA, productWorktreeDirty: dirty, hostSHA: hostPin,
   plannedIfHEligible: plannedTurns(), plannedIfHPending: allSessions().filter((row) => !row.id.startsWith('H-')).reduce((sum, row) => sum + row.turns, 0),
 };
+let frozen;
+const amendmentsPath = join(root, 'amendments.json');
+let amendments = existsSync(amendmentsPath) ? JSON.parse(readFileSync(amendmentsPath, 'utf8')) : [];
 if (existsSync(freezePath)) {
-  const prior = JSON.parse(readFileSync(freezePath, 'utf8'));
-  assert.deepEqual({ ...prior, mode: null, frozenAt: null }, { ...frozen, mode: null, frozenAt: null }, 'existing evidence belongs to different frozen instruments or code version');
+  frozen = JSON.parse(readFileSync(freezePath, 'utf8'));
+  const invariant = (value) => ({ ...value, mode: null, frozenAt: null, sourceHashes: null, productSHA: null, productWorktreeDirty: null });
+  assert.deepEqual(invariant(currentCode), invariant(frozen), 'model, matrix or timeouts differ from the original freeze');
+  const sameOriginalCode = JSON.stringify(currentCode.sourceHashes) === JSON.stringify(frozen.sourceHashes);
+  const lastAmendment = amendments.at(-1);
+  const sameAmendedCode = lastAmendment && JSON.stringify(currentCode.sourceHashes) === JSON.stringify(lastAmendment.sourceHashes);
+  if (!sameOriginalCode && !sameAmendedCode) {
+    assert.ok(amendmentReason, 'source code differs from freeze and latest amendment; provide a written amendment reason');
+    assert.equal(dirty, false, 'commit an instrument amendment before resuming paid work');
+    amendments = [...amendments, {
+      version: amendments.length + 2, at: new Date().toISOString(), reason: amendmentReason,
+      predecessorProductSHA: lastAmendment?.productSHA ?? frozen.productSHA, productSHA, productWorktreeDirty: dirty,
+      changedFiles: sourceFiles.filter((name) => currentCode.sourceHashes[name] !== (lastAmendment?.sourceHashes ?? frozen.sourceHashes)[name]),
+      sourceHashes: currentCode.sourceHashes, paidPilotPreserved: true,
+    }];
+    writeFileSync(amendmentsPath, `${JSON.stringify(amendments, null, 2)}\n`);
+  }
 } else {
   assert.equal(dirty, false, 'commit the frozen instruments before the first real request');
+  assert.equal(amendmentReason ?? null, null, 'a new evidence root cannot start with an amendment');
+  frozen = currentCode;
   writeFileSync(freezePath, `${JSON.stringify(frozen, null, 2)}\n`, { flag: 'wx' });
 }
+const allowedProductSHAs = new Set([frozen.productSHA, productSHA, ...amendments.map((item) => item.productSHA)]);
 
 const lockPath = join(root, 'worker.lock.json');
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
@@ -72,6 +94,17 @@ function saveStatus(patch = {}) {
   atomicJson(statusPath, status);
 }
 function saveState() { atomicJson(statePath, state); }
+
+function failureKind(message) {
+  if (!message) return null;
+  if (message === 'worker_interrupted_before_result') return 'worker_interrupted_unknown';
+  if (message.includes('模型请求超时') || message === 'desktop reply timeout') return 'host_model_timeout';
+  if (message.startsWith('QQ status ')) return `qq_${message.slice(10)}`;
+  if (message.startsWith('upstream ')) return 'upstream_error';
+  return 'host_or_transport_failure';
+}
+
+function completedVisible(row) { return !row.failure && Boolean(String(row.reply ?? '').trim()); }
 
 const key = readGateway(gatewayConfig);
 let currentRuntime = null;
@@ -99,8 +132,8 @@ async function runSession(sessionId, chosenH, limit = null) {
   const startedAt = new Date().toISOString();
   const ready = await runtime.start();
   assert.equal(ready.protocol.productWorktreeDirty, false, 'protocol did not record a clean frozen worktree');
-  assert.equal(ready.protocol.productSHA, frozen.productSHA, 'session was initialized by another frozen product SHA');
-  saveStatus({ state: mode === 'pilot' ? 'pilot' : 'running', currentSession: sessionId, currentArm: info.arm, currentTransport: info.transport, hostPid: ready.pid ?? null });
+  assert.ok(allowedProductSHAs.has(ready.protocol.productSHA), 'session was initialized by an unknown product SHA');
+  saveStatus({ state: mode === 'run' ? 'running' : mode, currentSession: sessionId, currentArm: info.arm, currentTransport: info.transport, hostPid: ready.pid ?? null });
   event('session-start', { sessionId, arm: info.arm, sourceArm: info.sourceArm ?? null, scriptId: info.scriptId, transport: info.transport, already: rows.length, planned, readyMs: ready.readyMs, hostPid: ready.pid ?? null });
   let completed = rows.length;
   try {
@@ -112,7 +145,7 @@ async function runSession(sessionId, chosenH, limit = null) {
       }
     }
     const end = limit === null ? planned : Math.min(planned, rows.length + limit);
-    let visible = rows.filter((row) => String(row.reply ?? '').trim()).length;
+    let visible = rows.filter(completedVisible).length;
     let failed = rows.filter((row) => row.failure).length;
     for (let turn = rows.length + 1; turn <= end; turn += 1) {
       const text = info.script.lines[turn - 1];
@@ -122,23 +155,27 @@ async function runSession(sessionId, chosenH, limit = null) {
       const started = Date.now();
       const outcome = await runtime.ask(text, turn, history);
       const reply = String(outcome.visible ?? '');
+      const failure = outcome.failure ?? null;
+      const normalVisible = !failure && Boolean(reply.trim());
+      const delivery = failure ? (reply.trim() ? 'failed_with_partial' : 'failed_no_visible') : (reply.trim() ? 'complete_visible' : outcome.quiet ? 'quiet_no_visible' : 'empty_no_visible');
       const record = {
         turn, user: text, reply, visibleChars: Array.from(reply).length, replySha256: sha256(reply), status: outcome.status ?? null,
         quiet: Boolean(outcome.quiet), startedAt: startedAtTurn, at: new Date().toISOString(), elapsedMs: Date.now() - started,
-        failure: outcome.failure ?? null, billingUnknown: false, requests: outcome.requests,
+        failure, failureKind: failureKind(failure), delivery, normalVisible, normalVisibleChars: normalVisible ? Array.from(reply).length : 0,
+        billingUnknown: false, requests: outcome.requests,
       };
       appendJson(turnsPath, record);
       unlinkSync(marker);
       rows = [...rows, record];
       completed += 1;
-      if (reply.trim()) visible += 1;
+      if (normalVisible) visible += 1;
       if (record.failure) failed += 1;
       if (info.transport === 'direct') {
         history.push({ role: 'user', content: text });
         if (reply.trim()) history.push({ role: 'assistant', content: reply });
       }
-      saveStatus({ turnsDone: status.turnsDone + 1, turnsVisible: status.turnsVisible + (reply.trim() ? 1 : 0), turnsFailed: status.turnsFailed + (record.failure ? 1 : 0) });
-      event('turn-complete', { sessionId, arm: info.arm, turn, replyChars: record.visibleChars, requests: record.requests.length, http200: record.requests.filter((item) => item.status === 200).length, tools: record.requests.flatMap((item) => item.toolNames ?? []), failure: record.failure, elapsedMs: record.elapsedMs });
+      saveStatus({ turnsDone: status.turnsDone + 1, turnsVisible: status.turnsVisible + (normalVisible ? 1 : 0), turnsFailed: status.turnsFailed + (failure ? 1 : 0) });
+      event('turn-complete', { sessionId, arm: info.arm, turn, replyChars: record.visibleChars, normalVisible, delivery, requests: record.requests.length, http200: record.requests.filter((item) => item.status === 200).length, tools: record.requests.flatMap((item) => item.toolNames ?? []), failure, failureKind: record.failureKind, elapsedMs: record.elapsedMs });
     }
     if (rows.length === planned) saveStatus({ sessionsDone: status.sessionsDone + 1 });
     event('session-stop', { sessionId, completed, planned, visible, failed });
@@ -155,7 +192,7 @@ async function recount() {
     if (row.id.startsWith('H-') && !state.chosenH) continue;
     const rows = readJsonLines(join(root, 'sessions', row.id, 'turns.jsonl'));
     turnsDone += rows.length;
-    turnsVisible += rows.filter((item) => String(item.reply ?? '').trim()).length;
+    turnsVisible += rows.filter(completedVisible).length;
     turnsFailed += rows.filter((item) => item.failure).length;
     if (rows.length === row.turns) sessionsDone += 1;
   }
@@ -164,9 +201,12 @@ async function recount() {
 
 let failure = null;
 try {
-  event('worker-start', { mode, productSHA, hostSHA: hostPin, frozen });
+  event('worker-start', { mode, productSHA, hostSHA: hostPin, freezeProductSHA: frozen.productSHA, amendments: amendments.map((item) => item.version), sourceHashes });
   await recount();
-  if (mode === 'pilot') {
+  if (mode === 'verify') {
+    // Continue the same session after the transport amendment; never resend failed turns 1–2.
+    await runSession('C-dev-a', null, 2);
+  } else if (mode === 'pilot') {
     // Only two real user turns of each transport first used in the first batch. These same sessions resume, not duplicate.
     for (const sessionId of ['A-dev-a', 'B-dev-a', 'C-dev-a']) await runSession(sessionId, null, 2);
   } else {
