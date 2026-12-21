@@ -13,9 +13,12 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {withNativeEdge} from './starmap-edge.mjs';
 import {openTide} from '../native-life/qq-tide.mjs';
+import {verifyQQDeliveryPanel} from './qq-delivery-edge.mjs';
 
 const [upstream,output,tempRoot=tmpdir()]=process.argv.slice(2);
 const edge=process.env.QX_EDGE;
+const receiptsOnly=process.argv.slice(5).includes('--qq-receipts');
+const pendingReply=Promise.withResolvers();
 assert.ok(isAbsolute(upstream??'')&&isAbsolute(edge??'')&&(!output||isAbsolute(output))&&isAbsolute(tempRoot),
   'QX_EDGE=<absolute Edge path>; node acceptance/channel-ui-edge.mjs <absolute WhaleLife> [absolute screenshot dir] [absolute temporary dir]');
 const {WebSocket,WebSocketServer}=createRequire(join(upstream,'package.json'))('ws');
@@ -27,7 +30,7 @@ const snowConfig=join(appData,'SnowCat','config','onebot11_91.json');
 const project=fileURLToPath(new URL('..',import.meta.url));
 const qq=new WebSocketServer({host:'127.0.0.1',port:0});
 const qqToken='SYNTHETIC-LOCAL-QQ-TOKEN-987';
-const outgoing=[],qqWire=[],desktopWire=[];
+const outgoing=[],qqWire=[],desktopWire=[],sentTexts=[];
 const longReply=['今天开花了。'.repeat(7),'我还想跟你说。'.repeat(6),'明天接着画。'.repeat(7)].join('\n');
 const runtime=body=>{
   const frame=body.messages.find(m=>m.role==='system'&&typeof m.content==='string'&&m.content.startsWith('【本次对话运行事实】'));
@@ -42,8 +45,13 @@ qq.on('connection',(socket,req)=>{
     let result=({get_login_info:{user_id:qqAccount,nickname:'合成千星'},get_status:{online:true,good:true}})[request.action];
     if(!result){
       outgoing.push(request.action);
-      if(qqModelCheck&&request.action==='send_private_msg')result={message_id:1800+outgoing.length};
+      if(qqModelCheck&&request.action==='send_private_msg'){
+        sentTexts.push(request.params.message.at(-1).data.text);
+        result={message_id:1800+outgoing.length};
+      }
     }
+    if(receiptsOnly && request.action==='send_private_msg' && request.params.message.at(-1).data.text==='拒发样本')
+      return socket.send(JSON.stringify({echo:request.echo,status:'failed',retcode:1200,wording:'PRIVATE_QQ_DIAGNOSTIC'}));
     socket.send(JSON.stringify({echo:request.echo,status:result?'ok':'failed',retcode:result?0:1,data:result}));
   });
 });
@@ -63,13 +71,19 @@ const model=createServer(async(req,res)=>{
       const prompt=body.messages.at(-1).content;
       const desktop=prompt.startsWith('换模验收：桌面'),group=prompt.startsWith('换模验收：群拟稿');
       if(group)assert.ok(!body.tools?.length);
-      else if(!desktop)assert.deepEqual(body.tools?.map(t=>t.function.name),['qx_owner_appointment','qx_thought']);
+      else if(!desktop&&!receiptsOnly)assert.deepEqual(body.tools?.map(t=>t.function.name),['qx_owner_appointment','qx_thought']);
       (desktop?desktopWire:qqWire).push(body);
       assert.equal(body.stream,true);
       const background=runtime(body);
       const echo=body.messages.some(m=>String(m.content).includes('旧同模型留存口令'));
       let content='收到这条合成私聊。';
-      if(prompt==='换模验收：另一个登录账号')content=longReply;
+      if(receiptsOnly){
+        if (prompt.includes('拒发样本')) content='拒发样本';
+        else if (prompt.includes('空正文')) content='';
+        else if (prompt.includes('只有标记')) content='<|im_end|>';
+        else if (prompt.includes('慢回合')) { await pendingReply.promise; content='暂停后的正文'; }
+        else content=longReply;
+      } else if(prompt==='换模验收：另一个登录账号')content=longReply;
       else if(background)content='收到的请求标识：'+background.current.requested;
       else if(echo)content='合成模型回显了旧同模型留存口令。';
       return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(
@@ -159,8 +173,8 @@ try{
     const inner=x=>"(d=>{const q=s=>d?.querySelector(s);return "+x+"})("+frame+")";
     const read=x=>evaluate(inner(x)),see=x=>expect(frame+" && "+inner(x));
     const click=target=>read('q('+JSON.stringify(target)+').click(),true');
-    async function resize(width){
-      await cdp('Emulation.setDeviceMetricsOverride',{width,height:940,deviceScaleFactor:1,mobile:false});
+    async function resize(width,height=940){
+      await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
       await expect('innerWidth==='+width+" && ("+width+">760 || getComputedStyle(document.querySelector('.workspace')).marginLeft==='0px')");
       await see('d.documentElement.clientWidth>180 && d.documentElement.scrollWidth<=d.documentElement.clientWidth');
     }
@@ -181,6 +195,13 @@ try{
     await see("q('#live')&&!q('#live').hidden&&q('#settings').hidden&&q('#state').textContent==='未连接'");
     await click('#show-settings');
     await see("!q('#settings').hidden&&q('#connect').elements");
+    if(receiptsOnly){
+      qqModelCheck=true;
+      await verifyQQDeliveryPanel({read,see,evaluate,cdp,click,resize,shot,sentTexts,qqWire,
+        token:qqToken,bridge:'ws://127.0.0.1:'+qq.address().port,
+        emit:event=>peer.send(JSON.stringify(event)),release:()=>pendingReply.resolve()});
+      return;
+    }
     await see("d.querySelectorAll('#choices li').length===2");
     const callQQ=async body=>{
       const result=await fetch(url+'/plugins/qx-life/qq',{method:'POST',headers:{Cookie:cookie,Origin:url,'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -212,7 +233,8 @@ try{
     assert.equal(qqConnections,1);
     assert.deepEqual(await read("Array.from(d.querySelectorAll('nav button'),x=>x.value)"),['private:81','group:111']);
     const emitSegments=(id,room,message)=>peer.send(JSON.stringify({post_type:'message',self_id:qqAccount,message_id:id,user_id:81,
-      message_type:room?'group':'private',sub_type:room?'normal':'friend',...(room?{group_id:room}:{}),message}));
+      message_type:room?'group':'private',sub_type:room?'normal':'friend',sender:{nickname:'合成茶友'},
+      ...(room?{group_id:room}:{}),message}));
     const emitLocal=(id,room,text)=>emitSegments(id,room,[{type:'at',data:{qq:'91'}},{type:'text',data:{text}}]);
     const assetUrl='http://127.0.0.1:'+model.address().port+'/never-load-attachment';
     const mediaImage={type:'image',data:{url:assetUrl,summary:'摸摸尾巴'}};
@@ -702,17 +724,33 @@ try{
     await nav('千星生活');await see("q('#go-runner')");
     await nav('千星·QQ');await see("q('#state')?.textContent==='已连接'");
     await open('private:81');
-    await see("q('#feed button.quote')?.textContent.startsWith('引用：今天开花了')");
+    const wireBubbles=sentTexts.slice(-ids.length);
+    assert.deepEqual(await read("Array.from(q('#feed').querySelectorAll('.answer'),node=>node.textContent)"),wireBubbles);
+    const quotedText=JSON.stringify(wireBubbles[1]);
+    await see("q('#feed button.quote')?.textContent==='引用：'+"+quotedText);
     await click(quote);
-    const expected=JSON.stringify(longReply);
-    await see("d.activeElement?.textContent==="+expected);
+    await see("d.activeElement?.textContent==="+quotedText);
+    await click('#feed .receipt summary');
+    await see("q('#feed .steps').textContent.includes('3 条')&&q('#feed .steps').textContent.includes('提交给 QQ 桥')");
+    await click('#room-details');await see("q('#room-info').open&&q('#info-fields').textContent.includes('私聊 81')");
+    await click('#info-settings');await see("!q('#settings').hidden");
+    await click('#show-messages');await open('private:81');
+    for(const [width,height] of [[1440,900],[1280,720],[960,720],[640,720],[320,720]]){
+      await resize(width,height);
+      await see("q('#room').textContent.includes('合成茶友')&&getComputedStyle(q('.chat')).display!=='none'");
+      await click('#room-details');await see("q('#room-info').open");await click('#info-close');
+      await shot('qq-bubbles-'+width);
+    }
     peer.send(JSON.stringify({post_type:'notice',notice_type:'friend_recall',self_id:92,user_id:81,message_id:ids[1]}));
     await see("q('#feed span.quote')?.textContent==='引用的消息已撤回' && !q('#feed .answer')");
     await stopReply(binding);
     assert.deepEqual(outgoing,Array(15).fill('send_private_msg'),'only explicitly authorized loopback private deliveries');
     assert.equal(assetRequests,0,'neither the host nor the browser tries to load QQ attachment URLs');
   });
-  process.stdout.write(JSON.stringify({ok:true,platform:process.platform,synthetic:true,realQQ:false,realDSH:false,
+  if(receiptsOnly) console.log(JSON.stringify({ok:true,platform:process.platform,host:'native',realQQ:false,
+    realModel:false,loopbackModelPosts:qqWire.length,loopbackSendActions:sentTexts.length,
+    widths:[1440,1280,960,640,320],uncaughtBrowserExceptions:0}));
+  else process.stdout.write(JSON.stringify({ok:true,platform:process.platform,synthetic:true,realQQ:false,realDSH:false,
     thoughtsDesktop:output?join(output,'thoughts-1220.png'):null,thoughtsMobile:output?join(output,'thoughts-320.png'):null,
     contactDesktop:output?join(output,'contact-1220.png'):null,actualVendorCalls:0,qqOutbound:0,qqSyntheticDeliveries:outgoing.length,qqLoopbackModelCalls:qqWire.length,desktopMockModelCalls:chatCalls+desktopWire.length,
     ownerLiveSwitch:true,modelGroupIsolation:true,desktopAndOwnerConcurrent:true,changedReceiverDenied:true,

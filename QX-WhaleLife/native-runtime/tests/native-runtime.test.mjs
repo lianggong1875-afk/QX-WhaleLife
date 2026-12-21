@@ -821,7 +821,8 @@ test('QQ native console isolates durable room history, owner identity, current m
       text:JSON.stringify({id,kind:'preference',status:'current',scope:'private',text,source:'本机验收'})+'\n'}]},'private');
     return call({action:'import',session,previewId},'private');
   };
-  const completed=(id)=>until(async()=>(await rows('private:101')).find(r=>r.id===id&&!['accepted','submitting'].includes(r.status)));
+  const pending = new Set(['accepted', 'generating', 'waiting_send', 'submitting']);
+  const completed = id => until(async () => (await rows('private:101')).find(row => row.id === id && !pending.has(row.status)));
   const {batchId}=await remember('in-flight-withdraw','我喜欢紫雾色。QQ_RETRACT_REFERENCE');
   emit(391,undefined,'你记得紫雾色吗？RETRACT_IN_FLIGHT');
   await until(()=>release);

@@ -1,4 +1,5 @@
 /** 私人桌面 HTTP 接口：/plugins/qx-life/private 与 /private-note。 */
+import { accessHomeFiles } from './home/personal-files.mjs';
 import { randomUUID } from 'node:crypto';
 import { readJson, sendJson as response } from './life-routes.ts';
 import {
@@ -7,6 +8,7 @@ import {
   configureLifePermission,
   workspaceNotesStatus,
   configureWorkspace,
+  configureExternalFileRoot,
 } from './migration/workspace-notes.mjs';
 
 const url = '/plugins/qx-life/private';
@@ -15,6 +17,8 @@ const maxPreviews = 3;
 const previewValidityMs = 20 * 60 * 1000;
 const pageSize = 12;
 const accepted = {
+  home: ['operation'],
+  externalDirectory: ['directory'],
   workspace: ['directory', 'mode'],
   lifePermission: ['permission'],
   read: ['view', 'offset', 'before'],
@@ -49,7 +53,8 @@ async function handleReadAction(deps, { v, session, signal, res }) {
     return response(res, 400, { error: '日记页码只适用于日记。' });
   }
   if (v.view === 'capabilities') {
-    return response(res, 200, { ...opened, diaryEnabled: cycle.diaryEnabled() });
+    const permission = await lifePermission(dataRoot, signal);
+    return response(res, 200, { ...opened, diaryEnabled: cycle.diaryEnabled(), permission });
   }
   if (v.view === 'journal') {
     return response(res, 200, { ...opened, life: cycle.journal(v.before) });
@@ -175,6 +180,20 @@ async function dispatchPrivateAction(deps, { v, session, origin, signal, res }) 
     budgets,
   } = deps;
   if (v.action === 'read') return await handleReadAction(deps, { v, session, signal, res });
+  if (v.action === 'home') {
+    if (!origin) return response(res, 403, { error: '请从千星本机的个人空间操作。' });
+    const result = await accessHomeFiles(dataRoot, v.operation, signal, async () => session === await trusted());
+    return response(res, result.ok ? 200 : 409, result);
+  }
+  if (v.action === 'externalDirectory') {
+    if (!origin) return response(res, 403, { error: '请从本机记忆页设置外部文件目录。' });
+    try {
+      await configureExternalFileRoot(dataRoot, v.directory, signal, async () => session === await trusted());
+    } catch {
+      return response(res, 409, { error: '外部目录未更改。请核对目录和当前私聊。' });
+    }
+    return response(res, 200, { saved: true });
+  }
   if (v.action === 'workspace') {
     if (!origin) return response(res, 403, { error: '请从本机记忆页设置工作区。' });
     try {

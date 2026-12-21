@@ -35,14 +35,16 @@ const receipts = {
   answer_recalled: '千星的回复已撤回',
   noted: '念头已记下 · 未发送',
   actions_only: '回复只有动作描写，按设置未发送',
-  accepted: '正在准备',
+  accepted: '等待处理',
+  generating: '正在生成',
+  waiting_send: '等待发送',
   draft: '千星的拟稿 · 未发送',
   generation_failed: '回复生成出错',
   no_visible_reply: '没有可发送的正文',
   interrupted: '连接已结束 · 未发送',
   not_sent: '发送前中止 · 未提交给 QQ',
   send_rejected: 'QQ 桥拒绝发送',
-  submitting: '发送中',
+  submitting: '等待发送回执',
   uncertain: '送达未确认 · 不重发',
   sent: '千星 · 已发送',
 };
@@ -76,6 +78,29 @@ const pictureDialog = $('#edit-picture');
 const pictureFile = $('#picture-file');
 const pictureError = $('#picture-error');
 
+const causes = {
+  paused: '已暂停回复，此回合不继续发送。',
+  budget_exhausted: '已达到这次连接设置的调用次数。',
+  model_unavailable: '当前选定的模型不可用。',
+  output_limit: '模型达到输出上限，没有返回可发送的正文。',
+  model_stopped: '模型结束了生成，没有返回可发送的正文。',
+  generation_timeout: '生成回合超时，没有提交 QQ 消息。',
+  generation_error: '生成回合返回错误，没有提交 QQ 消息。',
+  protocol_only: '最后一次模型返回只有协议标记，没有可发送的正文。',
+  empty_body: '最后一次模型返回没有可见正文，未提交给 QQ。',
+  bridge_rejected: 'OneBot 返回否定回执。',
+  invalid_receipt: '桥返回了应答，但没有有效的成功回执与消息编号。',
+  no_confirmation: '没有收到可确认这次提交的回执，不能判断对方是否收到。',
+  binding_unverified: '发送前未能重新核对当前连接账号。',
+  transport_unavailable: '发送前连接已不可用。',
+  delivery_changed: '继续发送前，原会话或这次回复的有效状态已经变化。',
+  turn_changed: '发送前复核不通过，原回复不再适用于本回合。',
+  'account-mismatch': '桥返回的账号与本次连接设置不符。',
+  'local-config-changed': '本地连接配置已经改变。',
+  'status-unverified': '发送前不能确认账号在线。',
+  offline: '桥报告账号已经离线。',
+};
+const clockTime = value => clock.format(new Date(value));
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' });
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
@@ -90,6 +115,10 @@ function node(tag, text, style = '') {
 
 function roomLabel(kind, peer) {
   return (kind === 'group' ? '群聊 ' : '私聊 ') + peer;
+}
+
+function roomName(room) {
+  return room.name || roomLabel(room.kind, room.peer);
 }
 
 function liveRoom(room) {
@@ -159,6 +188,8 @@ function quotedMessage(bubbles, id) {
   link.type = 'button';
   link.title = '定位原消息';
   link.addEventListener('click', () => {
+    const folded = original.closest('details');
+    if (folded) folded.open = true;
     original.tabIndex = -1;
     original.focus({ preventScroll: true });
     original.scrollIntoView({ block: 'nearest' });
@@ -166,11 +197,81 @@ function quotedMessage(bubbles, id) {
   return link;
 }
 
+function appendBubble(item, text, style, key, open, media) {
+  const body = node('p', text, style);
+  if (media) body.append(node('span', (text ? ' ' : '') + mediaLabels[media] + ' · 未下载，请在 QQ 查看', 'media-note'));
+  if (text.length < 260 && text.split('\n').length < 7) {
+    item.append(body);
+    return body;
+  }
+  const fold = node('details', '', 'long-bubble ' + (style.includes('answer') ? 'outgoing' : ''));
+  fold.dataset.panel = key;
+  fold.open = open.has(key);
+  const summary = node('summary', '');
+  summary.append(node('span', text.slice(0, 72) + '…', 'excerpt'), node('span', '展开长消息', 'more'),
+    node('span', '收起长消息', 'less'));
+  fold.append(summary, body);
+  item.append(fold);
+  return body;
+}
+
+function deliveryDetails(row, open) {
+  const display = row.display ?? {};
+  const ids = row.answerId?.split(',') ?? [];
+  let label = receipts[row.status] ?? '状态未知';
+  if (display.reason === 'paused' && row.status !== 'uncertain') label = '已主动取消';
+  if (row.status === 'uncertain' && ids.length) label = '部分已确认 · 不重发';
+  const panel = node('details', '', 'receipt');
+  panel.dataset.panel = row.id + ':delivery';
+  panel.dataset.status = row.status;
+  panel.open = open.has(panel.dataset.panel);
+  panel.append(node('summary', label));
+  const lines = node('dl', '', 'steps');
+  const add = (term, value) => lines.append(node('dt', term), node('dd', value));
+  if (display.processing) add('开始处理', clockTime(display.processing));
+  if (display.prepared) add('回复已准备', clockTime(display.prepared));
+  if (display.submitted) add('提交给 QQ 桥', clockTime(display.submitted));
+  if (ids.length) add('成功回执', ids.length + ' 条' +
+    (display.acknowledged ? ' · 最近 ' + clockTime(display.acknowledged) : ''));
+  if (display.reason) add('原因', (causes[display.reason] ?? '本回合未提供进一步说明。') +
+    (display.code != null ? '（返回码 ' + display.code + '）' : ''));
+  else if (row.status === 'no_visible_reply') add('原因', '生成结束后没有可发送的可见正文，未向 QQ 提交。');
+  else if (row.status === 'actions_only') add('原因', '按当前设置移除动作描写后，没有可发送的文字。');
+  else if (row.status === 'draft') add('发送', '群聊只生成拟稿，没有发送。');
+  else if (row.status === 'uncertain') add('回执', '没有完整的成功回执，不会自动重发。');
+  if (ids.length > 1 && !display.ranges && row.answer) add('历史记录', '未保存分段边界，以下按原回合显示。');
+  if (!lines.children.length) add('阶段', label + '；没有记录更细的原因。');
+  panel.append(lines);
+  return panel;
+}
+
+function appendReply(item, row, bubbles, open) {
+  const ids = row.answerId?.split(',') ?? [];
+  if (row.status === 'recalled' || row.status === 'answer_recalled') {
+    for (const id of ids) bubbles.set(id, null);
+  } else if (row.answer) {
+    const style = row.status === 'draft' ? 'answer draft' : 'answer';
+    const ranges = row.display?.ranges;
+    if (ranges?.length === ids.length && ids.length) {
+      ranges.forEach(([start, end], index) => {
+        const body = appendBubble(item, row.answer.slice(start, end), style, row.id + ':out:' + index, open);
+        bubbles.set(ids[index], body);
+      });
+    } else {
+      const body = appendBubble(item, row.answer, style, row.id + ':out', open);
+      for (const id of ids) bubbles.set(id, body);
+    }
+  }
+  if (row.status !== 'observed' || row.display?.reason) item.append(deliveryDetails(row, open));
+}
+
 function draw(room) {
   if (!room || !Array.isArray(room.rows) || room.key !== current()?.key) return;
-
-  const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
-  const jump = shown !== source + room.key || nearBottom;
+  const same = shown === source + room.key;
+  const oldTop = feed.scrollTop;
+  const nearBottom = feed.scrollHeight - oldTop - feed.clientHeight < 32;
+  const open = new Set(same ? [...feed.querySelectorAll('details[open]')].map(el => el.dataset.panel) : []);
+  const focused = same && document.activeElement?.closest('#feed details')?.dataset.panel;
   shown = source + room.key;
   if (source === 'live') revision = room.revision;
 
@@ -178,12 +279,8 @@ function draw(room) {
   const bubbles = new Map();
   let lastDay = '';
   if (!room.rows.length) {
-    const emptyText = source === 'saved'
-      ? '这段留存已不存在。'
-      : '还没有新消息，连接后的消息会显示在这里。';
-    content.append(node('li', emptyText, 'empty'));
+    content.append(node('li', source === 'saved' ? '这段留存已不存在。' : '还没有新消息。', 'empty'));
   }
-
   for (const row of room.rows) {
     const at = new Date(row.at);
     const day = Number.isFinite(at.getTime()) ? dateFormat.format(at) : '';
@@ -193,39 +290,24 @@ function draw(room) {
       content.append(divider);
       lastDay = day;
     }
-
-    const item = document.createElement('li');
-    const timeText = day ? '　' + clock.format(at) : '';
+    const item = node('li', '', 'turn');
+    const timeText = day ? ' · ' + clock.format(at) : '';
     if (row.id?.startsWith('life:')) {
-      item.append(node('small', '千星 · 主动联系' + timeText));
+      item.append(node('small', '千星 · 主动联系' + timeText, 'outbound-label'));
     } else {
       const recalled = row.status === 'recalled';
-      const body = node('p', recalled ? '已撤回' : row.text);
-      if (!recalled && row.media) {
-        body.append(node('span', (row.text ? ' ' : '') + mediaLabels[row.media] + ' · 未下载，请在 QQ 查看', 'media-note'));
-      }
-      item.append(node('small', row.sender + timeText));
+      item.append(node('small', (row.display?.nickname || row.sender) + timeText));
       if (row.replyTo && !recalled) item.append(quotedMessage(bubbles, row.replyTo));
-      item.append(body);
+      const body = appendBubble(item, recalled ? '已撤回' : row.text, '', row.id + ':in', open, !recalled && row.media);
       bubbles.set(row.id, recalled ? null : body);
     }
-    if (row.status !== 'observed') {
-      const receipt = row.status === 'uncertain' && row.answer ? '仅显示已确认部分 · 不重发' : receipts[row.status];
-      item.append(node('small', receipt ?? '未确认', 'receipt'));
-      const withdrawn = row.status === 'recalled' || row.status === 'answer_recalled';
-      if (row.answer && !withdrawn) {
-        const answer = node('p', row.answer, row.status === 'draft' ? 'answer draft' : 'answer');
-        item.append(answer);
-        for (const id of row.answerId?.split(',') ?? []) bubbles.set(id, answer);
-      } else if (row.answerId && withdrawn) {
-        for (const id of row.answerId.split(',')) bubbles.set(id, null);
-      }
-    }
+    appendReply(item, row, bubbles, open);
     content.append(item);
   }
-
   feed.replaceChildren(content);
-  if (jump) feed.scrollTop = feed.scrollHeight;
+  if (focused) [...feed.querySelectorAll('details')].find(el => el.dataset.panel === focused)
+    ?.querySelector('summary').focus({ preventScroll: true });
+  feed.scrollTop = !same || nearBottom ? feed.scrollHeight : oldTop;
 }
 
 function listNote(allRooms) {
@@ -241,6 +323,8 @@ function modeLabel() {
   if (status.ledgerFull) return '去重回执已满，停止接收。';
   if (status.modelChanged) return '模型已停用或接收方已变化。当前只听，断开后可重新选择。';
   const keepNote = status.keepHistory ? '本机保留' : '不保存正文';
+  if (status.paused) return '已暂停回复 · ' + keepNote;
+  if (status.talking && status.remaining === 0) return '调用次数已用完 · ' + keepNote;
   if (status.talking) {
     const budget = status.remaining === null ? '不限调用次数' : '余 ' + status.remaining + ' 次';
     return budget + ' · 群只拟稿 · ' + keepNote;
@@ -272,7 +356,7 @@ function renderRoomList(rooms, selected) {
     button.setAttribute('aria-current', String(room.key === selected?.key));
 
     const info = node('span', '');
-    info.append(node('strong', roomLabel(room.kind, room.peer)), node('small', roomMeta(room)));
+    info.append(node('strong', roomName(room)), node('small', roomMeta(room)));
     button.append(avatar(room), info);
 
     button.onclick = () => {
@@ -306,8 +390,14 @@ function paintBrowseSidebar(allRooms, rooms, selected) {
   const keepNote = status.keepHistory ? '本次保留正文 · 每会话至多 100 条' : '默认不保存聊天正文';
   $('#left-foot').textContent = source === 'saved' ? '只读本机副本 · 不进入模型' : keepNote;
 
-  $('#room').textContent = selected ? roomLabel(selected.kind, selected.peer) : '消息记录';
-  $('#room-mode').textContent = selected ? roomMeta(selected) : '';
+  $('#room').textContent = selected ? roomName(selected) : '消息记录';
+  $('#room-mode').textContent = selected ? [
+    selected.name && roomLabel(selected.kind, selected.peer),
+    source === 'saved' ? '本机留存' : states[status.state],
+    (selected.account ?? status.account) && '账号 ' + (selected.account ?? status.account),
+  ].filter(Boolean).join(' · ') : '';
+  $('#room-details').hidden = !selected;
+  if ($('#room-info').open) paintRoomInfo(selected);
 
   const icon = $('#room-avatar');
   icon.hidden = !selected;
@@ -315,7 +405,8 @@ function paintBrowseSidebar(allRooms, rooms, selected) {
     delete icon.dataset.kind;
     delete icon.dataset.picture;
   }
-  $('#avatar-settings').hidden = !selected || !!single;
+  $('#avatar-settings').hidden = !selected;
+  $('#avatar-settings').disabled = !!single;
   if (selected) paintAvatar(icon, selected);
   else icon.replaceChildren();
 
@@ -326,7 +417,6 @@ function paintBrowseSidebar(allRooms, rooms, selected) {
 
   $('#empty-action').hidden = !!connection || source === 'saved';
   const mode = modeLabel();
-  $('#mode').textContent = mode;
   $('#connected-status').textContent = states[status.state] + '。' + mode +
     (status.groupChanged ? '。群拟稿模型已变化，请断开后重新选择。' : '');
 
@@ -339,7 +429,7 @@ function browse() {
   const needle = $('#search').value.trim().toLowerCase();
   const rooms = allRooms.filter((room) =>
     (kindFilter === 'all' || room.kind === kindFilter) &&
-    (!needle || roomLabel(room.kind, room.peer).includes(needle) || room.account?.includes(needle)));
+    (!needle || roomLabel(room.kind, room.peer).includes(needle) || room.name?.toLowerCase().includes(needle) || room.account?.includes(needle)));
 
   $('#room-total').textContent = rooms.length + ' 个';
   $('#source-live').setAttribute('aria-pressed', String(source === 'live'));
@@ -352,7 +442,7 @@ function browse() {
     source,
     selected?.key,
     pictureRevision,
-    rooms.map((room) => [room.key, room.count, room.mode]),
+    rooms.map((room) => [room.key, room.count, room.mode, room.name]),
   ]);
   if (!single && listSignature !== menu) {
     menu = listSignature;
@@ -701,6 +791,7 @@ async function request(action, extra = {}) {
       connection,
       room: view === 'messages' && source === 'live' ? liveKey ?? undefined : undefined,
       revision,
+      inspectRoom: $('#room-info').open && view === 'messages' && source === 'live' || undefined,
       singleRoom: single ?? undefined,
       ...extra,
     };
@@ -819,6 +910,47 @@ for (const button of document.querySelectorAll('.filters button')) {
     browse();
   };
 }
+function paintRoomInfo(room) {
+  const dialog = $('#room-info');
+  if (!room) {
+    dialog.close();
+    return;
+  }
+  $('#info-title').textContent = roomName(room);
+  const fields = $('#info-fields');
+  const line = (title, value) => [node('dt', title), node('dd', value)];
+  const live = source === 'live';
+  const account = room.account ?? status.account;
+  const mode = status.paused || !status.talking || status.remaining === 0 ? '仅监听' : modes[room.mode];
+  const features = live && room.kind === 'private' && status.roomFeatures;
+  let memory = '历史记录不代表当前授权';
+  if (live && room.kind === 'group') memory = '不读取主人私聊记忆';
+  if (live && room.kind === 'private') memory = !features ? '正在核对' : features.recall
+    ? '允许按需查阅' : '未共享或已暂停';
+  const enabled = features ? [
+    features.thoughts && '念头', features.appointments && '日程', features.tide && '潮汐联动',
+  ].filter(Boolean).join('、') : '';
+  fields.replaceChildren(
+    ...line('会话', roomLabel(room.kind, room.peer)),
+    ...line('连接账号', live && status.accountName ? status.accountName + ' · ' + account : account),
+    ...line('来源', live ? '当前连接 · ' + states[status.state] : '本机留存 · 不连接 QQ'),
+    ...line('回复', live ? mode : '历史副本，不运行会话功能'),
+    ...line('记忆', memory),
+    ...(enabled ? line('已配置能力', enabled) : []),
+    ...line('留存与调用', modeLabel()),
+  );
+  $('#info-settings').hidden = !live || !!single;
+}
+$('#room-details').onclick = () => {
+  paintRoomInfo(current());
+  $('#room-info').showModal();
+  if (source === 'live') void request('read');
+};
+$('#info-close').onclick = () => $('#room-info').close();
+$('#info-settings').onclick = () => {
+  $('#room-info').close();
+  show('settings');
+};
 $('#back').onclick = () => {
   document.body.dataset.pane = 'list';
   nav.querySelector('[aria-current=true]')?.focus();

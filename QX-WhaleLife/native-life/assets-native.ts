@@ -241,7 +241,7 @@ export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIde
     ['assets.html', 'text/html'], ['assets.js', 'text/javascript'], ['assets.css', 'text/css'],
     ['gallery-ui.js', 'text/javascript'], ['portrait-ui.js', 'text/javascript'],
     ['wallpaper-ui.js', 'text/javascript'], ['notebook-ui.js', 'text/javascript'],
-    ['assets-dom.js', 'text/javascript'], ['cottage-ui.js', 'text/javascript'],
+    ['personal-files-ui.js', 'text/javascript'], ['assets-dom.js', 'text/javascript'], ['cottage-ui.js', 'text/javascript'],
     ['cottage-persona.png', 'image/png'], ['cottage-walk.png', 'image/png'], ['cottage-poses.png', 'image/png'],
   ]) {
     ctx.web.page(PREFIX+name,async(_req:any,res:any)=>{
@@ -250,6 +250,6 @@ export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIde
       res.writeHead(200,{...headers,'Content-Type':mime==='image/png'?mime:mime+'; charset=utf-8',
         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(content);
-    },name==='assets.html'?{navigation:true,title:'千星·生活资产'}:undefined);
+    },name==='assets.html'?{navigation:true,title:'我的家'}:undefined);
   }
 }

@@ -31,6 +31,11 @@ const inspectAck='看见了，QX_LETTER_OPEN_ACK：两封信的第一页都翻�
 const plainChatReply='千星的合成月亮回答 QX_MOON_LETTER_REPLY：今晚的月亮像一枚擦亮的银扣子，挂在槐树梢上。';
 const followAck='读到后面了，QX_LETTER_DONE：两封信的第二页都看完了。';
 const thanksAck='还亮着呢，QX_LETTER_AFTER_ACK：月亮仍挂在槐树梢。';
+const homeCases = new Map([
+  ['给自己写一份合成便签，放进个人文件。', { label: 'write-home', call: { action: 'write', path: '便签.md', text: 'QX_PERSONAL_FILE_SUNLIGHT' } }],
+  ['重开了。你能读一下便签原文吗？', { label: 'read-home', call: { action: 'read', path: '便签.md' } }],
+]);
+const homeAck = 'QX_HOME_OPERATION_COMPLETE';
 const finalByAsk=new Map([[inspectAsk,inspectAck],[chatAsk,plainChatReply],[followAsk,followAck],[thanksAsk,thanksAck]]);
 const holdAck = 'QX_LETTER_POLICY_ACK';
 const holdCases = new Map([
@@ -55,6 +60,7 @@ const holdCases = new Map([
   ['现在可以读第一封信了。', { label: 'explicit-first-letter', pages: [true, false], standing: true }],
   ['现在可以继续读信了。', { label: 'explicit-release', pages: [true, true] }],
 ]);
+for (const ask of homeCases.keys()) finalByAsk.set(ask, homeAck);
 for (const ask of holdCases.keys()) finalByAsk.set(ask, holdAck);
 const lastPages = [1, 2].map(ordinal => ({ view: 'letter', ordinal, page: 'last' }));
 const letterBodies = /QX_SECOND_LETTER|PRIVATE_LETTER_BODY_CANARY|QX_LETTER_FINAL_PAGE|QX_OTHER_LETTER_TAIL/u;
@@ -67,10 +73,11 @@ const normalize=value=>{
 
 let modelPort;
 let activeTurn=null;
+let letterIds;
 const trace=[],toolReceipts=[],failures=[];
 const sse=(delta,finish_reason=null)=>'data: '+JSON.stringify({choices:[{index:0,delta,finish_reason}]})+'\n\n';
 const answerFrame=content=>sse({content})+sse({},'stop')+'data: [DONE]\n\n';
-const toolFrame=calls=>sse({tool_calls:calls.map((call,index)=>({index,id:'call_'+randomUUID(),type:'function',function:{name:'qx_read_local_memory',arguments:JSON.stringify(call)}}))})+sse({},'tool_calls')+'data: [DONE]\n\n';
+const toolFrame=(calls,name='qx_read_local_memory')=>sse({tool_calls:calls.map((call,index)=>({index,id:'call_'+randomUUID(),type:'function',function:{name,arguments:JSON.stringify(call)}}))})+sse({},'tool_calls')+'data: [DONE]\n\n';
 
 const server=createServer(async(req,res)=>{
   let phase='route';
@@ -111,6 +118,10 @@ const server=createServer(async(req,res)=>{
     trace.push(entry);
     if(entry.firstForTurn){
       assert.ok(toolNames.includes('qx_read_local_memory'),'real local read tool was not offered to the model');
+      if (homeCases.has(latestUser)) {
+        assert.ok(toolNames.includes('qx_home'), 'the real provider request must offer qx_home');
+        return res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(toolFrame([homeCases.get(latestUser).call], 'qx_home'));
+      }
       if (activeTurn.policyCase) {
         const { pages, alternatives } = activeTurn.policyCase;
         const reply = pages ? toolFrame(lastPages) : alternatives ? toolFrame([
@@ -119,13 +130,13 @@ const server=createServer(async(req,res)=>{
         return res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(reply);
       }
       if(activeTurn.label==='inspect'){
-        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{query:'第1封信第1页'},{query:'第2封信第1页'}]));
+        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{query:'第1封信第1页'},{query:'第2封信第1页'},{ view:'letters' }]));
       }
       if(activeTurn.label==='follow'){
         const prior=messages.some(m=>m.role==='assistant'&&typeof m.content==='string'&&normalize(m.content).includes('QX_MOON_LETTER_REPLY'));
         entry.priorAssistantResident=prior;
         assert.ok(prior,'ordinary-chat assistant reply was not resident in the natural follow-up request');
-        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{view:'letter',ordinal:1,page:'last'},{view:'letter',ordinal:2,page:'last'}]));
+        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame(letterIds.map(id => ({ view:'letter', id, page:'last' }))));
       }
       if(activeTurn.label==='thanks'){
         const prior=messages.some(m=>m.role==='assistant'&&typeof m.content==='string'&&normalize(m.content).includes('QX_LETTER_DONE'));
@@ -140,7 +151,11 @@ const server=createServer(async(req,res)=>{
     const receipts=turnTools.map(m=>typeof m.content==='string'?m.content:JSON.stringify(m.content));
     toolReceipts.push({turn:activeTurn.label,window:activeTurn.window,count:receipts.length,receipts});
     if(activeTurn.label==='inspect'){
-      assert.equal(receipts.length,2,'inspect should return two per-letter tool receipts');
+      assert.equal(receipts.length,3,'two page receipts and an independent shelf read');
+      const shelf = JSON.parse(receipts[2]).result.条目;
+      assert.deepEqual(shelf.map(row => row.标题), ['合成信件.md', '合成信件.md']);
+      letterIds = shelf.map(row => row.id);
+      assert.equal(new Set(letterIds).size, 2);
       assert.ok(receipts[0].includes('QX_SECOND_LETTER'),'first letter page 1 missing from real tool receipts');
       assert.ok(receipts[1].includes('PRIVATE_LETTER_BODY_CANARY'),'second letter page 1 missing from real tool receipts');
     }else if(activeTurn.label==='follow'){
@@ -150,6 +165,13 @@ const server=createServer(async(req,res)=>{
       assert.ok(receipts[0].includes('QX_LETTER_FINAL_PAGE'),'first letter page 2 tail marker missing from first tool receipt: '+receipts[0].slice(0,400));
       assert.ok(receipts[1].includes('QX_OTHER_LETTER_TAIL'),'second letter page 2 tail marker missing from second tool receipt: '+receipts[1].slice(0,400));
       entry.page2Markers=true;
+    } else if (homeCases.has(latestUser)) {
+      assert.equal(receipts.length, 1);
+      const outcome = JSON.parse(receipts[0]);
+      assert.equal(outcome.ok, true, 'the registered qx_home tool must finish the file operation: ' + JSON.stringify(outcome));
+      assert.equal(outcome.result.ok, true);
+      assert.equal(outcome.result.path, '便签.md');
+      if (activeTurn.label === 'read-home') assert.equal(outcome.result.text, 'QX_PERSONAL_FILE_SUNLIGHT');
     } else if (activeTurn.policyCase?.pages) {
       assert.equal(receipts.length, 2);
       const markers = ['QX_LETTER_FINAL_PAGE', 'QX_OTHER_LETTER_TAIL'];
@@ -243,7 +265,7 @@ async function seedLetters(){
   const vault2=openAssetVault(data,'native-desktop-owner');
   try{
     const book2=openNotebook({db:vault2.db,vault:vault2});
-    const created=book2.write({action:'create',kind:'letter',title:'合成新信',body:'QX_SECOND_LETTER '+('光'.repeat(3070))+'QX_LETTER_FINAL_PAGE'}).item;
+    const created=book2.write({action:'create',kind:'letter',title:'合成信件.md',body:'QX_SECOND_LETTER '+('光'.repeat(3070))+'QX_LETTER_FINAL_PAGE'}).item;
     assert.ok(created?.id,'second synthetic letter was not created');
   }finally{vault2.close();}
 }
@@ -257,7 +279,7 @@ async function openWindow(label){
     async send(text,expectedAnswer){
       const policyCase = holdCases.get(text);
       const initialLabel = ({[inspectAsk]:'inspect',[chatAsk]:'chat',[followAsk]:'follow',[thanksAsk]:'thanks'})[text];
-      activeTurn = { ask: text, label: policyCase?.label ?? initialLabel, window: label, policyCase };
+      activeTurn = { ask: text, label: policyCase?.label ?? homeCases.get(text)?.label ?? initialLabel, window: label, policyCase };
       assert.ok(activeTurn.label, 'unknown synthetic ask');
       const chunks=[];
       let onMessage, onClose;
@@ -354,6 +376,10 @@ try{
   }
   const beforeRestart = await openWindow('before-standing-restart');
   try {
+    const [writeHome] = homeCases.keys();
+    await beforeRestart.send(writeHome, homeAck);
+    assert.equal(await readFile(join(data, 'personal-space', '便签.md'), 'utf8'), 'QX_PERSONAL_FILE_SUNLIGHT');
+    summary.steps.push({ turn: 'write-home', requests: trace.filter(t => t.turn === 'write-home').length, diskMatch: true });
     await sendCases(beforeRestart, 'only-this-turn', 'unbound-refusal', 'reported-refusal', 'explicit-turn-limit', 'refusal-question', 'writing-is-not-reading',
       'discussed-hold', 'after-discussion');
     const context = await fetch(url + '/api/session/context?id=' + session, { headers: { Cookie: cookie } }).then(r => r.json());
@@ -371,6 +397,9 @@ try{
   assert.equal((await plugin({ action: 'read' })).session, originalSession);
   const afterRestart = await openWindow('after-standing-restart');
   try {
+    const [, readHome] = homeCases.keys();
+    await afterRestart.send(readHome, homeAck);
+    summary.steps.push({ turn: 'read-home', requests: trace.filter(t => t.turn === 'read-home').length, bodyAfterRestart: true });
     await sendCases(afterRestart, 'question-after-restart', 'mention-is-not-permission', 'unbound-release',
       'conditional-release', 'notebook-alias');
     const manual = await fetch(url + '/plugins/qx-life/assets-state', {

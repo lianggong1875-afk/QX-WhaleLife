@@ -13,6 +13,7 @@ function intId(value, pattern) {
   return pattern.test(text) ? text : null;
 }
 
+export const qqDisplayName = value => typeof value === 'string' ? value.trim().slice(0, 80) : '';
 export const numeric = (value) => intId(value, /^[1-9][0-9]{0,19}$/);
 export const actionId = (value) => intId(value, /^-?[1-9][0-9]{0,19}$/);
 
@@ -86,7 +87,11 @@ export function messageEvent(m, config) {
   const kind = group ? "group" : "private";
   const quotes = m.message.filter((segment) => segment?.type === "reply");
   const replyTo = quotes.length === 1 ? actionId(quotes[0].data?.id) : null;
-  return { kind, sender, message, peer, text, replyTo, media,
+  // Names describe the UI only. They do not identify a sender or select a room.
+  const nickname = (group && qqDisplayName(m.sender?.card)) || qqDisplayName(m.sender?.nickname);
+  const roomName = group ? qqDisplayName(m.group_name) : nickname;
+  const display = { ...(nickname && { nickname }), ...(roomName && { roomName }) };
+  return { kind, sender, message, peer, text, replyTo, media, display,
     shouldReply: !!text && config.reply && (!group || (config.groups.get(peer) === "mention" && addressed)) };
 }
 
@@ -160,10 +165,12 @@ function readBodyRoom(db) {
   // Opening an older archive just to read it must not perform a migration.
   const columns = bodyColumns(db);
   const value = (name) => columns.has(name) ? "b." + name : "NULL";
-  return db.prepare(`SELECT b.id,b.at,b.sender,b.text,b.answer,b.revision AS context,r.status,r.receipt AS answerId,
-    ${value("replyTo")} AS replyTo,CASE WHEN r.status='recalled' THEN NULL ELSE ${value("media")} END AS media
+  const query = db.prepare(`SELECT b.id,b.at,b.sender,b.text,b.answer,b.revision AS context,r.status,r.receipt AS answerId,
+    ${value("replyTo")} AS replyTo,${value("display")} AS display,CASE WHEN r.status='recalled' THEN NULL ELSE ${value("media")} END AS media
     FROM qq_bodies b JOIN qq_receipts r USING(account,kind,peer,id)
     WHERE b.binding=? AND b.account=? AND b.kind=? AND b.peer=? ORDER BY b.rowid DESC LIMIT ?`);
+  return (...params) => query.all(...params, QQ_HISTORY_LIMIT).reverse().map(({ display, ...row }) =>
+    display ? { ...row, display: JSON.parse(display) } : row);
 }
 
 export function readSavedQQ(database, key) {
@@ -174,12 +181,14 @@ export function readSavedQQ(database, key) {
   try {
     if (!hasArchive(db)) return { archives: [] };
     if (match) {
-      const rows = readBodyRoom(db).all(...match.slice(1), QQ_HISTORY_LIMIT).reverse().map(({ context, ...row }) => row);
+      const rows = readBodyRoom(db)(...match.slice(1)).map(({ context, ...row }) => row);
       return { savedRoom: { key, rows } };
     }
-    const archives = db.prepare("SELECT binding,account,kind,peer,COUNT(*) AS count,MAX(at) AS at FROM qq_bodies " +
-      "GROUP BY binding,account,kind,peer ORDER BY at DESC,peer").all().map(({ binding, account, kind, peer, count, at }) => ({
-        key: [binding, account, kind, peer].join(":"), account, kind, peer, source: binding.slice(0, 6), count, at,
+    const name = bodyColumns(db).has('display') ? "json_extract(display,'$.roomName')" : 'NULL';
+    const archives = db.prepare(`SELECT binding,account,kind,peer,COUNT(*) AS count,MAX(at) AS at,${name} AS name
+      FROM qq_bodies GROUP BY binding,account,kind,peer ORDER BY at DESC,peer`).all()
+      .map(({ binding, account, kind, peer, count, at, name }) => ({
+        key: [binding, account, kind, peer].join(":"), account, kind, peer, name, source: binding.slice(0, 6), count, at,
       }));
     const pictures = roomPictures(db, archives.map((room) => room.key));
     return { archives: archives.map((room) => ({ ...room, picture: pictures[room.key] })) };
@@ -190,30 +199,37 @@ export function readSavedQQ(database, key) {
 export function openBodyLedger(db, config) {
   db.exec("PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS qq_bodies (" +
     "binding TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL," +
-    "at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT, replyTo TEXT, media TEXT," +
+    "at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT, replyTo TEXT, media TEXT, display TEXT," +
     "PRIMARY KEY(account,kind,peer,id), FOREIGN KEY(account,kind,peer,id) REFERENCES qq_receipts(account,kind,peer,id));" +
     "CREATE INDEX IF NOT EXISTS qq_body_room ON qq_bodies(binding,account,kind,peer)");
   const columns = bodyColumns(db);
-  for (const name of ["replyTo", "media"]) {
+  for (const name of ["replyTo", "media", "display"]) {
     if (!columns.has(name)) db.exec(`ALTER TABLE qq_bodies ADD COLUMN ${name} TEXT`);
   }
   const binding = bindingOf(config), prefix = [binding, config.account];
   const room = "binding=? AND account=? AND kind=? AND peer=?";
-  const insert = db.prepare("INSERT INTO qq_bodies(binding,account,kind,peer,id,at,sender,text,replyTo,media)" +
-    " VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account,kind,peer,id) DO NOTHING");
-  const answer = db.prepare("UPDATE qq_bodies SET answer=?,revision=? WHERE " + room + " AND id=?");
+  const insert = db.prepare("INSERT INTO qq_bodies(binding,account,kind,peer,id,at,sender,text,replyTo,media,display)" +
+    " VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account,kind,peer,id) DO NOTHING");
+  const displayOnly = db.prepare("UPDATE qq_bodies SET display=? WHERE " + room + " AND id=?");
+  const answer = db.prepare("UPDATE qq_bodies SET display=?,answer=?,revision=? WHERE " + room + " AND id=?");
   const trim = db.prepare("DELETE FROM qq_bodies WHERE rowid IN (SELECT rowid FROM qq_bodies WHERE " + room +
     " ORDER BY rowid DESC LIMIT -1 OFFSET ?) RETURNING id,sender,length(text)>0 AS hadText");
   const read = readBodyRoom(db);
   return {
     add(msg, at) {
       const scope = [...prefix, msg.kind, msg.peer];
-      const inserted = insert.run(...scope, msg.message, at, msg.sender, msg.text, msg.replyTo ?? null, msg.media ?? null);
+      const inserted = insert.run(...scope, msg.message, at, msg.sender, msg.text, msg.replyTo ?? null,
+        msg.media ?? null, JSON.stringify(msg.display));
       if (!inserted.changes) return [];
       return trim.all(...scope, QQ_HISTORY_LIMIT).filter(({ hadText }) => hadText);
     },
-    answer(msg, result) { answer.run(result.text, result.context ?? null, ...prefix, msg.kind, msg.peer, msg.message); },
-    read: (kind, peer) => read.all(...prefix, kind, peer, QQ_HISTORY_LIMIT).reverse(),
+    update(msg, result) {
+      const scope = [...prefix, msg.kind, msg.peer, msg.message];
+      const display = JSON.stringify(msg.display);
+      if (result) answer.run(display, result.text, result.context ?? null, ...scope);
+      else displayOnly.run(display, ...scope);
+    },
+    read: (kind, peer) => read(...prefix, kind, peer),
   };
 }
 

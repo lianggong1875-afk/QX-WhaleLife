@@ -161,3 +161,17 @@ dialog::backdrop{background:#0e193d77}
 .book-navigation button{min-block-size:40px}
 .book-navigation button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
 #book-archive :is(select,input),#book-form :is(select,input){min-inline-size:0;max-inline-size:100%}
+
+/* 目录与原件共用一层阅读面；窄屏按阅读顺序自然换行。 */
+.files-layout { display:grid; grid-template-columns:minmax(12rem, 1fr) minmax(0, 2fr); gap:clamp(.9rem, 3vw, 2rem); }
+.files-layout aside, .file-document { min-width:0; }
+.files-search, .file-path { display:flex; gap:.35rem; align-items:center; margin:.45rem 0; }
+.files-search input { flex:1; }
+.file-path { flex-wrap:wrap; }
+.file-path button { padding:.1rem .3rem; min-height:30px; border:0; color:var(--brand); background:none; }
+.files-list { padding:0; list-style:none; }
+.files-list button { width:100%; text-align:start; overflow-wrap:anywhere; }
+.file-document { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:1rem; }
+.file-document h3 { overflow-wrap:anywhere; }
+#files-text { display:block; width:100%; margin:.35rem 0 .8rem; resize:vertical; }
+@media (max-width:640px) { .files-layout { grid-template-columns:minmax(0, 1fr); } }

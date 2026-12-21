@@ -135,7 +135,7 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
           },
           query: { type: 'string', maxLength: 200 }, id: { type: 'string', maxLength: 160 },
           letter: { type: 'integer', minimum: 1, maximum: 4096 }, ordinal: { type: 'integer', minimum: 1, maximum: 4096 },
-          page: { type: 'integer', minimum: 1, maximum: 999 }, offset: { type: 'integer', minimum: 0, maximum: 4096 },
+          page: recallSchema.properties.page, offset: { type: 'integer', minimum: 0, maximum: 4096 },
           limit: { type: 'integer', minimum: 1, maximum: 50 }, before: { type: 'string', maxLength: 20 },
           criteria: {
             type: 'object',
@@ -482,15 +482,18 @@ async function runTurn(msg, env) {
   const { ctx, normal, roomOf, pictureKey, owner, organize, control,
     currentModel, hasBudget, canSpend, s, publicVoice } = env;
   const room = roomOf(msg);
+  const display = msg.display ??= {};
   const row = room.rows.find((entry) => entry.id === msg.message);
   if (!row || row.recalled || s.paused) return null;
   const privateChat = msg.kind === 'private';
   const directReceipt = msg.appointment ? {
     status: 'generated', text: appointmentReply(msg.appointment), modelVersion: currentModel(privateChat)?.version,
   } : null;
-  if (!hasBudget()) return directReceipt;
-  // Cancellation belongs to the caller; the provider connection owns its
-  // configured timeout. An outer 45s cap killed normal long reasoning/tools.
+  if (!hasBudget()) {
+    if (!directReceipt) display.reason = 'budget_exhausted';
+    return directReceipt;
+  }
+  // Let the provider handle its configured timeout and the caller cancel the turn.
   const signal = control.signal;
   const voice = privateChat
     ? await readFile(process.env.QX_QQ_PERSONA, { encoding: 'utf8', signal })
@@ -509,7 +512,10 @@ async function runTurn(msg, env) {
     : null;
   const evidence = recall?.texts ?? null;
   const active = !s.paused ? currentModel(privateChat) : null;
-  if (!active || !hasBudget()) return null;
+  if (!active || !hasBudget()) {
+    display.reason = active ? 'budget_exhausted' : 'model_unavailable';
+    return null;
+  }
   const { provider, version: modelVersion, selected } = active;
   if (privateChat) s.lastRecall = evidence !== null;
   const contextWindow = Number.isSafeInteger(provider?.context_window) && provider.context_window > 0
@@ -587,6 +593,7 @@ async function runTurn(msg, env) {
       });
       return ask(replyOnly, [], false);
     }
+    if (!result.toolCalls?.length && !text) display.reason = result.text?.trim() ? 'protocol_only' : 'empty_body';
     return { ...result, text };
   }
 
@@ -608,7 +615,9 @@ async function runTurn(msg, env) {
     note = handled.note;
   }
   if (!result.text && !note) {
-    return !result.finish_reason || result.finish_reason === 'stop' ? noVisibleReply : null;
+    if (!result.finish_reason || result.finish_reason === 'stop') return noVisibleReply;
+    display.reason = result.finish_reason === 'length' ? 'output_limit' : 'model_stopped';
+    return null;
   }
   const answer = visibleText(result);
   if (!answer && !note) return { status: 'actions_only' };

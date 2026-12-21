@@ -14,7 +14,7 @@ import { openSelfCognition } from './self-cognition.mjs';
 import { registerPrivateTools } from './private-tools.mjs';
 import { openSkillLibrary } from './agent-skills.mjs';
 import { registerAgentTools } from './agent-tools.mjs';
-import { lifePermission } from './migration/workspace-notes.mjs';
+import { lifePermission, lifePermissionAllows } from './migration/workspace-notes.mjs';
 import { createLetterPolicy, letterTurnAccess } from './migration/letter-access.mjs';
 import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
@@ -123,13 +123,16 @@ async function readMeaningSources({ session, signal, recheck, excluded, ctx, cap
   });
 }
 
-async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, session: any) {
+async function runMeaningTool({ ctx, dataRoot, liveMeaning, warn }: any, args: any, session: any) {
   const frame = liveMeaning.get(session.id);
   let result = { status: 'pending', changed: false };
   const isCurrentScope = frame?.source.nativeId === session.qxMemoryTurn && !session.contextScope &&
     session.channel === 'web' && session.account === 'local' && session.personaId === 'qx';
   if (isCurrentScope) {
     try {
+      if (!lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+        return { content: { status: 'read-only', changed: false }, receipt: { status: 'read-only' } };
+      }
       const rows = await ctx.memory.readSession(session.id, 100, undefined, { life: true });
       const origin = rows.find((row: any) => row.id === frame.source.nativeId);
       const current = admitOwnerTurn(origin, owner, Date.now());
@@ -148,7 +151,7 @@ async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, sessio
   return { content: result, receipt: { status: result.status } };
 }
 
-function createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn }: any) {
+function createMeaningToolRefresher({ ctx, dataRoot, liveMeaning, captureMeaning, warn }: any) {
   let removeMeaning: (() => void) | undefined;
   return function refreshMeaningTool() {
     if (!captureMeaning()) {
@@ -158,7 +161,7 @@ function createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn }: 
       return;
     }
     if (removeMeaning) return;
-    const toolDeps = { ctx, liveMeaning, warn };
+    const toolDeps = { ctx, dataRoot, liveMeaning, warn };
     removeMeaning = ctx.tools.registerTransient({
       name: meaningTool, description: meaningDescription, schema: meaningFunction.parameters, danger: 'safe',
       async run(args: any, session: any) { return runMeaningTool(toolDeps, args, session); },
@@ -201,7 +204,7 @@ function stageQQMessage({ key, id, at, text, takeMeaning, stage }: any) {
   });
 }
 
-function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }: any) {
+function createSemanticBridge({ ctx, dataRoot, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }: any) {
   const { stage, openSource, semanticQueue, semanticTargets, applySemantics, semanticStatus, retract,
     evictQQ, clearSemanticQQ, isLegacySource, originalIds } = ledger;
   const takeMeaning = () => cycle.shouldCapture() && !ctx.signal.aborted;
@@ -212,7 +215,7 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
   const readMeaning = (args: any) => readMeaningSources({
     ...args, ctx, captureMeaning, semanticQueue, isLegacySource, stage, openSource,
   });
-  const refreshMeaningTool = createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn });
+  const refreshMeaningTool = createMeaningToolRefresher({ ctx, dataRoot, liveMeaning, captureMeaning, warn });
   const semantic = {
     webPrompt: createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }),
     stageQQ: (input: any) => stageQQMessage({ ...input, takeMeaning, stage }),
@@ -505,6 +508,7 @@ export function mountPrivate(
   };
   const { takeMeaning, readMeaning, refreshMeaningTool, semantic } = createSemanticBridge({
     ctx,
+    dataRoot,
     world,
     cycle,
     hip,
@@ -554,7 +558,8 @@ export function mountPrivate(
     skills,
     trusted,
     webSession,
-    lifePermission,
+    permits: async (required: string, signal?: AbortSignal) =>
+      lifePermissionAllows(await lifePermission(dataRoot, signal), required),
     // 轮中加入工具时不清理 selection，保持正在使用的中断续写槽位有效。
     changed: () => {
       selfKnowledge.invalidate();

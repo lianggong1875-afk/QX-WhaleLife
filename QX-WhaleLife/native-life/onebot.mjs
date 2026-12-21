@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
-  numeric, actionId, parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
+  numeric, actionId, qqDisplayName, parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
   readQQPictures, writeQQPicture, readSavedQQ, openBodyLedger, clearQQHistory,
 } from "./onebot-store.mjs";
 
@@ -186,6 +186,7 @@ async function bindingFault(rt, WebSocket, timeout, config, retryOffline, ws) {
       return status?.data?.online === false ? "offline" : "status-unverified";
     }
   }
+  rt.accountName = qqDisplayName(identity.data.nickname);
   return null;
 }
 
@@ -222,16 +223,17 @@ function recordStatus(msg, status, receipt = null, result = null, context) {
   const { rt, store, config, history, db, onEvict, roomEvent, reject } = context;
   if (rt.closing) return false;
   let evicted;
+  const writeBody = history && (status !== "observed" || msg.display.reason);
   function save() {
     const changed = store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message).changes;
-    if (changed && history && result) {
-      if (msg.outbound) evicted = history.add(msg, msg.at);
-      history.answer(msg, result);
+    if (changed && writeBody) {
+      if (msg.outbound && result) evicted = history.add(msg, msg.at);
+      history.update(msg, result);
     }
     return changed;
   }
   try {
-    if (!(history && result ? atomic(db, save) : save())) return false;
+    if (!(writeBody ? atomic(db, save) : save())) return false;
     if (evicted?.length) onEvict?.(msg, evicted);
     roomEvent?.({
       ...msg, ...(receipt && { answerId: receipt }), ...(result && { answer: result.text, context: result.context }),
@@ -362,7 +364,8 @@ async function sendBubbles(context, ws, msg, result, valid) {
   const parts = qqBubbles(result.text), ids = [];
   const allowed = () => !rt.paused && config.reply && isLiveSocket(ws) &&
     !!store.submitting.get(config.account, msg.kind, msg.peer, msg.message) && (!ids.length || !valid || valid());
-  function uncertain(fault) {
+  function uncertain(reason, fault) {
+    msg.display.reason = reason;
     stat(msg, 'uncertain', ids.join(',') || null);
     if (fault) reject(ws, fault);
     return 'unknown';
@@ -371,81 +374,108 @@ async function sendBubbles(context, ws, msg, result, valid) {
     for (const part of parts) {
       if (ids.length) {
         await delay(450);
-        if (!allowed()) return uncertain();
+        if (!allowed()) return uncertain(rt.paused ? 'paused' : 'delivery_changed');
         // Acknowledging an earlier bubble does not authorize the next one after a changed account or token.
         const fault = checkLocalBinding && !(await checkLocalBinding()) ? 'local-config-changed'
           : await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
-        if (fault) return uncertain(fault);
+        if (fault) return uncertain(fault, fault);
       }
-      if (!allowed()) return uncertain();
+      if (!allowed()) return uncertain(rt.paused ? 'paused' : 'delivery_changed');
       const message = [{ type: 'text', data: { text: part } }];
       if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
+      msg.display.submitted ??= Date.now();
       const response = await rpc(rt, WebSocket, deliveryTimeout, ws, action, { [peer]: toPeerId(msg.peer), message });
       const receipt = replyReceipt(response);
       if (!receipt) {
         // A negative acknowledgement is not the same as losing confirmation.
-        if (!ids.length && response.status === 'failed' && Number.isInteger(response.retcode) && response.retcode !== 0) {
+        if (response.status === 'failed' && Number.isInteger(response.retcode) && response.retcode !== 0) {
+          msg.display.code = response.retcode;
+          if (ids.length) return uncertain('bridge_rejected');
+          msg.display.reason = 'bridge_rejected';
           stat(msg, 'send_rejected');
           return 'unknown';
         }
-        return uncertain();
+        return uncertain('invalid_receipt');
       }
       ids.push(receipt);
       const complete = ids.length === parts.length;
       // A recall or restart between bubbles must be able to find every confirmed ID.
-      if (!stat(msg, complete ? 'sent' : 'submitting', ids.join(','), complete ? result : {
-        text: parts.slice(0, ids.length).join('\n'), context: null,
-      })) return 'unknown';
+      const confirmed = parts.slice(0, ids.length);
+      const visible = complete ? result : { text: confirmed.join('\n'), context: null };
+      let offset = 0;
+      msg.display.ranges = confirmed.map(bubble => {
+        const start = visible.text.indexOf(bubble, offset);
+        offset = start + bubble.length;
+        return [start, offset];
+      });
+      msg.display.acknowledged = Date.now();
+      if (!stat(msg, complete ? 'sent' : 'submitting', ids.join(','), visible)) return 'unknown';
       if (complete) return 'sent';
     }
   } catch {
-    return uncertain();
+    return uncertain('no_confirmation');
   }
-  return uncertain();
+  return uncertain('no_confirmation');
 }
 
 async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
   const { config, runTurn, stat, reject, groupDrafts, beforeDeliver, retryOffline, isLiveSocket } = context;
+  msg.display.processing = Date.now();
+  context.roomEvent?.(msg, 'generating');
   let replyValue;
   try { replyValue = await runTurn(msg, config.account); }
-  catch { stat(msg, "generation_failed"); return; }
+  catch (error) {
+    msg.display.reason = error?.name === 'TimeoutError' ? 'generation_timeout' : 'generation_error';
+    if (Number.isInteger(error?.status)) msg.display.code = error.status;
+    stat(msg, "generation_failed");
+    return;
+  }
   if (rt.closing) return;
   const invalid = typeof replyValue?.text !== "string" ||
     (!replyValue.text.trim() && !(msg.kind === "private" && replyValue.note)) ||
     replyValue.status !== "generated" || replyValue.duplicate;
   if (invalid) {
     const status = replyValue?.status;
+    if (rt.paused) msg.display.reason = 'paused';
     stat(msg, status === "actions_only" || status === "no_visible_reply" ? status : "not_sent");
     return;
   }
   if (!isLiveSocket(ws) || rt.paused) {
+    msg.display.reason = rt.paused ? 'paused' : 'transport_unavailable';
     stat(msg, rt.paused ? "observed" : "not_sent");
     return;
   }
+  msg.display.prepared = Date.now();
   if (groupDrafts && msg.kind === "group") {
     if (beforeDeliver && !beforeDeliver(msg, replyValue)) {
+      msg.display.reason = 'turn_changed';
       stat(msg, "not_sent");
       return;
     }
     stat(msg, "draft", null, replyValue);
     return;
   }
+  context.roomEvent?.(msg, 'waiting_send');
   try {
     const fault = await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
     if (fault) {
+      msg.display.reason = fault;
       stat(msg, "not_sent");
       reject(ws, fault);
       return;
     }
   } catch {
+    msg.display.reason = 'binding_unverified';
     stat(msg, "not_sent");
     return;
   }
   if (!isLiveSocket(ws) || rt.paused) {
+    msg.display.reason = rt.paused ? 'paused' : 'transport_unavailable';
     stat(msg, rt.paused ? "observed" : "not_sent");
     return;
   }
   if (beforeDeliver && !beforeDeliver(msg, replyValue)) {
+    msg.display.reason = 'turn_changed';
     stat(msg, "not_sent");
     return;
   }
@@ -533,7 +563,7 @@ function createOwnerTarget(rt, WebSocket, timeout, context) {
     catch { reject(ws, "storage-error"); return "changed"; }
     if (!(await verify())) return "changed";
     const id = "life:" + turnId, at = Date.now();
-    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true, at };
+    const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true, at, display: { prepared: at } };
     if (!submit()) return "changed";
     try {
       if (!store.claim.run(config.account, "private", peer, id, at).changes) return "unknown";
@@ -652,7 +682,7 @@ export function mountQQ({
     status({ counts = true } = {}) {
       if (counts && !rt.closing) store.ensureCapacity();
       return {
-        state: rt.state,
+        state: rt.state, accountName: rt.accountName,
         activeTurns: rt.busy.size,
         mode: config.reply ? "reply" : "observe",
         ledgerFull: store.count >= MAX_RECEIPTS,

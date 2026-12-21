@@ -9,7 +9,7 @@ function noAccess(status, detail) {
   return { content: { 状态: '未执行', 说明: detail }, receipt: { status } };
 }
 
-async function ensureOwnerFullAccess({ dataRoot, webSession, trusted, lifePermission }, session) {
+async function ensureOwnerAccess({ webSession, trusted, permits }, session, required) {
   const validSession =
     session?.channel === 'web' &&
     session.account === 'local' &&
@@ -19,8 +19,8 @@ async function ensureOwnerFullAccess({ dataRoot, webSession, trusted, lifePermis
     webSession(session.id) &&
     session.id === await trusted();
   if (!validSession) return noAccess('forbidden', '仅限千星本机私聊窗口使用此工具。');
-  if (lifePermission && (await lifePermission(dataRoot, session.signal)) === 'workspace') {
-    return noAccess('workspace-only', '当前处于仅工作区模式，请切回完全权限后再操作。');
+  if (permits && !await permits(required, session.signal)) {
+    return noAccess('permission-denied', required === 'full' ? '此工具需完全权限。' : '当前仅可查看，未执行修改。');
   }
   return null;
 }
@@ -169,9 +169,9 @@ async function runWebSearch(query, limit, signal) {
 }
 
 async function runSkillTool(deps, args, session) {
-  const denied = await ensureOwnerFullAccess(deps, session);
-  if (denied) return denied;
   const action = args?.action;
+  const denied = await ensureOwnerAccess(deps, session, ['list', 'read'].includes(action) ? 'read-only' : 'workspace');
+  if (denied) return denied;
   const { skills } = deps;
   try {
     if (action === 'list') {
@@ -207,7 +207,7 @@ function hasVerifiedOwnerQuote(turnUserText, sessionId, rawQuote) {
 }
 
 async function runCandidateReview(deps, args, session) {
-  const denied = await ensureOwnerFullAccess(deps, session);
+  const denied = await ensureOwnerAccess(deps, session, args?.action === 'list' ? 'read-only' : 'workspace');
   if (denied) return denied;
   const { memory, cycle, changed } = deps;
   if (cycle.recallPaused()) return noAccess('paused', '记忆召回当前已暂停，暂不操作候选条目。');
@@ -249,7 +249,7 @@ async function runCandidateReview(deps, args, session) {
 }
 
 async function runWebLookup(deps, args, session) {
-  const denied = await ensureOwnerFullAccess(deps, session);
+  const denied = await ensureOwnerAccess(deps, session, 'full');
   if (denied) return denied;
   const action = args?.action;
   const signal = session.signal;
