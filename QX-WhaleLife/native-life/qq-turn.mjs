@@ -489,7 +489,9 @@ async function runTurn(msg, env) {
     status: 'generated', text: appointmentReply(msg.appointment), modelVersion: currentModel(privateChat)?.version,
   } : null;
   if (!hasBudget()) return directReceipt;
-  const signal = AbortSignal.any([control.signal, AbortSignal.timeout(45000)]);
+  // Cancellation belongs to the caller; the provider connection owns its
+  // configured timeout. An outer 45s cap killed normal long reasoning/tools.
+  const signal = control.signal;
   const voice = privateChat
     ? await readFile(process.env.QX_QQ_PERSONA, { encoding: 'utf8', signal })
     : '你是千星。' + publicVoice;

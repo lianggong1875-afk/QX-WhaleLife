@@ -119,7 +119,9 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:
     const offer=contact.begin(scope,stop(),finished?null:review,target.audience);
     if(!offer)return;
     const {item,event,turn}=offer;
-    const signal=AbortSignal.any([ctx.signal,target.signal,AbortSignal.timeout(45000)]);
+    // The host provider owns the request deadline; only real cancellations
+    // (shutdown, a changed offer, the caller) stop this reflection.
+    const signal=AbortSignal.any([ctx.signal,target.signal]);
     const active=()=>!signal.aborted&&contact.current(offer,stop())&&
       (item||completed||world.snapshot().diaries.some((d:any)=>d.date===review.localDate));
     let outcome='changed',submitted=false;
@@ -135,11 +137,13 @@ export function mountThoughts(ctx:any,world:any,qq:any,rhythm:()=>any,dataRoot?:
          (completed?'本机活动刚结束。':'刚完成本地回顾。')+'只想一想是否有话留给以后，这次不发消息。')+
         ' 沉默就输出 {}。\n'+JSON.stringify({event,item:item?{id:item.id,author:item.author,text:item.text,
           confirmed:item.event?item.when:undefined}:undefined})}];
+      // do not cap hidden reasoning. The provider/model decides its output
+      // ceiling; the visible decision is still bounded by the tool/JSON contract.
       const result=await ctx.llm.chat({provider,messages,tools:[{type:'function',function:thoughtTool}],
-        tool_choice:'auto',qxPromptChannel:'world',privateTaskData:true,signal,max_tokens:300});
+        tool_choice:'auto',qxPromptChannel:'world',privateTaskData:true,signal});
       if(!active()||!await target.verify()||!active())return;
       outcome='silent';
-      if(result.finish_reason==='length')return;
+      if(result.finish_reason==='length'){outcome='failed';return;}
       if(result.toolCalls?.length){
         const [call]=result.toolCalls;
         if(result.toolCalls.length!==1||call.name!==thoughtTool.name)return;
