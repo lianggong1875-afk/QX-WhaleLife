@@ -227,7 +227,7 @@ function recordStatus(msg, status, receipt = null, result = null, context) {
   function save() {
     const changed = store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message).changes;
     if (changed && writeBody) {
-      if (msg.outbound) evicted = history.add(msg, msg.at);
+      if (msg.outbound && result) evicted = history.add(msg, msg.at);
       history.update(msg, result);
     }
     return changed;

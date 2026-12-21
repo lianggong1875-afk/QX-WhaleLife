@@ -115,7 +115,7 @@ try{
   assert.equal((await gallery('portraitSave',{session:'web_'+'e'.repeat(32),revision:0,
     selection:{id:photo.hash,ref:photo.id,zoom:215,x:39,y:0}})).status,409);
   step='gallery-native-header-messages-settings-clear';
-  await edgeFor('qx-edge',async({cdp,evaluate,expect})=>{
+  await edgeFor('qx-edge',async({cdp,evaluate,expect,ws})=>{
     const origin="/plugins/qx-life/assets.html#gallery";
     const img="document.querySelector('.chat-header img[data-qx-avatar]')";
     const topbar="document.querySelector('header .topbar-right > .avatar')";
@@ -147,6 +147,7 @@ try{
     const permissionTrigger = '[popovertarget="composer-permission"]';
     const privateApi = (action, payload) => api('/plugins/qx-life/private', {action, session, ...payload});
     const homeFile = operation => privateApi('home', {operation});
+    let readback;
     async function clickPermission(selector) {
       const point = await evaluate(`(() => {
         const el=document.querySelector(${JSON.stringify(selector)});
@@ -155,9 +156,31 @@ try{
       })()`);
       assert.ok(point, 'permission control reachable: ' + selector);
       await cdp('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+      if (readback && selector.includes('data-choice')) {
+        const id=await timeout(readback,3000);
+        const resource="performance.getEntriesByType('resource').filter(e => e.name.endsWith('/plugins/qx-life/private')).length";
+        const startCount=await evaluate(resource);
+        await cdp('Fetch.continueRequest',{requestId:id});
+        await expect(resource+' > '+startCount);
+        await cdp('Runtime.evaluate',{expression:"new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))",awaitPromise:true});
+        await cdp('Fetch.disable');
+        readback=null;
+      }
       await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
     }
     async function mode(value) {
+      if (value==='full'){
+        await cdp('Fetch.enable',{patterns:[{urlPattern:'*/plugins/qx-life/private',requestStage:'Response'}]});
+        readback=new Promise(resolve=>{
+          const handler=raw=>{
+            const m=JSON.parse(String(raw));
+            if(m.method==='Fetch.requestPaused'){
+              ws.removeListener('message',handler);resolve(m.params.requestId);
+            }
+          };
+          ws.on('message',handler);
+        });
+      }
       await clickPermission(permissionTrigger);
       const button = `#composer-permission [data-choice="${value}"]`;
       await expect(`document.querySelector('#composer-permission')?.matches(':popover-open') &&

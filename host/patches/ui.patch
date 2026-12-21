@@ -2010,10 +2010,10 @@ index 6a3f55c..65cee53 100644
        };
 diff --git a/core/ui/chat-controls.js b/core/ui/chat-controls.js
 new file mode 100644
-index 0000000..62946ae
+index 0000000..15aceb1
 --- /dev/null
 +++ b/core/ui/chat-controls.js
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,141 @@
 +/*! Copyright (c) 2026 iinukami and contributors. SPDX-License-Identifier: AGPL-3.0-only.
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL. */
 +/** The native composer displays confirmed host selections; it does not grant capabilities or route models. */
@@ -2029,7 +2029,7 @@ index 0000000..62946ae
 +
 +function choice(value, selected, text, glyph, detail = "") {
 +  return `<button type="button" data-choice="${e(value)}" aria-pressed="${selected}" class="composer-choice">
-+    ${icon(glyph)}<span>${e(text)}${detail ? `<small>${e(detail)}</small>` : ""}</span>${selected ? icon("check") : ""}</button>`;
++    ${icon(glyph)}<span>${e(text)}${detail ? `<small>${e(detail)}</small>` : ""}</span>${icon("check")}</button>`;
 +}
 +function menu(id, glyph, name, label, contents) {
 +  return `<button type="button" class="composer-tool" popovertarget="${id}" title="${e(name)}" aria-label="${e(name)}">
@@ -2085,8 +2085,13 @@ index 0000000..62946ae
 +        trigger.querySelector("span").textContent = permissionNames[selected][1];
 +        trigger.setAttribute("aria-label", "桌面权限：" + permissionNames[selected][1]);
 +        trigger.title = trigger.getAttribute("aria-label");
-+        permission.innerHTML = "<strong>桌面权限</strong>" + Object.entries(permissionNames)
-+          .map(([id, [glyph, label]]) => choice(id, id === selected, label, glyph)).join("");
++        const options = permission.querySelectorAll("[data-choice]");
++        if (options.length) {
++          for (const option of options) option.setAttribute("aria-pressed", String(option.dataset.choice === selected));
++        } else {
++          permission.innerHTML = "<strong>桌面权限</strong>" + Object.entries(permissionNames)
++            .map(([id, [glyph, label]]) => choice(id, id === selected, label, glyph)).join("");
++        }
 +        if (next) permission.hidePopover();
 +      } catch (error) {
 +        if (!root.isConnected || seq !== latest) return;
@@ -2728,7 +2733,7 @@ index 0000000..85fc2d3
 +  return load(app);
 +}
 diff --git a/core/ui/styles.css b/core/ui/styles.css
-index 6bbb4f4..df2e6b0 100644
+index 6bbb4f4..7e0dfa7 100644
 --- a/core/ui/styles.css
 +++ b/core/ui/styles.css
 @@ -824,7 +824,7 @@ label.pref-title { cursor: pointer; }
@@ -2876,7 +2881,7 @@ index 6bbb4f4..df2e6b0 100644
  .msg-audio { display: block; width: min(320px, 100%); margin-top: 8px; }
  
  /* 思考中提示 */
-@@ -2795,3 +2867,178 @@ dialog::backdrop {
+@@ -2795,3 +2867,179 @@ dialog::backdrop {
      display: none;
    }
  }
@@ -3045,6 +3050,7 @@ index 6bbb4f4..df2e6b0 100644
 +.composer-choice > span { flex: 1; }
 +.composer-choice small { display: block; color: var(--muted); font-size: 11px; }
 +.composer-choice[aria-pressed="true"] { color: var(--accent); }
++.composer-choice[aria-pressed="false"] > svg:last-child { display: none; }
 +@container (max-width: 590px) {
 +  .composer-tool { padding: 4px 6px; }
 +  .composer-tool[popovertarget="composer-permission"] > span,

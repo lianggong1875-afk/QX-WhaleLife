@@ -159,11 +159,7 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
     },
     tools:{registerTransient(def){tools.set(def.name,def);return ()=>tools.delete(def.name);}},
   };
-  const shelf=n=>{
-    const list=book.view({kind:'letter',limit:20}).items;
-    const item=n?list[n-1]:null;
-    return {count:list.length,ref:item?{id:item.id,rev:item.rev}:null};
-  };
+  const shelf = book.letterShelf;
   const readLetter=(n, pin)=>{
     const item=book.view({kind:'letter',offset:n-1,limit:1}, pin).items[0];
     return item?{id:item.id,rev:item.rev,title:item.title,body:item.body}:null;
@@ -171,8 +167,8 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const notesDir=await mkdir(join(data,'life-notes'),{recursive:true});
   await writeFile(join(notesDir,'小笔记.md'),'窗台上的薄荷长出了新芽。WORKSPACE_ONLY_CANARY\n');
   await configureWorkspace(data,{directory:await realpath(notesDir),mode:'topic'},undefined,async()=>true);
-  book.write({action:'create',kind:'letter',title:'第一封',body:'FIRST_LETTER_HEAD_'+'风'.repeat(3000)+'FIRST_LETTER_PAGE2'});
-  book.write({action:'create',kind:'letter',title:'第二封',body:'SECOND_LETTER_HEAD_'+'雨'.repeat(3000)+'SECOND_LETTER_PAGE2'});
+  book.write({action:'create',kind:'letter',title:'同名信',body:'FIRST_LETTER_HEAD_'+'风'.repeat(3000)+'FIRST_LETTER_PAGE2'});
+  book.write({action:'create',kind:'letter',title:'同名信',body:'SECOND_LETTER_HEAD_'+'雨'.repeat(3000)+'SECOND_LETTER_PAGE2'});
   // book.list() returns newest-first (desc by created/updated), so #1 is 第二封 and #2 is 第一封.
   const mounted=mountPrivate(ctx,data,world,{letterShelf:shelf,readLetter});
   t.after(async()=>{
@@ -296,6 +292,16 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   assert.equal(shelfRes.ok,true,JSON.stringify(shelfRes));
   assert.equal(shelfRes.kind,'letters');
   assert.equal(shelfRes.已保存封数,2);
+  const [secondId, firstId] = shelfRes.条目.map(row => row.id);
+  assert.deepEqual(shelfRes.条目.map(row => row.标题), ['同名信', '同名信']);
+  const byId = id => runTool('qx_read_local_memory', { view: 'letter', id, page: 'last' });
+  const qqId = await mounted.ownerRead({ view: 'letters', id: firstId, page: 'last' }, undefined, { text: '读信' });
+  assert.match(qqId.信件原文, /FIRST_LETTER_PAGE2/);
+  const qqDenied = await mounted.ownerRead({ view: 'letter', id: firstId }, undefined, { text: '只告诉我有多少封信' });
+  assert.equal(qqDenied.ok, false);
+  assert.equal(qqDenied.信件原文, undefined);
+  assert.equal((await byId('not-in-shelf')).receipt.status, 'letter-unavailable');
+  assert.equal((await runTool('qx_read_local_memory', {view:'letter',ordinal:1,id:firstId})).receipt.status, 'letter-unavailable');
   const lifeRes=await mounted.ownerRead({kind:'life'},AbortSignal.timeout(5000),{text:'看看生活概况'});
   assert.equal(lifeRes.ok,true);
   assert.equal(lifeRes.letters,2);
@@ -327,6 +333,8 @@ test('real mountPrivate honors autonomous reads under zero auto-recall budget, 2
   const newFirst = await runTool('qx_read_local_memory', { view: 'letter', ordinal: 1, page: 'last' });
   assert.match(newFirst.content.信件原文, /REORDER_NEW_LETTER/u);
   assert.equal((await readPage(2)).receipt.status, 'owner-opt-out', 'the hold follows the original ID');
+  assert.equal((await byId(secondId)).receipt.status, 'owner-opt-out');
+  assert.match((await byId(firstId)).content.信件原文, /FIRST_LETTER_PAGE2/);
   ownerMessage('现在可以读第二封信了。', 'qq');
   assert.equal((await readPage(2)).receipt.status, 'owner-opt-out', 'another channel cannot lift a desktop hold');
   ownerMessage('现在可以读第二封信了。');

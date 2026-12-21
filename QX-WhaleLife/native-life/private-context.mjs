@@ -7,7 +7,7 @@ import { appointmentContext } from './chat-appointments.mjs';
 import { evaluateAutoRecall, raceWithSignal } from './memory/auto-recall.mjs';
 import { isNoRecallTurn } from './migration/recall.mjs';
 import {
-  inventoryIntent, readWorkspaceNotes, workspaceQuery, mentionsLetters, letterPage,
+  inventoryIntent, readWorkspaceNotes, workspaceQuery, mentionsLetters,
   letterTurnAccess, workspacePermission, parseOrdinal, parseLetterRef,
 } from './migration/workspace-notes.mjs';
 import {
@@ -86,7 +86,7 @@ function workspaceNoteValue(workspace) {
 }
 function readOwnerLetter(
   { letterShelf, readLetter },
-  { rawKind, input, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal },
+  { rawKind, input, id, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal },
 ) {
   if (typeof readLetter !== 'function' || typeof letterShelf !== 'function') {
     return { ok: false, kind: 'letter', error: '信匣暂不可读' };
@@ -95,11 +95,9 @@ function readOwnerLetter(
     return { ok: false, kind: 'letter', error: '本轮不展开这封信：主人明确拒绝了当轮读信。' };
   }
   const ordinalArg = input.ordinal ?? input.letter;
-  const explicitOrdinal = ordinalArg !== undefined
-    ? parseOrdinal(ordinalArg)
-    : (refFromQuery?.number ?? -1);
+  const ordinal = ordinalArg !== undefined ? parseOrdinal(ordinalArg) : refFromQuery?.number;
   const wantsShelfList = rawKind === 'letters' || mentionsLetterShelf;
-  if (wantsShelfList && explicitOrdinal < 1) {
+  if (wantsShelfList && ordinal === undefined && !id) {
     const shelf = readLettersView({ letterShelf, readLetter }, {
       lookup: {}, query: '', offset, limitArg,
       turn: { letters: new Map(), selfRead: true, letterAccess },
@@ -109,21 +107,20 @@ function readOwnerLetter(
   if (letterAccess?.inventoryOnly) {
     return { ok: false, kind: 'letter', error: '本轮只查看信匣目录，不展开信件正文。' };
   }
-  if (!Number.isSafeInteger(explicitOrdinal) || explicitOrdinal < 1 || explicitOrdinal > 4096) {
-    return { ok: false, kind: 'letter', error: '请指定第几封信，或用信匣查看目录' };
+  if (ordinal === undefined ? !id : ordinal < 1 || ordinal > 4096) {
+    return { ok: false, kind: 'letter', error: '请用目录里的 id 或序号选一封信。' };
   }
-  const page = input.page !== undefined ? parseOrdinal(input.page) : (refFromQuery?.page ?? 1);
-  if (!Number.isSafeInteger(page) || page < 1 || page > 999) {
+  const requestedPage = input.page ?? refFromQuery?.page ?? 1;
+  const page = requestedPage === 'last' ? 'last' : parseOrdinal(requestedPage);
+  if (page !== 'last' && (!Number.isSafeInteger(page) || page < 1 || page > 999)) {
     return { ok: false, kind: 'letter', error: '页码无效' };
   }
   try {
-    if (!letterShelf(explicitOrdinal)?.count) {
-      return { ok: false, kind: 'letter', error: '信匣里还没有这封信' };
-    }
-    const result = letterPage(`第${explicitOrdinal}封信第${page}页`, new Map(), readLetter, true,
-      letterAccess);
-    if (result?.content?.信件原文) return { ok: true, kind: 'letter', ...result.content };
-    return { ok: false, kind: 'letter', error: result?.content?.说明 ?? '这封信暂时不可读' };
+    const result = readLettersView({ letterShelf, readLetter }, {
+      lookup: { id, ordinal, page },
+      turn: { letters: new Map(), selfRead: true, letterAccess },
+    });
+    return toOwnerResult('letter', result);
   } catch (error) {
     if (signal?.aborted) throw error;
     return { ok: false, kind: 'letter', error: '这封信暂时不可读，原件没有改动' };
@@ -498,7 +495,7 @@ async function ownerReadLife(deps, input = {}, signal, turn) {
   }
   if (wantsLetter) {
     return readOwnerLetter(deps, {
-      rawKind, input, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal,
+      rawKind, input, id, offset, limitArg, refFromQuery, mentionsLetterShelf, letterAccess, signal,
     });
   }
   if (wantsWorkspace) {

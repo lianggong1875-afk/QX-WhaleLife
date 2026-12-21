@@ -184,21 +184,29 @@ export function holdsLetter(hold, id) {
   return !!hold && hold.all !== hold.exceptions.includes(id);
 }
 
-export function readLetterPage({ number, page }, pins, readLetter, selfRead, access, letterShelf) {
-  const 来源 = '私人信匣 · 第' + number + '封信';
+export function readLetterPage({ number, page, id }, pins, readLetter, selfRead, access, letterShelf) {
+  let 来源 = number ? '私人信匣 · 第' + number + '封信' : '私人信匣';
   const notRead = (status, 说明) => ({
     content: { 来源, 状态: '没有读取正文', 说明 },
     receipt: { status },
   });
   if (access?.stop) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了当轮读信。');
   if (access?.inventoryOnly) return notRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
+  const selected = id && letterShelf?.().items?.find(row => row.id === id);
+  if (id) {
+    if (!selected || (number !== undefined && number !== selected.ordinal)) {
+      return notRead('letter-unavailable', '这个信件标识与当前信匣不符，没有读取其他信件。');
+    }
+    number = selected.ordinal;
+    来源 = '私人信匣 · 第' + number + '封信';
+  }
   if (access?.blocked?.has(number)) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了这一封。');
   if (access?.allowed && !access.allowed.has(number)) return notRead('letter-not-selected', '本轮不展开这封信。');
   if (access?.holdUnavailable) return notRead('unavailable', '本轮不展开这封信：读信设置暂时无法核对。');
   const hold = access?.hold;
-  const previous = pins.get(number);
+  const previous = selected ? [...pins.values()].find(pin => pin.id === id) : pins.get(number);
   if (!previous && !selfRead) return notRead('letter-not-selected', '本轮不展开这封信。');
-  let pin = previous;
+  let pin = previous ?? selected;
   if (hold && (hold.all || hold.exceptions.length)) {
     // Resolve once through metadata, and read that exact letter even if its ordinal changes.
     pin ??= letterShelf?.(number)?.ref;

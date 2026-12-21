@@ -135,7 +135,7 @@ function buildTools({ canNote, canAppointment, shared, recall, canSpend, normal,
           },
           query: { type: 'string', maxLength: 200 }, id: { type: 'string', maxLength: 160 },
           letter: { type: 'integer', minimum: 1, maximum: 4096 }, ordinal: { type: 'integer', minimum: 1, maximum: 4096 },
-          page: { type: 'integer', minimum: 1, maximum: 999 }, offset: { type: 'integer', minimum: 0, maximum: 4096 },
+          page: recallSchema.properties.page, offset: { type: 'integer', minimum: 0, maximum: 4096 },
           limit: { type: 'integer', minimum: 1, maximum: 50 }, before: { type: 'string', maxLength: 20 },
           criteria: {
             type: 'object',

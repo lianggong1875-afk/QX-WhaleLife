@@ -73,6 +73,7 @@ const normalize=value=>{
 
 let modelPort;
 let activeTurn=null;
+let letterIds;
 const trace=[],toolReceipts=[],failures=[];
 const sse=(delta,finish_reason=null)=>'data: '+JSON.stringify({choices:[{index:0,delta,finish_reason}]})+'\n\n';
 const answerFrame=content=>sse({content})+sse({},'stop')+'data: [DONE]\n\n';
@@ -129,13 +130,13 @@ const server=createServer(async(req,res)=>{
         return res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(reply);
       }
       if(activeTurn.label==='inspect'){
-        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{query:'第1封信第1页'},{query:'第2封信第1页'}]));
+        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{query:'第1封信第1页'},{query:'第2封信第1页'},{ view:'letters' }]));
       }
       if(activeTurn.label==='follow'){
         const prior=messages.some(m=>m.role==='assistant'&&typeof m.content==='string'&&normalize(m.content).includes('QX_MOON_LETTER_REPLY'));
         entry.priorAssistantResident=prior;
         assert.ok(prior,'ordinary-chat assistant reply was not resident in the natural follow-up request');
-        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame([{view:'letter',ordinal:1,page:'last'},{view:'letter',ordinal:2,page:'last'}]));
+        return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame(letterIds.map(id => ({ view:'letter', id, page:'last' }))));
       }
       if(activeTurn.label==='thanks'){
         const prior=messages.some(m=>m.role==='assistant'&&typeof m.content==='string'&&normalize(m.content).includes('QX_LETTER_DONE'));
@@ -150,7 +151,11 @@ const server=createServer(async(req,res)=>{
     const receipts=turnTools.map(m=>typeof m.content==='string'?m.content:JSON.stringify(m.content));
     toolReceipts.push({turn:activeTurn.label,window:activeTurn.window,count:receipts.length,receipts});
     if(activeTurn.label==='inspect'){
-      assert.equal(receipts.length,2,'inspect should return two per-letter tool receipts');
+      assert.equal(receipts.length,3,'two page receipts and an independent shelf read');
+      const shelf = JSON.parse(receipts[2]).result.条目;
+      assert.deepEqual(shelf.map(row => row.标题), ['合成信件.md', '合成信件.md']);
+      letterIds = shelf.map(row => row.id);
+      assert.equal(new Set(letterIds).size, 2);
       assert.ok(receipts[0].includes('QX_SECOND_LETTER'),'first letter page 1 missing from real tool receipts');
       assert.ok(receipts[1].includes('PRIVATE_LETTER_BODY_CANARY'),'second letter page 1 missing from real tool receipts');
     }else if(activeTurn.label==='follow'){
@@ -260,7 +265,7 @@ async function seedLetters(){
   const vault2=openAssetVault(data,'native-desktop-owner');
   try{
     const book2=openNotebook({db:vault2.db,vault:vault2});
-    const created=book2.write({action:'create',kind:'letter',title:'合成新信',body:'QX_SECOND_LETTER '+('光'.repeat(3070))+'QX_LETTER_FINAL_PAGE'}).item;
+    const created=book2.write({action:'create',kind:'letter',title:'合成信件.md',body:'QX_SECOND_LETTER '+('光'.repeat(3070))+'QX_LETTER_FINAL_PAGE'}).item;
     assert.ok(created?.id,'second synthetic letter was not created');
   }finally{vault2.close();}
 }

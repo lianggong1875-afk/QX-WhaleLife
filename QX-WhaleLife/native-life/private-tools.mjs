@@ -191,8 +191,8 @@ export function readLettersView(
   if (!letterShelf || !readLetter) {
     return noRead('unavailable', '信匣接口尚未接入；不表示信不存在。');
   }
-  if (lookup.ordinal !== undefined) {
-    return readLetterPage({ number: lookup.ordinal, page: lookup.page ?? 1 },
+  if (lookup.ordinal !== undefined || lookup.id) {
+    return readLetterPage({ number: lookup.ordinal, id: lookup.id, page: lookup.page ?? 1 },
       turn.letters, readLetter, turn.selfRead, turn.letterAccess, letterShelf);
   }
   if (query) {
@@ -232,8 +232,8 @@ export function readLettersView(
       已保存封数: count,
       条目: items,
       说明: query
-        ? '没有匹配到精确页句；要读正文可传 view=letters、ordinal=封信顺序、page=页数。'
-        : '要读正文可传 view=letter、ordinal=序号、page=页数。',
+        ? '没有匹配到精确页句；要读正文可传 view=letters、id 或 ordinal、page。'
+        : '要读正文可传 view=letter、id 或 ordinal、page。',
     },
     receipt: { letterCount: count, listed: items.length },
   };
@@ -453,7 +453,7 @@ async function readLifeResource(deps, args, turn, session) {
     return noRead('owner-opt-out', '本轮不展开这封信：主人明确拒绝了当轮读信。');
   }
   const wantsLetterBody = view === 'letter' ||
-    (view === 'letters' && (lookup.ordinal !== undefined || !!parseLetterRef(query)));
+    (view === 'letters' && (lookup.ordinal !== undefined || lookup.id || !!parseLetterRef(query)));
   if (wantsLetterBody && turn.letterAccess?.inventoryOnly) {
     return noRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
   }
@@ -584,7 +584,7 @@ async function runLifePlan(deps, args, session) {
 }
 const readLocalMemoryDescription =
   '按需查阅自己的记忆、旧聊天、私人信匣、日记、工作区笔记、手记愿望、相册画作、生活安排与自我目录。' +
-  '读信传 view=letter、ordinal（第几封）、page（页码，只读结尾传 last）；看笔记传 view=workspace + id。';
+  '读信传 view=letter、目录的 id 或 ordinal（第几封）、page（页码，只读结尾传 last）；看笔记传 view=workspace + id。';
 const lifePlanDescription =
   '查看或管理本机生活日程与定时提醒（写入后到点会自动触发提醒）。' +
   'action=read 看当前时间与日程；plan 记自己的计划；appointment 记千夏本轮明确提出的提醒或约定' +

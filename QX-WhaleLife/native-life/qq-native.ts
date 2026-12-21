@@ -151,7 +151,7 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
     });
   } else {
     let row = room.rows.find((entry: any) => entry.id === msg.message);
-    if (!row && msg.outbound) {
+    if (!row && msg.outbound && msg.answer !== undefined) {
       row = { id: msg.message, at, sender: msg.sender, text: '' };
       room.rows.push(row);
     }

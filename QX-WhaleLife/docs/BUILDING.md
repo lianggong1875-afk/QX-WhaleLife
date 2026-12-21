@@ -79,6 +79,18 @@ node --test --test-concurrency=1 .\continuity\tests\arbiter.test.mjs .\continuit
 
 部分测试需要旧版本夹具、真实 Windows 交互或外部浏览器；它们会按测试自身条件跳过，不能把跳过计作通过。详细分层见 [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md)。
 
+### Windows 原生聊天换模型与推理强度（仅手动、真实 WB）
+
+在本机工程窗口准备一份独立连接 JSON，只含形如 `{"providers":[…],"models":[…]}` 的两个列表。填入已配置的本机回环 WB 供应商和两条不同 DeepSeek 型号记录；不要使用日用配置、会话或私人记忆。连接文件和新的证据目录放在本机账户的非共享目录，不进 Git。停掉平行验收后，在 QX 目录运行：
+
+```powershell
+$env:QX_LIVE_USAGE = 'D:\qa-private\wb\usage.jsonl'
+$edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+node .\acceptance\chat-model-wb.mjs --live-wb $env:WHALELIFE_ROOT $edge 'D:\qa-private\connections.json' 'flash-config' 'pro-config' high 'D:\qa-private\new-proof'
+```
+
+把两个配置 ID 和 `high` 换成该服务实际提供的值。脚本启动固定候选宿主，在真实 Edge 中发两轮合成对话、换模型、选择档位；只有明确运行才会产生真实模型费用。它不自动重发；宿主实际的工具续轮另计。最终请求、跨模型记忆的随机纸船名字、页面正文、落盘回复和本轮新增的 WB 用量记录必须对得上。服务未声明档位或无法唯一核对用量时不能判为通过。截图与 `result.json` 留给本机复审；不改日用版，不测 QQ。
+
 ## 4. 构建 Windows 桌面壳
 
 在 QX 目录：
