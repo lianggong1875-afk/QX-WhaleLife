@@ -1,18 +1,12 @@
 # QX-WhaleLife Repository Agent Instructions
 
+先核对分支和已有改动，按[多 Agent 协作约定](QX-WhaleLife/docs/AI-COLLABORATION.md)分工、验证和交接。
+
 All AI coding agents and human contributors working in this repository MUST read and follow:
 
-1. [QX-WhaleLife/docs/AI-COLLABORATION.md](QX-WhaleLife/docs/AI-COLLABORATION.md) — Mandatory AI collaboration contract: roles, independent review, evidence and merge gate.
-2. [QX-WhaleLife/docs/CODING-STANDARDS.md](QX-WhaleLife/docs/CODING-STANDARDS.md) — Mandatory coding taste, formatting, anti-over-engineering, and Staff Code Review checklist.
-3. [QX-WhaleLife/docs/DEVELOPMENT-PRINCIPLES.md](QX-WhaleLife/docs/DEVELOPMENT-PRINCIPLES.md) — Architectural principles and subtraction discipline.
-4. [QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md](QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md) — Build, test layering, and paired host workflow.
-
-## AI 协作与合并强制（没有例外）
-
-- 参与本仓库的任何 AI（不论模型、厂商、IDE、代理框架或自动化）、人类贡献者与审查者，都必须遵守上述四项规范及更具体的局部 `AGENTS.md`。工具自带的入口文件只是路由，不能另定一套更宽松的规则；模型默认习惯、任务紧急或改动很小都不构成豁免。
-- 所有进入 `main` 的 PR 必须填写 [PR 模板](.github/pull_request_template.md) 的全部字段与自检，由与主执行者不同的人或不同 AI 运行独立审查，并明确给出覆盖当前 Head SHA 的 Standards 与 Spec 结论。任何新推送都会使旧审查与旧检查过期。
-- **未遵守规范、缺证据、自审冒充独立审查、伪造测试或审查结果、或仍有未解决的规范问题，一律判定 PR 不过关、禁止合并。** 自动门禁 `verify-pair` 必须绿；它只能核对可机读的契约形式，不能代替真实审查，也不能把绿灯当作绕过规范的理由。仓库主人也不能以“特批”豁免；规则本身需要变更时另走治理 PR。
-- 修改规范、模板、门禁脚本或工作流属于治理改动：必须有仓库主人明确指示，保留 `governance-owner` 自检，并由独立 AI 审查确认没有为当前 PR 放宽检查，最终由仓库主人合并。AI 不得擅自修改分支保护、必检项或削弱门禁来换取通过。
+1. [QX-WhaleLife/docs/CODING-STANDARDS.md](QX-WhaleLife/docs/CODING-STANDARDS.md) — Mandatory coding taste, formatting, anti-over-engineering, and Staff Code Review checklist.
+2. [QX-WhaleLife/docs/DEVELOPMENT-PRINCIPLES.md](QX-WhaleLife/docs/DEVELOPMENT-PRINCIPLES.md) — Architectural principles and subtraction discipline.
+3. [QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md](QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md) — Build, test layering, and paired host workflow.
 
 ## Hard Non-Negotiables vs Review Signals
 
