@@ -331,6 +331,7 @@ function buildExchangeApi(ctx) {
   });
 }
 
+/** @param {string} path @param {{scope?:any, runnerToken?:string, clock?:()=>number, experiences?:any}} [options] */
 export function openTaskExchange(path, { scope, runnerToken, clock = Date.now, experiences } = {}) {
   const tenant = privateTenant(scope);
   check(validToken(runnerToken), "invalid-runner-token");

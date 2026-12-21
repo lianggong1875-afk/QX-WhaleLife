@@ -73,9 +73,11 @@ function resolveUsableModel(connection, id) {
 
 function buildCycleView(ctx) {
   const a = ctx.stmts.options.get();
+  const selected = a.model ? resolveUsableModel(ctx.connection, a.model) : null;
   return {
     revision: a.revision, enabled: a.enabled === 1, autoMemory: a.auto === 1, recallPaused: a.paused === 1,
     modelId: a.model ?? '', dailyAt: a.daily_at,
+    modelReady: Boolean(selected && configHash(selected) === a.model_pin),
     latestDiary: ctx.stmts.newest.get() ?? null,
     diaryAttempt: ctx.stmts.attempt.get() ?? null,
     callsToday: Number(!!ctx.stmts.daily.get(cst(ctx.now()).day)),
@@ -231,6 +233,7 @@ function withdrawDiaryEntry(ctx, day) {
   }
 }
 
+/** @param {string} dbPath @param {{models:()=>any, connection:(id:string)=>any, chat:any, events:()=>any, memories:()=>any, onSaved:any, now?:()=>number, active?:(manual:boolean)=>boolean}} options */
 export function openPrivateCycle(dbPath, { models, connection, chat, events, memories, onSaved, now = Date.now, active = () => true }) {
   const st = lstatSync(dbPath);
   if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1) throw Error('invalid-private-store');

@@ -537,7 +537,7 @@ test('SQLite notes retain bracketed prose, filter structured metadata and reject
 async function deployed(t){
   const {temp,target,open,dispose}=fixture(t);
   await (await deployManagedLife(temp,fileURLToPath(new URL('../../',import.meta.url)),'asset-test')).commit();
-  const {mountLifeAssets}=await import(pathToFileURL(join(temp,'plugins/qx-life/assets-native.ts')));
+  const {openLifeAssets,mountLifeAssetRoutes}=await import(pathToFileURL(join(temp,'plugins/qx-life/assets-native.ts')));
   const session='web_'+'a'.repeat(32),signal=new AbortController().signal,routes={};
   const ctx={signal,sessions:{current:()=>session,currentPersona:()=>'qx'},effect:fn=>dispose.push(fn()),
     web:{page(){},api:(path,fn)=>routes[path.split('/').at(-1)]=fn}};
@@ -548,7 +548,10 @@ async function deployed(t){
     return reply;
   };
   const post=route=>(action,fields={})=>call(route,{'content-type':'application/json'},[Buffer.from(JSON.stringify({action,session,...fields}))]);
-  const { chatSummary } = mountLifeAssets(ctx,{dataRoot:target,world:{snapshot:()=>({activities:[]})}});
+  const assets=openLifeAssets({dataRoot:target,world:{snapshot:()=>({activities:[]})}});
+  ctx.effect(()=>()=>assets.close());
+  mountLifeAssetRoutes(ctx,assets,{ownerMemory:()=>null,previousIdeas:()=>[],starReview:()=>({memories:[],journal:{entries:[],nextBefore:null}})});
+  const { chatSummary } = assets;
   return {open,call,session,state:post('assets-state'),gallery:post('gallery'),chatSummary};
 }
 

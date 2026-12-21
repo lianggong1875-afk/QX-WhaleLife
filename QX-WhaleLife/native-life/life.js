@@ -124,8 +124,25 @@ function renderDiaries(world) {
   }
 }
 
+function schedulerDescription(scheduler, zone) {
+  let summary;
+  if (scheduler.state === 'retrying') {
+    summary = `自动生活本轮未完成，将在 ${time(scheduler.retryAt, zone)} 重试。`;
+  } else if (scheduler.state === 'executing') {
+    summary = '自动生活正在检查到期事项。';
+  } else if (scheduler.state === 'stopped') {
+    summary = '自动生活已停止，不再执行定时检查。';
+  } else if (scheduler.nextRunAt === null) {
+    summary = '自动生活运行正常，目前没有待执行的定时检查。';
+  } else {
+    summary = `自动生活运行正常，下次检查：${time(scheduler.nextRunAt, zone)}。`;
+  }
+  if (!scheduler.lastFailure) return summary;
+  return `${summary} 最近一次失败：${time(scheduler.lastFailure.at, zone)} · ${scheduler.lastFailure.message}`;
+}
+
 function render(payload) {
-  const { world, session } = payload;
+  const { world, session, scheduler } = payload;
   const zone = world.timeZone;
   const quiet = world.state === 'quiet';
   const paused = world.state === 'paused';
@@ -133,7 +150,8 @@ function render(payload) {
     { timeZone: zone, month: 'long', day: 'numeric', weekday: 'long' });
   $('day').textContent = dayFormat.format(world.now);
   const modeLabel = { quiet: '勿扰中', paused: '已暂停' }[world.state] ?? '本机生活';
-  $('mode').textContent = payload.schedulerFault ? '暂不可用' : modeLabel;
+  $('mode').textContent = { retrying: '等待重试', stopped: '已停止', executing: '正在检查' }[scheduler.state] ?? modeLabel;
+  $('scheduler-detail').textContent = schedulerDescription(scheduler, zone);
   const active = world.activities.find((a) => a.state === 'due');
   $('current-state').textContent = active ? '约定到期' : { quiet: '休息', paused: '暂停' }[world.state] ?? '等待';
   const idleNow = quiet ? '正在安静时段' : paused ? '自动生活已暂停' : '现在没有到期约定';

@@ -46,8 +46,11 @@ function find(items,query) {
     categories:[...new Set(items.map(a=>a.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN')).slice(0,100)};
 }
 
+/** @typedef {{vault:any, db?:any, owner?:any, links?:(kind:string|undefined,entries:any[])=>Iterable<any>}} GalleryOptions */
 // Local edits never overwrite originals and are hidden when the last active reference is withdrawn.
-export function openGallery({vault,db=vault.db,owner=vault.owner,links=()=>[]}) {
+/** @param {GalleryOptions} options */
+export function openGallery(options) {
+  const {vault,db=vault.db,owner=vault.owner,links=()=>[]}=options;
   check(owner===vault.owner && db===vault.db);
   const {atomic}=privateStore({db,owner},`CREATE TABLE IF NOT EXISTS qx_asset_gallery(
     owner TEXT NOT NULL, digest TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -167,9 +170,9 @@ function json(res,status,payload) {
 }
 const actions={locate:[],list:['query'],get:['id'],save:['id','version','patch'],links:['id','search','kind','offset'],media:['id','ref'],portrait:[],portraitSave:['revision','selection']};
 export function mountGallery(ctx,options) {
-  const gallery=openGallery(options);
+  const {gallery,trusted}=options;
   ctx.web.page(base+'gallery.css',async(_req,res)=>{
-    if(!await options.trusted())return json(res,403,{error:'请从千星私聊打开相册。'});
+    if(!await trusted())return json(res,403,{error:'请从千星私聊打开相册。'});
     const body=await readFile(new URL('./gallery.css',import.meta.url));
     res.writeHead(200,{...headers,'Content-Type':'text/css; charset=utf-8'});res.end(body);
   });
@@ -185,7 +188,7 @@ export function mountGallery(ctx,options) {
       const body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
       check(typeof body?.action==='string' && Object.hasOwn(actions,body.action) &&
         keysOnly(body,['action','session',...actions[body.action]]),'不支持这个操作。');
-      const session=await options.trusted();
+      const session=await trusted();
       signal.throwIfAborted();
       check(typeof session==='string' && /^web_[a-f0-9]{32}$/u.test(session),'请切换到千星的本机私聊。',403);
       if(body.action==='locate')return json(res,200,{session});
@@ -215,5 +218,4 @@ export function mountGallery(ctx,options) {
       }
     }
   });
-  return gallery;
 }

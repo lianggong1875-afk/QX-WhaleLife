@@ -8,8 +8,8 @@ import {transaction} from './assets/private-store.mjs';
 import {openNotebook,notebookReadIssue} from './assets/notebook.mjs';
 import {openRhythm} from './assets/rhythm.mjs';
 import {readWorld,worldLinks,writeWorld} from './assets/world-import.mjs';
-import {mountGallery} from './assets/gallery.mjs';
-import {mountWallpaper} from './assets/wallpaper.mjs';
+import {openGallery,mountGallery} from './assets/gallery.mjs';
+import {openWallpapers,mountWallpaper} from './assets/wallpaper.mjs';
 import {headers,sendJson as respond,ownerSession} from './life-routes.ts';
 
 const PREFIX='/plugins/qx-life/';
@@ -42,11 +42,11 @@ const routes:Record<string,string[]>={read:['view','worldId','offset'],begin:['s
   notebook:['query'],notebookSources:['query'],notebookWrite:['change'],inherit:['change'],rhythmWrite:['change']};
 const plain=(v:unknown)=>v!=null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
 
-export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdeas,starReview,onChanged}:any){
-  const trusted=()=>ownerSession(ctx);
+export function openLifeAssets({dataRoot,world}:any){
   const vault=openAssetVault(dataRoot,owner);
   const db=vault.db;
-  let notebook:any,rhythm:any,findLabel:any,addLabel:any,gallery:any;
+  let closed=false;
+  let notebook:any,rhythm:any,findLabel:any,addLabel:any,gallery:any,wallpapers:any;
   const nativeState=(worldId?:string|null,offset=0,allowMissing=false)=>readWorld(vault,{db,owner,worldId,offset,allowMissing,now:Date.now()});
   function cottageSnapshot(worldId?:string){
     const {cottage:c,revision}=readWorld(vault,{db,owner,worldId,roomOnly:true});
@@ -61,25 +61,71 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
     addLabel=db.prepare('INSERT OR IGNORE INTO qx_asset_origin_label(owner,sourceId,label) VALUES(?,?,?)');
     notebook=openNotebook({db,vault});
     rhythm=openRhythm({db});
-    mountWallpaper(ctx,{trusted,db,owner});
-    mountStarmap(ctx,{trusted,vault,notebook,review:starReview});
-    gallery=mountGallery(ctx,{db,owner,trusted,vault,*links(kind:string|undefined,entries:any[]){
+    wallpapers=openWallpapers({db,owner});
+    gallery=openGallery({db,owner,vault,*links(kind:string|undefined,entries:any[]){
       if(kind!=='experience')for(const {id,title} of notebook.diaryIndex())yield {kind:'diary',id,title};
-      for(const {id,title,date,utc,beijing} of worldLinks(vault,kind,entries))yield {kind:utc?'experience':'diary',id,title,date:date??beijing?.slice(0,10),utc};
+      for(const entry of worldLinks(vault,kind,entries)){
+        const {id,title}=entry;
+        const utc='utc' in entry?entry.utc:undefined;
+        const date='date' in entry?entry.date:undefined;
+        const beijing='beijing' in entry?entry.beijing:undefined;
+        yield {kind:utc?'experience':'diary',id,title,date:date??beijing?.slice(0,10),utc};
+      }
     }});
   }catch(e){vault.close();throw e;}
-  ctx.effect(()=>()=>vault.close());
   const batches=()=>vault.batches().map((b:any)=>({...b,label:findLabel.get(owner,b.sourceId)?.label??b.sourceId}));
 
-  const guard=async(session:string,signal:AbortSignal)=>{
-    if(!session||session!==await trusted())throw new ClientFault(409,'会话已切换，请回到千星私聊再继续。');
-    signal.throwIfAborted();
-  };
   const shelf=()=>{
     const data=world.snapshot();
     return {state:data.state,pending:data.activities.filter((r:any)=>['scheduled','due','missed'].includes(r.state)).slice(0,6)
       .map(({title,dueAt,state}:any)=>({title,dueAt,state}))};
   };
+  const activeKinds=db.prepare('SELECT kind,count(*) n FROM ax_active WHERE owner=? GROUP BY kind');
+  function chatSummary(){
+    const counts=Object.fromEntries(activeKinds.all(owner).map(({kind,n}:any)=>[kind,n]));
+    let letters: number | string;
+    let cottageAvailable: boolean | string;
+    try {
+      letters = notebook.letterShelf().count;
+    } catch {
+      letters = '暂不可读';
+    }
+    try {
+      cottageAvailable = Boolean(cottageSnapshot());
+    } catch {
+      cottageAvailable = '暂不可读';
+    }
+    return {类别:'本机生活资产（可用条目统计，不是读过原文）',
+      条目:Object.values(counts).reduce((sum:number,n:any)=>sum+n,0),
+      图片:counts.image??0,声音:counts.audio??0,文本与结构化资料:(counts.markdown??0)+(counts.json??0)+(counts.jsonl??0),
+      私人信件:letters,小屋档案:cottageAvailable,查看:'千星·生活资产'};
+  }
+  return {vault,db,notebook,rhythmStore:rhythm,findLabel,addLabel,gallery,wallpapers,nativeState,batches,shelf,
+    close(){closed=true;vault.close();},
+    chatSummary,letterShelf:notebook.letterShelf,
+    readLetter:(ordinal:number,pin?:any)=>notebook.view({kind:'letter',offset:ordinal-1,limit:1},pin).items[0],
+    notebookRead:(query:any={})=>notebook.view(query),
+    notebookSources:(query:any={})=>notebook.sources(query),
+    galleryList:(query:any={})=>gallery.list(query),
+    galleryRead:(id:string)=>gallery.get(id),
+    galleryOriginal:(id:string,ref:any)=>gallery.original({id,ref}),
+    cottageSnapshot,rhythm:()=>rhythm.view(),tick(info=world.snapshot()){
+      if(closed)return;
+      return rhythm.tick({available:info.state==='available',pending:info.activities.filter((x:any)=>x.state==='due').length});
+    }};
+}
+
+export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIdeas,starReview,onChanged}:any){
+  const {vault,db,notebook,rhythmStore:rhythm,findLabel,addLabel,gallery,wallpapers,nativeState,batches,shelf,
+    chatSummary,cottageSnapshot,tick}=assets;
+  const trusted=()=>ownerSession(ctx);
+  const guard=async(session:string,signal:AbortSignal)=>{
+    if(!session||session!==await trusted())throw new ClientFault(409,'会话已切换，请回到千星私聊再继续。');
+    signal.throwIfAborted();
+  };
+  mountWallpaper(ctx,{library:wallpapers,trusted});
+  mountStarmap(ctx,{trusted,vault,notebook,review:starReview});
+  mountGallery(ctx,{gallery,trusted});
   const uploads=new Set<string>();
   ctx.web.api(PREFIX+'assets-state',async(req:any,res:any,{signal}:any)=>{
     let action:string|undefined;
@@ -206,36 +252,4 @@ export function mountLifeAssets(ctx:any,{dataRoot,world,ownerMemory,previousIdea
       res.end(content);
     },name==='assets.html'?{navigation:true,title:'千星·生活资产'}:undefined);
   }
-  const activeKinds=db.prepare('SELECT kind,count(*) n FROM ax_active WHERE owner=? GROUP BY kind');
-  function chatSummary(){
-      const counts=Object.fromEntries(activeKinds.all(owner).map(({kind,n}:any)=>[kind,n]));
-      let letters: number | string;
-      let cottageAvailable: boolean | string;
-      try {
-        letters = notebook.letterShelf().count;
-      } catch {
-        letters = '暂不可读';
-      }
-      try {
-        cottageAvailable = Boolean(cottageSnapshot());
-      } catch {
-        cottageAvailable = '暂不可读';
-      }
-      return {类别:'本机生活资产（可用条目统计，不是读过原文）',
-        条目:Object.values(counts).reduce((sum:number,n:any)=>sum+n,0),
-        图片:counts.image??0,声音:counts.audio??0,文本与结构化资料:(counts.markdown??0)+(counts.json??0)+(counts.jsonl??0),
-        私人信件:letters,小屋档案:cottageAvailable,
-        查看:'千星·生活资产'};
-  }
-  return {chatSummary,letterShelf:notebook.letterShelf,
-    readLetter:(ordinal:number,pin?:any)=>notebook.view({kind:'letter',offset:ordinal-1,limit:1},pin).items[0],
-    notebookRead:(query:any={})=>notebook.view(query),
-    notebookSources:(query:any={})=>notebook.sources(query),
-    galleryList:(query:any={})=>gallery.list(query),
-    galleryRead:(id:string)=>gallery.get(id),
-    galleryOriginal:(id:string,ref:any)=>gallery.original({id,ref}),
-    cottageSnapshot,rhythm:()=>rhythm.view(),tick(info=world.snapshot()){
-    if(ctx.signal.aborted)return;
-    return rhythm.tick({available:info.state==='available',pending:info.activities.filter((x:any)=>x.state==='due').length});
-  }};
 }

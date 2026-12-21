@@ -34,6 +34,7 @@ function groupRows(value){
     throw Error('法典条目格式不符');
   return items;
 }
+/** @param {string} source @param {string} target @param {{apply?:boolean, expected?:string, stillOwner?:()=>Promise<boolean>|boolean}} [options] */
 export async function migrateNovelLibrary(source,target,{apply=false,expected,stillOwner}={}){
   const from=await ordinary(source),to=await ordinary(target),destination=join(to,libraryDirectory);
   if(decode.decode(await named(to,'native-runtime.format',256)).trim()!=='QX_WHALELIFE_NATIVE_HOST_V1')throw Error('请选择已经初始化的千星数据目录');

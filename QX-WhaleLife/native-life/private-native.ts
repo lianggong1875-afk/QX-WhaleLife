@@ -4,7 +4,7 @@ import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbit
 import { ownerTurnId } from './continuity/arbiter-schema.mjs';
 import { currentPrivateTurn } from './continuity/turn-scope.mjs';
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';
-import { mountContinuity } from './continuity-native.ts';
+import { openContinuity, attachContinuityRoutes } from './continuity-native.ts';
 import { openPrivateCycle } from './life/private-cycle.mjs';
 import { meaningDescription, meaningFrame, meaningFunction, meaningTool } from './continuity/semantic-memory.mjs';
 import { openCloudMemory } from './memory/cloud.mjs';
@@ -335,7 +335,7 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
+  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup, startIdleCycle }: any) {
   return {
     semantic,
     registerWebLookup,
@@ -360,6 +360,7 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
       return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
     },
     context,
+    startIdleCycle,
   };
 }
 
@@ -367,11 +368,11 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
  * No imported text, caller-selected scope or plugin/QQ traffic can select the store.
  */
 export function mountPrivate(ctx: any, dataRoot: string, world: any, {
-  rankSessionNotes, onIdleCycle = () => {}, assetSummary, letterShelf, readLetter, notebookRead,
-  notebookSources, galleryList, galleryRead, galleryOriginal, selfModel,
+  rankSessionNotes, assetSummary, letterShelf, readLetter, notebookRead,
+  notebookSources, galleryList, galleryRead, galleryOriginal, selfModel, memory: openedMemory,
 }: any = {}) {
-  const memory = openArbiter(dataRoot, owner);
-  ctx.effect(() => () => memory.close());
+  const memory = openedMemory ?? openArbiter(dataRoot, owner);
+  if (!openedMemory) ctx.effect(() => () => memory.close());
   const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
   const warn = (message: string) => ctx.logger?.warn(message);
   const record = (producer: string, id: string, kind: string) => {
@@ -399,15 +400,14 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   };
   const changed = () => { selfKnowledge.invalidate(); selection.clear(); background(); };
   const ledger = bindOwnerLedger(memory, owner);
-  let readMeaningFn: any = async () => [];
-  const { hip, cachePolicy, reviewPending, modelIdentity, modelHistory } = mountContinuity(ctx, {
+  const continuity = openContinuity(ctx, {
     dataRoot, memory, world, cycle, trusted, changed,
-    readMeaning: (arg: any) => readMeaningFn(arg),
     onSemanticsApplied: ({ source, targets, args }: any) => {
       const enrichedTargets = enrichCommitmentTargets(targets, source, ledger.originalIds);
       syncCancelledCommitments(world, source, enrichedTargets, args, warn);
     },
   });
+  const { hip, cachePolicy, modelIdentity, modelHistory } = continuity;
   const recallLimit = () => {
     const limits = cachePolicy();
     return limits.revision === 0 ? 5 : limits.recallCount;
@@ -415,7 +415,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const { takeMeaning, readMeaning, refreshMeaningTool, semantic } = createSemanticBridge({
     ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger,
   });
-  readMeaningFn = readMeaning;
+  const { reviewPending } = attachContinuityRoutes(continuity.env, { readMeaning, refreshMeaningTool });
   refreshMeaningTool();
   ctx.effect(() => ctx.memory.registerMeaning(semantic.webPrompt));
   const { stage, originalIds, pendingTargets } = ledger;
@@ -436,13 +436,14 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     biliReader: createBiliReader({ enabled: true, timeoutMs: 8000 }),
   });
   wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, letterPolicy, warn });
-  const reviewLoop = startPrivateReview({
-    ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
-  });
+  function startIdleCycle(onIdleCycle: (snapshot: any) => void) {
+    const reviewLoop = startPrivateReview({
+      ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
+    });
+    ctx.effect(() => () => reviewLoop.stop());
+  }
   ctx.effect(() => async () => {
-    const stopping = reviewLoop.stop();
     previews.clear(); selection.clear(); toolTurns.clear(); liveMeaning.clear();
-    await stopping;
   });
   registerPrivateApi({
     ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
@@ -455,5 +456,6 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   });
   return createPrivateFacade({
     semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
+    startIdleCycle,
   });
 }
