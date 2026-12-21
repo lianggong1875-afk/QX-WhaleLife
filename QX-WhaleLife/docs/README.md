@@ -1,5 +1,7 @@
 # 千星文档导航
 
+[千星「鱼味」盲评标准 v1](LANGUAGE-BLIND-RUBRIC.md) 说明如何区分自然口癖与模板干扰，记录偏好和事实错误，并执行双盲评测。
+
 这里是 `QX-WhaleLife/docs/` 的活跃文档目录。项目总入口见 [项目 README](../README.md)，实际架构见 [ARCHITECTURE.md](../ARCHITECTURE.md)，版本变化见 [CHANGELOG](../../CHANGELOG.md)，历史资料在对应的 Git 提交。
 
 | 主题 | 文档 | 何时读 |
