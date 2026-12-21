@@ -116,7 +116,7 @@ async function launch(){
   if(channel==='qq'){
     const {models}=await plugin('qq',{action:'locate'});
     assert.ok(models.some(x=>x.id===alias));
-    ({connection}=await plugin('qq',{action:'connect',connection:null,mode:'reply',url:'ws://127.0.0.1:'+gateway.address().port,account:'810',owner:'811',groups:[],accessToken:'SYNTHETIC_LANGUAGE_RESEARCH_TOKEN',fixed:true,transfer:false,recall:false,model:alias,modelVersion:models.find(x=>x.id===alias).version,calls:80,keepHistory:true}));
+    ({connection}=await plugin('qq',{action:'connect',connection:null,mode:'reply',url:'ws://127.0.0.1:'+gateway.address().port,account:'810',owner:'811',groups:[{id:'821',mode:'listen'}],accessToken:'SYNTHETIC_LANGUAGE_RESEARCH_TOKEN',fixed:true,transfer:true,recall:false,model:alias,modelVersion:models.find(x=>x.id===alias).version,calls:80,keepHistory:true}));
     await wait(async()=>(await plugin('qq',{action:'read',connection})).state==='ready','isolated OneBot ready',30000);
   }
   return {readyMs:Math.round(performance.now()-started),pid:child.pid};
@@ -138,10 +138,10 @@ async function qqTurn(text){
   const id=45000+sent.length+1,beforeSent=sent.length;
   peer.send(JSON.stringify({post_type:'message',message_type:'private',sub_type:'friend',self_id:810,user_id:811,message_id:id,message:[{type:'text',data:{text}}]}));
   let row;
-  try{row=await wait(async()=>{const r=await plugin('qq',{action:'read',connection,room:'private:811'});return r.room.rows.find(x=>x.id===String(id)&&!['pending','generating','queued'].includes(x.status));},'QQ turn terminal',125000);}
+  try{row=await wait(async()=>{const r=await plugin('qq',{action:'read',connection,room:'private:811'});return r.room.rows.find(x=>x.id===String(id)&&['sent','observed','noted','draft','not_sent','generation_failed','actions_only','uncertain','failed'].includes(x.status));},'QQ turn terminal',125000);}
   catch(e){return {visible:'',failure:e.message,status:null};}
   const messages=sent.slice(beforeSent).filter(x=>x.params?.message?.some(part=>part.data?.text));
-  return {visible:messages.map(x=>x.params.message.filter(part=>part.type==='text').map(part=>part.data.text).join('')).join('\n').trim(),failure:['generation_failed','failed','uncertain'].includes(row.status)?'QQ status '+row.status:null,status:row.status};
+  return {visible:messages.map(x=>x.params.message.filter(part=>part.type==='text').map(part=>part.data.text).join('')).join('\n').trim(),failure:['generation_failed','failed','uncertain','not_sent'].includes(row.status)?'QQ status '+row.status:null,status:row.status};
 }
 
 let stopError=null;
