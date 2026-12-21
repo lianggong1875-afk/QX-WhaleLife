@@ -335,7 +335,7 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
 }
 
 function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
+  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup, startIdleCycle }: any) {
   return {
     semantic,
     registerWebLookup,
@@ -360,6 +360,7 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
       return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
     },
     context,
+    startIdleCycle,
   };
 }
 
@@ -367,11 +368,11 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
  * No imported text, caller-selected scope or plugin/QQ traffic can select the store.
  */
 export function mountPrivate(ctx: any, dataRoot: string, world: any, {
-  rankSessionNotes, onIdleCycle = () => {}, assetSummary, letterShelf, readLetter, notebookRead,
-  notebookSources, galleryList, galleryRead, galleryOriginal, selfModel,
+  rankSessionNotes, assetSummary, letterShelf, readLetter, notebookRead,
+  notebookSources, galleryList, galleryRead, galleryOriginal, selfModel, memory: openedMemory,
 }: any = {}) {
-  const memory = openArbiter(dataRoot, owner);
-  ctx.effect(() => () => memory.close());
+  const memory = openedMemory ?? openArbiter(dataRoot, owner);
+  if (!openedMemory) ctx.effect(() => () => memory.close());
   const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
   const warn = (message: string) => ctx.logger?.warn(message);
   const record = (producer: string, id: string, kind: string) => {
@@ -436,13 +437,14 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     biliReader: createBiliReader({ enabled: true, timeoutMs: 8000 }),
   });
   wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, letterPolicy, warn });
-  const reviewLoop = startPrivateReview({
-    ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
-  });
+  function startIdleCycle(onIdleCycle: (snapshot: any) => void) {
+    const reviewLoop = startPrivateReview({
+      ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
+    });
+    ctx.effect(() => () => reviewLoop.stop());
+  }
   ctx.effect(() => async () => {
-    const stopping = reviewLoop.stop();
     previews.clear(); selection.clear(); toolTurns.clear(); liveMeaning.clear();
-    await stopping;
   });
   registerPrivateApi({
     ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
@@ -455,5 +457,6 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   });
   return createPrivateFacade({
     semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
+    startIdleCycle,
   });
 }

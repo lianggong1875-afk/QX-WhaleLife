@@ -47,7 +47,7 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
   const {openNotebook}=await imp('assets/notebook.mjs');
   const {readWorld}=await imp('assets/world-import.mjs');
   const {openGallery}=await imp('assets/gallery.mjs');
-  const {mountLifeAssets}=await imp('assets-native.ts');
+  const {openLifeAssets,mountLifeAssetRoutes}=await imp('assets-native.ts');
   const {mountPrivate}=await imp('private-native.ts');
 
   let clockAt=Date.parse('2026-01-15T09:00:00+08:00');
@@ -161,7 +161,9 @@ test('offline synthetic inheritance: real vault/notebook/context + qx_read_local
     personas:{list:()=>[]},
   };
   const world={snapshot:()=>({state:'available',now:Date.now(),activities:[],events:[],diaries:[]}),recentEvents:()=>[],state:()=> 'available'};
-  const assets=mountLifeAssets(ctx,{dataRoot,world,ownerMemory:()=>null,previousIdeas:()=>[],starReview:()=>({memories:[],journal:{entries:[],nextBefore:null}})});
+  const assets=openLifeAssets({dataRoot,world});
+  ctx.effect(()=>()=>assets.close());
+  mountLifeAssetRoutes(ctx,assets,{ownerMemory:()=>null,previousIdeas:()=>[],starReview:()=>({memories:[],journal:{entries:[],nextBefore:null}})});
   assert.equal(typeof assets.letterShelf,'function');
   assert.equal(typeof assets.readLetter,'function');
   const host=mountPrivate(ctx,dataRoot,world,{assetSummary:assets.chatSummary,letterShelf:assets.letterShelf,readLetter:assets.readLetter});

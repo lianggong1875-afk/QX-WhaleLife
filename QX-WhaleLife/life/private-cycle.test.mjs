@@ -252,7 +252,8 @@ test('装入私人插件：慢日记不阻塞作息，写入失败有脱敏警�
   t.mock.timers.enable({apis:['setInterval']});
   const events=[{id:'completion-test',at:Date.now(),type:'owner-completed',source:'owner',class:'owner-reported'}];
   const host=mountPrivate(ctx,dir,{state:()=>'available',recentEvents:()=>events,
-    snapshot:()=>({state:'available',events})},{onIdleCycle:()=>wakes++});
+    snapshot:()=>({state:'available',events})});
+  host.startIdleCycle(()=>wakes++);
   const file=join(dir,'qx-memory.sqlite'),db=new DatabaseSync(file);
   try{
     const other=openPrivateCycle(file,{models:ctx.models.list,connection:ctx.models.connection});
