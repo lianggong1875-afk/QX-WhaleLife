@@ -154,6 +154,12 @@ try{
     await writeFile(join(stage,'protocol.json'),JSON.stringify({productSHA:execFileSync('git',['-C',product,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),hostSHA:HOST_PIN,alias,upstreamModel:'deepseek-v4.1-flash',low:true,contextWindow:32768,syntheticOnly:true,createdAt:new Date().toISOString()},null,2),{flag:'wx'});
   }
   assert.ok(existsSync(join(stage,'protocol.json')),'existing stage must be initialized by this runner');
+  {
+    const current=JSON.parse(await readFile(join(config,'config.json'),'utf8'));
+    assert.equal(current.providers?.find(x=>x.id==='wb-research')?.api_key,'isolated-research','unexpected isolated provider configuration');
+    current.providers.find(x=>x.id==='wb-research').base_url=proxy;
+    await writeFile(join(config,'config.json'),JSON.stringify(current,null,2));
+  }
   const existing=[];
   if(existsSync(join(stage,'progress.jsonl')))for(const line of (await readFile(join(stage,'progress.jsonl'),'utf8')).split('\n'))if(line.trim())existing.push(JSON.parse(line));
   const already=existing.reduce((n,row)=>n+row.requests.length,0);assert.ok(already<maxCalls,'stage already reached call cap');
