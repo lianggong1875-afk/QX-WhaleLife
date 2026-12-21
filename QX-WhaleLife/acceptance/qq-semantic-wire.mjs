@@ -32,7 +32,8 @@ const {HOST_PIN}=await source('native-runtime/host-release.mjs');
 const {estimatedTokens}=await source('memory/core/select.mjs');
 const {openAssetVault}=await source('assets/vault.mjs');
 const {openNotebook}=await source('assets/notebook.mjs');
-const daily=isDaily?dailyQQExercise(await source('memory/core/select.mjs')):null;
+const fixturePersona = '我是千星。这是只认合成数据的隔离验证。';
+const daily=isDaily?dailyQQExercise(await source('memory/core/select.mjs'), fixturePersona):null;
 if(isDaily)assert.equal(git(upstream,'rev-parse','HEAD'),HOST_PIN,'must test the exact paired host');
 const {WebSocket,WebSocketServer}=createRequire(join(upstream,'package.json'))('ws');
 const osTemp=await realpath(tmpdir());
@@ -486,7 +487,7 @@ try{
         {id:'fixture-narrow',type:'chat',name:'合成窄窗口',model:'fixture-narrow',provider:'fixture',enabled:true,context_window:8192}]:[])],
     model_bindings:{chat:'fixture'},personas:{qx:{name:'千星',file:'memory/personas/qx.md',model:'fixture',permission:'ask'}},
     channels:{...defaultConfig.channels,web:{persona:'qx',permission:'ask'}}};
-  await writeFile(join(host,'memory','personas','qx.md'),'我是千星。这是只认合成数据的隔离验证。');
+  await writeFile(join(host,'memory','personas','qx.md'),fixturePersona);
   await writeFile(join(config,'config.json'),JSON.stringify(conf));
   await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');
   if(ownerRead||daily){
