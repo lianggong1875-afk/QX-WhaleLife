@@ -269,11 +269,27 @@ function createArchivePreview({ ctx, trusted }: any) {
   };
 }
 
-function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
+function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record, trusted }: any) {
   const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
     models: () => ctx.models.list('chat'), connection: (id: string) => ctx.models.connection(id),
     chat: (input: any) => ctx.llm.chat({ ...input, privateTaskData: true, qxPromptChannel: 'diary' }),
     events: () => world.recentEvents(),
+    activities: () => world.snapshot()?.activities ?? [],
+    transcripts: async ({ since, at }: any) => {
+      if (typeof ctx.memory?.readSession !== 'function') return [];
+      const session = await trusted();
+      if (!session) return [];
+      try {
+        const rows = await ctx.memory.readSession(session, 256, undefined, { life: true });
+        return rows.filter((row: any) => Number.isSafeInteger(Number(row.ts ?? row.at)) &&
+          Number(row.ts ?? row.at) >= since && Number(row.ts ?? row.at) <= at &&
+          ['user', 'assistant'].includes(row.role) && typeof row.text === 'string')
+          .map((row: any) => ({ role: row.role, text: row.text, at: Number(row.ts ?? row.at) }));
+      } catch {
+        ctx.logger?.warn('今天的聊天原话未能读取；本次日记只使用已整理的事实与生活记录。');
+        return [];
+      }
+    },
     memories: () => memory.records().filter((row: any) => String(row.batchId).startsWith('event-')),
     onSaved: (day: string) => record('diary', 'private-diary-' + day, 'diary'),
     active: (manual: boolean) => {
@@ -385,7 +401,7 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
     readRecords: () => memory.indexable({ audit: true }),
   });
   ctx.effect(() => () => settings.close());
-  const cycle = openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record });
+  const cycle = openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record, trusted });
   const previews = new Map<string, any>();
   const selection = new Map<string, unknown>();
   const toolTurns = new Map<string, any>();

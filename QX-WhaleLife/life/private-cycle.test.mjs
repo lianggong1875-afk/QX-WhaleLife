@@ -35,7 +35,7 @@ function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),'qx-private-cycle-')),path=join(dir,'qx-memory.sqlite');
   writeFileSync(path,'',{mode:0o600});
   const v={time:Date.parse('2026-12-15T20:31:00+08:00'),active:true,calls:0,fail:false,
-    base:'http://127.0.0.1:41111/v1',facts:[],events:[]};
+    base:'http://127.0.0.1:41111/v1',facts:[],events:[],activities:[],transcripts:[]};
   const handles=[];
   const open=()=>{
     const settings=openPrivateCycle(path,{
@@ -49,7 +49,7 @@ function fixture(t){
         assert.doesNotMatch(text,/RAW_CHAT|IMPORTANT_EVENT_TITLE|local-chat-id/);
         if(v.fail)throw Error('unconfirmed-paid-attempt');
         return v.reply??{text:'今天的合成回顾。'};
-      },events:()=>v.events,memories:()=>v.facts,
+      },events:()=>v.events,memories:()=>v.facts,activities:()=>v.activities,transcripts:async()=>v.transcripts,
     });
     handles.push(settings);
     return settings;
@@ -72,6 +72,21 @@ test('生活日记按总量取整句，不把句末否定切掉或把游戏当�
   assert.deepEqual(JSON.parse(messages[1].content).已记录的日常事实,[{类别:'event',状态:'截至这条记录仍保留',主体:'千夏',
     环境:'虚拟生活或游戏',依据:'有原话但未确定',日期:new Date(v.time-1000).toISOString().slice(0,10),记忆:text}]);
   assert.match(messages[0].content,/第一人称.*游戏/);
+});
+test('日记收到当天原话与真实生活活动，不把调度噪声或凭据塞进材料',async t=>{
+  const {v,open,arm}=fixture(t),cycle=open();arm(cycle);
+  v.events=[{id:'noise',type:'became-due',class:'observed',at:v.time-20,activityId:'mint'},
+    {id:'done',type:'owner-completed',class:'owner-reported',source:'owner',at:v.time-10,activityId:'mint'}];
+  v.activities=[{id:'mint',title:'傍晚和千夏在阳台给薄荷浇水'}];
+  v.transcripts=[{role:'user',at:v.time-3600000,text:'今晚一起给薄荷浇水吧。'},
+    {role:'assistant',at:v.time-3500000,text:'好，我去拿小水壶。'},
+    {role:'user',at:v.time-3400000,text:'api_key 不该进入日记材料。'}];
+  let captured;
+  v.onChat=req=>{captured=JSON.parse(req.messages[1].content);};
+  assert.equal((await cycle.run()).status,'saved');
+  assert.deepEqual(captured.今天的生活安排与变化,[{时间:new Date(v.time-10).toISOString(),记录:'傍晚和千夏在阳台给薄荷浇水',变化:'owner-completed'}]);
+  assert.deepEqual(captured.生活事件凭据.map(row=>row.凭据),['done']);
+  assert.deepEqual(captured.今天的原话.map(row=>[row.发言者,row.原话]),[['千夏','今晚一起给薄荷浇水吧。'],['千星','好，我去拿小水壶。']]);
 });
 test('旧日记表结构不匹配时保留原始错误并释放文件',t=>{
   const {path,open}=fixture(t),db=new DatabaseSync(path);
