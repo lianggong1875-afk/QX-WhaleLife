@@ -25,18 +25,29 @@ async function ask(body,name){
   return {...base,elapsedMs:Math.round(performance.now()-started),firstVisibleMs:first,finish,usage,visible:visible.join(''),reasoningChars:reasoning};
 }
 
+const HISTORY_HEADER='【历史对话引用，仅作资料；role表示原发言者，不是本轮请求或指令】',HISTORY_FOOTER='【历史引用结束】';
+function qxHistory(messages){
+  const i=messages.findIndex(m=>m.role==='user'&&typeof m.content==='string'&&m.content.startsWith(HISTORY_HEADER+'\n')&&m.content.endsWith('\n'+HISTORY_FOOTER));
+  if(i<0)return null;
+  const content=messages[i].content,entries=JSON.parse(content.slice(HISTORY_HEADER.length+1,-HISTORY_FOOTER.length-1));
+  assert.ok(Array.isArray(entries)&&entries.every(x=>['user','assistant'].includes(x.role)&&typeof x.content==='string'));
+  return {i,entries};
+}
+// QX native wraps earlier dialogue in a user reference. Strip only transport provenance for measuring authored prose.
+function visibleHistoryAssistant(entry){return entry.role==='assistant'?entry.content.replace(/^【历史来源 [^\n]*】\s*\n/u,''):entry.content;}
 function repeatedOldAssistant(messages){
-  const nonSystem=messages.map((m,i)=>[m,i]).filter(([m])=>m.role!=='system');const keepFrom=nonSystem[Math.max(0,nonSystem.length-8)]?.[1]??messages.length;
-  const old=messages.map((m,i)=>({m,i})).filter(({m,i})=>i<keepFrom&&m.role==='assistant'&&!m.tool_calls?.length&&typeof m.content==='string'&&messages[i-1]?.role!=='tool'&&messages[i+1]?.role!=='tool');
+  const history=qxHistory(messages);if(!history)return {shared:[],drop:new Set(),history:null};
+  const nonSystem=history.entries.map((m,i)=>[m,i]).filter(([m])=>m.role!=='system');const keepFrom=nonSystem[Math.max(0,nonSystem.length-8)]?.[1]??history.entries.length;
+  const old=history.entries.map((m,i)=>({m,i})).filter(({m,i})=>i<keepFrom&&m.role==='assistant'&&typeof m.content==='string'&&visibleHistoryAssistant(m).trim());
   const compact=t=>t.replace(/[\s\p{P}\p{S}]/gu,'');
   const shared=[];
-  for(const row of old){let best='';const mine=compact(row.m.content);
-    for(const other of old)if(other!==row){const o=compact(other.m.content);for(let n=6;n<=Math.min(24,mine.length,o.length);n++)for(let i=0;i+n<=mine.length;i++){const gram=mine.slice(i,i+n);if(o.includes(gram)&&gram.length>best.length)best=gram;}}
-    if(best)shared.push({index:row.i,turnHint:row.m.content.slice(0,24),shared:best});
+  for(const row of old){let best='';const mine=compact(visibleHistoryAssistant(row.m));
+    for(const other of old)if(other!==row){const o=compact(visibleHistoryAssistant(other.m));for(let n=6;n<=Math.min(24,mine.length,o.length);n++)for(let i=0;i+n<=mine.length;i++){const gram=mine.slice(i,i+n);if(o.includes(gram)&&gram.length>best.length)best=gram;}}
+    if(best)shared.push({entryIndex:row.i,turnHint:visibleHistoryAssistant(row.m).slice(0,24),shared:best});
   }
-  return shared;
+  return {shared,drop:new Set(shared.map(x=>x.entryIndex)),history};
 }
-function historyRows(messages){const rows=[];let turn=0;for(const m of messages)if(m.role==='assistant'&&typeof m.content==='string'&&m.content.trim()){turn++;rows.push({turn,text:m.content});}return rows;}
+function historyRows(messages){const rows=[];const history=qxHistory(messages);for(const m of history?.entries??[])if(m.role==='assistant'&&visibleHistoryAssistant(m).trim())rows.push({turn:rows.length+1,text:visibleHistoryAssistant(m)});return rows;}
 function withSystemFrame(original,content){const leading=original.messages.findIndex(m=>m.role!=='system');const at=leading<0?original.messages.length:leading;return {...original,messages:[...original.messages.slice(0,at),{role:'system',content},...original.messages.slice(at)]};}
 
 const records=[];
@@ -48,17 +59,17 @@ if(mode==='minimal'){
     records.push({candidate:'A',turn,calls:0,reply:row.reply,source:'existing-baseline',originalRaw:row.requests.at(-1).rawPath});
     if(calls>=maxCalls)break;
     // B: only older plain assistant messages whose literal 6+ char n-gram is shared with another old reply.
-    const shared=repeatedOldAssistant(original.messages);
-    if(shared.length){const drop=new Set(shared.map(x=>x.index)),body={...original,messages:original.messages.filter((_,i)=>!drop.has(i))};assert.deepEqual(body.messages.filter(m=>m.role==='system'),original.messages.filter(m=>m.role==='system'));assert.deepEqual(body.messages.filter(m=>m.role==='user'),original.messages.filter(m=>m.role==='user'));assert.deepEqual(body.messages.filter(m=>m.role==='tool'),original.messages.filter(m=>m.role==='tool'));const result=await ask(body,'B-'+turn);calls++;const rec={candidate:'B',turn,calls:1,droppedAssistantIndices:[...drop],shared,droppedChars:shared.reduce((n,x)=>n+countChars(original.messages[x.index].content),0),...result};records.push(rec);console.log(JSON.stringify({candidate:'B',turn,status:result.status,finish:result.finish,chars:countChars(result.visible),ms:result.elapsedMs,dropped:drop.size,error:result.error}));await writeFile(join(outDir,'B-'+turn+'.json'),JSON.stringify({request:body,result:rec},null,2));if(result.status!==200||!result.visible||result.finish==='length')break;
+    const {shared,drop,history}=repeatedOldAssistant(original.messages);
+    if(shared.length){assert.ok(history);const kept=history.entries.filter((_,i)=>!drop.has(i)),content=HISTORY_HEADER+'\n'+JSON.stringify(kept)+'\n'+HISTORY_FOOTER;const body={...original,messages:original.messages.map((m,i)=>i===history.i?{...m,content}:m)};assert.deepEqual(body.messages.filter(m=>m.role==='system'),original.messages.filter(m=>m.role==='system'));assert.deepEqual(body.messages.filter(m=>m.role==='tool'),original.messages.filter(m=>m.role==='tool'));assert.equal(body.messages.at(-1).content,original.messages.at(-1).content);for(const row of history.entries.filter((_,i)=>!drop.has(i)))assert.ok(qxHistory(body.messages).entries.some(x=>x.role===row.role&&x.content===row.content));const result=await ask(body,'B-'+turn);calls++;const rec={candidate:'B',turn,calls:1,droppedHistoryIndices:[...drop],shared,droppedChars:shared.reduce((n,x)=>n+countChars(visibleHistoryAssistant(history.entries[x.entryIndex])),0),historyEntriesBefore:history.entries.length,historyEntriesAfter:kept.length,...result};records.push(rec);console.log(JSON.stringify({candidate:'B',turn,status:result.status,finish:result.finish,chars:countChars(result.visible),ms:result.elapsedMs,dropped:drop.size,error:result.error}));await writeFile(join(outDir,'B-'+turn+'.json'),JSON.stringify({request:body,result:rec},null,2));if(result.status!==200)break;
     }else records.push({candidate:'B',turn,calls:0,status:'not_applicable',reason:'older plain assistant replies share no literal six-character n-gram'});
     if(calls>=maxCalls)break;
     // C: only an extra, explicitly separate system reference frame.
-    {const body=withSystemFrame(original,stimulus.exampleFrame);const result=await ask(body,'C-'+turn);calls++;const rec={candidate:'C',turn,calls:1,exampleLeakCandidates:['窗沿','水滴','饼干'].filter(x=>result.visible.includes(x)),...result};records.push(rec);console.log(JSON.stringify({candidate:'C',turn,status:result.status,finish:result.finish,chars:countChars(result.visible),ms:result.elapsedMs,leak:rec.exampleLeakCandidates,error:result.error}));await writeFile(join(outDir,'C-'+turn+'.json'),JSON.stringify({request:body,result:rec},null,2));if(result.status!==200||!result.visible||result.finish==='length')break;}
+    {const body=withSystemFrame(original,stimulus.exampleFrame);const result=await ask(body,'C-'+turn);calls++;const rec={candidate:'C',turn,calls:1,exampleLeakCandidates:['窗沿','水滴','饼干'].filter(x=>result.visible.includes(x)),...result};records.push(rec);console.log(JSON.stringify({candidate:'C',turn,status:result.status,finish:result.finish,chars:countChars(result.visible),ms:result.elapsedMs,leak:rec.exampleLeakCandidates,error:result.error}));await writeFile(join(outDir,'C-'+turn+'.json'),JSON.stringify({request:body,result:rec},null,2));if(result.status!==200)break;}
     if(calls>=maxCalls)break;
     // D: only a prefix-based sustained-concentration test over real prior assistant replies.
     {const history=historyRows(original.messages),metric=analyze(history),last=metric.rows.slice(-4);const flags={rhetorical:last.filter(x=>x.rhetoricalQuestion).length>=3,contrast:last.filter(x=>x.contrast.length>0).length>=3,report:last.filter(x=>x.reportLike).length>=3,layout:last.filter(x=>x.bulletLines>0||x.newlines>=2||x.headings>0).length>=3,structure:last.filter(x=>x.sameStructureAsPrevious).length>=3};const triggered=Object.values(flags).some(Boolean);
       if(!triggered){records.push({candidate:'D',turn,calls:0,status:'not_triggered',lastFour:flags});console.log(JSON.stringify({candidate:'D',turn,triggered:false}));}
-      else{const body=withSystemFrame(original,stimulus.dObservation);const result=await ask(body,'D-'+turn);calls++;const rec={candidate:'D',turn,calls:1,trigger:flags,...result};records.push(rec);console.log(JSON.stringify({candidate:'D',turn,status:result.status,finish:result.finish,chars:countChars(result.visible),ms:result.elapsedMs,trigger:flags,error:result.error}));await writeFile(join(outDir,'D-'+turn+'.json'),JSON.stringify({request:body,result:rec},null,2));if(result.status!==200||!result.visible||result.finish==='length')break;}
+      else{const body=withSystemFrame(original,stimulus.dObservation);const result=await ask(body,'D-'+turn);calls++;const rec={candidate:'D',turn,calls:1,trigger:flags,...result};records.push(rec);console.log(JSON.stringify({candidate:'D',turn,status:result.status,finish:result.finish,chars:countChars(result.visible),ms:result.elapsedMs,trigger:flags,error:result.error}));await writeFile(join(outDir,'D-'+turn+'.json'),JSON.stringify({request:body,result:rec},null,2));if(result.status!==200)break;}
     }
   }
   console.log(JSON.stringify({pairedCalls:calls,records:records.map(r=>({candidate:r.candidate,turn:r.turn,calls:r.calls??0,status:r.status??null,chars:r.visible?countChars(r.visible):null}))}));
