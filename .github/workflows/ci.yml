@@ -32,6 +32,14 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Check tracked files against repository ignore rules
+        run: |
+          ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+          if [ -n "$ignored" ]; then
+            echo "::error::Tracked files match .gitignore. Inspect with git ls-files -ci --exclude-per-directory=.gitignore"
+            exit 1
+          fi
+
       - name: Check whitespace hygiene and Markdown links
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then

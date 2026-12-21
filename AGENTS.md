@@ -1,5 +1,7 @@
 # QX-WhaleLife Repository Agent Instructions
 
+先核对分支和已有改动，按[多 Agent 协作约定](QX-WhaleLife/docs/AI-COLLABORATION.md)分工、验证和交接。
+
 All AI coding agents and human contributors working in this repository MUST read and follow:
 
 1. [QX-WhaleLife/docs/CODING-STANDARDS.md](QX-WhaleLife/docs/CODING-STANDARDS.md) — Mandatory coding taste, formatting, anti-over-engineering, and Staff Code Review checklist.
