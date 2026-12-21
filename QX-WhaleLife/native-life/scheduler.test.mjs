@@ -17,8 +17,12 @@ function createFixture(t, start = '2026-01-01T16:00') {
   const timers = new Map();
   let engine = createLifeEngine(path, { now: () => clock, timeZone: 'UTC' });
   const engines = [engine];
+  const databases = [];
 
   t.after(() => {
+    for (const database of databases) {
+      try { database.close(); } catch { /* already closed by the case */ }
+    }
     for (const instance of engines) {
       try { instance.close(); } catch { /* already closed by the case */ }
     }
@@ -65,7 +69,11 @@ function createFixture(t, start = '2026-01-01T16:00') {
       engines.push(engine);
       return engine;
     },
-    database() { return new DatabaseSync(path); },
+    database() {
+      const database = new DatabaseSync(path);
+      databases.push(database);
+      return database;
+    },
   };
 }
 
@@ -209,7 +217,6 @@ test('a real tick write failure reports the commit error, then recovers without 
   f.engine.schedule({ id: 'write-failure', title: '写入失败后恢复', dueAt: at('2026-01-01T16:03') });
   const waiting = f.onlyTimer();
   const database = f.database();
-  t.after(() => database.close());
   database.exec(
     "CREATE TRIGGER fail_scheduler_write BEFORE INSERT ON life6_event " +
     "BEGIN SELECT RAISE(ROLLBACK,'fixture-scheduler-write-failed'); END",
@@ -310,7 +317,6 @@ test('a failed scheduler can stop and restart against the same database without 
   f.engine.schedule({ id: 'restart', title: '重启后恢复', dueAt: at('2026-01-01T16:03') });
   const waiting = f.onlyTimer();
   const database = f.database();
-  t.after(() => database.close());
   database.exec(
     "CREATE TRIGGER fail_restart_write BEFORE INSERT ON life6_event " +
     "BEGIN SELECT RAISE(ROLLBACK,'fixture-restart-write-failed'); END",

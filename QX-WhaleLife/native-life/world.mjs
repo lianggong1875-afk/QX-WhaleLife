@@ -664,56 +664,114 @@ export function createLifeScheduler(engine, {
     return handle;
   },
   clearTimer = clearTimeout,
-  onError = () => {},
+  onError,
   isBusy = () => false,
 } = {}) {
-  let stopped = false, running = false, timer, failures = 0;
-  const clear = () => { if (timer !== undefined) { clearTimer(timer); timer = undefined; } };
+  let stopped = false;
+  let running = false;
+  let timer;
+  let nextRunAt = null;
+  let retryAt = null;
+  let failures = 0;
+  let lastFailure = null;
   const fallbackDelays = [1, 5, 15, 30, 60].map(minutes => minutes * MINUTE);
-  const schedule = (callback, delay) => { timer = setTimer(callback, delay); };
+  function clear() {
+    if (timer !== undefined) {
+      clearTimer(timer);
+      timer = undefined;
+    }
+    nextRunAt = null;
+  }
+  function schedule(callback, delay, retry = false) {
+    clear();
+    nextRunAt = now() + delay;
+    retryAt = retry ? nextRunAt : null;
+    timer = setTimer(callback, delay);
+  }
   const waitUntil = nextAt => {
-    if (!stopped && nextAt !== null) {
-      schedule(wake, Math.max(250, Math.min(nextAt - now(), 5 * MINUTE)));
-    }
+    if (stopped || nextAt === null) return;
+    schedule(wake, Math.max(250, Math.min(nextAt - now(), 5 * MINUTE)));
   };
+  function recovered() {
+    failures = 0;
+    retryAt = null;
+  }
   function recover(error) {
-    try { onError(error); }
-    catch (callbackError) {
-      process.emitWarning(callbackError instanceof Error ? callbackError : String(callbackError),
-        'LifeSchedulerWarning');
+    const message = (error instanceof Error ? error.message : String(error))
+      .replace(/\s+/gu, ' ').trim().slice(0, 240);
+    lastFailure = { at: now(), message: message || '调度执行失败' };
+    const delay = fallbackDelays[Math.min(failures, fallbackDelays.length - 1)];
+    failures += 1;
+    if (!stopped) schedule(wake, delay, true);
+    if (typeof onError === 'function') {
+      try {
+        onError(error);
+      } catch (callbackError) {
+        process.emitWarning(callbackError instanceof Error ? callbackError : String(callbackError),
+          'LifeSchedulerWarning');
+      }
     }
-    if (!stopped) schedule(wake, fallbackDelays[Math.min(failures++, fallbackDelays.length - 1)]);
   }
   function arm() {
     if (stopped || running) return;
     clear();
-    try { waitUntil(engine.nextWake()); }
-    catch (error) { recover(error); }
+    try {
+      const nextAt = engine.nextWake();
+      recovered();
+      waitUntil(nextAt);
+    } catch (error) {
+      recover(error);
+    }
   }
   function wake() {
     timer = undefined;
+    nextRunAt = null;
     if (stopped || running) return;
     running = true;
     try {
       const planned = engine.nextWake();
       if (planned !== null && planned <= now()) {
-        if (isBusy()) { schedule(wake, 15_000); return; }
-        waitUntil(engine.tick().nextAt);
+        if (isBusy()) {
+          recovered();
+          schedule(wake, 15_000);
+          return;
+        }
+        const result = engine.tick();
+        recovered();
+        waitUntil(result.nextAt);
       } else {
+        recovered();
         waitUntil(planned);
       }
-      failures = 0;
     } catch (error) {
       recover(error);
-      return;
     } finally {
       running = false;
     }
+  }
+  function status() {
+    const failure = lastFailure ? { ...lastFailure } : null;
+    if (stopped) {
+      return { state: 'stopped', nextRunAt: null, retryAt: null, lastFailure: failure, consecutiveFailures: failures };
+    }
+    return {
+      state: running ? 'executing' : retryAt !== null ? 'retrying' : 'waiting',
+      nextRunAt,
+      retryAt,
+      lastFailure: failure,
+      consecutiveFailures: failures,
+    };
   }
   const unsubscribe = engine.subscribe(arm);
   arm();
   return {
     arm,
-    close() { stopped = true; clear(); unsubscribe(); },
+    status,
+    close() {
+      stopped = true;
+      clear();
+      retryAt = null;
+      unsubscribe();
+    },
   };
 }

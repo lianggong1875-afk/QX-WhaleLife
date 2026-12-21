@@ -71,11 +71,11 @@ export function apply(ctx: any) {
   ctx.effect(() => () => world.close());
 
   let lastChatActionOutcome: string | null = null;
-  let schedulerFault = false;
   const scheduleWake = createLifeScheduler(world, {
-    onError: () => {
-      schedulerFault = true;
-    },
+    onError: (error: unknown) => ctx.logger.warn(
+      "生活调度失败，等待重试",
+      error instanceof Error ? error.message : String(error),
+    ),
   });
   ctx.effect(() => () => scheduleWake.close());
 
@@ -210,7 +210,8 @@ export function apply(ctx: any) {
     semantic,
     normal,
     isolatedMove,
-    getWorldMeta: () => ({ lastChatActionOutcome, schedulerFault }),
+    scheduler: scheduleWake,
+    getWorldMeta: () => ({ lastChatActionOutcome }),
     considerContact,
   });
 }
