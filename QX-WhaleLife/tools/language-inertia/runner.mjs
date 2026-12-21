@@ -135,8 +135,8 @@ async function desktopTurn(text){
   }catch(e){failure=String(e.message??e);}finally{socket.terminate();}
   return {visible:chunks.join(''),failure};
 }
-async function qqTurn(text){
-  const id=45000+sent.length+1,beforeSent=sent.length;
+async function qqTurn(text,turnId){
+  const id=45000+turnId,beforeSent=sent.length;
   peer.send(JSON.stringify({post_type:'message',message_type:'private',sub_type:'friend',self_id:810,user_id:811,message_id:id,message:[{type:'text',data:{text}}]}));
   let row;
   try{row=await wait(async()=>{const r=await plugin('qq',{action:'read',connection,room:'private:811'});return r.room.rows.find(x=>x.id===String(id)&&['sent','observed','noted','draft','not_sent','generation_failed','actions_only','uncertain','failed'].includes(x.status));},'QQ turn terminal',125000);}
@@ -168,7 +168,7 @@ try{
   for(const turn of stimulus.turns.slice(from-1,to)){
     if(already+calls.length>=maxCalls){stopError='call cap reached before turn '+turn.id;break;}
     label=channel+'-t'+turn.id;const before=calls.length,started=Date.now();let outcome;
-    if(channel==='desktop')outcome=await desktopTurn(turn.text);else outcome=await qqTurn(turn.text);
+    if(channel==='desktop')outcome=await desktopTurn(turn.text);else outcome=await qqTurn(turn.text,turn.id);
     await delay(80);label='background';
     const fresh=calls.slice(before);const failed=outcome.failure||!outcome.visible||fresh.length===0||fresh.some(x=>x.status!==200||x.error);
     const record={channel,turn:turn.id,scene:turn.scene,user:turn.text,reply:outcome.visible,status:outcome.status??null,at:new Date(started).toISOString(),elapsedMs:Date.now()-started,failure:outcome.failure??null,requests:fresh.map(({id,label,at,elapsedMs,firstVisibleMs,status,finish,usage,visible,reasoningChars,textCount,visibleChars,toolNames,model,maxTokens,reasoningEffort,stream,messages,toolDefinitions,rawPath,error})=>({id,label,at,elapsedMs,firstVisibleMs,status,finish,usage,visibleChars:Array.from(visible??'').length,reasoningChars,toolNames,model,maxTokens,reasoningEffort,messages,toolDefinitions,rawPath,error}))};
