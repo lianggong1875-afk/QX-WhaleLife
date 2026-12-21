@@ -300,12 +300,20 @@ function buildHipView(h, { limit = 20, world, diary } = {}) {
           ' 条，更新 ' + result.updated + ' 条，淡出 ' + result.archived + ' 条，再想起 ' + result.reactivated + ' 条。',
       };
     });
-    const reviews = h.all("SELECT at,status,body FROM qx_hip_review WHERE owner=? AND json_valid(body) ORDER BY at DESC LIMIT ?", n)
-      .map(row => {
+    const reviews = h.all(
+      'SELECT at,status,body FROM qx_hip_review ' +
+      'WHERE owner=? AND json_valid(body) ORDER BY at DESC LIMIT ?',
+      n,
+    ).map(row => {
         const body = JSON.parse(row.body);
         return {
-          at: row.at, status: row.status, stage: body.stage ?? null, calls: body.calls ?? 0,
-          applied: body.applied ?? 0, conflicts: body.conflicts ?? 0, pending: body.pending ?? 0,
+          at: row.at,
+          status: row.status,
+          stage: body.stage ?? null,
+          calls: body.calls ?? 0,
+          applied: body.applied ?? 0,
+          conflicts: body.conflicts ?? 0,
+          pending: body.pending ?? 0,
           ...(typeof body.failure === 'string' ? { failure: body.failure } : {}),
         };
       });
@@ -320,11 +328,21 @@ function buildHipView(h, { limit = 20, world, diary } = {}) {
     };
     const former = [...history, ...derivedRows.filter(x => !x.active)].sort(newest);
     return {
-      config, stats, runs, reviews, recent: recent.slice(0, n), active: active.slice(0, n),
-      shared: current.filter(x => x.facet === 'shared').slice(0, n), fading: fading.slice(0, n),
-      history: former.slice(0, n), cognition: cognition.slice(0, n), thoughts: thoughts.slice(0, n),
-      conflicts: conflicts.slice(0, n), reactivated: reactivated.slice(0, n),
-      revisions: revisions.slice(0, n), ...externalSources(world, diary, h.owner),
+      config,
+      stats,
+      runs,
+      reviews,
+      recent: recent.slice(0, n),
+      active: active.slice(0, n),
+      shared: current.filter(x => x.facet === 'shared').slice(0, n),
+      fading: fading.slice(0, n),
+      history: former.slice(0, n),
+      cognition: cognition.slice(0, n),
+      thoughts: thoughts.slice(0, n),
+      conflicts: conflicts.slice(0, n),
+      reactivated: reactivated.slice(0, n),
+      revisions: revisions.slice(0, n),
+      ...externalSources(world, diary, h.owner),
     };
   });
 }

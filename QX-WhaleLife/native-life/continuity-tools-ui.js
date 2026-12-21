@@ -340,7 +340,8 @@ async function readHippocampus(ctx) {
     ? '待理解 ' + pending + ' 条，另有 ' + conflicts + ' 条待核对。原话仍在原会话。'
     : '没有待理解的原话。';
   if (latest?.failure) {
-    status += ' 上次后台理解未完成：' + (SEMANTIC_FAILURE_MESSAGES[latest.failure] ?? '模型结果未被采用，原话仍保留。');
+    const detail = SEMANTIC_FAILURE_MESSAGES[latest.failure] ?? '模型结果未被采用，原话仍保留。';
+    status += ' 上次后台理解未完成：' + detail;
   } else if (latest?.status === 'uncertain') {
     status += ' 上次后台理解没有产生可应用的结果，原话仍保留。';
   }

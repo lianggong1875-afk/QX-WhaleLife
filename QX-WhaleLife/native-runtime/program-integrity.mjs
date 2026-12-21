@@ -23,6 +23,7 @@ export const managedProgramFiles=Object.freeze([
   'continuity/quote.mjs',
   'continuity/world-home.mjs',
   'continuity/settings.mjs',
+  'continuity/model-budgets.mjs',
   'continuity/lean.mjs',
   'continuity/arbiter.mjs',
   'continuity/arbiter-schema.mjs',

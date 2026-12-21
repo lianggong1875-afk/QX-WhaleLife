@@ -156,7 +156,15 @@ export function apply(ctx: any) {
     });
 
     const localSwitches = (id: string) => tools.switches({ kind: "private", id });
-    mountPlanner(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences, normal.turnUserText);
+    mountPlanner(
+      ctx,
+      world,
+      localSwitches,
+      (id) => assets.cottageSnapshot(id),
+      normal.projectExperiences,
+      normal.turnUserText,
+      normal.taskBudget,
+    );
     mountNovelArt(ctx, dataRoot, localSwitches);
 
     const qq = mountQQConsole(ctx, dataRoot, {
@@ -168,7 +176,7 @@ export function apply(ctx: any) {
       semantic: normal.semantic,
       world,
     });
-    considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot);
+    considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot, normal.taskBudget);
 
     ctx.on("channel/message", async (row: any) => {
       if (ctx.signal.aborted) return;

@@ -486,6 +486,45 @@ function paintLifeSettings(life, ctx) {
   else if (life.diaryAttempt?.status === 'saved') $('life-diary-usage').textContent += ' 今天已保存。';
 }
 
+const budgetInputs = {
+  diary: 'budget-diary-tokens',
+  memory: 'budget-memory-tokens',
+  planner: 'budget-planner-tokens',
+  thought: 'budget-thought-tokens',
+};
+
+function paintBudgetSettings(budget, ctx) {
+  const { $, state } = ctx;
+  state.budget = budget;
+  for (const [task, id] of Object.entries(budgetInputs)) {
+    const spec = budget.tasks[task];
+    const input = $(id);
+    input.value = spec.override ?? '';
+    input.placeholder = spec.defaultOutputTokens === null
+      ? '跟随模型服务'
+      : '默认 ' + spec.defaultOutputTokens;
+  }
+}
+
+function readBudgetSettings(ctx) {
+  const { $, state } = ctx;
+  const tasks = {};
+  for (const [task, id] of Object.entries(budgetInputs)) {
+    const spec = state.budget.tasks[task];
+    const raw = $(id).value.trim();
+    if (!raw) {
+      tasks[task] = null;
+      continue;
+    }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < spec.min || value > spec.max) {
+      throw Error(spec.label + '需为 ' + spec.min + ' 至 ' + spec.max + ' 的整数 token。');
+    }
+    tasks[task] = value;
+  }
+  return { revision: state.budget.revision, tasks };
+}
+
 function resetImportPreview(ctx) {
   const { $, state } = ctx;
   state.previewNumber++;
@@ -771,6 +810,9 @@ function releasePanel(ctx) {
   $('life-diary-latest').open = false;
   $('life-diary-model').replaceChildren();
   ctx.say('life-auto-status', '');
+  state.budget = null;
+  $('model-budget-form').reset();
+  ctx.say('model-budget-status', '');
   $('private-sources').open = false;
   $('cloud-key').placeholder = '';
   $('cloud-alert').textContent = '';
@@ -828,6 +870,7 @@ async function activatePrivatePanel(ctx, target, legacyOpening) {
     } else {
       ctx.paintCloud(data.semantic);
       ctx.paintLife(data.life);
+      if (data.budget) ctx.paintBudget(data.budget);
       $('cloud-content').hidden = false;
       ctx.say(where, '');
     }
@@ -1052,6 +1095,23 @@ function mountLifePanel(panel) {
   const { $, state } = panel;
   const paintLife = (life) => paintLifeSettings(life, panel);
   panel.paintLife = paintLife;
+  panel.paintBudget = (budget) => paintBudgetSettings(budget, panel);
+  $('model-budget-form').onsubmit = (event) => {
+    event.preventDefault();
+    let settings;
+    try {
+      settings = readBudgetSettings(panel);
+    } catch (error) {
+      panel.say('model-budget-status', error.message, true);
+      return;
+    }
+    void panel.run('model-budget-status', async (n) => {
+      const data = await panel.request('budgetSettings', { settings });
+      if (!panel.active(n)) return;
+      panel.paintBudget(data.budget);
+      panel.say('model-budget-status', '后台输出预算已保存，下一份请求生效。');
+    });
+  };
   $('life-auto-form').onsubmit = (event) => {
     event.preventDefault();
     const settings = {

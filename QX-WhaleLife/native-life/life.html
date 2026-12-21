@@ -661,7 +661,7 @@
               <label>日记模型<select id="life-diary-model"></select></label>
               <label>回顾时间（北京时间）<input id="life-diary-time" type="time" required value="22:00"></label>
             </div>
-            <p class="help">只发送近期普通事实、活动类型和时间，不发送整段聊天。选中的原生模型可能收费。每天最多尝试一次，失败也计入。</p>
+            <p class="help">发送当天的日常事实、生活安排与变化，以及近期完整的聊天原话；隐藏推理和正文共用输出预算。选中的原生模型可能收费。</p>
             <label class="check"><input type="checkbox" id="life-pause-recall">暂停千星插件向对话提供记忆</label>
             <p class="help">暂停不会删除记忆，不影响原生对话历史、后台索引或日记授权。</p>
             <div class="controls"><button type="submit" class="primary" id="life-auto-save">保存日常设置</button><button type="button" id="life-diary-now">现在写日记</button></div>
@@ -669,6 +669,35 @@
           <p id="life-diary-usage" class="help"></p>
           <p id="life-auto-status" role="status"></p>
           <details id="life-diary-latest" hidden><summary>最近保存的日记</summary><p id="life-diary-text"></p></details>
+        </section>
+        <section class="private-card" aria-labelledby="model-budget-title">
+          <h4 id="model-budget-title">后台任务输出预算</h4>
+          <form id="model-budget-form" class="form" novalidate>
+            <p class="help">
+              每个上限同时包含模型的隐藏推理、正文或工具参数；留空使用任务默认值。
+              数值越大，可能产生的费用越高。改动在下一份请求生效，不修改模型服务里的思考模式和宿主超时。
+            </p>
+            <div class="cloud-grid">
+              <label>日记写作（token）
+                <input id="budget-diary-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+              <label>语义记忆整理（token）
+                <input id="budget-memory-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+              <label>自主规划（token）
+                <input id="budget-planner-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+              <label>主动念头（token）
+                <input id="budget-thought-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+            </div>
+            <p class="help">
+              主动念头留空表示沿用所选模型服务的输出设置。
+              上限太低会让回答以“达到输出上限”失败，本机会如实显示，不自动抬高。
+            </p>
+            <div class="controls"><button type="submit" class="primary" id="model-budget-save">保存输出预算</button></div>
+          </form>
+          <p id="model-budget-status" role="status"></p>
         </section>
     </section>
     <section class="qx-pane" id="preferences-search" data-qx-scope="preferences" data-qx-pane="search" aria-labelledby="preferences-search-title" hidden>

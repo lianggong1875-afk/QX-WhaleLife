@@ -274,6 +274,31 @@ try {
           await evaluate(inner("q('#cloud-summary').scrollIntoView({block:'center'}),true"));
           await shot('memory-index-'+width);
         }
+        if(key==='daily'){
+          await see([
+            "visible('#model-budget-form')",
+            "q('#budget-diary-tokens').value===''",
+            "q('#budget-memory-tokens').placeholder==='默认 8192'",
+            "q('#budget-thought-tokens').placeholder==='跟随模型服务'",
+          ].join(' && '));
+          if(width===1280){
+            const setDiaryBudget = (value) => evaluate(inner(
+              "q('#budget-diary-tokens').value="+JSON.stringify(value)+","+
+              "q('#model-budget-form').requestSubmit(),true",
+            ));
+            const statusSays = (text) => see(
+              "q('#model-budget-status').textContent.includes("+JSON.stringify(text)+")",
+            );
+            await setDiaryBudget('2047');
+            await statusSays('需为 2048 至 32768');
+            await setDiaryBudget('4096');
+            await see("q('#model-budget-status').textContent.includes('已保存') && "+
+              "q('#budget-diary-tokens').value==='4096'");
+            await setDiaryBudget('');
+            await see("q('#model-budget-status').textContent.includes('已保存') && "+
+              "q('#budget-diary-tokens').value===''");
+          }
+        }
         if(key==='runner') {
           await see("q('#runner-state').textContent==='未开启' && q('#runner-dispatch').disabled && q('#runner-key').textContent==='' && q('#runner-credentials').hidden");
           await shot('settings-runner-'+width);

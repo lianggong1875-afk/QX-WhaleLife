@@ -38,7 +38,7 @@ function fixture(t){
   const v={time:Date.parse('2026-12-15T20:31:00+08:00'),active:true,calls:0,fail:false,
     base:'http://127.0.0.1:41111/v1',facts:[],events:[],activities:[],transcripts:[]};
   const handles=[];
-  const open=()=>{
+  const open=(overrides={})=>{
     const settings=openPrivateCycle(path,{
       now:()=>v.time,active:()=>v.active,models:()=>[{id,name:'合成模型',callable:true}],
       connection:()=>({id,type:'chat',base_url:v.base,provider_id:'synthetic',model:'fixture',protocol:'openai-compatible'}),
@@ -52,6 +52,7 @@ function fixture(t){
         return v.reply??{text:'今天的合成回顾。'};
       },events:()=>v.events,memories:()=>v.facts,activities:()=>v.activities,
       transcripts:async args=>typeof v.transcripts==='function'?v.transcripts(args):v.transcripts,
+      ...overrides,
     });
     handles.push(settings);
     return settings;
@@ -255,6 +256,35 @@ test('日记只使用真实输出预算，不安装思考或正文的字符上�
   assert.equal((await s.run()).status,'saved');
   assert.equal(s.lookupDiary('今天的日记').text,long);
   assert.equal(s.view().diaryAttemptsToday,1);
+});
+test('日记输出预算按任务设置传入请求，并按实际上限诊断截断', async t => {
+  const { v, open, arm } = fixture(t);
+  let budget = 6144;
+  const cycle = open({ outputBudget: () => budget });
+  arm(cycle);
+  v.events = [{ type: 'owner-completed', at: v.time }];
+  const requests = [];
+  v.onChat = (request) => requests.push(request);
+  v.reply = {
+    text: '',
+    finish_reason: 'length',
+    usage: {
+      completion_tokens: 6144,
+      completion_tokens_details: { reasoning_tokens: 6144 },
+    },
+  };
+  assert.equal((await cycle.run()).reason, 'output_budget_exhausted');
+  assert.equal(requests[0].max_tokens, 6144);
+  assert.equal(cycle.view().diaryFailure.max_tokens, 6144);
+
+  budget = 12288;
+  v.reply = {
+    text: '调高上限后保存的合成记录。',
+    finish_reason: 'stop',
+  };
+  assert.equal((await cycle.run({ manual: true })).status, 'saved');
+  assert.equal(requests[1].max_tokens, 12288);
+  assert.equal(cycle.lookupDiary('今天的日记').text, '调高上限后保存的合成记录。');
 });
 test('模型忽略中止时仍能卸载，晚到正文不写库；重启生成新内容而不是落盘旧回复',async t=>{
   const {v,open,arm}=fixture(t),s=open();arm(s);
