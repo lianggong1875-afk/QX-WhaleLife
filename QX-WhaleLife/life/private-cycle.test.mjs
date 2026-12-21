@@ -109,7 +109,7 @@ test('自主日记只在启用、有凭据且非静默时执行，每日仅一�
   assert.equal(s.view().latestDiary.text,'今天的合成回顾。');
   assert.equal(s.view().callsToday,1);assert.equal(v.calls,1);
 });
-test('模型目标变更须重设；不确定请求不重试，不将它当成失败可无偿重放',async t=>{
+test('模型目标变更须重设；瞬时失败有限自动重试，耗尽后仍可手动重试',async t=>{
   const {v,open,arm}=fixture(t);let s=open();arm(s);
   v.events=[{type:'owner-completed',at:v.time-10}];
   v.base='http://127.0.0.1:41112/v1';
@@ -117,13 +117,24 @@ test('模型目标变更须重设；不确定请求不重试，不将它当成�
   assert.equal(v.calls,0);
   arm(s,{recallPaused:true});assert.ok(s.recallPaused());assert.ok(s.shouldCapture());
   v.fail=true;
-  assert.equal((await s.run()).status,'uncertain');
+  const first=await s.run();
+  assert.equal(first.status,'uncertain');assert.equal(first.reason,'network_error');
+  assert.equal(s.view().diaryFailure.code,'network_error');
+  assert.equal(s.view().diaryFailure.retryable,1);
+  assert.equal(s.view().diaryCanWrite,true);
   await s.close();s=open();
-  assert.equal((await s.run()).status,'daily-budget-used');
-  assert.equal(s.view().diaryAttempt.status,'uncertain');assert.equal(v.calls,1);
+  assert.equal((await s.run()).status,'uncertain');assert.equal(v.calls,2);
+  assert.equal((await s.run()).status,'uncertain');assert.equal(v.calls,3);
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,3);
+  assert.equal(s.view().diaryAttempt.status,'uncertain');
+  assert.equal(s.view().diaryAttemptsToday,3);
+  // 自动恢复有上限；用户主动重试不受自动上限影响，仍必须先经过同一日记存储。
+  assert.equal((await s.run({manual:true})).status,'uncertain');assert.equal(v.calls,4);
+  assert.equal(s.view().diaryFailure.automatic,0);
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,4);
 });
 
-test('已保存的日记不会被新一天失败覆盖，撤回保留原档且不退回当日预算',async t=>{
+test('已保存的日记不会被次日失败覆盖；重启后瞬时失败可恢复，撤回保留原档',async t=>{
   const {v,open,arm,path}=fixture(t);let s=open();arm(s);
   v.events=[{type:'owner-completed',at:v.time-10}];
   assert.equal((await s.run()).status,'saved');
@@ -155,24 +166,41 @@ test('已保存的日记不会被新一天失败覆盖，撤回保留原档且�
     // The previous Windows runtime prepared a four-column insert on startup.
     db.prepare("INSERT INTO qx_private_diary SELECT ?,'attempted',NULL,? FROM qx_private_options WHERE revision=?");
   }finally{db.close();}
+  v.fail=false;
   await s.close();s=open();
   assert.equal(s.view().callsToday,1);
+  assert.equal((await s.run()).status,'saved');
+  assert.equal(v.calls,3);
+  assert.equal(s.view().latestDiary.day,'2026-12-16');
+  assert.equal(s.journal().entries[0].day,'2026-12-16');
   assert.equal((await s.run()).status,'daily-budget-used');
-  assert.equal(v.calls,2);
+  assert.equal(v.calls,3);
 });
-test('生成期间暂停或切换模型，迟到结果不落入日记，额度仍按已请求处理',async t=>{
+test('生成期间生活暂停或切换模型，迟到正文不落入日记，恢复策略与失败原因准确',async t=>{
   const {v,open,arm}=fixture(t),s=open();
   for(const change of [()=>{v.active=false;},()=>{v.base='http://127.0.0.1:41112/v1';}]){
     arm(s);
     v.events=[{type:'owner-completed',at:v.time}];
     v.onChat=change;
-    assert.equal((await s.run()).status,'uncertain');
+    const first=await s.run();
+    assert.equal(first.status,'uncertain');
     assert.equal(s.lookupDiary('今天的日记'),null);
     v.active=true;
-    assert.equal((await s.run()).status,'daily-budget-used');
+    v.onChat=undefined;
+    if(v.base.endsWith('41111/v1')){
+      assert.equal(first.reason,'interrupted');
+      assert.equal(s.view().diaryFailure.retryable,1);
+      assert.equal((await s.run()).status,'saved');
+    }else{
+      assert.equal(first.reason,'configuration_changed');
+      assert.equal(s.view().diaryFailure.retryable,0);
+      assert.equal((await s.run()).status,'reselect-model');
+      assert.equal((await s.run({manual:true})).status,'reselect-model');
+      assert.equal(v.calls,3);
+    }
     v.time+=86400000;
   }
-  assert.equal(v.calls,2);
+  assert.equal(v.calls,3);
 });
 test('未来记忆不能写入今天；回拨到未使用过的旧日也不能再开一次额度',async t=>{
   const {v,open,arm}=fixture(t),s=open();arm(s);
@@ -184,26 +212,34 @@ test('未来记忆不能写入今天；回拨到未使用过的旧日也不能�
   assert.equal((await s.run({manual:true})).status,'daily-budget-used');
   assert.equal(v.calls,1);
 });
-test('有结束凭据但被供应商截断的文字不保存为日记，也不重发',async t=>{
+test('被供应商截断的文字不保存为日记，原因可定位，自动不重发但可手动重写',async t=>{
   const {v,open,arm}=fixture(t),s=open();arm(s);
   v.events=[{type:'owner-completed',at:v.time}];
   v.reply={text:'没有写完的合成日记，',finish_reason:'length'};
-  assert.equal((await s.run()).status,'uncertain');
+  const first=await s.run();
+  assert.equal(first.status,'uncertain');assert.equal(first.reason,'truncated_reply');
   assert.equal(s.lookupDiary('今天的日记'),null);
   assert.equal((await s.run()).status,'daily-budget-used');
   assert.equal(v.calls,1);
+  v.reply={text:'这次写完的合成日记。',finish_reason:'stop'};
+  assert.equal((await s.run({manual:true})).status,'saved');
+  assert.equal(s.lookupDiary('今天的日记').text,'这次写完的合成日记。');
 });
-test('先前请求的延迟分片不应中断下一次生成',async t=>{
+test('日记只使用真实输出预算，不安装思考或正文的字符上限，长正文完整保存',async t=>{
   const {v,open,arm}=fixture(t),s=open();arm(s);
-  let late;
-  v.onChat=req=>{late=req.onChunk;};
   v.events=[{type:'owner-completed',at:v.time}];
+  const long='今天慢慢写完了一篇很长的合成回顾。'.repeat(220);
+  v.onChat=req=>{
+    assert.equal(req.max_tokens,8192);
+    assert.equal(req.onChunk,undefined);assert.equal(req.onReasoning,undefined);
+    assert.ok(req.signal instanceof AbortSignal);
+  };
+  v.reply={text:long,finish_reason:'stop',usage:{completion_tokens:3000,completion_tokens_details:{reasoning_tokens:1800}}};
   assert.equal((await s.run()).status,'saved');
-  v.time+=86400000;v.events[0].at=v.time;
-  v.onChat=()=>late('x'.repeat(4201));
-  assert.equal((await s.run()).status,'saved');
+  assert.equal(s.lookupDiary('今天的日记').text,long);
+  assert.equal(s.view().diaryAttemptsToday,1);
 });
-test('模型忽略中止时仍能卸载，晚到分片不写库也不触发重发',async t=>{
+test('模型忽略中止时仍能卸载，晚到正文不写库；重启生成新内容而不是落盘旧回复',async t=>{
   const {v,open,arm}=fixture(t),s=open();arm(s);
   const {promise,resolve}=Promise.withResolvers();
   v.reply=promise;
@@ -215,9 +251,13 @@ test('模型忽略中止时仍能卸载，晚到分片不写库也不触发重�
   assert.equal((await pending).status,'uncertain');
   assert.equal(stopped,true);
   const next=open();
-  assert.equal((await next.run()).status,'daily-budget-used');
+  assert.equal(next.view().diaryFailure.code,'cancelled');
+  assert.equal(next.view().diaryFailure.retryable,1);
   assert.equal(next.lookupDiary('今天的日记'),null);
-  assert.equal(v.calls,1);
+  v.reply={text:'重启后的新回复。',finish_reason:'stop'};
+  assert.equal((await next.run()).status,'saved');
+  assert.equal(next.lookupDiary('今天的日记').text,'重启后的新回复。');
+  assert.equal(v.calls,2);
 });
 test('保存日记失败不能被吞为模型错误，重启不重发',async t=>{
   const {v,open,arm,path}=fixture(t),s=open();arm(s);
@@ -227,8 +267,67 @@ test('保存日记失败不能被吞为模型错误，重启不重发',async t=>
   finally{db.close();}
   await assert.rejects(s.run(),/disk-full/);
   await s.close();
-  assert.equal((await open().run()).status,'daily-budget-used');
+  const next=open();
+  assert.equal(next.view().diaryFailure.code,'storage_failed');
+  assert.equal(next.view().diaryFailure.retryable,0);
+  assert.equal((await next.run()).status,'daily-budget-used');
   assert.equal(v.calls,1);
+});
+test('推理耗尽8192 Token 且正文为零时明确诊断，不自动重发，手动重新生成可完整保存',async t=>{
+  const {v,open,arm,path}=fixture(t),s=open();arm(s);
+  v.events=[{type:'owner-completed',at:v.time}];
+  v.reply={text:'',finish_reason:'length',usage:{completion_tokens:8192,
+    completion_tokens_details:{reasoning_tokens:8192}}};
+  let request;
+  v.onChat=req=>{request=req;};
+  const first=await s.run();
+  assert.equal(first.status,'uncertain');assert.equal(first.reason,'output_budget_exhausted');
+  assert.equal(request.max_tokens,8192);assert.equal(request.onChunk,undefined);assert.equal(request.onReasoning,undefined);
+  assert.equal(s.lookupDiary('今天的日记'),null);
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,1);
+  const failure=s.view().diaryFailure;
+  assert.equal(failure.code,'output_budget_exhausted');assert.equal(failure.retryable,0);
+  assert.equal(failure.max_tokens,8192);assert.equal(failure.model,id);assert.equal(failure.finish_reason,'length');
+  assert.equal(failure.completion_tokens,8192);assert.equal(failure.reasoning_tokens,8192);assert.equal(failure.visible_chars,0);
+  const answer='这一篇是用户主动重试后写完的合成记录。'.repeat(90);
+  v.reply={text:answer,finish_reason:'stop',usage:{completion_tokens:2400,
+    completion_tokens_details:{reasoning_tokens:1700}}};
+  assert.equal((await s.run({manual:true})).status,'saved');
+  assert.equal(s.lookupDiary('今天的日记').text,answer);
+  assert.equal(s.view().diaryAttemptsToday,2);
+  const db=new DatabaseSync(path);
+  try{assert.equal(db.prepare('SELECT count(*) AS n FROM qx_private_diary_failures WHERE day=?').get('2026-12-15').n,1);}
+  finally{db.close();}
+});
+test('宿主超时或限流只触发有限自动恢复，并在下一轮成功保存',async t=>{
+  const {v,open,arm}=fixture(t),s=open();arm(s);
+  v.events=[{type:'owner-completed',at:v.time}];
+  let failures=0;
+  v.onChat=req=>{
+    assert.equal(req.max_tokens,8192);
+    if(failures===0){failures++;throw Object.assign(Error('synthetic-timeout'),{status:504});}
+    if(failures===1){failures++;throw Object.assign(Error('synthetic-rate-limit'),{status:429});}
+  };
+  const timeout=await s.run();
+  assert.equal(timeout.reason,'timeout');assert.equal(s.view().diaryFailure.status,504);
+  const limited=await s.run();
+  assert.equal(limited.status,'uncertain');assert.equal(limited.reason,'rate_limited');
+  assert.equal(s.view().diaryFailure.status,429);
+  assert.equal((await s.run()).status,'saved');assert.equal(v.calls,3);
+  assert.equal(s.view().latestDiary.text,'今天的合成回顾。');assert.equal(s.view().diaryAttemptsToday,3);
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,3);
+});
+test('旧版本留下的 uncertain 不自动重放，但允许用户选择日期后手动补写并保存',async t=>{
+  const {v,open,arm,path}=fixture(t),s=open();arm(s);
+  v.events=[{type:'owner-completed',at:v.time}];
+  const db=new DatabaseSync(path);
+  try{db.prepare('INSERT INTO qx_private_diary(day,state,body,attempted_at) VALUES(?,?,?,?)')
+    .run('2026-12-15','uncertain',null,v.time-1000);}finally{db.close();}
+  assert.equal(s.view().diaryFailure,null, '旧失败没有分类数据，不伪造原因');
+  assert.equal((await s.run()).status,'daily-budget-used');assert.equal(v.calls,0);
+  const retry=await s.run({manual:true});
+  assert.equal(retry.status,'saved');assert.equal(v.calls,1);
+  assert.equal(s.lookupDiary('今天的日记').text,'今天的合成回顾。');
 });
 test('装入私人插件：慢日记不阻塞作息，写入失败有脱敏警告，卸载停止唤醒',async t=>{
   const {deployManagedLife}=await import('../native-runtime/plugin-deploy.mjs');

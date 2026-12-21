@@ -39,13 +39,36 @@ const STATUS_NAMES = {
 
 const DIARY_STATE_MESSAGES = {
   saved: '已写入今天的回顾。',
-  uncertain: '本次结果未知，今天不会重复请求。',
+  uncertain: '本次未保存，可以重新生成。',
   paused: '自动生活已暂停。',
-  'daily-budget-used': '今天已尝试过一次，不会重复请求。',
+  'daily-budget-used': '今天已有一则保存的日记。',
   'reselect-model': '日记模型不可用，请重新选择。',
   'no-evidence': '还没有可供回顾的记录。',
   'disabled-or-not-due': '日记未开启，或尚未到回顾时间。',
 };
+
+// 后台只上送失败分类和供应商计量，不把原始错误、隐藏推理或私人正文带到界面。
+const DIARY_FAILURE_MESSAGES = {
+  output_budget_exhausted: '模型已消耗全部输出预算，未返回日记正文。',
+  truncated_reply: '模型输出达到长度上限，日记没有写完，未保存。',
+  empty_reply: '模型没有返回可保存的日记正文。',
+  unexpected_tool_call: '模型返回了工具调用，而不是日记正文。',
+  provider_stopped: '模型提前停止了本次生成，未保存。',
+  timeout: '模型请求超时，未保存。',
+  rate_limited: '模型服务正在限流，稍后可以重新生成。',
+  provider_error: '模型服务返回错误，未保存。',
+  network_error: '未能连接模型服务，未保存。',
+  request_rejected: '模型服务拒绝了本次请求，请检查模型设置。',
+  unsafe_output: '正文包含不适合保存的敏感信息，未保存。',
+  configuration_changed: '模型或设置已变更，本次结果未保存，可以重新生成。',
+  cancelled: '本次生成已取消，未保存，可以重新生成。',
+  capture_changed: '参考资料在生成期间已变化，本次未保存，可以重新生成。',
+  interrupted: '参考资料或生活状态已变化，本次未保存，可以重新生成。',
+  storage_failed: '日记已生成，但未能写入本机存储。',
+};
+
+const diaryFailureMessage = (failure, fallback = '本次未保存，可以重新生成。') =>
+  DIARY_FAILURE_MESSAGES[failure?.code] || fallback;
 
 const privateKindText = (kind) => (Object.hasOwn(PRIVATE_KINDS, kind) ? PRIVATE_KINDS[kind] : '其他');
 
@@ -451,12 +474,15 @@ function paintLifeSettings(life, ctx) {
   $('life-diary-time').value = life.dailyAt;
   ctx.selectOptions($('life-diary-model'), life.models ?? [], life.modelId);
   const unresolved = life.callsToday && ['uncertain', 'attempted'].includes(life.diaryAttempt?.status);
-  $('life-diary-usage').textContent = `今天已尝试 ${life.callsToday} / 1 次。`;
-  $('life-diary-now').disabled = !life.enabled || life.callsToday >= 1;
+  const attempts = life.diaryAttemptsToday ?? life.callsToday;
+  $('life-diary-usage').textContent = attempts > 0 ? `今天已发起 ${attempts} 次生成。` : '今天还没有生成日记。';
+  $('life-diary-now').disabled = !life.enabled || !life.diaryCanWrite;
   const last = life.latestDiary;
   $('life-diary-latest').hidden = !last;
   $('life-diary-text').textContent = last ? last.day + ' · ' + last.text : '';
-  if (unresolved) $('life-diary-usage').textContent += ' 本次未保存，今天不会重复请求。';
+  if (life.diaryGenerating) $('life-diary-usage').textContent += ' 正在生成，尚未保存。';
+  else if (unresolved) $('life-diary-usage').textContent += ' ' + diaryFailureMessage(life.diaryFailure);
+  else if (life.diaryAttempt?.status === 'saved') $('life-diary-usage').textContent += ' 今天已保存。';
 }
 
 function resetImportPreview(ctx) {
@@ -1051,7 +1077,10 @@ function mountLifePanel(panel) {
     const data = await panel.request('diaryNow');
     if (!panel.active(n)) return;
     paintLife(data.life);
-    panel.say('life-auto-status', DIARY_STATE_MESSAGES[data.result?.status] || '请刷新后查看日记状态。');
+    const outcome = data.result?.status === 'uncertain'
+      ? diaryFailureMessage({ code: data.result.reason })
+      : DIARY_STATE_MESSAGES[data.result?.status] || '请刷新后查看日记状态。';
+    panel.say('life-auto-status', outcome, data.result?.status === 'uncertain');
   });
 }
 
