@@ -2728,7 +2728,7 @@ index 0000000..85fc2d3
 +  return load(app);
 +}
 diff --git a/core/ui/styles.css b/core/ui/styles.css
-index 6bbb4f4..d1608e3 100644
+index 6bbb4f4..df2e6b0 100644
 --- a/core/ui/styles.css
 +++ b/core/ui/styles.css
 @@ -824,7 +824,7 @@ label.pref-title { cursor: pointer; }
@@ -2988,7 +2988,7 @@ index 6bbb4f4..d1608e3 100644
 +  gap: 4px;
 +  margin-top: 6px;
 +}
-+.composer-footer #chat-context { margin-inline-start: auto; }
++.composer-actions { display: flex; align-items: center; gap: inherit; margin-inline-start: auto; }
 +.composer-tool, .composer-choice {
 +  display: inline-flex;
 +  align-items: center;
@@ -3056,7 +3056,7 @@ index 6bbb4f4..d1608e3 100644
 +  #context-summary-button > span { display: none; }
 +}
 diff --git a/core/ui/views.js b/core/ui/views.js
-index 230b447..b307d7d 100644
+index 230b447..e41d53e 100644
 --- a/core/ui/views.js
 +++ b/core/ui/views.js
 @@ -12,23 +12,18 @@ import {
@@ -3128,11 +3128,11 @@ index 230b447..b307d7d 100644
 +        <button type="button" data-image-pick class="composer-choice">${icon("image")}添加图片</button>
 +        <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
 +      </div>${renderChatControls(app, model)}
-+      <div id="chat-context">${renderContextMeter(app.state.sessionContext, true, qx)}</div>
++      <div class="composer-actions"><div id="chat-context">${renderContextMeter(app.state.sessionContext, true, qx)}</div>
 +      <button id="stop" class="btn small" type="button" aria-label="停止生成" title="停止生成"
 +        ${app.state.chatBusy ? "" : "hidden"}>${icon("stop")}</button>
 +      <button id="send" class="btn primary small" type="submit" ${!app.chatConnected || !model ? "disabled" : ""}>
-+        ${app.state.chatBusy ? "补充" : "发送"} ${icon("send")}</button></div></form></section>`;
++        ${app.state.chatBusy ? "补充" : "发送"} ${icon("send")}</button></div></div></form></section>`;
  }
  
 -export function bindChat(app) {

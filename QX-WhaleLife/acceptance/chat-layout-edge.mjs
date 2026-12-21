@@ -10,7 +10,9 @@ export async function verifyChatLayout({cdp,evaluate,expect}, {session,png,proof
       return r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1
         &&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
     };
-    return {overflowX:doc.scrollWidth-doc.clientWidth,overflowY:doc.scrollHeight-doc.clientHeight,
+    const toolbar=rect(q('.composer-footer')), send=rect(q('#send'));
+    return {toolbarEndGap:Math.round(toolbar.right-send.right),toolbarHeight:Math.round(toolbar.height),
+      sendHeight:Math.round(send.height), overflowX:doc.scrollWidth-doc.clientWidth, overflowY:doc.scrollHeight-doc.clientHeight,
       scrollY:doc.scrollTop,logSpace:m.clientHeight,logOverflow:m.scrollHeight-m.clientHeight,
       form:visible(q('#chat-input')),send:visible(q('#send')),attach:visible(q('.composer .attach')),
       navigation:['#menu-toggle','.chat-header [data-qx-project-lookup]','[popovertarget="composer-model"]']
@@ -48,6 +50,8 @@ export async function verifyChatLayout({cdp,evaluate,expect}, {session,png,proof
     assert.equal(m.hiddenByRoot,false,label+' does not disguise overflow by hiding a scrollbar');
     assert.deepEqual(m.scrollParents,[0,0,0],label+' only the message pane has vertical overflow');
     assert.ok(m.form&&m.send&&m.attach,label+' composer/Send/Image fully visible and hit-testable: '+JSON.stringify(m));
+    assert.ok(Math.abs(m.toolbarEndGap)<=1,label+' send must stay at the right edge (gap '+m.toolbarEndGap+'px)');
+    assert.ok(m.sendHeight>=30 && m.toolbarHeight<=2*m.sendHeight+8,label+' send target and at most two toolbar rows: '+JSON.stringify(m));
     assert.ok(m.navigation,label+' menu/project/model controls fully visible and hit-testable: '+JSON.stringify(m));
     if(attached)assert.equal(m.imageRemoval,4,label+' all four attachments can be removed');
     assert.ok(m.logSpace>80&&m.logOverflow>m.logSpace,label+' readable scrolling message pane: '+JSON.stringify(m));
@@ -75,6 +79,35 @@ export async function verifyChatLayout({cdp,evaluate,expect}, {session,png,proof
   assert.equal(await evaluate("document.querySelector('#content > .page-heading').textContent.includes("+JSON.stringify(session)+")"),false,'an unnamed session does not show its opaque ID');
   assert.equal(await evaluate("document.querySelector('#content > .page-heading').textContent.includes('PLAYGROUND')"),false);
   await expect("!document.getElementById('send').disabled");
+  await click('#chat-input');
+  const draft = "document.getElementById('chat-input')";
+  const originalHeight = await evaluate(draft + '.clientHeight');
+  await evaluate(`(() => {
+    const field = ${draft};
+    field.addEventListener('keydown', event => { field.dataset.composing = String(event.isComposing); }, {once:true});
+    return true;
+  })()`);
+  await cdp('Input.imeSetComposition', {text: '晚上好', selectionStart: 3, selectionEnd: 3});
+  const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  await cdp('Input.dispatchKeyEvent', {type:'rawKeyDown', ...key});
+  await cdp('Input.dispatchKeyEvent', {type:'keyUp', ...key});
+  await expect(draft + ".dataset.composing==='true' && " + draft + ".value==='晚上好' && document.querySelector('#stop').hidden");
+  await cdp('Input.insertText', {text:'晚上好'});
+  await cdp('Input.dispatchKeyEvent', {type:'keyDown', ...key, modifiers:8, text:'\r'});
+  await cdp('Input.dispatchKeyEvent', {type:'keyUp', ...key, modifiers:8});
+  await expect(draft + ".value.endsWith('\\n')");
+  await cdp('Input.insertText', {text:'第二行\n第三行\n第四行'});
+  const typed = await evaluate(draft + '.value');
+  assert.ok(await evaluate(draft + '.clientHeight') > originalHeight, 'multiline draft expands without submitting');
+  await click('#content > .page-heading a[href="#bindings"]');
+  await expect("location.hash==='#bindings' && document.querySelector('#bindings-form')");
+  await evaluate("document.querySelector('#sidebar a[data-page=chat]').click()");
+  await expect(draft + "?.value === " + JSON.stringify(typed));
+  await click('#chat-input');
+  await evaluate(draft + '.select()');
+  await cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'Backspace', code:'Backspace', windowsVirtualKeyCode:8});
+  await cdp('Input.dispatchKeyEvent', {type:'keyUp', key:'Backspace', code:'Backspace', windowsVirtualKeyCode:8});
+  await expect(draft + ".value==='' && " + draft + '.clientHeight===' + originalHeight);
   const b64=JSON.stringify(png.toString('base64'));
   await evaluate(`(()=>{
     const field=document.getElementById('image-input'), transfer=new DataTransfer();
