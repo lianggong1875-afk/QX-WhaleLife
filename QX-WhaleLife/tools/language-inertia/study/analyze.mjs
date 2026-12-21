@@ -109,7 +109,8 @@ export function analyzeEvidence(root, { write = false } = {}) {
     const scriptId = sessionId.replace(/^[A-H]-/u, '');
     const planned = SCRIPTS[scriptId]?.lines.length ?? 100;
     const normal = rows.filter((row) => classifyTurn(row) === 'complete_visible');
-    report.sessions[sessionId] = { arm: sessionId.split('-')[0], planned, records: rows.length, latestTurn: rows.at(-1).turn, normalVisibleTurns: normal.length, usage: summarizeUsage(rows) };
+    const normalChars = normal.reduce((sum, row) => sum + countChars(row.reply), 0);
+    report.sessions[sessionId] = { arm: sessionId.split('-')[0], planned, records: rows.length, latestTurn: rows.at(-1).turn, normalVisibleTurns: normal.length, failures: rows.filter((row) => Boolean(row.failure)).length, meanNormalChars: normal.length ? normalChars / normal.length : null, usage: summarizeUsage(rows) };
     for (const key of ['requests', 'promptTokens', 'completionTokens', 'totalTokens', 'reasoningTokens', 'cacheHitTokens', 'cacheMissTokens', 'credit']) totals[key === 'requests' ? 'usedRequests' : key] += report.sessions[sessionId].usage[key];
     for (let end = 25; end <= planned; end += 25) {
       const through = rows.filter((row) => row.turn <= end);
@@ -130,7 +131,7 @@ export function latestCheckpointMarkdown(report) {
   for (const [sessionId, session] of Object.entries(report.sessions)) {
     const cp = report.checkpoints.filter((row) => row.sessionId === sessionId).at(-1);
     const c = cp?.cumulative;
-    lines.push(`| ${sessionId} | ${session.records}/${session.planned} | ${c?.normalVisibleTurns ?? session.normalVisibleTurns} | ${c?.failures ?? '—'} | ${c ? c.meanNormalChars.toFixed(1) : '—'} | ${cp ? `第${cp.checkpointTurn}轮` : '未满25轮'} |`);
+    lines.push(`| ${sessionId} | ${session.records}/${session.planned} | ${session.normalVisibleTurns} | ${session.failures} | ${session.meanNormalChars === null ? '—' : session.meanNormalChars.toFixed(1)} | ${cp ? `第${cp.checkpointTurn}轮` : '未满25轮'} |`);
   }
   return lines.join('\n');
 }
