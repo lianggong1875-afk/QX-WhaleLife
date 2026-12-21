@@ -58,10 +58,10 @@ function reviewChoice(id:string,label:string,provider:any){
 }
 
 async function runPending(env:ContinuityEnv,selected:any,session:string,signal:AbortSignal){
-  const maxCost=.08,reserve=env.dashboard.budget({activity:'memory',currency:'CNY',maxCalls:1,maxCost,session});
+  const maxCost=.08,reserve=env.dashboard.budget({activity:'memory',currency:'CNY',maxCalls:2,maxCost,session});
   const provider=selected.provider;
-  const pinned={...provider,parameters:{...provider.parameters,
-    ...(selected.paid?{thinking:{type:'disabled'},response_format:{type:'json_object'}}:{})}};
+  const pinned={...provider,parameters:{...provider.parameters,response_format:{type:'json_object'},
+    ...(selected.paid?{thinking:{type:'disabled'}}:{})}};
   const result=await env.hip.plan({authorize:true,maxCost,signal,
     readSources:async (recheck:any,excluded?:string[])=>{
       if(env.cycle.recallPaused()||session!==await env.trusted())return [];
