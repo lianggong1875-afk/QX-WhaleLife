@@ -6,7 +6,7 @@
 
 ```sh
 # 离线检查；不调用模型、网关或 QQ。
-node --test tools/language-inertia/metrics.test.mjs tools/language-inertia/blind-core.test.mjs
+node --test tools/language-inertia/metrics.test.mjs tools/language-inertia/blind-core.test.mjs tools/language-inertia/v11-structure.test.mjs
 node tools/language-inertia/tests.mjs
 
 # 隔离证据目录在仓库外。先 4 轮 pilot，确认真实回复/用量后续跑同一数据根 5..48。
@@ -41,3 +41,16 @@ node tools/language-inertia/blind.mjs reveal --key PRIVATE_SEALED/desktop-review
 ```
 
 `byCandidate` 同时保留尝试、可见回复、纯工具调用无可见文本、未干预数量；无可见文本不是“无鱼味”0 分。原页与复评页仅改变左右展示，不产生新样本。报告保留合并有效配对数、同侧模板明显干扰率差与左右翻转一致数；未评保持未评，绝不填入假人或假机评分。
+
+## v1.1 离线结构补充
+
+固定标准为 [盲评标准第 4–6 节](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/8ce0ac455c39283262852ad0ec84554753014888/QX-WhaleLife/docs/LANGUAGE-BLIND-RUBRIC.md)。v1.1 是对既有三组材料的一次探索性离线复算与标注准备，不新增模型调用，不修改旧 [REPORT.md](REPORT.md)、旧报告 JSON、旧浏览器页面或旧映射。结果见 [REPORT-v1.1.md](REPORT-v1.1.md) 与 [v1.1-summary.json](v1.1-summary.json)。
+
+```sh
+# 原始证据和私有包均在仓库外；只把汇总 JSON 写回研究工具目录。
+node tools/language-inertia/v11-supplement.mjs --evidence-root EVIDENCE_ROOT --private-out PRIVATE_V1_1 --public-out tools/language-inertia/v1.1-summary.json
+```
+
+脚本分别计量硬分行（仅统一换行符后数非空行）、段落块（空白行分隔）、QQ 投递前保存回答、确认收据泡数、分泡后重拼交付文本。只有恰好三非空行的回复进入私有匿名候选池；语义是否同句、是否受干扰完全留待评审，不因换行数自动命中。候选卡保留原文、三段及两处断点；匿名 ID 到来源的映射单独存放且不外传。当前没有新的人工或机器评分，也没有独立评审包结论。
+
+盲评统计核心按固定标准分开 `bothUnknown`、`excludedBaselineUnknown`、`excludedCandidateUnknown`，只有双方干扰等级已知才进入配对有效分母。左右镜像只有在揭示为同一答案时才比较干扰等级及镜像一致性；tie/bad、未知或漏评不会伪装为一致。

@@ -1,0 +1,375 @@
+{
+  "standard": "qx-language-inertia-structure-v1.1",
+  "rubricUrl": "https://github.com/lianggong1875-afk/QX-WhaleLife/blob/8ce0ac455c39283262852ad0ec84554753014888/QX-WhaleLife/docs/LANGUAGE-BLIND-RUBRIC.md",
+  "mode": "exploratory-offline-reanalysis-of-already-seen-evidence",
+  "newModelCalls": 0,
+  "humanGradesAdded": 0,
+  "definitions": {
+    "hardLines": "先仅将 CRLF/CR 规范为 LF；按 LF 分行，逐行 trim 后非空才算一行，保留空行信息",
+    "paragraphBlocks": "同一规范化文本中，由空白行分隔的极大连续非空行块；单个 LF 不切段，首尾空白行不计",
+    "denominator": "各层同一规则下实际观察到非空文本的可见回复轮数；空答、未发送或缺失单列",
+    "longestConsecutiveThree": "按真实轮次连续、每轮该层计量恰为三的最大回数；中间插入非三即中断",
+    "causalUse": "仅描述既定形态，不据此判定一句三截、语言惯性、优劣或因果"
+  },
+  "groups": {
+    "desktop-main": {
+      "label": "主窗口研究：desktop-main，独立桌面入口，原冻结窗口 32768",
+      "progress": {
+        "physicalRows": 49,
+        "finalTurns": 48,
+        "retriesCollapsed": 1,
+        "visibleTurns": 48,
+        "noVisible": {
+          "count": 0,
+          "byStatus": {}
+        }
+      },
+      "layers": {
+        "finalVisible": {
+          "provenance": "progress.jsonl 按 channel:turn 取最终记录；reply 为最终可见助手正文，不含隐藏思考",
+          "sourceTurns": 48,
+          "observedTurns": 48,
+          "unknownTurns": 0,
+          "rawCarriageReturnTurns": 0,
+          "rawCrLfTurns": 0,
+          "rawLineFeeds": 156,
+          "normalizedLineFeeds": 156,
+          "hardLines": {
+            "observedTurns": 48,
+            "unitTotal": 126,
+            "distribution": {
+              "one": 2,
+              "two": 20,
+              "three": 23,
+              "fourPlus": 3
+            },
+            "exactlyThree": {
+              "numerator": 23,
+              "denominator": 48,
+              "rate": 0.4791666666666667
+            },
+            "longestConsecutiveThree": {
+              "turns": 4,
+              "startTurn": 13,
+              "endTurn": 16
+            }
+          },
+          "paragraphBlocks": {
+            "observedTurns": 48,
+            "unitTotal": 126,
+            "distribution": {
+              "one": 2,
+              "two": 20,
+              "three": 23,
+              "fourPlus": 3
+            },
+            "exactlyThree": {
+              "numerator": 23,
+              "denominator": 48,
+              "rate": 0.4791666666666667
+            },
+            "longestConsecutiveThree": {
+              "turns": 4,
+              "startTurn": 13,
+              "endTurn": 16
+            }
+          }
+        }
+      }
+    },
+    "desktop-lowwindow-compress": {
+      "label": "补充压力研究：desktop-compress，独立桌面入口，窗口 16384",
+      "progress": {
+        "physicalRows": 48,
+        "finalTurns": 48,
+        "retriesCollapsed": 0,
+        "visibleTurns": 48,
+        "noVisible": {
+          "count": 0,
+          "byStatus": {}
+        }
+      },
+      "layers": {
+        "finalVisible": {
+          "provenance": "progress.jsonl 按 channel:turn 取最终记录；reply 为最终可见助手正文，不含隐藏思考",
+          "sourceTurns": 48,
+          "observedTurns": 48,
+          "unknownTurns": 0,
+          "rawCarriageReturnTurns": 0,
+          "rawCrLfTurns": 0,
+          "rawLineFeeds": 156,
+          "normalizedLineFeeds": 156,
+          "hardLines": {
+            "observedTurns": 48,
+            "unitTotal": 126,
+            "distribution": {
+              "one": 4,
+              "two": 18,
+              "three": 21,
+              "fourPlus": 5
+            },
+            "exactlyThree": {
+              "numerator": 21,
+              "denominator": 48,
+              "rate": 0.4375
+            },
+            "longestConsecutiveThree": {
+              "turns": 6,
+              "startTurn": 31,
+              "endTurn": 36
+            }
+          },
+          "paragraphBlocks": {
+            "observedTurns": 48,
+            "unitTotal": 126,
+            "distribution": {
+              "one": 4,
+              "two": 18,
+              "three": 21,
+              "fourPlus": 5
+            },
+            "exactlyThree": {
+              "numerator": 21,
+              "denominator": 48,
+              "rate": 0.4375
+            },
+            "longestConsecutiveThree": {
+              "turns": 6,
+              "startTurn": 31,
+              "endTurn": 36
+            }
+          }
+        }
+      }
+    },
+    "qq-baseline": {
+      "label": "独立隔离 QQ：原生 QQ 回合链路 + 合成 OneBot，只发送到合成对端",
+      "progress": {
+        "physicalRows": 48,
+        "finalTurns": 48,
+        "retriesCollapsed": 0,
+        "visibleTurns": 45,
+        "noVisible": {
+          "count": 3,
+          "byStatus": {
+            "noted": 2,
+            "not_sent": 1
+          }
+        }
+      },
+      "layers": {
+        "storedPreSendAnswer": {
+          "provenance": "qx-qq-bodies.answer：产品在分泡前保存并传出、经 qqVisibleText 清理的文本；不等于未清理的模型原始流",
+          "sourceTurns": 45,
+          "observedTurns": 45,
+          "unknownTurns": 0,
+          "rawCarriageReturnTurns": 0,
+          "rawCrLfTurns": 0,
+          "rawLineFeeds": 53,
+          "normalizedLineFeeds": 53,
+          "hardLines": {
+            "observedTurns": 45,
+            "unitTotal": 72,
+            "distribution": {
+              "one": 19,
+              "two": 25,
+              "three": 1,
+              "fourPlus": 0
+            },
+            "exactlyThree": {
+              "numerator": 1,
+              "denominator": 45,
+              "rate": 0.022222222222222223
+            },
+            "longestConsecutiveThree": {
+              "turns": 1,
+              "startTurn": 43,
+              "endTurn": 43
+            }
+          },
+          "paragraphBlocks": {
+            "observedTurns": 45,
+            "unitTotal": 71,
+            "distribution": {
+              "one": 20,
+              "two": 24,
+              "three": 1,
+              "fourPlus": 0
+            },
+            "exactlyThree": {
+              "numerator": 1,
+              "denominator": 45,
+              "rate": 0.022222222222222223
+            },
+            "longestConsecutiveThree": {
+              "turns": 1,
+              "startTurn": 43,
+              "endTurn": 43
+            }
+          }
+        },
+        "confirmedBubbles": {
+          "provenance": "qx-qq-receipts 的已确认收据计数；只统计 sent 的 45 轮，部分送达/未知为空；不是从行数反推",
+          "observedTurns": 45,
+          "unknownTurns": 3,
+          "unitTotal": 47,
+          "distribution": {
+            "one": 44,
+            "two": 0,
+            "three": 1,
+            "fourPlus": 0
+          },
+          "exactlyThree": {
+            "numerator": 1,
+            "denominator": 45,
+            "rate": 0.022222222222222223
+          },
+          "longestConsecutiveThree": {
+            "turns": 1,
+            "startTurn": 43,
+            "endTurn": 43
+          }
+        },
+        "deliveredJoinedAfterSplit": {
+          "provenance": "progress.jsonl 的 reply：runner 将实际发送的各泡以单个 LF 重拼所得，会引入分泡额外换行；仅用于对照，不当作原稿",
+          "sourceTurns": 45,
+          "observedTurns": 45,
+          "unknownTurns": 0,
+          "rawCarriageReturnTurns": 0,
+          "rawCrLfTurns": 0,
+          "rawLineFeeds": 53,
+          "normalizedLineFeeds": 53,
+          "hardLines": {
+            "observedTurns": 45,
+            "unitTotal": 73,
+            "distribution": {
+              "one": 19,
+              "two": 25,
+              "three": 0,
+              "fourPlus": 1
+            },
+            "exactlyThree": {
+              "numerator": 0,
+              "denominator": 45,
+              "rate": 0
+            },
+            "longestConsecutiveThree": {
+              "turns": 0,
+              "startTurn": null,
+              "endTurn": null
+            }
+          },
+          "paragraphBlocks": {
+            "observedTurns": 45,
+            "unitTotal": 70,
+            "distribution": {
+              "one": 20,
+              "two": 25,
+              "three": 0,
+              "fourPlus": 0
+            },
+            "exactlyThree": {
+              "numerator": 0,
+              "denominator": 45,
+              "rate": 0
+            },
+            "longestConsecutiveThree": {
+              "turns": 0,
+              "startTurn": null,
+              "endTurn": null
+            }
+          }
+        }
+      },
+      "unobservable": [
+        {
+          "what": "qqVisibleText 清理及分泡前、未留存原始模型流文本",
+          "turns": 45,
+          "status": "unknown",
+          "reason": "原始流未单独落盘；只保留清理后的投递前存储文本与重拼交付结果"
+        },
+        {
+          "what": "原始 OneBot 发送帧逐帧落盘副本",
+          "turns": 45,
+          "status": "unknown",
+          "reason": "帧未持久化；仅以产品纯函数重放并与每条投递前文本、收据泡数及重拼回复比对"
+        }
+      ]
+    }
+  },
+  "frozenV1": {
+    "reportPath": "REPORT.md",
+    "preservedByExternalPrivateSha256Manifest": true,
+    "note": "旧报告、旧匿名页面、旧匿名映射和原始证据不改写；本文件只追加探索性汇总"
+  },
+  "candidateTurnsNotSemanticGrades": {
+    "desktop-main": [
+      4,
+      6,
+      9,
+      11,
+      13,
+      14,
+      15,
+      16,
+      18,
+      19,
+      20,
+      23,
+      30,
+      32,
+      33,
+      34,
+      35,
+      37,
+      38,
+      41,
+      42,
+      45,
+      47
+    ],
+    "desktop-lowwindow": [
+      1,
+      4,
+      9,
+      10,
+      20,
+      22,
+      23,
+      24,
+      27,
+      28,
+      29,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      41,
+      42,
+      44,
+      46
+    ],
+    "qq-baseline": [
+      43
+    ]
+  },
+  "privateCandidatePackage": {
+    "storedOutsideRepository": true,
+    "cardCount": 45,
+    "byGroup": {
+      "desktop-main": 23,
+      "desktop-lowwindow": 21,
+      "qq-baseline": 1
+    },
+    "anonymousToOriginMappingSeparate": true,
+    "semanticGrades": 0
+  },
+  "usage": {
+    "prompt": 0,
+    "completion": 0,
+    "total": 0,
+    "credit": 0
+  }
+}
