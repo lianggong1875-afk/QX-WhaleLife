@@ -44,8 +44,8 @@ function validBody(headSha = HEAD, {governanceChecked = true} = {}) {
     '',
     '- 审查者：独立审查代理 B（模型 M2 / 会话 S2）。',
     `- Head SHA：${headSha}`,
-    '- 规范审查：PASS（Standards 对照无阻断项）。',
-    '- 需求审查：PASS（Spec 逐条覆盖）。',
+    '- 规范审查：PASS',
+    '- 需求审查：PASS',
     '- 独立审查结论：PASS',
     '',
     '## 4. 强制自检',
@@ -90,6 +90,13 @@ test('PR 模板保留契约标记、全部字段和自检 ID，空模板不会�
 test('完整 PR 契约通过；SHA 过期、空字段、未勾选自检和假独立审查分别阻断', () => {
   assert.equal(validatePullRequestBody(validBody(), {headSha: HEAD}).ok, true);
 
+  for (const label of ['规范审查', '需求审查', '独立审查结论']) {
+    const qualified = validBody().replace(`- ${label}：PASS`, `- ${label}：PASS BLOCK（仍有未关闭阻断）`);
+    assert.ok(validatePullRequestBody(qualified, {headSha: HEAD}).errors.some(
+      error => error.code === 'review-not-pass',
+    ), label);
+  }
+
   const stale = validatePullRequestBody(validBody('b'.repeat(40)), {headSha: HEAD});
   assert.ok(stale.errors.some(error => error.code === 'head-sha-mismatch'));
 
@@ -112,10 +119,26 @@ test('完整 PR 契约通过；SHA 过期、空字段、未勾选自检和假独
   assert.ok(validatePullRequestBody(sameRun, {headSha: HEAD}).errors.some(
     error => error.code === 'reviewer-not-independent',
   ));
+  const zeroWidthSameRun = validBody().replace(
+    '- 审查者：独立审查代理 B（模型 M2 / 会话 S2）。',
+    '- 审查者：执行\u200B代理 A（模型 M1 / 会话 S1）。',
+  );
+  assert.ok(validatePullRequestBody(zeroWidthSameRun, {headSha: HEAD}).errors.some(
+    error => error.code === 'reviewer-not-independent',
+  ));
+  for (const placeholder of ['N/A', 'none', '匿名', '无']) {
+    const unnamed = validBody().replace(
+      '- 审查者：独立审查代理 B（模型 M2 / 会话 S2）。',
+      `- 审查者：${placeholder}`,
+    );
+    assert.ok(validatePullRequestBody(unnamed, {headSha: HEAD}).errors.some(
+      error => error.code === 'field-too-vague',
+    ), placeholder);
+  }
 });
 
 test('缺失或未通过的审查结论、草稿 PR、空验证与缺契约标记均阻断', () => {
-  const blocked = validBody().replace('- 规范审查：PASS（Standards 对照无阻断项）。', '- 规范审查：BLOCK');
+  const blocked = validBody().replace('- 规范审查：PASS', '- 规范审查：BLOCK');
   assert.ok(validatePullRequestBody(blocked, {headSha: HEAD}).errors.some(error => error.code === 'review-not-pass'));
 
   const draft = validatePullRequestBody(validBody(), {headSha: HEAD, draft: true});
@@ -126,6 +149,20 @@ test('缺失或未通过的审查结论、草稿 PR、空验证与缺契约标�
     'node QX-WhaleLife/tools/contribution-gate.test.mjs：...',
   );
   assert.ok(validatePullRequestBody(weakVerification, {headSha: HEAD}).errors.some(
+    error => error.code === 'verification-evidence',
+  ));
+  const proseInsteadOfEvidence = validBody().replace(
+    'node --test QX-WhaleLife/tools/contribution-gate.test.mjs：PASS',
+    '本次没有运行 git 或任何测试，只写了说明',
+  );
+  assert.ok(validatePullRequestBody(proseInsteadOfEvidence, {headSha: HEAD}).errors.some(
+    error => error.code === 'verification-evidence',
+  ));
+  const notRun = validBody().replace(
+    'node --test QX-WhaleLife/tools/contribution-gate.test.mjs：PASS',
+    'node --test QX-WhaleLife/tools/contribution-gate.test.mjs：未运行，只写了说明',
+  );
+  assert.ok(validatePullRequestBody(notRun, {headSha: HEAD}).errors.some(
     error => error.code === 'verification-evidence',
   ));
 
@@ -141,6 +178,15 @@ test('新增生产或工具源码必须有 1–2 行文件头；测试文件不�
   const tooLong = '/**\n * 第一行职责。\n * 第二行边界。\n * 第三行多余。\n */\n';
   assert.match(sourceHeaderError('QX-WhaleLife/example.mjs', tooLong), /1–2 行/u);
   assert.equal(sourceHeaderError('QX-WhaleLife/tools/example.mjs', good), null);
+
+  for (const status of ['A', 'R', 'C', 'T']) {
+    const promoted = validateChangeSet([{
+      status,
+      oldPath: status === 'M' ? null : 'QX-WhaleLife/example.test.mjs',
+      path: 'QX-WhaleLife/example.mjs',
+    }], () => 'export const value = 1;\n');
+    assert.ok(promoted.errors.some(error => error.code === 'source-file-header'), status);
+  }
 });
 
 test('改动规范/门禁文件时额外要求 governance-owner；普通源码改动不要求', () => {
@@ -149,6 +195,14 @@ test('改动规范/门禁文件时额外要求 governance-owner；普通源码�
   assert.equal(isGovernancePath('docs/CODING-STANDARDS.md'), false);
   assert.equal(isGovernancePath('QX-WhaleLife/docs/CODING-STANDARDS.md'), true);
   assert.equal(isGovernancePath('.github/workflows/ci.yml'), true);
+  for (const path of [
+    'host/prepare.mjs',
+    'QX-WhaleLife/package.json',
+    'QX-WhaleLife/tools/check-docs.mjs',
+    'QX-WhaleLife/tools/host-anchors.mjs',
+  ]) {
+    assert.equal(isGovernancePath(path), true, path);
+  }
 
   const missingAttestation = validatePullRequestBody(validBody(HEAD, {governanceChecked: false}), {
     headSha: HEAD,
@@ -234,6 +288,49 @@ test('CLI 在临时 Git 仓库按 PR 事件与本地正文两种入口均拦截�
     ], {encoding: 'utf8'});
     assert.equal(acceptEvent.status, 0, acceptEvent.stderr);
     assert.match(acceptEvent.stdout, /Contribution gate: PASS/u);
+
+    writeFileSync(eventFile, '{}');
+    const dispatch = spawnSync(process.execPath, [
+      SCRIPT, '--root', directory, '--event', eventFile,
+    ], {encoding: 'utf8', env: {...process.env, GITHUB_EVENT_NAME: 'workflow_dispatch'}});
+    assert.equal(dispatch.status, 0, dispatch.stderr);
+    assert.match(dispatch.stdout, /workflow_dispatch/u);
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test('CLI 拦截将测试文件重命名为生产源码来跳过文件头检查', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'qx-contribution-rename-'));
+  try {
+    const git = (...args) => execFileSync('git', [
+      '-C', directory,
+      '-c', 'user.name=Gate Fixture',
+      '-c', 'user.email=gate-fixture@example.invalid',
+      ...args,
+    ], {encoding: 'utf8'}).trim();
+    git('init', '-q');
+    git('checkout', '-q', '-b', 'main');
+    mkdirSync(join(directory, 'QX-WhaleLife'), {recursive: true});
+    const oldPath = join(directory, 'QX-WhaleLife', 'example.test.mjs');
+    writeFileSync(oldPath, 'export const value = 1;\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base test file');
+    const base = git('rev-parse', 'HEAD');
+
+    git('mv', 'QX-WhaleLife/example.test.mjs', 'QX-WhaleLife/example.mjs');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'promote test file without required header');
+    const head = git('rev-parse', 'HEAD');
+    const bodyFile = join(directory, 'pr-body.txt');
+    writeFileSync(bodyFile, validBody(head));
+
+    const result = spawnSync(process.execPath, [
+      SCRIPT, '--root', directory, '--body-file', bodyFile, '--base', base, '--head', 'HEAD',
+    ], {encoding: 'utf8'});
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /source-file-header/u);
+    assert.match(result.stderr, /QX-WhaleLife\/example\.mjs/u);
   } finally {
     rmSync(directory, {recursive: true, force: true});
   }

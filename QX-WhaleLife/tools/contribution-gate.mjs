@@ -49,13 +49,20 @@ const PLACEHOLDER_FIELDS = new Set([
   '边界与取舍',
   '测试改动',
 ]);
+const IDENTITY_FIELDS = new Set(['主执行者', '审查者']);
+const IDENTITY_PLACEHOLDER_KEYS = new Set([
+  'na', 'none', 'null', 'nil', 'unknown', '未知', '无', '匿名', 'anonymous', 'notapplicable',
+]);
+const REVIEW_FIELDS = Object.freeze(['规范审查', '需求审查', '独立审查结论']);
+const HEADER_STATUSES = new Set(['A', 'R', 'C', 'T']);
 const FIELD_PATTERN = /^\s*[-*]\s+([^：:\n]+?)\s*[：:]\s*(.*?)\s*$/u;
 const CHECKBOX_PATTERN = /^-\s+\[([ xX])\]\s+<!--\s*qx:check:([a-z0-9-]+)\s*-->/u;
 const SOURCE_EXTENSION_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/iu;
 const PLACEHOLDER_PATTERN = /^(?:待填写|待补充|待定|todo|tbd|fixme|x{3,}|\.{3,}|…+)$/iu;
-const PLACEHOLDER_RESULT_PATTERN = /(?:：|:)\s*(?:\.{3,}|…+|待填写|待补充|TODO|TBD)(?:\s|$)/iu;
+const PLACEHOLDER_RESULT_PATTERN = /^(?:\.{3,}|…+|待填写|待补充|TODO|TBD|placeholder)$/iu;
+const NOT_RUN_RESULT_PATTERN = /^(?:未运行|未执行|没有运行|没运行|未测试|未验证|未跑|没跑|只写了说明|仅说明|not\s+run|did\s+not\s+run)/iu;
 const VERIFICATION_HEADING = '### 验证命令与实际结果';
-const COMMAND_PATTERN = /\b(?:node|npm|npx|git|dotnet|pwsh|bash|python3?)\b/u;
+const COMMAND_LINE_PATTERN = /^(?:[-*]\s+)?(?:[$>]\s*)?(?:node|npm|npx|git|dotnet|pwsh|bash|python3?)(?:\.exe)?\s+\S/u;
 const here = dirname(fileURLToPath(import.meta.url));
 
 function stripComments(text) {
@@ -90,6 +97,13 @@ function readField(fields, label, errors) {
     errors.push({code: 'field-empty', message: `PR 正文字段「${label}」未填写。`});
     return null;
   }
+  if (IDENTITY_FIELDS.has(label) && IDENTITY_PLACEHOLDER_KEYS.has(identityKey(value))) {
+    errors.push({
+      code: 'field-too-vague',
+      message: `PR 正文字段「${label}」必须写实际的人或 AI 运行标识，不能填 N/A、none 或匿名占位。`,
+    });
+    return null;
+  }
   if (PLACEHOLDER_FIELDS.has(label) && /^(?:无|none)$/iu.test(value)) {
     errors.push({code: 'field-too-vague', message: `PR 正文字段「${label}」只写“无”不够；请写明事实、范围或理由。`});
     return null;
@@ -98,7 +112,10 @@ function readField(fields, label, errors) {
 }
 
 function identityKey(value) {
-  return value.toLowerCase().replace(/<!--[\s\S]*?-->/gu, '').replace(/[\s\p{P}\p{S}]+/gu, '');
+  return String(value).normalize('NFKC').toLowerCase()
+    .replace(/<!--[\s\S]*?-->/gu, '')
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/gu, '')
+    .replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
 function verificationSection(body) {
@@ -106,11 +123,24 @@ function verificationSection(body) {
   const start = lines.findIndex(line => line.trim() === VERIFICATION_HEADING);
   if (start < 0) return null;
   const collected = [];
+  let inFence = false;
   for (let index = start + 1; index < lines.length; index += 1) {
-    if (/^#{1,3}\s/u.test(lines[index])) break;
+    if (/^```/u.test(lines[index].trim())) inFence = !inFence;
+    if (!inFence && /^#{1,3}\s/u.test(lines[index])) break;
     collected.push(lines[index]);
   }
   return collected.join('\n').trim();
+}
+
+function hasVerificationEvidence(line) {
+  const cleaned = line.trim();
+  if (!COMMAND_LINE_PATTERN.test(cleaned)) return false;
+  const parts = cleaned.match(/^(.*?)\s*(?:：|=>|->)\s*(.*)$/u);
+  if (!parts) return false;
+  const command = parts[1].trim();
+  const result = parts[2].trim();
+  if (!COMMAND_LINE_PATTERN.test(command) || result.length < 2) return false;
+  return !PLACEHOLDER_RESULT_PATTERN.test(result) && !NOT_RUN_RESULT_PATTERN.test(result);
 }
 
 export function validatePullRequestBody(body, {headSha, governanceTouched = false, draft = false}) {
@@ -145,7 +175,7 @@ export function validatePullRequestBody(body, {headSha, governanceTouched = fals
   if (values['主执行者'] && values['审查者']) {
     const executor = identityKey(values['主执行者']);
     const reviewer = identityKey(values['审查者']);
-    if (!executor || !reviewer || executor === reviewer || executor.startsWith(reviewer) || reviewer.startsWith(executor)) {
+    if (!executor || !reviewer || executor === reviewer) {
       errors.push({
         code: 'reviewer-not-independent',
         message: '「审查者」必须是与「主执行者」不同的人或不同 AI 运行；作者自审不能冒充独立审查。',
@@ -153,14 +183,14 @@ export function validatePullRequestBody(body, {headSha, governanceTouched = fals
     }
   }
 
-  for (const label of ['规范审查', '需求审查']) {
+  for (const label of REVIEW_FIELDS) {
     const value = values[label];
-    if (value && !/^PASS(?=$|[\s（(：:—–-])/iu.test(value)) {
-      errors.push({code: 'review-not-pass', message: `「${label}」必须为 PASS；BLOCK、FAIL、待定或空白都不得合并。`});
+    if (value && value.trim().toUpperCase() !== 'PASS') {
+      errors.push({
+        code: 'review-not-pass',
+        message: `「${label}」必须只写 PASS；BLOCK、FAIL、附加条件、待定或空白都不得合并。`,
+      });
     }
-  }
-  if (values['独立审查结论'] && values['独立审查结论'].trim().toUpperCase() !== 'PASS') {
-    errors.push({code: 'review-not-pass', message: '「独立审查结论」必须为 PASS；未通过或未完成均阻断合并。'});
   }
 
   const checks = new Map();
@@ -187,11 +217,12 @@ export function validatePullRequestBody(body, {headSha, governanceTouched = fals
   if (!verification) {
     errors.push({code: 'verification-missing', message: `PR 正文缺少“${VERIFICATION_HEADING}”验证区。`});
   } else {
-    const cleaned = stripComments(verification).replace(/```[^\n]*\n?/gu, '').trim();
-    if (cleaned.length < 12 || !COMMAND_PATTERN.test(cleaned) || PLACEHOLDER_RESULT_PATTERN.test(cleaned)) {
+    const evidenceLines = stripComments(verification).split(/\r?\n/u)
+      .filter(line => !line.trim().startsWith('```') && hasVerificationEvidence(line));
+    if (evidenceLines.length === 0) {
       errors.push({
         code: 'verification-evidence',
-        message: '验证区必须写出至少一条真实命令及结果，不能用示例省略号、占位符或空话代替。',
+        message: '验证区必须写出至少一条“命令：实际结果”格式的记录，不能用省略号、占位符或未运行说明代替。',
       });
     }
   }
@@ -234,6 +265,10 @@ export function isGovernancePath(path) {
     'QX-WhaleLife/tools/contribution-gate.mjs',
     'QX-WhaleLife/tools/contribution-gate.test.mjs',
     'QX-WhaleLife/tools/arch-audit-structure.mjs',
+    'QX-WhaleLife/tools/check-docs.mjs',
+    'QX-WhaleLife/tools/host-anchors.mjs',
+    'QX-WhaleLife/package.json',
+    'host/prepare.mjs',
   ]);
   return exact.has(normalized) ||
     normalized.startsWith('.github/workflows/') ||
@@ -242,12 +277,12 @@ export function isGovernancePath(path) {
 
 export function validateChangeSet(changes, readSource) {
   const errors = [];
-  const addedSources = [];
+  const checkedSources = [];
   for (const change of changes) {
-    if (change.status !== 'A') continue;
+    if (!HEADER_STATUSES.has(change.status)) continue;
     if (!SOURCE_EXTENSION_PATTERN.test(change.path)) continue;
     if (!['production', 'tool'].includes(classify(change.path))) continue;
-    addedSources.push(change.path);
+    checkedSources.push(change.path);
     const problem = sourceHeaderError(change.path, readSource(change.path));
     if (problem) {
       errors.push({code: 'source-file-header', path: change.path, message: problem});
@@ -256,7 +291,7 @@ export function validateChangeSet(changes, readSource) {
   const governanceTouched = changes
     .flatMap(change => [change.path, change.oldPath].filter(Boolean))
     .filter(isGovernancePath);
-  return {errors, addedSources, governanceTouched: [...new Set(governanceTouched)]};
+  return {errors, checkedSources, governanceTouched: [...new Set(governanceTouched)]};
 }
 
 export function parseNameStatus(output) {
@@ -348,6 +383,10 @@ function runCli() {
       throw Error('缺少 GitHub 事件；使用 --event "$GITHUB_EVENT_PATH" 或本地 --body-file。');
     }
     const event = JSON.parse(readFileSync(eventPath, 'utf8'));
+    if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+      console.log('Contribution gate: PASS（workflow_dispatch 手动触发无 PR 契约可校验；verify-pair 其余检查继续执行）。');
+      return;
+    }
     if (event.pull_request) {
       body = event.pull_request.body ?? '';
       expectedHead = event.pull_request.head?.sha ?? '';
@@ -363,7 +402,7 @@ function runCli() {
       head = args.head ?? event.after ?? 'HEAD';
       threeDots = false;
     } else {
-      throw Error('无法识别 GitHub 事件类型；仅支持 pull_request 与 push。');
+      throw Error(`无法识别 GitHub 事件类型（GITHUB_EVENT_NAME=${process.env.GITHUB_EVENT_NAME || '未设置'}）；仅支持 pull_request、push 与 workflow_dispatch。`);
     }
   }
   if (!base) throw Error('缺少比较基线；请用 --base 指定基线提交。');
@@ -387,7 +426,7 @@ function runCli() {
   }
   const scope = body === null ? '变更文件规则' : 'PR 协作契约与变更文件规则';
   const governance = result.governanceTouched.length ? `；规范/门禁文件 ${result.governanceTouched.length} 个` : '';
-  console.log(`Contribution gate: PASS（${scope}；核对新增源码 ${result.addedSources.length} 个${governance}）。`);
+  console.log(`Contribution gate: PASS（${scope}；核对新增或改名源码 ${result.checkedSources.length} 个${governance}）。`);
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';

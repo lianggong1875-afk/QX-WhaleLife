@@ -74,5 +74,5 @@ node --test --test-concurrency=1 .\acceptance\independent.test.mjs
 - [ ] 文档链接检查通过；新增文档已进 [docs/README.md](README.md) 或根导航。
 - [ ] 相关测试与全量结果已核对；失败/跳过/未验证如实写明。
 - [ ] 部署清单、宿主 pin、许可证、数据迁移和回退说明在需要时已更新。
-- [ ] PR 模板全部必填项与自检已完成，`contribution-gate` 与 `verify-pair` 对当前 Head SHA 通过；不同审查者已给出 Standards 与 Spec 的 PASS（新推送后重新确认）。
+- [ ] PR 模板全部必填项与自检已完成，`contribution-gate` 与 `verify-pair` 对当前 Head SHA 通过；不同审查者的规范审查、需求审查与独立审查结论分别只填 `PASS`，新推送后重新确认。
 - [ ] 已识别并验证触发的前端、真实模型、宿主或 Windows 实机条件硬门槛；未触发项已写明原因，不把合成测试或 CI 绿灯冒充实机通过。
