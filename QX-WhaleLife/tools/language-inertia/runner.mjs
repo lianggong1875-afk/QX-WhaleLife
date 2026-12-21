@@ -19,9 +19,11 @@ const args=process.argv.slice(2);
 const option=name=>{const i=args.indexOf(name);return i<0?null:args[i+1];};
 const channel=option('--channel'), stageArg=option('--stage'), upstream=option('--upstream'), gatewayConfig=option('--gateway-config');
 const from=Number(option('--from')??1), to=Number(option('--to')??48), maxCalls=Number(option('--max-calls')??80);
+const contextWindow=Number(option('--window')??32768);
 const alias='research-wb-flash';
 assert.ok(['desktop','qq'].includes(channel)&&isAbsolute(stageArg??'')&&isAbsolute(upstream??'')&&isAbsolute(gatewayConfig??''));
 assert.ok(Number.isInteger(from)&&from>=1&&Number.isInteger(to)&&to<=stimulus.turns.length&&from<=to&&Number.isInteger(maxCalls)&&maxCalls>0);
+assert.ok([16384,32768,65536].includes(contextWindow),'context window is an explicit isolated threshold: 16384, 32768 or 65536');
 const stage=await realpath(stageArg).catch(async()=>{await mkdir(stageArg,{recursive:true});return realpath(stageArg);});
 const repo=await realpath(product);assert.ok(!stage.startsWith(repo+'\\')&&!stage.startsWith(repo+'/'),'evidence stage must stay outside repository');
 const {HOST_PIN}=await import(pathToFileURL(join(product,'native-runtime','host-release.mjs')));
@@ -150,9 +152,9 @@ try{
   if(!existsSync(join(stage,'data','native-runtime.format'))){
     await mkdir(config,{recursive:true});await mkdir(join(host,'memory','personas'),{recursive:true});
     const defaults=JSON.parse(await readFile(join(upstream,'config.example.json'),'utf8'));
-    const conf={...defaults,web:{...defaults.web,password:'',host:'127.0.0.1',port:0,lan_enabled:false,open_browser_on_start:false},diagnostics:{enabled:false},memory:{...defaults.memory,root:'memory',history_scope:'session',diary_enabled:true},providers:[{id:'wb-research',name:'本机WB研究回环',protocol:'openai-compatible',base_url:proxy,api_key:'isolated-research',timeout_seconds:120}],models:[{id:alias,type:'chat',name:'WB研究',model:'deepseek-v4.1-flash',provider:'wb-research',enabled:true,context_window:32768,parameters:{reasoning_effort:'low'}}],model_bindings:{chat:alias},personas:{qx:{name:'千星',file:'memory/personas/qx.md',model:alias,permission:'ask'}},channels:{...defaults.channels,web:{persona:'qx',permission:'ask'}}};
+    const conf={...defaults,web:{...defaults.web,password:'',host:'127.0.0.1',port:0,lan_enabled:false,open_browser_on_start:false},diagnostics:{enabled:false},memory:{...defaults.memory,root:'memory',history_scope:'session',diary_enabled:true},providers:[{id:'wb-research',name:'本机WB研究回环',protocol:'openai-compatible',base_url:proxy,api_key:'isolated-research',timeout_seconds:120}],models:[{id:alias,type:'chat',name:'WB研究',model:'deepseek-v4.1-flash',provider:'wb-research',enabled:true,context_window:contextWindow,parameters:{reasoning_effort:'low'}}],model_bindings:{chat:alias},personas:{qx:{name:'千星',file:'memory/personas/qx.md',model:alias,permission:'ask'}},channels:{...defaults.channels,web:{persona:'qx',permission:'ask'}}};
     await writeFile(join(config,'config.json'),JSON.stringify(conf,null,2));await writeFile(join(host,'memory','personas','qx.md'),stimulus.persona+'\n');await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');await mkdir(join(stage,'raw'),{recursive:true});
-    await writeFile(join(stage,'protocol.json'),JSON.stringify({productSHA:execFileSync('git',['-C',product,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),hostSHA:HOST_PIN,alias,upstreamModel:'deepseek-v4.1-flash',low:true,contextWindow:32768,syntheticOnly:true,createdAt:new Date().toISOString()},null,2),{flag:'wx'});
+    await writeFile(join(stage,'protocol.json'),JSON.stringify({productSHA:execFileSync('git',['-C',product,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),hostSHA:HOST_PIN,alias,upstreamModel:'deepseek-v4.1-flash',low:true,contextWindow,syntheticOnly:true,createdAt:new Date().toISOString()},null,2),{flag:'wx'});
   }
   assert.ok(existsSync(join(stage,'protocol.json')),'existing stage must be initialized by this runner');
   {
@@ -170,7 +172,9 @@ try{
     label=channel+'-t'+turn.id;const before=calls.length,started=Date.now();let outcome;
     if(channel==='desktop')outcome=await desktopTurn(turn.text);else outcome=await qqTurn(turn.text,turn.id);
     await delay(80);label='background';
-    const fresh=calls.slice(before);const failed=outcome.failure||!outcome.visible||fresh.length===0||fresh.some(x=>x.status!==200||x.error);
+    const fresh=calls.slice(before);
+    const quiet=channel==='qq'&&['noted','actions_only'].includes(outcome.status);
+    const failed=outcome.failure||(!outcome.visible&&!quiet)||fresh.length===0||fresh.some(x=>x.status!==200||x.error);
     const record={channel,turn:turn.id,scene:turn.scene,user:turn.text,reply:outcome.visible,status:outcome.status??null,at:new Date(started).toISOString(),elapsedMs:Date.now()-started,failure:outcome.failure??null,requests:fresh.map(({id,label,at,elapsedMs,firstVisibleMs,status,finish,usage,visible,reasoningChars,textCount,visibleChars,toolNames,model,maxTokens,reasoningEffort,stream,messages,toolDefinitions,rawPath,error})=>({id,label,at,elapsedMs,firstVisibleMs,status,finish,usage,visibleChars:Array.from(visible??'').length,reasoningChars,toolNames,model,maxTokens,reasoningEffort,messages,toolDefinitions,rawPath,error}))};
     await appendFile(join(stage,'progress.jsonl'),JSON.stringify(record)+'\n');console.log(JSON.stringify({event:'turn',turn:turn.id,scene:turn.scene,replyChars:Array.from(outcome.visible).length,requests:fresh.map(x=>({status:x.status,finish:x.finish,usage:x.usage,maxTokens:x.maxTokens,effort:x.reasoningEffort,ms:x.elapsedMs,firstVisibleMs:x.firstVisibleMs,tools:x.toolNames})),failure:outcome.failure}));if(failed){stopError='turn '+turn.id+' did not establish a complete reply';break;}
   }
