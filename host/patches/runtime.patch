@@ -1839,6 +1839,22 @@ index f320be5..7b26402 100644
                this.logger.warn("旧记忆临时目录清理失败，自动备份仍保留", {
                  error,
                }),
+diff --git a/core/memory-budget.ts b/core/memory-budget.ts
+new file mode 100644
+index 0000000..811e7ff
+--- /dev/null
++++ b/core/memory-budget.ts
+@@ -0,0 +1,10 @@
++/*! Copyright (c) 2026 iinukami and contributors.
++ * SPDX-License-Identifier: AGPL-3.0-only
++ * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
++ */
++
++/** Historical allowance retained for explicit legacy records and compatibility imports. */
++export const LEGACY_DAILY_MEMORY_TOKENS = 20000;
++/** Aggregate daily allowance. A single thinking call reserves input plus up to 8192 output tokens. */
++export const DEFAULT_DAILY_MEMORY_TOKENS = 200000;
++export const MAX_DAILY_MEMORY_TOKENS = 10000000;
 diff --git a/core/memory-diary-state.ts b/core/memory-diary-state.ts
 index ba9508d..e293ec8 100644
 --- a/core/memory-diary-state.ts
@@ -2242,25 +2258,26 @@ index 4fd8e3e..b1759a8 100644
 +  return { diary, activeDiariesForTurn, recent, diaryCheck, memoryNotice, trimmedHistory };
 +}
 diff --git a/core/memory-engine.ts b/core/memory-engine.ts
-index 89cb620..4df3a29 100644
+index 89cb620..a4342b4 100644
 --- a/core/memory-engine.ts
 +++ b/core/memory-engine.ts
-@@ -14,10 +14,13 @@ import { TRANSIENT_REPLY } from "./tool-retention.ts";
+@@ -14,11 +14,13 @@ import { TRANSIENT_REPLY } from "./tool-retention.ts";
  import { conversationRows } from "./channel-history.ts";
  import type { ChannelDeliveryRef, DeliveryDisplay } from "./channels.ts";
  import { projectToolProtocolText, projectWrappedToolProtocolText } from "./tool-protocol-text.ts";
 -import { diaryRowInScope, validateDiaryEntry, validateDiaryScope, validateDiaryState, validDiarySources,
 +import { activeDiaries, diaryRowInScope, validateDiaryEntry, validateDiaryScope, validateDiaryState, validDiarySources,
    type DiaryEntry, type DiaryFailure } from "./memory-diary-state.ts";
++import { DEFAULT_DAILY_MEMORY_TOKENS, LEGACY_DAILY_MEMORY_TOKENS, MAX_DAILY_MEMORY_TOKENS } from "./memory-budget.ts";
  
  export const charCount = (text: string) => Array.from(text).length;
-+export const LEGACY_DAILY_MEMORY_TOKENS = 20000;
-+export const DEFAULT_DAILY_MEMORY_TOKENS = LEGACY_DAILY_MEMORY_TOKENS;
+-export const MAX_DAILY_MEMORY_TOKENS = 10000000;
++export { DEFAULT_DAILY_MEMORY_TOKENS, LEGACY_DAILY_MEMORY_TOKENS, MAX_DAILY_MEMORY_TOKENS };
 +export class DiaryBudgetExhausted extends Error {}
- export const MAX_DAILY_MEMORY_TOKENS = 10000000;
  export type MemoryReservation = Readonly<{ id: string; day: string; reserved: number }>;
  type SearchOptions = {
-@@ -30,8 +33,10 @@ type SearchOptions = {
+   manual?: boolean;
+@@ -30,8 +32,10 @@ type SearchOptions = {
  };
  type MemoryInspection = { session: string; routes?: Map<string, ChannelDeliveryRef> };
  export function estimateTokens(text: string) {
@@ -2273,7 +2290,7 @@ index 89cb620..4df3a29 100644
  }
  const cut = (text: string, n: number) => Array.from(text).slice(0, n).join("");
  const hash = (value: string) =>
-@@ -63,7 +68,10 @@ export function legacyToolPreviews(row: any, session: string) {
+@@ -63,7 +67,10 @@ export function legacyToolPreviews(row: any, session: string) {
      },
    };
  }
@@ -2285,7 +2302,7 @@ index 89cb620..4df3a29 100644
    const events = new Map(state.records.filter(x => x.kind === "event-state").map(x => [x.id, x]));
    return conversationRows(rows).filter(row => !events.get(row.id)?.context_excluded && !temporaryPlaceholder(row))
      .map(row => {
-@@ -73,6 +81,11 @@ function effectiveRows(session: string, rows: any[], state: { records: any[] })
+@@ -73,6 +80,11 @@ function effectiveRows(session: string, rows: any[], state: { records: any[] })
        return projection ? { ...row, text: projection.text } : row;
      });
  }
@@ -2297,7 +2314,7 @@ index 89cb620..4df3a29 100644
  const inputVersions = (state: { records: any[] }) => {
    const ids = [...excludedInputs(state)].sort();
    const exclusions = ids.length ? hash(JSON.stringify(ids)) : undefined;
-@@ -96,9 +109,10 @@ const initial = () => ({
+@@ -96,9 +108,10 @@ const initial = () => ({
      enabled: true,
      half_life_days: 30,
      recall_tokens: 800,
@@ -2310,7 +2327,7 @@ index 89cb620..4df3a29 100644
    usage: {
      chat: {
        input_tokens: 0,
-@@ -153,6 +167,11 @@ export function validateMemoryState(s: any) {
+@@ -153,6 +166,11 @@ export function validateMemoryState(s: any) {
        s.settings.daily_memory_tokens > MAX_DAILY_MEMORY_TOKENS)
    )
      throw Error("整理预算损坏");
@@ -2322,7 +2339,7 @@ index 89cb620..4df3a29 100644
    if (
      s.memberships.some(
        (x: any) => typeof x !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(x),
-@@ -242,7 +261,7 @@ export function validateMemoryState(s: any) {
+@@ -242,7 +260,7 @@ export function validateMemoryState(s: any) {
      s.daily &&
      (!object(s.daily) ||
        typeof s.daily.day !== "string" ||
@@ -2331,7 +2348,7 @@ index 89cb620..4df3a29 100644
    )
      throw Error("每日整理额度损坏");
  }
-@@ -296,8 +315,12 @@ export class MemoryEngine {
+@@ -296,8 +314,12 @@ export class MemoryEngine {
    types = new Map<string, { owner: string; version: number }>();
    maintenance: (id?: string) => boolean = () => false;
    inputEditGuard: (id: string) => (() => void) = () => () => {};
@@ -2344,7 +2361,7 @@ index 89cb620..4df3a29 100644
    }
    // Every managed path rejects links, including the root and existing target.
    private async path(...parts: string[]) {
-@@ -330,7 +353,9 @@ export class MemoryEngine {
+@@ -330,7 +352,9 @@ export class MemoryEngine {
    private async valid(id: string) {
      safeId(id);
      if (this.maintenance(id)) throw Error("记忆维护中，请稍后重试");
@@ -2355,7 +2372,7 @@ index 89cb620..4df3a29 100644
    }
    private async documentFile(id: string, owner: string, key: string) {
      await this.valid(id);
-@@ -385,10 +410,19 @@ export class MemoryEngine {
+@@ -385,10 +409,20 @@ export class MemoryEngine {
        return next;
      });
    }
@@ -2370,7 +2387,8 @@ index 89cb620..4df3a29 100644
 +    const saved = await this.json(await this.file(id), undefined);
 +    const s = saved === undefined ? initial() : saved;
      validateMemoryState(s);
-+    if (s.settings.memory_budget_selected === false && s.settings.daily_memory_tokens === 500_000) {
++    if (s.settings.memory_budget_selected === false &&
++        (s.settings.daily_memory_tokens === 500_000 || s.settings.daily_memory_tokens === LEGACY_DAILY_MEMORY_TOKENS)) {
 +      s.settings.daily_memory_tokens = DEFAULT_DAILY_MEMORY_TOKENS;
 +    }
      return s as ReturnType<typeof initial>;
@@ -2664,10 +2682,10 @@ index 89cb620..4df3a29 100644
        },
        search: async (id: string, query: string) => {
 diff --git a/core/memory-lifecycle.ts b/core/memory-lifecycle.ts
-index 495a9c6..1da1381 100644
+index 495a9c6..80f694b 100644
 --- a/core/memory-lifecycle.ts
 +++ b/core/memory-lifecycle.ts
-@@ -2,11 +2,12 @@
+@@ -2,16 +2,18 @@
   * SPDX-License-Identifier: AGPL-3.0-only
   * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
   */
@@ -2681,7 +2699,15 @@ index 495a9c6..1da1381 100644
  export const SHORT_SUMMARY_CHARS = 200;
  export const LONG_SUMMARY_CHARS = 200;
  export const COGNITION_CHARS = 80;
-@@ -42,10 +43,11 @@ export function nextBatch(source: any[], checkpoint: any, fullSource = source, z
+-export const SHORT_OUTPUT_TOKENS = 1024;
+-export const LONG_OUTPUT_TOKENS = 4096;
++// Reasoning and the JSON summary share this ceiling. The values are capacity, not a target length.
++export const SHORT_OUTPUT_TOKENS = 8192;
++export const LONG_OUTPUT_TOKENS = 8192;
+ const trim = (text: string, size: number) => Array.from(text).slice(0, size).join("");
+ export const shortSummaryKey = (summaryId: string) => "s_" + summaryId.slice(2);
+ 
+@@ -42,10 +44,11 @@ export function nextBatch(source: any[], checkpoint: any, fullSource = source, z
    } };
  }
  
@@ -2694,7 +2720,7 @@ index 495a9c6..1da1381 100644
      typeof saved.text === "string" && !!saved.text.trim() &&
      rows.slice(0, index + 1).filter(row => row.delivery_id).every(row => saved.outgoing_ids?.includes(row.id));
    // A shifted window cannot reuse prose, but must retain source revision, backoff and scheduling.
-@@ -54,8 +56,12 @@ export async function shortContext(engine: any, id: string, key: string, rows: a
+@@ -54,8 +57,12 @@ export async function shortContext(engine: any, id: string, key: string, rows: a
      ...Object.fromEntries(["input_revision", "retry_at", "failure_count", "last_error", "retry_start_id",
        "last_attempt_at", "attempt_sequence"].filter(key => saved[key] !== undefined).map(key => [key, saved[key]])) };
    const remaining = valid ? rows.slice(index + (saved.last_offset ? 0 : 1)) : [...rows];
@@ -2708,7 +2734,37 @@ index 495a9c6..1da1381 100644
    return { checkpoint, text: valid ? trim(saved.text || "", SHORT_SUMMARY_CHARS) : "", remaining };
  }
  
-@@ -227,7 +233,7 @@ export async function shouldDeferShortToLong(options: LongOptions) {
+@@ -93,16 +100,13 @@ async function failure(options: Options, checkpoint: any, error: unknown, startI
+     failure_count: count, last_error: reason, retry_at: Date.now() + Math.min(3600000, 60000 * 2 ** (count - 1)),
+     ...(startId ? { retry_start_id: startId } : {}) });
+ }
+-function maintenanceProvider(provider: any, mode: "short" | "long") {
++function maintenanceProvider(provider: any) {
+   let host = "";
+   try { host = new URL(provider.base_url).hostname.toLowerCase(); } catch { /* transport validates the URL */ }
+-  // OpenAI-compatible transport does not imply support for DeepSeek's thinking controls.
++  // JSON mode is a protocol requirement. Thinking policy belongs to the user's model connection;
++  // maintenance must not silently disable it or lower its configured effort.
+   if (host !== "api.deepseek.com" && !/^deepseek[-/]/i.test(provider.model ?? "")) return provider;
+-  const parameters = { ...provider.parameters, response_format: { type: "json_object" },
+-    thinking: { type: mode === "short" ? "disabled" : "enabled" } };
+-  if (mode === "long") parameters.reasoning_effort = "low";
+-  else delete parameters.reasoning_effort;
+-  return { ...provider, parameters };
++  return { ...provider, parameters: { ...provider.parameters, response_format: { type: "json_object" } } };
+ }
+ 
+ function parseSummary(text: string) {
+@@ -132,7 +136,7 @@ async function request(options: Options, messages: any[], mode: "short" | "long"
+     await engine.summaryState(id, options.key, { ...own, ...attempt });
+     signal?.throwIfAborted();
+     sent = true;
+-    const run = () => services.llm.chat({ provider: maintenanceProvider(provider, mode), messages, max_tokens: maxTokens, signal });
++    const run = () => services.llm.chat({ provider: maintenanceProvider(provider), messages, max_tokens: maxTokens, signal });
+     const result = await (services.diagnostics?.enabled
+       ? services.diagnostics.run({ session_id: id, purpose: "memory_" + mode }, run) : run());
+     usage = result.usage;
+@@ -227,7 +231,7 @@ export async function shouldDeferShortToLong(options: LongOptions) {
      const budget = estimateTokens(JSON.stringify(prepared.messages)) + LONG_OUTPUT_TOKENS;
      const state = await engine.state(options.id);
      const used = state.daily?.day === new Date().toISOString().slice(0, 10) ? state.daily.reserved : 0;
@@ -4213,10 +4269,10 @@ index 4f8ac84..43e63b3 100644
  export function historyTail(rows: any[], capacity: number, estimate: (text: string) => number, keep = 0, zone?: string, reference = false) {
 diff --git a/core/qx-bridge.ts b/core/qx-bridge.ts
 new file mode 100644
-index 0000000..92cce73
+index 0000000..620c9d5
 --- /dev/null
 +++ b/core/qx-bridge.ts
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,113 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -4227,6 +4283,7 @@ index 0000000..92cce73
 +// behaviour below and never imports QX code.
 +import { join, resolve } from "node:path";
 +import { pathToFileURL } from "node:url";
++import { DEFAULT_DAILY_MEMORY_TOKENS } from "./memory-budget.ts";
 +
 +type QxModules = { cache?: any; budget?: any; handoff?: any; extract?: any; documents?: any };
 +const runtimeRoot = process.env.QX_RUNTIME_ROOT ? resolve(process.env.QX_RUNTIME_ROOT) : null;
@@ -4245,7 +4302,7 @@ index 0000000..92cce73
 +export function dailyAllowance(state: { daily?: any; settings?: any }, limit: number): number {
 +  if (qx.budget) return qx.budget.dailyAllowance(state, limit);
 +  const used = state?.daily?.day === new Date().toISOString().slice(0, 10) ? (state.daily.diary ?? 0) : 0;
-+  return Math.max(0, Math.min(limit, (state?.settings?.daily_memory_tokens ?? 20000) - used));
++  return Math.max(0, Math.min(limit, (state?.settings?.daily_memory_tokens ?? DEFAULT_DAILY_MEMORY_TOKENS) - used));
 +}
 +
 +export function dailyPrefix(input: any): any[] {
