@@ -1,6 +1,6 @@
 # 开发指南
 
-本页是日常改动流程。编码品味与格式红线必读 [CODING-STANDARDS.md](CODING-STANDARDS.md)，架构取舍读 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md)，代码位置查 [PROJECT-MAP.md](PROJECT-MAP.md)，完整环境与命令查 [BUILDING.md](BUILDING.md)。
+本页是日常改动流程。所有 AI 与人类先读强制的 [AI-COLLABORATION.md](AI-COLLABORATION.md)，编码品味与格式红线必读 [CODING-STANDARDS.md](CODING-STANDARDS.md)，架构取舍读 [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md)，代码位置查 [PROJECT-MAP.md](PROJECT-MAP.md)，完整环境与命令查 [BUILDING.md](BUILDING.md)。工具自带习惯与“改动很小”都不能跳过这些约束。
 
 ## 环境
 
@@ -23,6 +23,8 @@
 3. 只改相关模块；跨模块搬运与行为变化分提交。同步改调用者、`managedProgramFiles`、部署 fixture、测试与当前文档。
 4. 先跑相关单测，再跑 QX 全量；改宿主则按 [HOST-MAINTENANCE.md](HOST-MAINTENANCE.md) 跑宿主检查、回归与回退核对。
 5. 检查 diff：没有真实路径、秘密、数据、构建输出、临时文件；没有削弱断言、扩大超时或跳过有效测试。
+6. 按 [PR 模板](../../.github/pull_request_template.md) 填写设计摘要、测试改动、实际验证结果与未验证项；保存正文后用 `node tools/contribution-gate.mjs --body-file <PR_BODY_FILE> --base origin/main --head HEAD` 预检。
+7. 交给与主执行者不同的人或不同 AI 运行独立审查当前 Head SHA，沿 Standards 与 Spec 两轴复核；新推送后重跑必检并重新审查。规范、模板、门禁或工作流改动还须仓库主人明确指示。任何阻断项、缺证据或规范违背都禁止合并。
 
 ## 编码约定
 
@@ -67,7 +69,10 @@ node --test --test-concurrency=1 .\acceptance\independent.test.mjs
 ## PR 前自检
 
 - [ ] 分支名、提交范围与版本策略符合 [CONTRIBUTING.md](../../CONTRIBUTING.md)、[VERSIONING.md](VERSIONING.md)。
+- [ ] 已实际阅读并遵守 [AI-COLLABORATION.md](AI-COLLABORATION.md) 与 [CODING-STANDARDS.md](CODING-STANDARDS.md)；先设计后生成，只做本任务所需的最小改动，并删除被替代的旧路径。
 - [ ] `git diff --check`、`git status --short` 干净无杂物；测试夹具不含真实资料。
 - [ ] 文档链接检查通过；新增文档已进 [docs/README.md](README.md) 或根导航。
 - [ ] 相关测试与全量结果已核对；失败/跳过/未验证如实写明。
 - [ ] 部署清单、宿主 pin、许可证、数据迁移和回退说明在需要时已更新。
+- [ ] PR 模板全部必填项与自检已完成，`contribution-gate` 与 `verify-pair` 对当前 Head SHA 通过；不同审查者已给出 Standards 与 Spec 的 PASS（新推送后重新确认）。
+- [ ] 已识别并验证触发的前端、真实模型、宿主或 Windows 实机条件硬门槛；未触发项已写明原因，不把合成测试或 CI 绿灯冒充实机通过。

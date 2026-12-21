@@ -2,7 +2,9 @@
 
 QX-WhaleLife 是个人桌面生活助手，公开仓是唯一的产品主仓。私人工作区、真实聊天、记忆、账号、凭据和未公开运维记录不进入这里；Bug、设计取舍和验证过程也只用合成夹具描述。
 
-开始前先读 [README](README.md)、[项目地图](QX-WhaleLife/docs/PROJECT-MAP.md)、[开发指南](QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md) 与 [构建指南](QX-WhaleLife/docs/BUILDING.md)。涉及宿主与 QX 的边界时，以 [开发原则](QX-WhaleLife/docs/DEVELOPMENT-PRINCIPLES.md) 和 [宿主接入现状](QX-WhaleLife/docs/HOST-INTEGRATION.md) 为准。
+开始前先读 [README](README.md)、[AI 协作契约](QX-WhaleLife/docs/AI-COLLABORATION.md)、[编码规范](QX-WhaleLife/docs/CODING-STANDARDS.md)、[项目地图](QX-WhaleLife/docs/PROJECT-MAP.md)、[开发指南](QX-WhaleLife/docs/DEVELOPMENT-GUIDE.md) 与 [构建指南](QX-WhaleLife/docs/BUILDING.md)。涉及宿主与 QX 的边界时，以 [开发原则](QX-WhaleLife/docs/DEVELOPMENT-PRINCIPLES.md) 和 [宿主接入现状](QX-WhaleLife/docs/HOST-INTEGRATION.md) 为准。
+
+**AI 与人类适用同一份强制契约。** 不论使用哪个模型、代理或自动化工具，只要向本仓提交代码、文档、审查或发布记录，就必须完整遵守上述规范。规范和合并门禁没有“AI 特例”，也不因改动小、时间紧或工具默认行为而放宽；不合规的 PR 一律不过关、不得合并。
 
 ## 两个仓库与本机清理
 
@@ -49,22 +51,31 @@ $preview = & $tool -Repository $publicRoot -Commit $sha -SourceZip $sourceZip | 
 
 ## 提交前
 
-1. 每个合入 `main` 的 PR 须通过离线必检工作流 `verify-pair`（`.github/workflows/ci.yml`，干净检出 `node host/prepare.mjs` 重建宿主、核对配对 SHA、宿主 `tsc` 与回归、QX 回归、文档链接与空白卫生）。默认 CI 不连接真实付费模型或真实 QQ；Windows 实机「升级 → 写新资料 → 回退」在发布前按同一组 `(产品 SHA, 宿主 SHA)` 验，不必每个 PR 都跑，也不能用旧版本绿灯顶替。
-2. 读 [构建指南](QX-WhaleLife/docs/BUILDING.md)，在配对宿主上运行与改动相关的检查；改宿主或部署清单时另按 [宿主维护手册](QX-WhaleLife/docs/HOST-MAINTENANCE.md) 核对重建与回退。
-3. 文档改动运行：
+1. 完整填写 [PR 模板](.github/pull_request_template.md)（目标与验收、改动边界、测试改动、授权来源、验证命令与实际结果、未验证项）。模板字段与自检清单是合并契约，不是可选说明；草稿、空模板、占位内容、未勾选必检项或有阻断问题都不合格。
+2. 由与主执行者不同的人或不同 AI 运行独立审查当前完整 diff，沿 Standards 与 Spec 两轴给出结论；作者自审不算独立审查。任何新推送改变 Head SHA，都要重新自检、重跑必检并重新审查；审查为 BLOCK、缺证据或仍有未解决的规范问题即禁止合并。
+3. 每个合入 `main` 的 PR 须通过离线必检工作流 `verify-pair`（`.github/workflows/ci.yml`，先运行贡献门禁，再干净检出 `node host/prepare.mjs` 重建宿主、核对配对 SHA、宿主 `tsc` 与回归、QX 回归、文档链接与空白卫生）。门禁脚本 `QX-WhaleLife/tools/contribution-gate.mjs` 会拦截缺字段、过期 SHA、未通过审查、自审冒充、草稿和缺文件头的新增源码；脚本通过不等于规范全部满足，语义问题仍由审查者阻断。默认 CI 不连接真实付费模型或真实 QQ；条件硬门槛按 [AI 协作契约](QX-WhaleLife/docs/AI-COLLABORATION.md) 触发，Windows 实机「升级 → 写新资料 → 回退」在发布前按同一组 `(产品 SHA, 宿主 SHA)` 验，不必每个 PR 都跑，也不能用旧版本绿灯顶替。
+4. 本地提交后先用 PR 正文预检，再把真实正文填入 GitHub PR；不要把个人路径、Token 或原始日志写进正文或命令结果：
+
+   ```powershell
+   node .\QX-WhaleLife\tools\contribution-gate.mjs --body-file $env:TEMP\qx-pr-body.md --base origin/main --head HEAD
+   ```
+
+5. 读 [构建指南](QX-WhaleLife/docs/BUILDING.md)，在配对宿主上运行与改动相关的检查；改宿主或部署清单时另按 [宿主维护手册](QX-WhaleLife/docs/HOST-MAINTENANCE.md) 核对重建与回退。
+6. 文档改动运行：
 
    ```powershell
    node .\QX-WhaleLife\tools\check-docs.mjs
    ```
 
-4. 核对 `git status --short` 与 `git diff --check`，确认只有预期文件，没有本机配置、真实路径、凭据、构建产物或临时文件。
-5. 在提交或 PR 里列出：改动范围、复跑命令及实际结果、已知失败/跳过、未验证项、回退方法；涉及宿主配对时写 QX 与宿主两个精确 SHA。真实模型完整报文只留在隔离本机，公开仓与 PR 只放脱敏证据。
+7. 核对 `git status --short` 与 `git diff --check`，确认只有预期文件，没有本机配置、真实路径、凭据、构建产物或临时文件。
+8. 在提交或 PR 里列出：改动范围、复跑命令及实际结果、已知失败/跳过、未验证项、回退方法；涉及宿主配对时写 QX 与宿主两个精确 SHA。真实模型完整报文只留在隔离本机，公开仓与 PR 只放脱敏证据。
 
 ## 设计与评审
 
 - 先读现有实现和调用者，优先在已有职责清楚的位置做小改动；不新增通用事件总线、第二套记忆、第二个调度器或包装所有服务的容器。
 - 一项迁移在同一个提交内更新调用者、部署清单、测试与文档，不留下无调用者的兼容分支或重复实现。
 - 评审重点看事实写入是否唯一、私人作用域是否保持、失败/取消/回退语义是否明确、部署清单是否完整、测试证据是否对应当前改动。
+- 所有评审阻断项必须由审查者复核关闭；作者声称已修不算关闭。禁止为通过而削弱检查、伪造测试/审查结论或利用管理员权限绕过必检。治理文件（规范、PR 模板、工作流、门禁脚本）的修改须仓库主人明确指示，并由独立审查确认未放宽当前 PR 的门槛；详见 [AI 协作契约](QX-WhaleLife/docs/AI-COLLABORATION.md)。
 - 私人材料的安全问题不要贴进公开 Issue 或日志；先在本机移除敏感内容，再给出最小复现。
 
 发布流程、版本号和变更记录见 [版本与发布规范](QX-WhaleLife/docs/VERSIONING.md) 与 [CHANGELOG](CHANGELOG.md)。
