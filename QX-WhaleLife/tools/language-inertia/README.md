@@ -1,25 +1,43 @@
 # 长聊语言惯性研究脚本
 
-方案与合成材料见 [PROTOCOL.md](PROTOCOL.md)、[stimulus.json](stimulus.json)。这些是研究侧工具，产品运行时不会导入，也不改人格、记忆或默认行为。真实调用需要操作者明确提供本机回环 WB 网关；运行器只读取其鉴权值到内存，转发目标固定 `127.0.0.1:8788/v1`，不写密钥、不发外部 QQ。
+研究问题、冻结材料和边界见 [PROTOCOL.md](PROTOCOL.md)、[低窗口测量补充](PROTOCOL-ADDENDUM.md) 与 [探索性报告](REPORT.md)。这些是独立研究侧工具：产品运行时不会导入，不改人格、记忆、工具或默认行为。
+
+所有人物、共同经历和对话均为合成材料。真实调用只允许使用操作者明确提供的本机回环 WB 网关；转发器仅在内存读取鉴权值，目标固定为 `127.0.0.1:8788/v1`。QQ 实验只接回环 OneBot，不连接真实 QQ、不写正式数据。原始合成请求、回复、映射和评语留在仓库外的私有证据目录，不提交。
 
 ```sh
-# 新工作树装已有的 ws 等依赖（不提交 node_modules）；证据目录必须是仓库外新目录。
+# 离线检查；不调用模型、网关或 QQ。
+node --test tools/language-inertia/metrics.test.mjs tools/language-inertia/blind-core.test.mjs
 node tools/language-inertia/tests.mjs
-node --test tools/language-inertia/metrics.test.mjs
 
-# 先 4 轮 pilot，链路成立后续跑同一隔离数据根；--gateway-config 是私有本机配置，不复制进仓库。
+# 隔离证据目录在仓库外。先 4 轮 pilot，确认真实回复/用量后续跑同一数据根 5..48。
+# --upstream 必须是配对宿主准备目录，不能用日常正在运行的状态目录代替。
 node tools/language-inertia/runner.mjs --channel desktop --stage EVIDENCE --upstream PINNED_HOST --gateway-config PRIVATE_CONFIG --from 1 --to 4 --max-calls 80
 node tools/language-inertia/runner.mjs --channel desktop --stage EVIDENCE --upstream PINNED_HOST --gateway-config PRIVATE_CONFIG --from 5 --to 48 --max-calls 80
-# QQ 用新 EVIDENCE；OneBot 与模型转发都只走回环。
-node tools/language-inertia/runner.mjs --channel qq --stage EVIDENCE --upstream PINNED_HOST --gateway-config PRIVATE_CONFIG --from 1 --to 4 --max-calls 80
+# 显式低窗口仅用于透明标注的补充压力阶段；默认桌面用配对宿主自身窗口。
+node tools/language-inertia/runner.mjs --channel desktop --window 16384 --stage STRESS_EVIDENCE --upstream PINNED_HOST --gateway-config PRIVATE_CONFIG --from 1 --to 48 --max-calls 100
+# QQ 使用新证据目录；只接回环 OneBot。
+node tools/language-inertia/runner.mjs --channel qq --stage QQ_EVIDENCE --upstream PINNED_HOST --gateway-config PRIVATE_CONFIG --from 1 --to 48 --max-calls 80
 
+# 汇总真实请求/回复与刻意宽松的线索计数，不把线索当人格评分。
 node tools/language-inertia/analyze.mjs --stage EVIDENCE --out EVIDENCE/report.json
-# 只对基线中预先选定的节点，每候选一次；本底另用新 --mode minimal。
-node tools/language-inertia/compare.mjs --stage EVIDENCE --gateway-config PRIVATE_CONFIG --turns 8,12,18 --max-calls 36
-node tools/language-inertia/compare.mjs --mode minimal --stage EVIDENCE --gateway-config PRIVATE_CONFIG --turns 8,18,28,42 --max-calls 4
-node tools/language-inertia/blind.mjs generate --stage EVIDENCE
-# 评分者导出后，仅本地映射揭盲；没有真人评分就不填假值。
-node tools/language-inertia/blind.mjs reveal --stage EVIDENCE --grades PRIVATE_GRADES
+
+# 只对预选节点做一次单轮反事实比较；真实调用会写外部 EVIDENCE 目录。
+node tools/language-inertia/compare.mjs --stage EVIDENCE --gateway-config PRIVATE_CONFIG --turns 2,18,30,35,43,48 --max-calls 15
+node tools/language-inertia/compare.mjs --mode minimal --stage EVIDENCE --gateway-config PRIVATE_CONFIG --turns 2,18,24,43 --max-calls 4
 ```
 
-`EVIDENCE/progress.jsonl` 保存每轮真实可见回复、请求计数/用量/首字时间；`raw/` 保存实际入站的合成请求；`paired/` 和 `blind-key.json` 留本地。仓库只提交脱敏汇总、脚本、冻结集和结论。浏览器打开 `EVIDENCE/blind.html` 是离线静态页；评分不自动上传。未完成独立长聊/真人盲评时报告明确写未验。
+## 独立评审包
+
+页面执行固定版本的 [盲评标准](https://github.com/lianggong1875-afk/QX-WhaleLife/blob/f5da6c53d08023ba6a8063ad1d685128266a40fc/QX-WhaleLife/docs/LANGUAGE-BLIND-RUBRIC.md)，不在本分支复制一份标准。**构建者已经看到候选输出和映射，所以这里自带页面只做到“评审者匿名”，不是双盲，也不能由构建者自己充当独立评审者。**
+
+```sh
+# 从实际汇总后的 A/候选回复生成两个独立随机的页面：原页与左右互换复评页。
+node tools/language-inertia/blind.mjs generate --stage EVIDENCE --name desktop-review --phase DESKTOP_PRIMARY --out REVIEW_PACK --key-out PRIVATE_SEALED
+# 评审者在浏览器中先选偏好，才出现可选的左右干扰等级、片段和单列事实问题。
+# 原页与复评页分别导出 JSON；只把导出评语交给保管者，映射留在 PRIVATE_SEALED。
+node tools/language-inertia/blind.mjs summarize --key PRIVATE_SEALED/desktop-review-key.json --grades PRIVATE_GRADES_MAIN --flip PRIVATE_GRADES_FLIP --coverage PRIVATE_SEALED/desktop-review-coverage.json --out PRIVATE_SUMMARY
+# 括号内事实标签单列，不塞进模板干扰等级；“跳过/未知”不按最好或最差处理。
+node tools/language-inertia/blind.mjs reveal --key PRIVATE_SEALED/desktop-review-key.json --grades PRIVATE_GRADES_MAIN --out PRIVATE_REVEALED
+```
+
+`byCandidate` 同时保留尝试、可见回复、纯工具调用无可见文本、未干预数量；无可见文本不是“无鱼味”0 分。原页与复评页仅改变左右展示，不产生新样本。报告保留合并有效配对数、同侧模板明显干扰率差与左右翻转一致数；未评保持未评，绝不填入假人或假机评分。
