@@ -11,7 +11,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'qx-study-report-'));
   const freeze = { study: 'synthetic-test', productSHA: 'frozen-sha', hostSHA: 'host-sha', sourceHashes: {} };
   writeFileSync(join(root, 'freeze.json'), JSON.stringify(freeze));
-  writeFileSync(join(root, 'status.json'), JSON.stringify({ state: 'complete', updatedAt: '2026-01-01T00:00:00.000Z', chosenH: null }));
+  writeFileSync(join(root, 'status.json'), JSON.stringify({ state: 'complete', updatedAt: '2026-01-01T00:00:00.000Z', productSHA: 'executed-sha', chosenH: null }));
   for (const session of allSessions()) {
     if (session.id.startsWith('H-')) continue;
     const folder = join(root, 'sessions', session.id);
@@ -38,6 +38,7 @@ test('terminal pending-H report stays aggregate-only and counts failures separat
     assert.equal(report.plannedIfHPending, 2400);
     assert.equal(report.executedPlan, 2400);
     assert.equal(report.records, 2400);
+    assert.equal(report.model.executedProductSHA, 'executed-sha');
     assert.equal(report.arms.H.records, 0);
     assert.match(report.arms.H.notRunReason, /six-hundred/u);
     assert.equal(report.requests.requests, 2400);

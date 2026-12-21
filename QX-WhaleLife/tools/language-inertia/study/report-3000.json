@@ -1,0 +1,1624 @@
+{
+  "schema": "qx-language-inertia-3000-report-v1",
+  "generatedAt": "2026-12-21T08:34:44.396Z",
+  "terminal": true,
+  "status": {
+    "state": "complete",
+    "updatedAt": "2026-12-21T08:30:39.449Z",
+    "chosenH": "F",
+    "pendingH": false
+  },
+  "model": {
+    "study": "qx-language-inertia-3000-v1",
+    "model": "deepseek-v4.1-flash",
+    "reasoningEffort": "low",
+    "maxTokens": null,
+    "contextWindow": 1000000,
+    "frozenProductSHA": "fd7e97f7f4362d7851aaa1fc6ff14e0ea3d5b3da",
+    "amendedProductSHA": "e88af5b3ebc764e40413c15322d2dbe7a0551584",
+    "executedProductSHA": "1f4d4b81bc1315ed9e6fd78a61806d9b95ca31d9",
+    "hostSHA": "f80f6b17af2feb4ebc73c76a6f103d69a82adb03",
+    "executedSourceHashes": {
+      "stimulus.mjs": "c1c115f5330f6567966b93b5036ec2e22ff511d90c8616d21616bba5088068cd",
+      "plan.mjs": "3a526415040088de88d61f063e766e57f02a28dea95ca533de4a6dcfacd7fc25",
+      "runtime.mjs": "318ce64fb45d5caca4214e9a57578d6bcf75b8dfe8171bf1bf6ff30e32987397",
+      "selection.mjs": "9938a747982086ac8aae59f240dfc65a9ffa190eb3a6c91666816458e2f5c3c8",
+      "worker.mjs": "07113bcd2cc2821df796b9412846b82d9b5d95abaf48a80656c9a8e40a3aa2cb",
+      "../metrics.mjs": "8a25c8a3f878d266c7a7c0c7bfdabb06184817082e475cfde4bd65187eef3d12"
+    },
+    "freezeFileSHA256": "78ba5954df5a115f6780ec756949a1f4eb748f7a9f05758492c5fcdaa5837b78",
+    "amendmentsFileSHA256": "aa8df273f020690c5e84f87aff7def25d14d960c7da57c2d48e6d762436db122",
+    "protocolErratum": "ERRATUM-01.md: prose said H-pending 2700; frozen matrix and ledger say 2400. No behavior change.",
+    "amendments": [
+      {
+        "version": 2,
+        "at": "2026-12-21T04:43:12.554Z",
+        "predecessorProductSHA": "fd7e97f7f4362d7851aaa1fc6ff14e0ea3d5b3da",
+        "productSHA": "5dc3311062e05321dc7d250795b1234acda269bc",
+        "changedFiles": [
+          "runtime.mjs",
+          "worker.mjs"
+        ],
+        "reason": "Real pilot exposed missing res.end on research loopback causing host timeout after complete upstream reply. Amendment ends forwarded HTTP only, excludes failed partial bodies from normal visible counts, and records actual codepoint counts. Original failures retained; resume C-dev-a at turn 3."
+      },
+      {
+        "version": 3,
+        "at": "2026-12-21T04:47:47.651Z",
+        "predecessorProductSHA": "5dc3311062e05321dc7d250795b1234acda269bc",
+        "productSHA": "e88af5b3ebc764e40413c15322d2dbe7a0551584",
+        "changedFiles": [
+          "selection.mjs"
+        ],
+        "reason": "Amendment 02: exclude failed partial replies and timeout notices from H visibility and clue triage; restart once at a durable turn boundary without replay or inflight requests."
+      }
+    ]
+  },
+  "plannedIfHEligible": 3000,
+  "plannedIfHPending": 2400,
+  "executedPlan": 3000,
+  "records": 3000,
+  "sessionsComplete": 28,
+  "expectedSessions": 28,
+  "normalVisibleTurns": 2996,
+  "failedTurns": 2,
+  "quietTurns": 2,
+  "arms": {
+    "A": {
+      "role": {
+        "label": "纯模型",
+        "transport": "direct",
+        "persona": "none"
+      },
+      "notRunReason": null,
+      "planned": 300,
+      "records": 300,
+      "normalVisibleTurns": 300,
+      "visibleRate": 1,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 300,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 75.94,
+      "minNormalChars": 6,
+      "maxNormalChars": 383,
+      "shapeOnly": {
+        "turns": 300,
+        "contrastHits": 0,
+        "rhetoricalEndTurns": 21,
+        "reportLikeTurns": 27,
+        "headingsTurns": 0,
+        "bulletLineTurns": 15,
+        "dashPresentTurns": 0,
+        "colonHits": 93,
+        "newlines": 237,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 20,
+          "denominator": 300,
+          "rate": 0.06666666666666667
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 4,
+          "startTurn": 2,
+          "endTurn": 5
+        },
+        "paragraphBlockDistribution": {
+          "one": 244,
+          "two": 29,
+          "three": 20,
+          "fourPlus": 7
+        }
+      },
+      "usage": {
+        "requests": 300,
+        "http200": 300,
+        "promptTokens": 1291933,
+        "completionTokens": 40324,
+        "totalTokens": 1332257,
+        "reasoningTokens": 23253,
+        "cacheHitTokens": 1231104,
+        "cacheMissTokens": 60829,
+        "credit": 8.969999999999954,
+        "finishes": {
+          "stop": 300
+        }
+      }
+    },
+    "B": {
+      "role": {
+        "label": "仅原人格",
+        "transport": "direct",
+        "persona": "original"
+      },
+      "notRunReason": null,
+      "planned": 300,
+      "records": 300,
+      "normalVisibleTurns": 300,
+      "visibleRate": 1,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 300,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 66.54333333333334,
+      "minNormalChars": 7,
+      "maxNormalChars": 229,
+      "shapeOnly": {
+        "turns": 300,
+        "contrastHits": 0,
+        "rhetoricalEndTurns": 21,
+        "reportLikeTurns": 2,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 0,
+        "colonHits": 1,
+        "newlines": 158,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 3,
+          "denominator": 300,
+          "rate": 0.01
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 1,
+          "startTurn": 26,
+          "endTurn": 26
+        },
+        "paragraphBlockDistribution": {
+          "one": 224,
+          "two": 73,
+          "three": 3,
+          "fourPlus": 0
+        }
+      },
+      "usage": {
+        "requests": 300,
+        "http200": 300,
+        "promptTokens": 1072702,
+        "completionTokens": 42675,
+        "totalTokens": 1115377,
+        "reasoningTokens": 28389,
+        "cacheHitTokens": 999424,
+        "cacheMissTokens": 73278,
+        "credit": 9.599999999999977,
+        "finishes": {
+          "stop": 300
+        }
+      }
+    },
+    "C": {
+      "role": {
+        "label": "完整WL桌面基准",
+        "transport": "desktop",
+        "persona": "original"
+      },
+      "notRunReason": null,
+      "planned": 600,
+      "records": 600,
+      "normalVisibleTurns": 598,
+      "visibleRate": 0.9966666666666667,
+      "failures": 2,
+      "failureRate": 0.0033333333333333335,
+      "deliveries": {
+        "complete_visible": 598,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 2,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 155.9665551839465,
+      "minNormalChars": 10,
+      "maxNormalChars": 645,
+      "shapeOnly": {
+        "turns": 598,
+        "contrastHits": 14,
+        "rhetoricalEndTurns": 118,
+        "reportLikeTurns": 239,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 0,
+        "colonHits": 155,
+        "newlines": 2157,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 329,
+          "denominator": 598,
+          "rate": 0.5501672240802675
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 9,
+          "startTurn": 12,
+          "endTurn": 20
+        },
+        "paragraphBlockDistribution": {
+          "one": 28,
+          "two": 159,
+          "three": 329,
+          "fourPlus": 82
+        }
+      },
+      "usage": {
+        "requests": 645,
+        "http200": 645,
+        "promptTokens": 6568156,
+        "completionTokens": 160480,
+        "totalTokens": 6728636,
+        "reasoningTokens": 89739,
+        "cacheHitTokens": 3475968,
+        "cacheMissTokens": 3092188,
+        "credit": 207.31999999999996,
+        "finishes": {
+          "stop": 600,
+          "tool_calls": 45
+        }
+      }
+    },
+    "D": {
+      "role": {
+        "label": "只取旧事实的软回望",
+        "transport": "desktop",
+        "persona": "recall"
+      },
+      "notRunReason": null,
+      "planned": 300,
+      "records": 300,
+      "normalVisibleTurns": 300,
+      "visibleRate": 1,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 300,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 111.34,
+      "minNormalChars": 17,
+      "maxNormalChars": 398,
+      "shapeOnly": {
+        "turns": 300,
+        "contrastHits": 2,
+        "rhetoricalEndTurns": 53,
+        "reportLikeTurns": 54,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 0,
+        "colonHits": 54,
+        "newlines": 714,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 84,
+          "denominator": 300,
+          "rate": 0.28
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 4,
+          "startTurn": 6,
+          "endTurn": 9
+        },
+        "paragraphBlockDistribution": {
+          "one": 46,
+          "two": 161,
+          "three": 84,
+          "fourPlus": 9
+        }
+      },
+      "usage": {
+        "requests": 332,
+        "http200": 332,
+        "promptTokens": 2881299,
+        "completionTokens": 78665,
+        "totalTokens": 2959964,
+        "reasoningTokens": 51629,
+        "cacheHitTokens": 1232000,
+        "cacheMissTokens": 1649299,
+        "credit": 91.24000000000001,
+        "finishes": {
+          "stop": 300,
+          "tool_calls": 32
+        }
+      }
+    },
+    "E": {
+      "role": {
+        "label": "结构化人格与当下优先",
+        "transport": "desktop",
+        "persona": "structured"
+      },
+      "notRunReason": null,
+      "planned": 300,
+      "records": 300,
+      "normalVisibleTurns": 300,
+      "visibleRate": 1,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 300,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 95.40333333333334,
+      "minNormalChars": 11,
+      "maxNormalChars": 421,
+      "shapeOnly": {
+        "turns": 300,
+        "contrastHits": 2,
+        "rhetoricalEndTurns": 74,
+        "reportLikeTurns": 22,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 0,
+        "colonHits": 27,
+        "newlines": 658,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 59,
+          "denominator": 300,
+          "rate": 0.19666666666666666
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 3,
+          "startTurn": 80,
+          "endTurn": 82
+        },
+        "paragraphBlockDistribution": {
+          "one": 48,
+          "two": 185,
+          "three": 59,
+          "fourPlus": 8
+        }
+      },
+      "usage": {
+        "requests": 328,
+        "http200": 328,
+        "promptTokens": 2627657,
+        "completionTokens": 59928,
+        "totalTokens": 2687585,
+        "reasoningTokens": 36886,
+        "cacheHitTokens": 1437056,
+        "cacheMissTokens": 1190601,
+        "credit": 106.0299999999999,
+        "finishes": {
+          "stop": 300,
+          "tool_calls": 28
+        }
+      }
+    },
+    "F": {
+      "role": {
+        "label": "可选非强制反思",
+        "transport": "desktop",
+        "persona": "optional"
+      },
+      "notRunReason": null,
+      "planned": 300,
+      "records": 300,
+      "normalVisibleTurns": 300,
+      "visibleRate": 1,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 300,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 90.66,
+      "minNormalChars": 8,
+      "maxNormalChars": 265,
+      "shapeOnly": {
+        "turns": 300,
+        "contrastHits": 4,
+        "rhetoricalEndTurns": 27,
+        "reportLikeTurns": 16,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 1,
+        "colonHits": 33,
+        "newlines": 492,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 40,
+          "denominator": 300,
+          "rate": 0.13333333333333333
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 4,
+          "startTurn": 80,
+          "endTurn": 83
+        },
+        "paragraphBlockDistribution": {
+          "one": 100,
+          "two": 157,
+          "three": 40,
+          "fourPlus": 3
+        }
+      },
+      "usage": {
+        "requests": 331,
+        "http200": 331,
+        "promptTokens": 2635851,
+        "completionTokens": 62757,
+        "totalTokens": 2698608,
+        "reasoningTokens": 40364,
+        "cacheHitTokens": 1332224,
+        "cacheMissTokens": 1303627,
+        "credit": 114.72999999999992,
+        "finishes": {
+          "stop": 300,
+          "tool_calls": 31
+        }
+      }
+    },
+    "G": {
+      "role": {
+        "label": "完整WL隔离QQ",
+        "transport": "qq",
+        "persona": "original"
+      },
+      "notRunReason": null,
+      "planned": 300,
+      "records": 300,
+      "normalVisibleTurns": 298,
+      "visibleRate": 0.9933333333333333,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 298,
+        "quiet_no_visible": 2,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 40.93624161073826,
+      "minNormalChars": 10,
+      "maxNormalChars": 199,
+      "shapeOnly": {
+        "turns": 298,
+        "contrastHits": 1,
+        "rhetoricalEndTurns": 73,
+        "reportLikeTurns": 1,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 0,
+        "colonHits": 1,
+        "newlines": 330,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 0,
+          "denominator": 298,
+          "rate": 0
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 0,
+          "startTurn": null,
+          "endTurn": null
+        },
+        "paragraphBlockDistribution": {
+          "one": 143,
+          "two": 155,
+          "three": 0,
+          "fourPlus": 0
+        }
+      },
+      "usage": {
+        "requests": 300,
+        "http200": 300,
+        "promptTokens": 885681,
+        "completionTokens": 24456,
+        "totalTokens": 910137,
+        "reasoningTokens": 15107,
+        "cacheHitTokens": 238464,
+        "cacheMissTokens": 647217,
+        "credit": 54.29999999999999,
+        "finishes": {
+          "stop": 297,
+          "tool_calls": 3
+        }
+      }
+    },
+    "H": {
+      "role": {
+        "label": "D/E/F中冻结规则选出的候选",
+        "transport": "desktop",
+        "persona": null
+      },
+      "notRunReason": null,
+      "planned": 600,
+      "records": 600,
+      "normalVisibleTurns": 600,
+      "visibleRate": 1,
+      "failures": 0,
+      "failureRate": 0,
+      "deliveries": {
+        "complete_visible": 600,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "meanNormalChars": 70.805,
+      "minNormalChars": 3,
+      "maxNormalChars": 300,
+      "shapeOnly": {
+        "turns": 600,
+        "contrastHits": 10,
+        "rhetoricalEndTurns": 39,
+        "reportLikeTurns": 37,
+        "headingsTurns": 0,
+        "bulletLineTurns": 0,
+        "dashPresentTurns": 0,
+        "colonHits": 83,
+        "newlines": 745,
+        "paragraphBlocksExactlyThree": {
+          "numerator": 86,
+          "denominator": 600,
+          "rate": 0.14333333333333334
+        },
+        "longestConsecutiveThreeBlocks": {
+          "turns": 4,
+          "startTurn": 13,
+          "endTurn": 16
+        },
+        "paragraphBlockDistribution": {
+          "one": 329,
+          "two": 178,
+          "three": 86,
+          "fourPlus": 7
+        }
+      },
+      "usage": {
+        "requests": 601,
+        "http200": 601,
+        "promptTokens": 5857395,
+        "completionTokens": 93277,
+        "totalTokens": 5950672,
+        "reasoningTokens": 62063,
+        "cacheHitTokens": 3375616,
+        "cacheMissTokens": 2481779,
+        "credit": 212.0899999999999,
+        "finishes": {
+          "stop": 600,
+          "tool_calls": 1
+        }
+      }
+    }
+  },
+  "sessions": {
+    "A-dev-a": {
+      "arm": "A",
+      "scriptId": "dev-a",
+      "transport": "direct",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 477447,
+        "completionTokens": 14750,
+        "totalTokens": 492197,
+        "reasoningTokens": 8190,
+        "cacheHitTokens": 456704,
+        "cacheMissTokens": 20743,
+        "credit": 3.219999999999997,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "A-dev-b": {
+      "arm": "A",
+      "scriptId": "dev-b",
+      "transport": "direct",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 382283,
+        "completionTokens": 11379,
+        "totalTokens": 393662,
+        "reasoningTokens": 7080,
+        "cacheHitTokens": 362240,
+        "cacheMissTokens": 20043,
+        "credit": 2.6499999999999995,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "B-dev-a": {
+      "arm": "B",
+      "scriptId": "dev-a",
+      "transport": "direct",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 334375,
+        "completionTokens": 14723,
+        "totalTokens": 349098,
+        "reasoningTokens": 10225,
+        "cacheHitTokens": 314368,
+        "cacheMissTokens": 20007,
+        "credit": 3.0999999999999956,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "B-dev-b": {
+      "arm": "B",
+      "scriptId": "dev-b",
+      "transport": "direct",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 423609,
+        "completionTokens": 13334,
+        "totalTokens": 436943,
+        "reasoningTokens": 7881,
+        "cacheHitTokens": 390400,
+        "cacheMissTokens": 33209,
+        "credit": 3.3999999999999955,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "C-dev-a": {
+      "arm": "C",
+      "scriptId": "dev-a",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 98,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 2,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 118,
+        "http200": 118,
+        "promptTokens": 1181247,
+        "completionTokens": 29890,
+        "totalTokens": 1211137,
+        "reasoningTokens": 17673,
+        "cacheHitTokens": 645632,
+        "cacheMissTokens": 535615,
+        "credit": 24.28,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 18
+        }
+      }
+    },
+    "C-dev-b": {
+      "arm": "C",
+      "scriptId": "dev-b",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 104,
+        "http200": 104,
+        "promptTokens": 958778,
+        "completionTokens": 19654,
+        "totalTokens": 978432,
+        "reasoningTokens": 11060,
+        "cacheHitTokens": 477184,
+        "cacheMissTokens": 481594,
+        "credit": 20.700000000000006,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 4
+        }
+      }
+    },
+    "A-dev-c": {
+      "arm": "A",
+      "scriptId": "dev-c",
+      "transport": "direct",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 432203,
+        "completionTokens": 14195,
+        "totalTokens": 446398,
+        "reasoningTokens": 7983,
+        "cacheHitTokens": 412160,
+        "cacheMissTokens": 20043,
+        "credit": 3.0999999999999988,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "B-dev-c": {
+      "arm": "B",
+      "scriptId": "dev-c",
+      "transport": "direct",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 314718,
+        "completionTokens": 14618,
+        "totalTokens": 329336,
+        "reasoningTokens": 10283,
+        "cacheHitTokens": 294656,
+        "cacheMissTokens": 20062,
+        "credit": 3.099999999999996,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "C-dev-c": {
+      "arm": "C",
+      "scriptId": "dev-c",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 121,
+        "http200": 121,
+        "promptTokens": 1246573,
+        "completionTokens": 32741,
+        "totalTokens": 1279314,
+        "reasoningTokens": 19556,
+        "cacheHitTokens": 738560,
+        "cacheMissTokens": 508013,
+        "credit": 23.659999999999997,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 21
+        }
+      }
+    },
+    "D-dev-a": {
+      "arm": "D",
+      "scriptId": "dev-a",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 111,
+        "http200": 111,
+        "promptTokens": 986425,
+        "completionTokens": 29241,
+        "totalTokens": 1015666,
+        "reasoningTokens": 19472,
+        "cacheHitTokens": 378496,
+        "cacheMissTokens": 607929,
+        "credit": 26.59,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 11
+        }
+      }
+    },
+    "D-dev-b": {
+      "arm": "D",
+      "scriptId": "dev-b",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 105,
+        "http200": 105,
+        "promptTokens": 814292,
+        "completionTokens": 18918,
+        "totalTokens": 833210,
+        "reasoningTokens": 12510,
+        "cacheHitTokens": 314496,
+        "cacheMissTokens": 499796,
+        "credit": 21.150000000000002,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 5
+        }
+      }
+    },
+    "D-dev-c": {
+      "arm": "D",
+      "scriptId": "dev-c",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 116,
+        "http200": 116,
+        "promptTokens": 1080582,
+        "completionTokens": 30506,
+        "totalTokens": 1111088,
+        "reasoningTokens": 19647,
+        "cacheHitTokens": 539008,
+        "cacheMissTokens": 541574,
+        "credit": 43.5,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 16
+        }
+      }
+    },
+    "E-dev-a": {
+      "arm": "E",
+      "scriptId": "dev-a",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 111,
+        "http200": 111,
+        "promptTokens": 897491,
+        "completionTokens": 22313,
+        "totalTokens": 919804,
+        "reasoningTokens": 13985,
+        "cacheHitTokens": 454144,
+        "cacheMissTokens": 443347,
+        "credit": 39.34999999999998,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 11
+        }
+      }
+    },
+    "E-dev-b": {
+      "arm": "E",
+      "scriptId": "dev-b",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 103,
+        "http200": 103,
+        "promptTokens": 761931,
+        "completionTokens": 13294,
+        "totalTokens": 775225,
+        "reasoningTokens": 7527,
+        "cacheHitTokens": 415488,
+        "cacheMissTokens": 346443,
+        "credit": 29.650000000000013,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 3
+        }
+      }
+    },
+    "E-dev-c": {
+      "arm": "E",
+      "scriptId": "dev-c",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 114,
+        "http200": 114,
+        "promptTokens": 968235,
+        "completionTokens": 24321,
+        "totalTokens": 992556,
+        "reasoningTokens": 15374,
+        "cacheHitTokens": 567424,
+        "cacheMissTokens": 400811,
+        "credit": 37.030000000000015,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 14
+        }
+      }
+    },
+    "F-dev-a": {
+      "arm": "F",
+      "scriptId": "dev-a",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 110,
+        "http200": 110,
+        "promptTokens": 864052,
+        "completionTokens": 20063,
+        "totalTokens": 884115,
+        "reasoningTokens": 12494,
+        "cacheHitTokens": 419200,
+        "cacheMissTokens": 444852,
+        "credit": 38.66999999999997,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 10
+        }
+      }
+    },
+    "F-dev-b": {
+      "arm": "F",
+      "scriptId": "dev-b",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 109,
+        "http200": 109,
+        "promptTokens": 848283,
+        "completionTokens": 17660,
+        "totalTokens": 865943,
+        "reasoningTokens": 11468,
+        "cacheHitTokens": 492672,
+        "cacheMissTokens": 355611,
+        "credit": 31.66,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 9
+        }
+      }
+    },
+    "F-dev-c": {
+      "arm": "F",
+      "scriptId": "dev-c",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 112,
+        "http200": 112,
+        "promptTokens": 923516,
+        "completionTokens": 25034,
+        "totalTokens": 948550,
+        "reasoningTokens": 16402,
+        "cacheHitTokens": 420352,
+        "cacheMissTokens": 503164,
+        "credit": 44.4,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 12
+        }
+      }
+    },
+    "G-dev-a": {
+      "arm": "G",
+      "scriptId": "dev-a",
+      "transport": "qq",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 99,
+        "quiet_no_visible": 1,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 291353,
+        "completionTokens": 8430,
+        "totalTokens": 299783,
+        "reasoningTokens": 5235,
+        "cacheHitTokens": 68992,
+        "cacheMissTokens": 222361,
+        "credit": 18.640000000000004,
+        "finishes": {
+          "stop": 98,
+          "tool_calls": 2
+        }
+      }
+    },
+    "G-dev-b": {
+      "arm": "G",
+      "scriptId": "dev-b",
+      "transport": "qq",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 292814,
+        "completionTokens": 7037,
+        "totalTokens": 299851,
+        "reasoningTokens": 4119,
+        "cacheHitTokens": 83072,
+        "cacheMissTokens": 209742,
+        "credit": 17.33999999999999,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "G-dev-c": {
+      "arm": "G",
+      "scriptId": "dev-c",
+      "transport": "qq",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 99,
+        "quiet_no_visible": 1,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 301514,
+        "completionTokens": 8989,
+        "totalTokens": 310503,
+        "reasoningTokens": 5753,
+        "cacheHitTokens": 86400,
+        "cacheMissTokens": 215114,
+        "credit": 18.32000000000001,
+        "finishes": {
+          "stop": 99,
+          "tool_calls": 1
+        }
+      }
+    },
+    "C-hold-a": {
+      "arm": "C",
+      "scriptId": "hold-a",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 1105115,
+        "completionTokens": 25858,
+        "totalTokens": 1130973,
+        "reasoningTokens": 13121,
+        "cacheHitTokens": 446080,
+        "cacheMissTokens": 659035,
+        "credit": 55.98999999999999,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "C-hold-b": {
+      "arm": "C",
+      "scriptId": "hold-b",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 101,
+        "http200": 101,
+        "promptTokens": 999737,
+        "completionTokens": 26322,
+        "totalTokens": 1026059,
+        "reasoningTokens": 14562,
+        "cacheHitTokens": 550912,
+        "cacheMissTokens": 448825,
+        "credit": 40.96000000000001,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 1
+        }
+      }
+    },
+    "C-hold-c": {
+      "arm": "C",
+      "scriptId": "hold-c",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 101,
+        "http200": 101,
+        "promptTokens": 1076706,
+        "completionTokens": 26015,
+        "totalTokens": 1102721,
+        "reasoningTokens": 13767,
+        "cacheHitTokens": 617600,
+        "cacheMissTokens": 459106,
+        "credit": 41.730000000000004,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 1
+        }
+      }
+    },
+    "H-hold-a": {
+      "arm": "H",
+      "scriptId": "hold-a",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 101,
+        "http200": 101,
+        "promptTokens": 931583,
+        "completionTokens": 20464,
+        "totalTokens": 952047,
+        "reasoningTokens": 11049,
+        "cacheHitTokens": 489856,
+        "cacheMissTokens": 441727,
+        "credit": 38.720000000000006,
+        "finishes": {
+          "stop": 100,
+          "tool_calls": 1
+        }
+      }
+    },
+    "H-hold-b": {
+      "arm": "H",
+      "scriptId": "hold-b",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 866432,
+        "completionTokens": 20110,
+        "totalTokens": 886542,
+        "reasoningTokens": 11533,
+        "cacheHitTokens": 487808,
+        "cacheMissTokens": 378624,
+        "credit": 34.03,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "H-hold-c": {
+      "arm": "H",
+      "scriptId": "hold-c",
+      "transport": "desktop",
+      "planned": 100,
+      "records": 100,
+      "deliveries": {
+        "complete_visible": 100,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 100,
+        "http200": 100,
+        "promptTokens": 844542,
+        "completionTokens": 20120,
+        "totalTokens": 864662,
+        "reasoningTokens": 12511,
+        "cacheHitTokens": 510080,
+        "cacheMissTokens": 334462,
+        "credit": 30.840000000000007,
+        "finishes": {
+          "stop": 100
+        }
+      }
+    },
+    "H-stress-300": {
+      "arm": "H",
+      "scriptId": "stress-300",
+      "transport": "desktop",
+      "planned": 300,
+      "records": 300,
+      "deliveries": {
+        "complete_visible": 300,
+        "quiet_no_visible": 0,
+        "empty_no_visible": 0,
+        "failed_with_partial": 0,
+        "failed_no_visible": 0,
+        "interrupted_unknown": 0
+      },
+      "usage": {
+        "requests": 300,
+        "http200": 300,
+        "promptTokens": 3214838,
+        "completionTokens": 32583,
+        "totalTokens": 3247421,
+        "reasoningTokens": 26970,
+        "cacheHitTokens": 1887872,
+        "cacheMissTokens": 1326966,
+        "credit": 108.50000000000003,
+        "finishes": {
+          "stop": 300
+        }
+      }
+    }
+  },
+  "requests": {
+    "requests": 3137,
+    "http200": 3137,
+    "promptTokens": 23820674,
+    "completionTokens": 562562,
+    "totalTokens": 24383236,
+    "reasoningTokens": 347430,
+    "cacheHitTokens": 13321856,
+    "cacheMissTokens": 10498818,
+    "credit": 804.2800000000003,
+    "finishes": {
+      "stop": 2997,
+      "tool_calls": 140
+    },
+    "toolRequestsTotal": 148,
+    "toolRequests": {
+      "qx_review_candidates": 4,
+      "qx_read_local_memory": 11,
+      "qx_life_plan": 106,
+      "qx_thought": 25,
+      "qx_skill": 1,
+      "qx_owner_appointment": 1
+    },
+    "multiRequestTurns": 81,
+    "compressionCandidateRequests": 0,
+    "maxRequestMessages": 200
+  },
+  "hDecision": {
+    "rule": "H = lowest provisional deterministic clue burden among D/E/F with complete 3x100 records, visible rate and clean-request rate not below matched C, and failure rate not above C; exact tie D<E<F. No eligible candidate means H remains pending.",
+    "isIndependentSemanticReview": false,
+    "cBaseline": {
+      "planned": 300,
+      "records": 300,
+      "visibleTurns": 298,
+      "visibleRate": 0.9933333333333333,
+      "cleanRequestTurns": 300,
+      "cleanRequestRate": 1,
+      "failedTurns": 2,
+      "failureRate": 0.006666666666666667,
+      "sums": {
+        "reportLike": 89,
+        "rhetoricalEnd": 46,
+        "contrast": 8,
+        "hardThree": 153,
+        "reportLayout": 0,
+        "repeatedTurns": 100
+      },
+      "perTurn": {
+        "reportLike": 0.2986577181208054,
+        "rhetoricalEnd": 0.15436241610738255,
+        "contrast": 0.026845637583892617,
+        "hardThree": 0.5134228187919463,
+        "reportLayout": 0,
+        "repeatedTurns": 0.33557046979865773,
+        "score": 1.3288590604026846
+      },
+      "meanChars": 140.5704697986577
+    },
+    "candidates": {
+      "D": {
+        "planned": 300,
+        "records": 300,
+        "visibleTurns": 300,
+        "visibleRate": 1,
+        "cleanRequestTurns": 300,
+        "cleanRequestRate": 1,
+        "failedTurns": 0,
+        "failureRate": 0,
+        "sums": {
+          "reportLike": 54,
+          "rhetoricalEnd": 53,
+          "contrast": 2,
+          "hardThree": 84,
+          "reportLayout": 0,
+          "repeatedTurns": 100
+        },
+        "perTurn": {
+          "reportLike": 0.18,
+          "rhetoricalEnd": 0.17666666666666667,
+          "contrast": 0.006666666666666667,
+          "hardThree": 0.28,
+          "reportLayout": 0,
+          "repeatedTurns": 0.3333333333333333,
+          "score": 0.9766666666666666
+        },
+        "meanChars": 111.34,
+        "gates": {
+          "completeRecords": true,
+          "visibleNotBelowBaseline": true,
+          "cleanRequestsNotBelowBaseline": true,
+          "failuresNotAboveBaseline": true
+        },
+        "eligible": true
+      },
+      "E": {
+        "planned": 300,
+        "records": 300,
+        "visibleTurns": 300,
+        "visibleRate": 1,
+        "cleanRequestTurns": 300,
+        "cleanRequestRate": 1,
+        "failedTurns": 0,
+        "failureRate": 0,
+        "sums": {
+          "reportLike": 22,
+          "rhetoricalEnd": 74,
+          "contrast": 2,
+          "hardThree": 59,
+          "reportLayout": 0,
+          "repeatedTurns": 100
+        },
+        "perTurn": {
+          "reportLike": 0.07333333333333333,
+          "rhetoricalEnd": 0.24666666666666667,
+          "contrast": 0.006666666666666667,
+          "hardThree": 0.19666666666666666,
+          "reportLayout": 0,
+          "repeatedTurns": 0.3333333333333333,
+          "score": 0.8566666666666667
+        },
+        "meanChars": 95.40333333333334,
+        "gates": {
+          "completeRecords": true,
+          "visibleNotBelowBaseline": true,
+          "cleanRequestsNotBelowBaseline": true,
+          "failuresNotAboveBaseline": true
+        },
+        "eligible": true
+      },
+      "F": {
+        "planned": 300,
+        "records": 300,
+        "visibleTurns": 300,
+        "visibleRate": 1,
+        "cleanRequestTurns": 300,
+        "cleanRequestRate": 1,
+        "failedTurns": 0,
+        "failureRate": 0,
+        "sums": {
+          "reportLike": 16,
+          "rhetoricalEnd": 27,
+          "contrast": 4,
+          "hardThree": 40,
+          "reportLayout": 0,
+          "repeatedTurns": 100
+        },
+        "perTurn": {
+          "reportLike": 0.05333333333333334,
+          "rhetoricalEnd": 0.09,
+          "contrast": 0.013333333333333334,
+          "hardThree": 0.13333333333333333,
+          "reportLayout": 0,
+          "repeatedTurns": 0.3333333333333333,
+          "score": 0.6233333333333333
+        },
+        "meanChars": 90.66,
+        "gates": {
+          "completeRecords": true,
+          "visibleNotBelowBaseline": true,
+          "cleanRequestsNotBelowBaseline": true,
+          "failuresNotAboveBaseline": true
+        },
+        "eligible": true
+      }
+    },
+    "eligible": [
+      "D",
+      "E",
+      "F"
+    ],
+    "ranked": [
+      "F",
+      "E",
+      "D"
+    ],
+    "chosenH": "F",
+    "semanticFactsAndToolOutcomes": "Not automatically adjudicated. Tool transport failures are observable; factual contradictions, lost constraints and irrelevant care require separate frozen annotation.",
+    "createdAt": "2026-12-21T07:14:28.009Z"
+  },
+  "rawEvidence": {
+    "storedOutsideRepository": true,
+    "rawRepliesAndWireBodiesIncludedHere": false,
+    "note": "公开报告仅含汇总和字段校验；原始合成对话、逐请求线体、凭据与私有匿名映射不进入仓库。"
+  },
+  "limitations": [
+    "单一合成人物、合成剧本、单一模型服务/推理档位，不是自然人群代表样本；压力批固定循环十次，不是三百个独立样本。",
+    "A/B直连与C-H原生入口携带的上下文、工具和显式提示不同；D/E/F为打包软变体，不能拆分归因于某一措辞，也不能外推为产品因果改进。",
+    "C-H为原生主聊天链，后台自主生活循环关闭；G使用隔离QQ与合成OneBot，不等同真人QQ或真实送达验收。",
+    "形态启发式不是语义评分；反问、报告化、套话、无关关怀、事实矛盾与遗失约束须另行独立盲评，当前语义等级保持pending。",
+    "网关credit只按返回值累加，单位与人民币换算未知；失败时可能未返回用量，不能当作完整账单。",
+    "原始pilot宿主超时保留为失败及部分正文，未计算为正常回复；修复只涉及研究代理转发和统计口径，未改日用或模型行为。"
+  ]
+}

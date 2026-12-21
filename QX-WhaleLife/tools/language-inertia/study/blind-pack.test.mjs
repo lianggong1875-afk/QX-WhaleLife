@@ -25,7 +25,7 @@ test('anonymous pack excludes failures and keeps source mapping separate', () =>
     const rows = Array.from({ length: session.turns }, (_, index) => {
       const reply = `合成回复-${session.id}-${index + 1}`;
       const failed = session.id === 'A-dev-a' && index === 0;
-      return {
+      const row = {
         turn: index + 1,
         user: `合成用户话-${index + 1}`,
         reply,
@@ -33,6 +33,9 @@ test('anonymous pack excludes failures and keeps source mapping separate', () =>
         failure: failed ? 'host timeout notice' : null,
         normalVisible: !failed,
       };
+      // 早期真实记录可能没有新增的可见标志；正文、失败字段与摘要仍可核验。
+      if (session.id === 'A-dev-b' && index === 0) delete row.normalVisible;
+      return row;
     });
     writeFileSync(join(folder, 'turns.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
   }

@@ -80,7 +80,9 @@ function checkSession(session, rows) {
   for (const [index, row] of rows.entries()) {
     assert.equal(row.turn, index + 1, `${session.id}: non-sequential turn`);
     assert.ok(!row.malformed, `${session.id}: malformed record`);
-    assert.equal(classifyTurn(row) === 'complete_visible', Boolean(row.normalVisible), `${session.id}: visibility mismatch at turn ${row.turn}`);
+    if (typeof row.normalVisible === 'boolean') {
+      assert.equal(classifyTurn(row) === 'complete_visible', row.normalVisible, `${session.id}: visibility mismatch at turn ${row.turn}`);
+    }
   }
   return rows.length === session.turns;
 }
@@ -127,6 +129,7 @@ export function buildReport(root) {
     contextWindow: CONTEXT_WINDOW,
     frozenProductSHA: freeze.productSHA,
     amendedProductSHA: amendments.at(-1)?.productSHA ?? freeze.productSHA,
+    executedProductSHA: status.productSHA ?? amendments.at(-1)?.productSHA ?? freeze.productSHA,
     hostSHA: freeze.hostSHA,
     executedSourceHashes: amendments.at(-1)?.sourceHashes ?? freeze.sourceHashes,
     freezeFileSHA256: hashFile(resolve(root, 'freeze.json')),
@@ -201,7 +204,7 @@ export function renderMarkdown(report) {
     '## 冻结范围与执行版本',
     '',
     `- 唯一受测配置：\`${m.model}\`，推理档位 \`${m.reasoningEffort}\`，不发送 \`max_tokens\`；原生桌面上下文窗口 ${number(m.contextWindow)}。`,
-    `- 冻结产品提交：\`${m.frozenProductSHA}\`；实际执行修订：\`${m.amendedProductSHA}\`；配对宿主提交：\`${m.hostSHA}\`。`,
+    `- 冻结产品提交：\`${m.frozenProductSHA}\`；最近行为修订：\`${m.amendedProductSHA}\`；工作者启动时记录的仓库提交：\`${m.executedProductSHA}\`；配对宿主提交：\`${m.hostSHA}\`。实际运行源码哈希以修订账本与逐文件校验为准。`,
     `- 原冻结文件 SHA-256：\`${m.freezeFileSHA256}\`。修订账本 SHA-256：\`${m.amendmentsFileSHA256}\`。逐文件源码哈希见同目录 JSON。`,
     `- 授权上限 ${number(3000)} 个真实WB用户回合；按冻结H门实际计划 ${number(report.executedPlan)} 个；已落盘 ${number(report.records)} 个。`,
     '- 冻结方案正文有一处加总笔误（H待定写成2700，实际2400）；见 `ERRATUM-01.md`，外部原冻结账本原本就是2400，未改矩阵、合格门或运行行为。',
@@ -255,7 +258,7 @@ export function renderMarkdown(report) {
   lines.push('## 已知局限', '');
   for (const item of report.limitations) lines.push(`- ${item}`);
   lines.push('', '## 复算', '', '公开仓库提供只读派生脚本；外部证据根路径不写入公开产物。使用 `node tools/language-inertia/study/analyze.mjs --root <外部证据根>` 复算统计，或 `report.mjs` 从同一根重新生成本报告。没有新增语义评分、没有替换回复、没有修改日用版。', '');
-  return `${lines.join('\n')}\n`;
+  return `${lines.join('\n').trimEnd()}\n`;
 }
 
 const invoked = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));

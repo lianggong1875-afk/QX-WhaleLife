@@ -41,7 +41,9 @@ export function buildAnonymousPack(root, randomIndex = randomInt) {
     for (const [index, row] of rows.entries()) {
       assert.equal(row.turn, index + 1, `${session.id}: turn order is not contiguous`);
       if (classifyTurn(row) !== 'complete_visible') continue;
-      assert.equal(row.normalVisible, true, `${session.id}: visibility flag differs at turn ${row.turn}`);
+      if (typeof row.normalVisible === 'boolean') {
+        assert.equal(row.normalVisible, true, `${session.id}: visibility flag differs at turn ${row.turn}`);
+      }
       assert.equal(sha256(row.reply), row.replySha256, `${session.id}: reply digest differs at turn ${row.turn}`);
       let id;
       do {

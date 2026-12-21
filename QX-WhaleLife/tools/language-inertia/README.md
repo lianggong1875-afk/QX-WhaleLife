@@ -54,3 +54,20 @@ node tools/language-inertia/v11-supplement.mjs --evidence-root EVIDENCE_ROOT --p
 脚本分别计量硬分行（仅统一换行符后数非空行）、段落块（空白行分隔）、QQ 投递前保存回答、确认收据泡数、分泡后重拼交付文本。只有恰好三非空行的回复进入私有匿名候选池；语义是否同句、是否受干扰完全留待评审，不因换行数自动命中。候选卡保留原文、三段及两处断点；匿名 ID 到来源的映射单独存放且不外传。当前没有新的人工或机器评分，也没有独立评审包结论。
 
 盲评统计核心按固定标准分开 `bothUnknown`、`excludedBaselineUnknown`、`excludedCandidateUnknown`，只有双方干扰等级已知才进入配对有效分母。左右镜像只有在揭示为同一答案时才比较干扰等级及镜像一致性；tie/bad、未知或漏评不会伪装为一致。
+
+## 三千回合真实运行
+
+后续预注册研究在独立分支完成：同一真实 `deepseek-v4.1-flash`、`reasoning_effort: low`、不设 `max_tokens`，使用合成人物与独立剧本，旧样本不并入。设计、修订与边界见 [研究协议](study/PROTOCOL.md)、[汇总勘误](study/ERRATUM-01.md) 和 [终态报告](REPORT-3000.md)；机器可读汇总在 [report-3000.json](study/report-3000.json)。
+
+真实落盘 28 个会话、3,000 个用户回合、3,137 次模型 HTTP 请求：正常可见 2,996，原始 pilot 失败 2，隔离 QQ 静默无可见 2。两项失败保留为失败，部分正文和故障提示不进入正常回复统计。H 按冻结的交付合格门与固定形态线索从 D/E/F 中选 F，只复制其初始合成人格；这不是语义优胜、独立人工双盲或产品因果结论，语义栏仍待独立评审。
+
+```sh
+# 运行器计划、恢复和选臂的离线回归；不调用模型。
+node --test tools/language-inertia/study/study.test.mjs tools/language-inertia/study/analyze.test.mjs tools/language-inertia/study/selection.test.mjs tools/language-inertia/study/report.test.mjs tools/language-inertia/study/blind-pack.test.mjs
+# 只从仓库外终态证据生成公开汇总。
+node tools/language-inertia/study/report.mjs --root EVIDENCE_ROOT --report REPORT.md --json SUMMARY_JSON
+# 另外新建仓库外私有目录，输出匿名卡片、来源映射和清单；绝不提交原文或映射。
+node tools/language-inertia/study/blind-pack.mjs --root EVIDENCE_ROOT --out ABS_NEW_EXTERNAL_DIR
+```
+
+匿名包只包含正常可见回复，卡片字段仅有随机 ID、用户话术和回复；来源、臂、场景与轮次单独存映射，交给独立评审者时只给卡片。运行器与已保存证据保持冻结，修订仅记录在外部账本和公开报告；日用版、真实 QQ 与正式数据未参与本研究的写入。
