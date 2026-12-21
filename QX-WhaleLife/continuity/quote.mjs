@@ -55,6 +55,7 @@ function bound(n,lo,hi){
 
 /** exclude is the existing fact authority's synchronous invalidation check.
  * Required rather than falling through to an unchecked index on failure. */
+/** @param {any} db @param {any} scope @param {{exclude:(rows:any[])=>any, now?:()=>number}} [options] */
 export function openQuotes(db,scope,{exclude,now=Date.now}={}){
   if(typeof exclude!=='function'||typeof now!=='function')throw Error('缺少原话有效性校验');
   const dialogue=openDialogue(db,scope);

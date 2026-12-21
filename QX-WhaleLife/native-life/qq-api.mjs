@@ -95,21 +95,40 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
         const built=await buildConnectSetup(ctx,root,v,session,state,chatModels,signal);
         if(built.error)return send(built.status,{error:built.error});
         const {setup,check,source}=built;
-        state.instance=openQQ(ctx,database,normal,setup,(reason)=>{
-          try{stop(reason);}catch{state.disconnected='storage-error';}
+        signal.throwIfAborted();
+        const previous={saved:state.saved,disconnected:state.disconnected,error:state.lastRestoreError};
+        const instance=openQQ(ctx,database,normal,setup,(reason)=>{
+          try{void stop(reason).catch(()=>{state.disconnected='storage-error';});}catch{state.disconnected='storage-error';}
         },check);
-        if(setup.owner&&typeof normal.thoughts?.claimOwner==='function')normal.thoughts.claimOwner(String(setup.owner));
-        state.disconnected='off';
-        state.saved={...storedQQSettings({...setup,source}),paused:false};
-        state.lastRestoreError='';
-        await persist();
-        extra={pictures:state.instance.pictures()};
+        state.instance=instance;
+        try{
+          if(setup.owner&&typeof normal.thoughts?.claimOwner==='function')normal.thoughts.claimOwner(String(setup.owner));
+          state.disconnected='off';
+          state.saved={...storedQQSettings({...setup,source}),paused:false};
+          state.lastRestoreError='';
+          await persist();
+          extra={pictures:instance.pictures()};
+        }catch(error){
+          if(state.instance===instance){state.instance=undefined;instance.close();}
+          Object.assign(state,previous);
+          throw error;
+        }
       }else if(v.action==='pause'&&state.instance){
+        const previous=state.saved?.paused,updatedAt=state.saved?.updatedAt;
         state.instance.pause();
-        if(state.saved){state.saved.paused=true;state.saved.updatedAt=Date.now();await persist();}
+        if(state.saved){
+          state.saved.paused=true;state.saved.updatedAt=Date.now();
+          try{await persist();}
+          catch(error){state.instance.resume();state.saved.paused=previous;state.saved.updatedAt=updatedAt;throw error;}
+        }
       }else if(v.action==='resume'&&state.instance){
+        const previous=state.saved?.paused,updatedAt=state.saved?.updatedAt;
         state.instance.resume();
-        if(state.saved){state.saved.paused=false;state.saved.updatedAt=Date.now();await persist();}
+        if(state.saved){
+          state.saved.paused=false;state.saved.updatedAt=Date.now();
+          try{await persist();}
+          catch(error){state.instance.pause();state.saved.paused=previous;state.saved.updatedAt=updatedAt;throw error;}
+        }
       }else if(v.action==='reconnect'&&state.instance){
         if(!state.instance.reconnect())return send(409,{error:'当前连接不需要重连。'});
         extra={retrying:true};
@@ -140,7 +159,7 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
         saved:publicQQSettings(state.saved),...(state.lastRestoreError?{restoreError:state.lastRestoreError}:{})});
     }catch(err){
       ctx.logger?.warn?.('QQ 控制台请求被拒绝', { action: req.method, error: err?.message ?? String(err) });
-      if(!signal.aborted&&!res.writableEnded)send(400,{error:'请检查本机 OneBot 地址、账号、独立令牌、群号和模型授权。'});
+      if(!signal.aborted&&!res.writableEnded)send(400,{error:'QQ 操作未完成；请检查本机 OneBot 地址、账号、独立令牌、群号、模型授权和本机设置存储。'});
     }
   });
 }

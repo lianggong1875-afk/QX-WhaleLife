@@ -79,7 +79,7 @@ export function installContinuity(runtime,dataRoot,{publish=()=>{},contextPolicy
     }
     async function conversation(session,current,term){
       const meta=await runtime.memory.sessionMeta(session);
-      if(!current||!isUnboundSession(meta)||paused())return [];
+      if(!current||!isUnboundSession(meta)||read().paused)return [];
       const policy=contextPolicy(runtime.config.memory,meta.context);
       const rows=await localRows(session,policy,null,null,current,term);
       const fresh=await runtime.memory.sessionMeta(session);

@@ -17,9 +17,10 @@ const actions:Record<string,string[]>={read:[],setup:['policy'],setFullFirst:['e
 
 type ContinuityEnv={
   ctx:any; dataRoot:string; settings:any; memory:any; world:any; cycle:any; trusted:any;
-  changed:any; readMeaning:any; semanticStatus:any; dialogue:any; samples:any; handoffs:any;
+  changed:any; semanticStatus:any; dialogue:any; samples:any; handoffs:any;
   quotes:any; hip:any; dashboard:any;
 };
+type ContinuityHooks={readMeaning:any; refreshMeaningTool:()=>void};
 type Handler=(v:any,session:string,signal:AbortSignal,origin:string|undefined,res:any)=>unknown;
 
 async function sessionRows(env:ContinuityEnv,session:string,signal:AbortSignal,limit=96){
@@ -57,7 +58,7 @@ function reviewChoice(id:string,label:string,provider:any){
   return {id,label,paid,revision,provider};
 }
 
-async function runPending(env:ContinuityEnv,selected:any,session:string,signal:AbortSignal){
+async function runPending(env:ContinuityEnv,hooks:ContinuityHooks,selected:any,session:string,signal:AbortSignal){
   const maxCost=.08,reserve=env.dashboard.budget({activity:'memory',currency:'CNY',maxCalls:1,maxCost,session});
   const provider=selected.provider;
   const pinned={...provider,parameters:{...provider.parameters,
@@ -67,7 +68,7 @@ async function runPending(env:ContinuityEnv,selected:any,session:string,signal:A
       if(env.cycle.recallPaused()||session!==await env.trusted())return [];
       const current=reviewChoice(selected.id,selected.label,env.ctx.models.connection(selected.id));
       if(current?.revision!==selected.revision)return [];
-      return env.readMeaning({session,signal,recheck,excluded});
+      return hooks.readMeaning({session,signal,recheck,excluded});
     },
     budget:{reserve:reserve.reserve,settle:(ticket:string,evidence:any)=>reserve.settle(ticket,{...evidence,provider})},
     provider:(input:any)=>env.ctx.llm.chat({...input,provider:pinned,tools:[],tool_choice:'none',privateTaskData:true,qxPromptChannel:'memory'}),
@@ -76,11 +77,11 @@ async function runPending(env:ContinuityEnv,selected:any,session:string,signal:A
   return result;
 }
 
-async function reviewPending(env:ContinuityEnv,signal:AbortSignal){
+async function reviewPending(env:ContinuityEnv,hooks:ContinuityHooks,signal:AbortSignal){
   const provider=env.cycle.reviewConnection();
   const selected=provider&&reviewChoice(provider.id,provider.name,provider);
   const session=selected&&await env.trusted();
-  if(session&&!signal.aborted)return runPending(env,selected,session,signal);
+  if(session&&!signal.aborted)return runPending(env,hooks,selected,session,signal);
   return null;
 }
 
@@ -97,7 +98,7 @@ async function parseActionBody(req:any,res:any,signal:AbortSignal){
   return {v,origin};
 }
 
-async function handleHipModelAction(env:ContinuityEnv,v:any,session:string,signal:AbortSignal,res:any){
+async function handleHipModelAction(env:ContinuityEnv,hooks:ContinuityHooks,v:any,session:string,signal:AbortSignal,res:any){
   const approved=[];
   for(const m of await env.ctx.models.list('chat')){
     if(!m.callable||!m.id||v.action==='hipPlan'&&m.id!==v.modelId)continue;
@@ -112,7 +113,7 @@ async function handleHipModelAction(env:ContinuityEnv,v:any,session:string,signa
   if(!selected||v.confirmed!==true)return send(res,400,{error:'请选择本机或官方 DeepSeek Flash，并明确确认本次整理。'});
   if(v.revision!==selected.revision)return send(res,409,{error:'模型配置已变化，请重新选择后再确认。'});
   if(env.world.snapshot().state==='paused'||env.cycle.recallPaused())return send(res,409,{error:'生活或记忆已暂停。'});
-  return send(res,200,{result:await runPending(env,selected,session,signal),semantic:env.semanticStatus()});
+  return send(res,200,{result:await runPending(env,hooks,selected,session,signal),semantic:env.semanticStatus()});
 }
 
 function handleQuoteAction(env:ContinuityEnv,v:any,res:any){
@@ -170,18 +171,18 @@ function handleRevisionAction(env:ContinuityEnv,v:any,res:any){
   return send(res,200,{record});
 }
 
-function buildHandlers(env:ContinuityEnv):Record<string,Handler>{
+function buildHandlers(env:ContinuityEnv,hooks:ContinuityHooks):Record<string,Handler>{
   return {
     read:(_v,s,_sig,_o,res)=>send(res,200,{...status(env,s),...lists(env,s,true)}),
     setup:(v,_s,_sig,_o,res)=>send(res,200,{policy:env.settings.update(v.policy)}),
     setFullFirst:(v,s,_sig,_o,res)=>send(res,200,{fullFirst:env.settings.setFullFirst(s,v.enabled)}),
     hipRead:(_v,_s,_sig,_o,res)=>send(res,200,{memory:env.hip.view({limit:20,world:env.world.snapshot(),diary:env.cycle.latestDiary()}),semantic:env.semanticStatus()}),
-    hipModels:(v,s,sig,_o,res)=>handleHipModelAction(env,v,s,sig,res),
-    hipPlan:(v,s,sig,_o,res)=>handleHipModelAction(env,v,s,sig,res),
+    hipModels:(v,s,sig,_o,res)=>handleHipModelAction(env,hooks,v,s,sig,res),
+    hipPlan:(v,s,sig,_o,res)=>handleHipModelAction(env,hooks,v,s,sig,res),
     hipExplain:(v,_s,_sig,_o,res)=>send(res,200,{trace:env.hip.explain(v.id)}),
     hipRevise:(v,_s,_sig,_o,res)=>{const record=env.hip.revise(v.id,v.change);env.changed();return send(res,200,{record});},
     hipReflect:(v,_s,_sig,_o,res)=>send(res,200,{record:env.hip.reflect(v.thought)}),
-    hipConfig:(v,_s,_sig,_o,res)=>send(res,200,{config:env.hip.configure(v.config)}),
+    hipConfig:(v,_s,_sig,_o,res)=>{const config=env.hip.configure(v.config);hooks.refreshMeaningTool();return send(res,200,{config});},
     hipRun:async(_v,_s,_sig,_o,res)=>send(res,200,{result:await env.hip.run({manual:true,world:env.world.snapshot(),diary:env.cycle.latestDiary()})}),
     cacheView:(v,s,_sig,_o,res)=>send(res,200,{cache:env.dashboard.view({period:v.period,nativeSessionId:s,activity:v.activity,model:v.model})}),
     cachePolicy:(v,_s,_sig,_o,res)=>send(res,200,{policy:env.dashboard.updatePolicy(v.policy)}),
@@ -244,7 +245,7 @@ function registerRoute(env:ContinuityEnv,handlers:Record<string,Handler>){
   });
 }
 
-export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,changed,readMeaning,onSemanticsApplied}:any){
+export function openContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,changed,onSemanticsApplied}:any){
   const settings=openContinuitySettings(dataRoot);
   const {semanticStatus}=bindOwnerLedger(memory,QX_OWNER);
   let dialogue:any,samples:any,handoffs:any,quotes:any,hip:any,dashboard:any;
@@ -257,10 +258,13 @@ export function mountContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,cha
     dashboard=openCacheDashboard(settings.db,QX_OWNER);
   } catch(error){settings.close();throw error;}
   ctx.effect(()=>()=>settings.close());
-  const env:ContinuityEnv={ctx,dataRoot,settings,memory,world,cycle,trusted,changed,readMeaning,semanticStatus,
+  const env:ContinuityEnv={ctx,dataRoot,settings,memory,world,cycle,trusted,changed,semanticStatus,
     dialogue,samples,handoffs,quotes,hip,dashboard};
-  const handlers=buildHandlers(env);
-  registerRoute(env,handlers);
-  return {hip,cachePolicy:()=>dashboard.policy(),modelIdentity:(id:string)=>dashboard.modelIdentity(id),
-    modelHistory:(id:string)=>dashboard.modelHistory(id),reviewPending:(signal:AbortSignal)=>reviewPending(env,signal)};
+  return {env,hip,cachePolicy:()=>dashboard.policy(),modelIdentity:(id:string)=>dashboard.modelIdentity(id),
+    modelHistory:(id:string)=>dashboard.modelHistory(id)};
+}
+
+export function attachContinuityRoutes(env:ContinuityEnv,hooks:ContinuityHooks){
+  registerRoute(env,buildHandlers(env,hooks));
+  return {reviewPending:(signal:AbortSignal)=>reviewPending(env,hooks,signal)};
 }

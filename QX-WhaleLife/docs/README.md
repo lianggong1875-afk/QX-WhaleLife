@@ -5,6 +5,8 @@
 | 主题 | 文档 | 何时读 |
 | --- | --- | --- |
 | 项目地图 | [PROJECT-MAP.md](PROJECT-MAP.md) | 查仓库分层、目录职责、运行时主链和“该改哪一层”。 |
+| 多 Agent 协作 | [AI-COLLABORATION.md](AI-COLLABORATION.md) | 并行分工、交接及按风险复核。 |
+| 编码规范 | [CODING-STANDARDS.md](CODING-STANDARDS.md) | 写代码、减法重构和评审。 |
 | 开发指南 | [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) | 第一次准备环境、改代码、跑定向测试与提 PR 前。 |
 | 构建指南 | [BUILDING.md](BUILDING.md) | 独立取宿主、跑检查/全量、构建桌面壳、排查构建失败时。 |
 | 版本与发布 | [VERSIONING.md](VERSIONING.md) | 判断版本号、分支/tag、发布清单与回退要求时。 |

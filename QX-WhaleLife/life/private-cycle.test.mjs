@@ -113,9 +113,11 @@ test('模型目标变更须重设；不确定请求不重试，不将它当成�
   const {v,open,arm}=fixture(t);let s=open();arm(s);
   v.events=[{type:'owner-completed',at:v.time-10}];
   v.base='http://127.0.0.1:41112/v1';
+  assert.equal(s.view().modelReady,false);
   assert.equal((await s.run()).status,'reselect-model');
   assert.equal(v.calls,0);
   arm(s,{recallPaused:true});assert.ok(s.recallPaused());assert.ok(s.shouldCapture());
+  assert.equal(s.view().modelReady,true);
   v.fail=true;
   assert.equal((await s.run()).status,'uncertain');
   await s.close();s=open();
@@ -252,7 +254,8 @@ test('装入私人插件：慢日记不阻塞作息，写入失败有脱敏警�
   t.mock.timers.enable({apis:['setInterval']});
   const events=[{id:'completion-test',at:Date.now(),type:'owner-completed',source:'owner',class:'owner-reported'}];
   const host=mountPrivate(ctx,dir,{state:()=>'available',recentEvents:()=>events,
-    snapshot:()=>({state:'available',events})},{onIdleCycle:()=>wakes++});
+    snapshot:()=>({state:'available',events})});
+  host.startIdleCycle(()=>wakes++);
   const file=join(dir,'qx-memory.sqlite'),db=new DatabaseSync(file);
   try{
     const other=openPrivateCycle(file,{models:ctx.models.list,connection:ctx.models.connection});

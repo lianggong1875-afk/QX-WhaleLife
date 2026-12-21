@@ -326,7 +326,9 @@ test('soft rank deadline falls back only to strong live vectors; cancellation an
   assert.deepEqual(await m.search('测试超时',{deadlineAt:Date.now()+180}),strong);
   assert.equal(rankCalls,1);assert.match(m.status().lastError,/高相似度/u);
   mode='error';assert.deepEqual(await m.search('测试服务错误'),strong);
+  const previousError=m.status().lastError;
   mode='cancel';assert.deepEqual(await m.search('测试中止',{signal:cancel.signal}),[]);
+  assert.equal(m.status().lastError,previousError);
   mode='withdraw';assert.deepEqual(await m.search('测试撤回'),[]);
   mode='revoke';records[0].withdrawn=false;assert.deepEqual(await m.search('测试撤销'),[]);
   assert.equal(m.status().hasKey,false);

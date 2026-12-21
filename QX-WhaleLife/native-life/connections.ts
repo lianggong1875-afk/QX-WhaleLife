@@ -68,7 +68,8 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
       session.signal?.throwIfAborted();
       const scope:Scope={kind:'private',id:session.id};
       const activeRunner=runner?.session===session.id?runner:null;
-      const currentDraft=activeRunner?activeRunner.draft:(standaloneDraft?.session===session.id?standaloneDraft.draft:undefined);
+      const standalone=standaloneDraft?.session===session.id?standaloneDraft:null;
+      const currentDraft=activeRunner?activeRunner.draft:standalone?.draft;
       // The pinned worker unloads a plugin if an expected input error escapes a tool.
       try{
         if(args?.action==='prepare'){
@@ -131,9 +132,10 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
       const input=await readJson(req,signal,1024),session=await owner(ctx);
       signal.throwIfAborted();
       if(!session||input.session!==session||req.headers["x-qx-checked-desktop"]!==session)return json(res,409,{error:"会话已切换，请在当前桌面私聊重新查看。"});
-      const active=runner?.session===session?runner.http:null;
-      active?.checkBinding(req.headers["x-qx-binding-epoch"]);
-      const project=active?.project({kind:"private",id:session},{includeExperiences:false})??null;
+      const active=runner?.session===session?runner:null;
+      const activeHttp=active?.http??null;
+      activeHttp?.checkBinding(req.headers["x-qx-binding-epoch"]);
+      const project=activeHttp?.project({kind:"private",id:session},{includeExperiences:false})??null;
       return json(res,200,{result:project?{label:project.label,note:project.note,activity:project.activity}:null});
     }catch{if(!signal.aborted&&!res.writableEnded)json(res,400,{error:"暂时无法查看工程进度。"});}
   });
@@ -196,7 +198,8 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
       if(input.session!==session)return json(res,409,{error:"会话已切换，请刷新。"});
       const scope={kind:"private",id:session};
       const projectAllowed=req.headers["x-qx-checked-desktop"]===session,binding=req.headers["x-qx-binding-epoch"];
-      if(projectAllowed&&runner?.session===session)runner.http.checkBinding(binding);
+      const active=projectAllowed&&runner?.session===session?runner:null;
+      active?.http.checkBinding(binding);
       if(["biliGrant","biliConfigure","biliMetadata","biliSearch"].includes(input.action))
         return await handleBiliAction(input,session,signal,res);
       if(["approveProject","editProject","revokeProject","findExperiences","shareExperience"].includes(input.action))
@@ -212,11 +215,13 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
         result={...(activeRunner?{draft:activeRunner.draft,receiver:!projectAllowed&&receiver?.project?null:receiver,
           project:projectAllowed?activeRunner.http.project(scope):null}:{}),latest:filename?readTaskReceipt(filename,scope):null};
       }else if(input.action==="dispatch"){
-        if(input.confirmOwner!==true||runner?.session!==session||!runner.draft||input.id!==runner.draft.id||
-          input.key!==runner.http.receiver()?.key||!input.key||runner.http.receiver()?.project)
+        const activeRunner=runner?.session===session?runner:null;
+        const receiver=activeRunner?.http.receiver();
+        if(input.confirmOwner!==true||!activeRunner?.draft||input.id!==activeRunner.draft.id||
+          input.key!==receiver?.key||!input.key||receiver?.project)
           return json(res,409,{error:"草稿或目标工程会话已变化，请刷新后再核对。"});
-        result=runner.http.dispatch(scope,runner.draft,input.key);
-        runner.draft=undefined;
+        result=activeRunner.http.dispatch(scope,activeRunner.draft,input.key);
+        activeRunner.draft=undefined;
       }else if(input.action==="startRunner"){
         if(input.confirmRunner!==true||runner||pendingStart||closing)return json(res,409,{error:"启用失败，已有连接或未明确确认。"});
         pendingStart=startRunner(scope,signal);
@@ -224,11 +229,13 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
         signal.throwIfAborted();
         if(!result)return json(res,409,{error:"会话已变化，未启用接收端。"});
       }else if(input.action==="stopRunner"){
-        if(runner?.session!==session)return json(res,409,{error:"此对话没有正在运行的连接。"});
-        await closeRunner(runner);result={runner:"off"};
+        const activeRunner=runner?.session===session?runner:null;
+        if(!activeRunner)return json(res,409,{error:"此对话没有正在运行的连接。"});
+        await closeRunner(activeRunner);result={runner:"off"};
       }else if(input.action==="submit"){
-        if(runner?.session!==session)return json(res,409,{error:"请先启用此对话的本机连接。"});
-        result=runner.exchange.submit(scope,{id:input.id||randomUUID(),title:input.title,summary:input.summary});
+        const activeRunner=runner?.session===session?runner:null;
+        if(!activeRunner)return json(res,409,{error:"请先启用此对话的本机连接。"});
+        result=activeRunner.exchange.submit(scope,{id:input.id||randomUUID(),title:input.title,summary:input.summary});
       }else return json(res,400,{error:"无效请求"});
       if(!signal.aborted)return json(res,200,{result});
     }catch{if(!signal.aborted&&!res.writableEnded)json(res,400,{error:"未能完成操作。请检查参数和连接状态。"});}

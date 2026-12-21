@@ -221,7 +221,7 @@ test('相册：真实路由检查来源、当前私聊、内容类型和参数�
   const {vault,importBatch}=setup(t);
   const bytes=png();importBatch({'图.png':bytes});
   let current=session,handler;
-  mountGallery({web:{api:(_,fn)=>handler=fn,page:()=>{}}},{vault,trusted:async()=>current});
+  mountGallery({web:{api:(_,fn)=>handler=fn,page:()=>{}}},{gallery:openGallery({vault}),trusted:async()=>current});
   async function post(body,headers={}){
     const req=Readable.from([json(body)]);
     Object.assign(req,{method:'POST',headers:{'content-type':'application/json',host:'127.0.0.1:8888',...headers}});
