@@ -95,6 +95,10 @@ test('完整 PR 契约通过；SHA 过期、空字段、未勾选自检和假独
     assert.ok(validatePullRequestBody(qualified, {headSha: HEAD}).errors.some(
       error => error.code === 'review-not-pass',
     ), label);
+    const lowercase = validBody().replace(`- ${label}：PASS`, `- ${label}：pass`);
+    assert.ok(validatePullRequestBody(lowercase, {headSha: HEAD}).errors.some(
+      error => error.code === 'review-not-pass',
+    ), `${label} 小写`);
   }
 
   const stale = validatePullRequestBody(validBody('b'.repeat(40)), {headSha: HEAD});
@@ -119,14 +123,27 @@ test('完整 PR 契约通过；SHA 过期、空字段、未勾选自检和假独
   assert.ok(validatePullRequestBody(sameRun, {headSha: HEAD}).errors.some(
     error => error.code === 'reviewer-not-independent',
   ));
-  const zeroWidthSameRun = validBody().replace(
-    '- 审查者：独立审查代理 B（模型 M2 / 会话 S2）。',
-    '- 审查者：执行\u200B代理 A（模型 M1 / 会话 S1）。',
-  );
-  assert.ok(validatePullRequestBody(zeroWidthSameRun, {headSha: HEAD}).errors.some(
-    error => error.code === 'reviewer-not-independent',
-  ));
-  for (const placeholder of ['N/A', 'none', '匿名', '无']) {
+  const disguisedRuns = [
+    `执行\u200B代理 A（模型 M1 / 会话 S1）`,
+    `执行代理 A（模型 M1 / 会话 S1）\u200E`,
+    `执行代理 A（模型 M1 / 会话 S1）\u00AD`,
+    `执行代理 A（模型 M1 / 会话 S1）\u2061`,
+    `执行代理 A\u0301（模型 M1 / 会话 S1）`,
+  ];
+  for (const disguised of disguisedRuns) {
+    const body = validBody().replace(
+      '- 审查者：独立审查代理 B（模型 M2 / 会话 S2）。',
+      `- 审查者：${disguised}`,
+    );
+    assert.ok(validatePullRequestBody(body, {headSha: HEAD}).errors.some(
+      error => error.code === 'reviewer-not-independent',
+    ), disguised);
+  }
+  const placeholders = [
+    'N/A', 'none', 'none yet', 'N/A（待审）', 'pending', 'pending review', '待审', '未审', '未审查', '待审查',
+    '匿名审查者', '无',
+  ];
+  for (const placeholder of placeholders) {
     const unnamed = validBody().replace(
       '- 审查者：独立审查代理 B（模型 M2 / 会话 S2）。',
       `- 审查者：${placeholder}`,
@@ -158,13 +175,24 @@ test('缺失或未通过的审查结论、草稿 PR、空验证与缺契约标�
   assert.ok(validatePullRequestBody(proseInsteadOfEvidence, {headSha: HEAD}).errors.some(
     error => error.code === 'verification-evidence',
   ));
-  const notRun = validBody().replace(
+  const invalidResults = [
+    '未运行，只写了说明', '本次未运行任何测试', '尚未执行，仅说明', '没有实际运行测试', '待填写（稍后补）',
+    '待补充（稍后）', 'TBD later', 'placeholder later', 'not yet run',
+  ];
+  for (const invalid of invalidResults) {
+    const notRun = validBody().replace(
+      'node --test QX-WhaleLife/tools/contribution-gate.test.mjs：PASS',
+      `node --test synthetic.test.mjs：${invalid}`,
+    );
+    assert.ok(validatePullRequestBody(notRun, {headSha: HEAD}).errors.some(
+      error => error.code === 'verification-evidence',
+    ), invalid);
+  }
+  const asciiColon = validBody().replace(
     'node --test QX-WhaleLife/tools/contribution-gate.test.mjs：PASS',
-    'node --test QX-WhaleLife/tools/contribution-gate.test.mjs：未运行，只写了说明',
+    '- `node --test QX-WhaleLife/tools/contribution-gate.test.mjs: PASS`',
   );
-  assert.ok(validatePullRequestBody(notRun, {headSha: HEAD}).errors.some(
-    error => error.code === 'verification-evidence',
-  ));
+  assert.equal(validatePullRequestBody(asciiColon, {headSha: HEAD}).ok, true);
 
   const noMarker = validBody().replace(CONTRACT_MARKER, '');
   assert.ok(validatePullRequestBody(noMarker, {headSha: HEAD}).errors.some(error => error.code === 'contract-marker'));
@@ -220,6 +248,10 @@ test('git name-status 解析保留新增状态、重命名旧路径与目标路�
     {status: 'A', oldPath: null, path: 'QX-WhaleLife/new.mjs'},
     {status: 'M', oldPath: null, path: 'AGENTS.md'},
     {status: 'R', oldPath: 'old.mjs', path: 'new.mjs'},
+  ]);
+  assert.deepEqual(parseNameStatus('R100\0old.mjs\0new\nline.mjs\0A\0tab\tname.mjs\0'), [
+    {status: 'R', oldPath: 'old.mjs', path: 'new\nline.mjs'},
+    {status: 'A', path: 'tab\tname.mjs'},
   ]);
 });
 

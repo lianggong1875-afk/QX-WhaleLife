@@ -51,7 +51,12 @@ const PLACEHOLDER_FIELDS = new Set([
 ]);
 const IDENTITY_FIELDS = new Set(['主执行者', '审查者']);
 const IDENTITY_PLACEHOLDER_KEYS = new Set([
-  'na', 'none', 'null', 'nil', 'unknown', '未知', '无', '匿名', 'anonymous', 'notapplicable',
+  'na', 'none', 'null', 'nil', 'unknown', '未知', '无', '未', '没有', '未填', '匿名', 'anonymous', 'notapplicable',
+  'noneyet',
+]);
+const IDENTITY_PLACEHOLDER_PREFIXES = Object.freeze([
+  '待审', '未审', '待定', '待填写', '待补充', '待补', '待填', '未填', '未指定', '未命名', '不适用', '未知', '无名',
+  '匿名', 'anonymous', 'pending', 'placeholder', 'tbd', 'todo', 'unknown',
 ]);
 const REVIEW_FIELDS = Object.freeze(['规范审查', '需求审查', '独立审查结论']);
 const HEADER_STATUSES = new Set(['A', 'R', 'C', 'T']);
@@ -59,10 +64,19 @@ const FIELD_PATTERN = /^\s*[-*]\s+([^：:\n]+?)\s*[：:]\s*(.*?)\s*$/u;
 const CHECKBOX_PATTERN = /^-\s+\[([ xX])\]\s+<!--\s*qx:check:([a-z0-9-]+)\s*-->/u;
 const SOURCE_EXTENSION_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/iu;
 const PLACEHOLDER_PATTERN = /^(?:待填写|待补充|待定|todo|tbd|fixme|x{3,}|\.{3,}|…+)$/iu;
-const PLACEHOLDER_RESULT_PATTERN = /^(?:\.{3,}|…+|待填写|待补充|TODO|TBD|placeholder)$/iu;
-const NOT_RUN_RESULT_PATTERN = /^(?:未运行|未执行|没有运行|没运行|未测试|未验证|未跑|没跑|只写了说明|仅说明|not\s+run|did\s+not\s+run)/iu;
+const PLACEHOLDER_RESULT_PATTERN = /^(?:\.{3,}|…+)/u;
+const NOT_RUN_RESULT_PATTERN = new RegExp([
+  '未(?:曾|有)?(?:实际)?(?:运行|执行|测试|验证|进行|开展|完成|跑)',
+  '没(?:有)?(?:实际)?(?:运行|执行|测试|验证|跑|进行|开展|完成)',
+  '尚未', '暂未',
+  '待(?:填写|补充|补全|补|执行|运行|测试|验证|定|完善|更新|确认|完成)',
+  '稍后(?:补|补充|更新|填写|运行|执行|测试)',
+  '仅(?:(?:文字)?说明|写(?:了)?说明)',
+  '只(?:是|有|做|写(?:了)?)?说明',
+  '\\b(?:tbd|todo|placeholder|pending|not\\s+yet\\s+(?:run|executed|tested|verified)|not\\s+(?:run|executed|tested|verified)|to\\s+be\\s+(?:filled|done|run|tested))\\b',
+].join('|'), 'iu');
 const VERIFICATION_HEADING = '### 验证命令与实际结果';
-const COMMAND_LINE_PATTERN = /^(?:[-*]\s+)?(?:[$>]\s*)?(?:node|npm|npx|git|dotnet|pwsh|bash|python3?)(?:\.exe)?\s+\S/u;
+const COMMAND_LINE_PATTERN = /^(?:PS\s+[^>]*>\s*|[$>]\s*)?(?:node|npm|npx|git|dotnet|pwsh|bash|python3?)(?:\.exe)?\s+\S/iu;
 const here = dirname(fileURLToPath(import.meta.url));
 
 function stripComments(text) {
@@ -97,7 +111,7 @@ function readField(fields, label, errors) {
     errors.push({code: 'field-empty', message: `PR 正文字段「${label}」未填写。`});
     return null;
   }
-  if (IDENTITY_FIELDS.has(label) && IDENTITY_PLACEHOLDER_KEYS.has(identityKey(value))) {
+  if (IDENTITY_FIELDS.has(label) && isIdentityPlaceholder(value)) {
     errors.push({
       code: 'field-too-vague',
       message: `PR 正文字段「${label}」必须写实际的人或 AI 运行标识，不能填 N/A、none 或匿名占位。`,
@@ -112,10 +126,18 @@ function readField(fields, label, errors) {
 }
 
 function identityKey(value) {
-  return String(value).normalize('NFKC').toLowerCase()
+  return String(value).normalize('NFKD').toLowerCase()
     .replace(/<!--[\s\S]*?-->/gu, '')
-    .replace(/[\u200B-\u200D\u2060\uFEFF]/gu, '')
+    .replace(/[\p{C}\p{M}]+/gu, '')
     .replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+function isIdentityPlaceholder(value) {
+  const key = identityKey(value);
+  if (IDENTITY_PLACEHOLDER_KEYS.has(key) || key.startsWith('none')) return true;
+  const placeholderPrefix = candidate => IDENTITY_PLACEHOLDER_PREFIXES.some(prefix => candidate.startsWith(prefix));
+  if (placeholderPrefix(key)) return true;
+  return key.startsWith('na') && placeholderPrefix(key.slice(2));
 }
 
 function verificationSection(body) {
@@ -133,12 +155,15 @@ function verificationSection(body) {
 }
 
 function hasVerificationEvidence(line) {
-  const cleaned = line.trim();
+  let cleaned = line.trim().replace(/^[-*]\s+/u, '').trim();
+  if (cleaned.startsWith('`') && cleaned.endsWith('`') && !cleaned.startsWith('```')) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
   if (!COMMAND_LINE_PATTERN.test(cleaned)) return false;
-  const parts = cleaned.match(/^(.*?)\s*(?:：|=>|->)\s*(.*)$/u);
+  const parts = cleaned.match(/^(.*?)\s*(?:：|=>|->|:(?=\s))\s*(.*)$/u);
   if (!parts) return false;
-  const command = parts[1].trim();
-  const result = parts[2].trim();
+  const command = parts[1].trim().replace(/^`+|`+$/gu, '').trim();
+  const result = parts[2].trim().replace(/^`+|`+$/gu, '').trim();
   if (!COMMAND_LINE_PATTERN.test(command) || result.length < 2) return false;
   return !PLACEHOLDER_RESULT_PATTERN.test(result) && !NOT_RUN_RESULT_PATTERN.test(result);
 }
@@ -185,10 +210,10 @@ export function validatePullRequestBody(body, {headSha, governanceTouched = fals
 
   for (const label of REVIEW_FIELDS) {
     const value = values[label];
-    if (value && value.trim().toUpperCase() !== 'PASS') {
+    if (value && value.trim() !== 'PASS') {
       errors.push({
         code: 'review-not-pass',
-        message: `「${label}」必须只写 PASS；BLOCK、FAIL、附加条件、待定或空白都不得合并。`,
+        message: `「${label}」必须只写大写 PASS；BLOCK、FAIL、附加条件、待定或空白都不得合并。`,
       });
     }
   }
@@ -295,7 +320,22 @@ export function validateChangeSet(changes, readSource) {
 }
 
 export function parseNameStatus(output) {
-  return String(output).trim().split(/\r?\n/u).filter(Boolean).map(line => {
+  const text = String(output);
+  if (text.includes('\0')) {
+    const tokens = text.split('\0');
+    if (tokens.at(-1) === '') tokens.pop();
+    const changes = [];
+    for (let index = 0; index < tokens.length;) {
+      const status = tokens[index++][0];
+      if (status === 'R' || status === 'C') {
+        changes.push({status, oldPath: tokens[index++], path: tokens[index++]});
+      } else {
+        changes.push({status, path: tokens[index++]});
+      }
+    }
+    return changes;
+  }
+  return text.trim().split(/\r?\n/u).filter(Boolean).map(line => {
     const parts = line.split('\t');
     return {
       status: parts[0][0],
@@ -309,7 +349,7 @@ function changedFiles(root, base, head, threeDots) {
   const range = threeDots ? `${base}...${head}` : `${base}..${head}`;
   const output = execFileSync('git', [
     '-C', root, '-c', 'core.quotepath=false',
-    'diff', '--name-status', '--find-renames', range,
+    'diff', '--name-status', '-z', '--find-renames', range,
   ], {encoding: 'utf8'});
   return parseNameStatus(output);
 }
