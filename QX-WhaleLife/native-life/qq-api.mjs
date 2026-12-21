@@ -125,6 +125,17 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
       if(dialogue&&(v.connection!==state.instance?.connection||session!==await ctx.sessions.current()||await ctx.sessions.currentPersona()!=='qx'))
         return send(409,{error:'会话已切换，请刷新。'});
       const info=state.instance?.read(v.action==='read'?v.room:undefined,v.revision)??{connection:null,state:state.disconnected,rooms:[]};
+      if (v.inspectRoom && info.room?.key.startsWith('private:')) {
+        const instance = state.instance;
+        extra.roomFeatures = {
+          recall: info.shared && await normal.qqShareAllowed(signal),
+          thoughts: Boolean(normal.thoughts),
+          appointments: Boolean(normal.world),
+          tide: instance.tide?.enabled === true,
+        };
+        if (instance !== state.instance || session !== await ctx.sessions.current() ||
+            await ctx.sessions.currentPersona() !== 'qx') return send(409, { error: '连接或会话已切换，请刷新。' });
+      }
       send(200,{session,models,...info,...extra,dialogue,tide:tide?.snapshot(),
         saved:publicQQSettings(state.saved),...(state.lastRestoreError?{restoreError:state.lastRestoreError}:{})});
     }catch(err){

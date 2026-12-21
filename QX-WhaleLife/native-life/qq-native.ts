@@ -147,16 +147,17 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
   if (status === 'accepted') {
     if (msg.text && msg.kind === 'private' && msg.peer === rt.owner) acceptOwnerText(rt, room, msg, at);
     room.rows.push({
-      id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, media: msg.media, status,
+      id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, media: msg.media, display: msg.display, status,
     });
   } else {
     let row = room.rows.find((entry: any) => entry.id === msg.message);
-    if (!row && msg.outbound && msg.answer !== undefined) {
+    if (!row && msg.outbound) {
       row = { id: msg.message, at, sender: msg.sender, text: '' };
       room.rows.push(row);
     }
-    if (!row) return;
+    if (!row || (row.recalled && status !== 'recalled')) return;
     row.status = status;
+    if (msg.display) row.display = msg.display;
     if (status === 'recalled') {
       row.recalled = true;
       row.media = null;
@@ -229,12 +230,14 @@ function qqPictures(rt: any, key?: string) {
 function qqReadState(rt: any, key?: string, revision?: number) {
   const room = key ? rt.rooms.get(key) : null;
   if (key && !room) throw Error('unknown room');
-  const { state, ledgerFull } = rt.client.status({ counts: false });
+  const { state, ledgerFull, accountName } = rt.client.status({ counts: false });
   return {
-    connection: rt.connection, state, ledgerFull, remaining: rt.s.remaining,
+    connection: rt.connection, account: rt.config.account, accountName, state, ledgerFull, remaining: rt.s.remaining,
     talking: rt.talking && !rt.s.modelChanged, modelChanged: rt.s.modelChanged, groupChanged: rt.s.groupChanged,
     shared: rt.shared, keepHistory: rt.keepHistory, paused: rt.s.paused,
-    rooms: Array.from(rt.rooms.values(), ({ key, mode, revision, rows }) => ({ key, mode, revision, count: rows.length })),
+    rooms: Array.from(rt.rooms.values(), ({ key, mode, revision, rows }) => ({
+      key, mode, revision, count: rows.length, name: rows.findLast((row: any) => row.display?.roomName)?.display.roomName,
+    })),
     room: room ? { key, revision: room.revision,
       rows: room.revision === revision ? undefined : room.rows.map(({ context, ...row }: any) => row) } : null,
   };
