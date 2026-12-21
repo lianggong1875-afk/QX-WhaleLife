@@ -566,6 +566,10 @@ test('semantic review gives thinking models real output room and records why an 
   reply={finish_reason:'length',text:'',usage:{completion_tokens:8192}};
   assert.equal((await hip.plan(opts)).failure,'output_budget_exhausted');
   assert.equal(lastFailure(),'output_budget_exhausted');
+  const diagnostic = hip.view().reviews[0];
+  assert.equal(diagnostic.failure,'output_budget_exhausted');
+  assert.deepEqual(Object.keys(diagnostic).sort(),['applied','at','calls','conflicts','failure','pending','stage','status']);
+  assert.doesNotMatch(JSON.stringify(hip.view()),/我喜欢雨后青草的味道/u);
   advance(1);source=add('今天下午去湖边走了走。').source;
   reply={finish_reason:'stop',text:'',usage:{completion_tokens:97}};
   assert.equal((await hip.plan(opts)).failure,'empty_reply');
@@ -581,6 +585,8 @@ test('semantic review gives thinking models real output room and records why an 
     {finish_reason:'stop',text:JSON.stringify({results:[{slot:0,operations:[{...claim('preference',source.text),quote:source.text}]}]}),usage:{completion_tokens:120}}];
   const recovered=await hip.plan(opts);
   assert.equal(recovered.status,'applied');assert.equal(recovered.calls,2);
+  assert.equal(hip.view().reviews[0].status,'applied');
+  assert.equal(hip.view().reviews[0].failure,undefined);
   assert.equal(calls,7);
 });
 test('an unconfirmed charge never resends its sources and does not hold up later unrelated experiences',async t=>{
