@@ -1751,10 +1751,10 @@ index 0000000..8c071aa
 +});
 diff --git a/tests/context-calibration.test.ts b/tests/context-calibration.test.ts
 new file mode 100644
-index 0000000..c6996bb
+index 0000000..ad09b0f
 --- /dev/null
 +++ b/tests/context-calibration.test.ts
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,104 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -1787,7 +1787,7 @@ index 0000000..c6996bb
 +  assert.equal(captureSample(key, [], u1, diary, 1000, 50), undefined);
 +});
 +
-+test("MemoryEngine defaults diary and legacy limits to 20k while preserving explicit values", async (t) => {
++test("MemoryEngine defaults unselected allowances to the thinking budget and preserves explicit values", async (t) => {
 +  const dir = await mkdtemp(join(tmpdir(), "wl-budget-20k-"));
 +  t.after(() => rm(dir, { recursive: true, force: true }));
 +  const logger = { info() {}, warn() {}, error() {}, debug() {} } as any;
@@ -1798,9 +1798,11 @@ index 0000000..c6996bb
 +  const engine = new MemoryEngine(mem);
 +
 +  assert.equal((await engine.state("s-diary")).settings.daily_memory_tokens, DEFAULT_DAILY_MEMORY_TOKENS);
-+  assert.equal((await engine.state("s-legacy")).settings.daily_memory_tokens, LEGACY_DAILY_MEMORY_TOKENS);
++  assert.equal((await engine.state("s-legacy")).settings.daily_memory_tokens, DEFAULT_DAILY_MEMORY_TOKENS);
 +
-+  for (const [tokens, selected, expected] of [[500_000, false, 20_000], [500_000, true, 500_000], [0, true, 0]] as const) {
++  for (const [tokens, selected, expected] of [[500_000, false, DEFAULT_DAILY_MEMORY_TOKENS],
++    [LEGACY_DAILY_MEMORY_TOKENS, false, DEFAULT_DAILY_MEMORY_TOKENS], [LEGACY_DAILY_MEMORY_TOKENS, true, LEGACY_DAILY_MEMORY_TOKENS],
++    [500_000, true, 500_000], [0, true, 0]] as const) {
 +    const settings = { ...(await engine.state("s-diary")).settings, daily_memory_tokens: tokens };
 +    await engine.settings("s-diary", settings, []);
 +    const state = await engine.state("s-diary");
@@ -1984,7 +1986,7 @@ index 3ae11a3..4c04f28 100644
 +  assert.equal((await f.memory.readSession("one")).length, before + 6, "no permanent history lost across recovery");
 +});
 diff --git a/tests/diary-engine.test.ts b/tests/diary-engine.test.ts
-index 6455155..c9a02ee 100644
+index 6455155..65868d4 100644
 --- a/tests/diary-engine.test.ts
 +++ b/tests/diary-engine.test.ts
 @@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
@@ -1992,7 +1994,7 @@ index 6455155..c9a02ee 100644
  import { createHash, randomUUID } from "node:crypto";
  import { Memory } from "../core/memory.ts";
 -import { MemoryEngine, MAX_DAILY_MEMORY_TOKENS, validateMemoryState } from "../core/memory-engine.ts";
-+import { MemoryEngine, MAX_DAILY_MEMORY_TOKENS, estimateTokens, validateMemoryState } from "../core/memory-engine.ts";
++import { DEFAULT_DAILY_MEMORY_TOKENS, MemoryEngine, MAX_DAILY_MEMORY_TOKENS, estimateTokens, validateMemoryState } from "../core/memory-engine.ts";
  import { MemoryAdmin } from "../core/memory-admin.ts";
  import { TOOL_TEXT_NOTICE } from "../core/tool-protocol-text.ts";
  import { diaryContext, diaryRequestPlan, diarySourceRevision, writeDiary, type DiaryEntry } from "../core/memory-diary.ts";
@@ -2147,20 +2149,22 @@ index 6455155..c9a02ee 100644
  });
  
 -test("large context diary budgets are explicitly configurable without raising the default", async t => {
-+test("daily diary output defaults to 20k and retains explicit limits", async t => {
++test("daily diary output defaults to the thinking allowance and retains explicit limits", async t => {
    const f = await fixture(t);
-   assert.equal((await f.engine.state("one")).settings.daily_memory_tokens, 20000);
+-  assert.equal((await f.engine.state("one")).settings.daily_memory_tokens, 20000);
 -  assert.equal(await f.engine.reserveMemoryRequest("one", 300000), null);
++  assert.equal((await f.engine.state("one")).settings.daily_memory_tokens, DEFAULT_DAILY_MEMORY_TOKENS);
 +  assert.equal(await f.engine.reserveMemoryRequest("one", 600000), null);
    const settings = { ...(await f.engine.state("one")).settings, daily_memory_tokens: MAX_DAILY_MEMORY_TOKENS };
    await f.engine.settings("one", settings, []);
    const restarted = new MemoryEngine(f.memory);
-@@ -512,6 +519,23 @@ test("large context diary budgets are explicitly configurable without raising th
+@@ -512,6 +519,24 @@ test("large context diary budgets are explicitly configurable without raising th
    assert.equal((await restarted.state("one")).settings.daily_memory_tokens, MAX_DAILY_MEMORY_TOKENS);
  });
  
 +test("diary body budget survives restart, ignores legacy usage and blocks the next generation", async t => {
 +  const f = await fixture(t, 6);
++  await f.engine.settings("one", { ...(await f.engine.state("one")).settings, daily_memory_tokens: 20_000 }, []);
 +  assert.ok(await f.engine.reserveConsolidation("one", 20_000));
 +  await f.engine.commitDiary("one", entry(f.rows.slice(0, 2)), undefined, 19_700);
 +  const prose = "字".repeat(200);
@@ -2179,7 +2183,7 @@ index 6455155..c9a02ee 100644
  test("optional diary state preserves old fixtures and validates new fields at restore boundaries", async t => {
    const f = await fixture(t), legacy: any = await f.engine.state("one");
    delete legacy.diaries; delete legacy.diary_failures;
-@@ -530,3 +554,53 @@ test("optional diary state preserves old fixtures and validates new fields at re
+@@ -530,3 +555,53 @@ test("optional diary state preserves old fixtures and validates new fields at re
      assert.throws(() => validateMemoryState(broken));
    }
  });
@@ -2755,6 +2759,152 @@ index 0000000..602e045
 +  assert.equal(send.mock.callCount(), 1);
 +  assert.equal(logger.listenerCount("line"), 0);
 +});
+diff --git a/tests/memory-engine.test.ts b/tests/memory-engine.test.ts
+index c667eee..ab20fc0 100644
+--- a/tests/memory-engine.test.ts
++++ b/tests/memory-engine.test.ts
+@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ import { tmpdir } from "node:os";
+ import { dirname, join, resolve } from "node:path";
+ import { Memory } from "../core/memory.ts";
+-import { MemoryEngine, charCount } from "../core/memory-engine.ts";
++import { DEFAULT_DAILY_MEMORY_TOKENS, MemoryEngine, charCount } from "../core/memory-engine.ts";
+ import { Tools } from "../core/tools.ts";
+ import { registerMemoryTools } from "../core/memory-tools.ts";
+ import { recalledMaterial } from "../core/context-material.ts";
+@@ -393,7 +393,7 @@ test("chat and memory usage remain separate and missing usage is explicitly unkn
+ test("daily consolidation reservations persist across restart, cannot overspend concurrently, and reset by UTC day", async (t) => {
+   const { engine, memory } = await fixture(t);
+   const original = (await engine.state("one")).settings;
+-  assert.equal(original.daily_memory_tokens, 20000);
++  assert.equal(original.daily_memory_tokens, DEFAULT_DAILY_MEMORY_TOKENS);
+   for (const daily_memory_tokens of [-1, 10000001, 1.5]) {
+     await assert.rejects(
+       engine.settings("one", { ...original, daily_memory_tokens }, []),
+diff --git a/tests/memory-generation.test.ts b/tests/memory-generation.test.ts
+index b970d4b..18dde2e 100644
+--- a/tests/memory-generation.test.ts
++++ b/tests/memory-generation.test.ts
+@@ -63,13 +63,13 @@ async function fixture(t: TestContext, mode: Mode) {
+ }
+ 
+ for (const mode of ["short", "long"] as const) {
+-  test(`${mode} memory HTTP request isolates thinking policy, budget, accounting and stored content`, async t => {
++  test(`${mode} memory HTTP request preserves user thinking policy with room for reasoning and accounting`, async t => {
+     const f = await fixture(t, mode), original = structuredClone(f.provider);
+     await f.run();
+-    const body = f.requests[0], cap = mode === "short" ? 1024 : 4096;
++    const body = f.requests[0], cap = 8192;
+     assert.equal(body.max_tokens, cap);
+-    assert.equal(body.thinking.type, mode === "short" ? "disabled" : "enabled");
+-    assert.equal(body.reasoning_effort, mode === "short" ? undefined : "low");
++    assert.equal(body.thinking.type, "enabled");
++    assert.equal(body.reasoning_effort, "max");
+     assert.deepEqual(body.response_format, { type: "json_object" });
+     assert.deepEqual(f.provider, original);
+     const state = await f.engine.state("one"), summary = await f.engine.summaryState("one", f.key);
+@@ -97,7 +97,7 @@ for (const mode of ["short", "long"] as const) {
+       if (failure.includes("truncated")) f.reply.finish = "length";
+       if (failure === "invalid-json") f.reply.text = '{"summary":PRIVATE_INVALID}';
+       if (failure === "filtered") f.reply.finish = "content_filter";
+-      f.reply.output = mode === "short" ? 1024 : 4096;
++      f.reply.output = 8192;
+       await f.run();
+       const saved = await f.engine.summaryState("one", f.key), state = await f.engine.state("one");
+       assert.equal(saved.covered, 0);
+@@ -117,7 +117,7 @@ for (const mode of ["short", "long"] as const) {
+ 
+   test(`${mode} enlarged output reservation still obeys context and daily limits`, async t => {
+     const f = await fixture(t, mode);
+-    await f.run(mode === "short" ? 1024 : 4096);
++    await f.run(8192);
+     assert.equal(f.requests.length, 0);
+     const settings = (await f.engine.state("one")).settings;
+     await f.engine.settings("one", { ...settings, daily_memory_tokens: 500 }, []);
+@@ -133,7 +133,7 @@ test("unrecognized model protocol keeps its own controls and does not receive De
+   f.provider.model = "other-model";
+   f.provider.parameters = { temperature: 0.2 };
+   await f.run();
+-  assert.equal(f.requests[0].max_tokens, 1024);
++  assert.equal(f.requests[0].max_tokens, 8192);
+   assert.equal(f.requests[0].temperature, 0.2);
+   assert.equal(f.requests[0].thinking, undefined);
+   assert.equal(f.requests[0].reasoning_effort, undefined);
+diff --git a/tests/memory-lifecycle.test.ts b/tests/memory-lifecycle.test.ts
+index 41c6af3..05fbc29 100644
+--- a/tests/memory-lifecycle.test.ts
++++ b/tests/memory-lifecycle.test.ts
+@@ -47,11 +47,11 @@ async function fixture(t: TestContext) {
+   const services: any = { memory, memoryEngine: engine, tools: {}, logger, llm: {
+     chat: async (request: any) => {
+       requests.push(request);
+-      if (request.max_tokens === 1024) return {
++      if (request.messages[0].content.includes("短期摘要")) return {
+         text: JSON.stringify({ summary: "当前讨论旅行计划，用户希望简洁。" }), toolCalls: [],
+         usage: { prompt_tokens: 50, completion_tokens: 20 },
+       };
+-      if (request.max_tokens === 4096) {
++      if (request.messages[0].content.includes("长期概要")) {
+         const input = JSON.parse(request.messages[1].content);
+         return { text: JSON.stringify({ summary: "过去讨论过旅行。", cognition: [{
+           text: "用户对旅行感兴趣。", evidence: [input.episodes[0].id], uncertain: true,
+@@ -104,7 +104,8 @@ test("pressure creates only a short summary, reuses it after restart, and never
+   await f.seed(12, 0, 100);
+   const original = await f.memory.readSession("one");
+   await f.sessions.chat("one", "继续计划", () => {});
+-  assert.deepEqual(f.requests.map((x) => x.max_tokens ?? "chat"), [1024, "chat"]);
++  assert.deepEqual(f.requests.map((x) => x.messages[0].content.includes("短期摘要") ? "short" : x.max_tokens ? "maintenance" : "chat"), ["short", "chat"]);
++  assert.ok(f.requests.filter((x) => x.max_tokens).every((x) => x.max_tokens === 8192));
+   assert.match(f.requests[1].messages[0].content, /当前讨论旅行计划/);
+   const rows = await f.memory.readSession("one"), longKey = rows.at(-1).summary_id;
+   const state = await f.engine.state("one");
+@@ -119,7 +120,7 @@ test("pressure creates only a short summary, reuses it after restart, and never
+   assert.equal((await f.sessions.contextStatus("one")).usage.used_tokens, 230);
+   const restarted = new Sessions(f.root, f.config, { ...f.services, memoryEngine: new MemoryEngine(f.memory) });
+   await restarted.chat("one", "接着说", () => {});
+-  assert.equal(f.requests.filter((x) => x.max_tokens === 1024).length, 1);
++  assert.equal(f.requests.filter((x) => x.messages[0].content.includes("短期摘要")).length, 1);
+   assert.match(f.requests.at(-1).messages[0].content, /当前讨论旅行计划/);
+ });
+ 
+@@ -129,7 +130,8 @@ test("long-term extraction uses age plus count and runs independently of short-s
+   f.config.memory.long_term_enabled = true;
+   await f.seed(110, 30);
+   await f.sessions.chat("one", "继续", () => {});
+-  assert.deepEqual(f.requests.map((x) => x.max_tokens ?? "chat"), ["chat", 4096]);
++  assert.deepEqual(f.requests.map((x) => x.messages[0].content.includes("长期概要") ? "long" : x.max_tokens ? "maintenance" : "chat"), ["chat", "long"]);
++  assert.equal(f.requests[1].max_tokens, 8192);
+   const batch = JSON.parse(f.requests[1].messages[1].content).episodes;
+   assert.equal(batch.length, 12, "110 old + 2 new, most recent 100 are protected");
+   const state = await f.engine.state("one");
+@@ -148,7 +150,8 @@ test("short compression takes this turn's single maintenance call even when long
+   await f.seed(15, 30);
+   await f.seed(15, 0, 100);
+   await f.sessions.chat("one", "继续", () => {});
+-  assert.deepEqual(f.requests.map((x) => x.max_tokens ?? "chat"), [1024, "chat"]);
++  assert.deepEqual(f.requests.map((x) => x.messages[0].content.includes("短期摘要") ? "short" : x.max_tokens ? "maintenance" : "chat"), ["short", "chat"]);
++  assert.equal(f.requests[0].max_tokens, 8192);
+   assert.equal((await f.engine.state("one")).records.length, 0);
+   assert.equal((await f.sessions.contextStatus("one")).memory_window.long_term_messages, 15);
+ });
+@@ -170,7 +173,7 @@ test("overlong short summary is rejected without promoting cognition or consumin
+   f.config.memory.budget_tokens = 1400;
+   await f.seed(12, 0, 100);
+   const normal = f.services.llm.chat;
+-  f.services.llm.chat = async (request: any) => request.max_tokens === 1024
++  f.services.llm.chat = async (request: any) => request.messages[0].content.includes("短期摘要")
+     ? (f.requests.push(request), { text: JSON.stringify({ summary: "字".repeat(201) }), toolCalls: [], usage: { prompt_tokens: 50, completion_tokens: 220 } })
+     : normal(request);
+   await f.sessions.chat("one", "继续", () => {});
+@@ -220,7 +223,7 @@ test("long consolidation sees the complete legacy overview before producing a co
+   const legacy = "旧资料".repeat(90) + "尾部重要约定";
+   await f.memory.writeSummary(key, legacy, "one");
+   await f.sessions.chat("one", "继续", () => {});
+-  const extraction = f.requests.find((x) => x.max_tokens === 4096);
++  const extraction = f.requests.find((x) => x.messages[0].content.includes("长期概要"));
+   assert.equal(JSON.parse(extraction.messages[1].content).previous, legacy);
+   assert.ok(Array.from(await f.engine.readSummary("one", key)).length <= 200);
+ });
 diff --git a/tests/memory-restore-interruption.test.ts b/tests/memory-restore-interruption.test.ts
 new file mode 100644
 index 0000000..4b171dc
@@ -3036,6 +3186,122 @@ index 0000000..2d4def1
 +  await assert.rejects(memory.migrate(), failure => failure === error);
 +  assert.equal(await fs.readFile(file, "utf8"), "{}\n");
 +});
+diff --git a/tests/memory-summary-recovery.test.ts b/tests/memory-summary-recovery.test.ts
+index 2558473..58c3062 100644
+--- a/tests/memory-summary-recovery.test.ts
++++ b/tests/memory-summary-recovery.test.ts
+@@ -16,6 +16,8 @@ import { temporaryDirectory } from "./temporary-directory.ts";
+ 
+ const longKey = "p_" + createHash("sha256").update("one:session").digest("hex").slice(0, 40);
+ const shortKey = shortSummaryKey(longKey);
++const maintenanceKind = (request: any) =>
++  request.messages[0].content.includes("短期摘要") ? "short" : "long";
+ const reply = (text: string) => ({ text, toolCalls: [], finish_reason: "stop",
+   usage: { prompt_tokens: 100, completion_tokens: 30 } });
+ 
+@@ -44,7 +46,7 @@ async function fixture(t: TestContext) {
+   const services: any = { memory, memoryEngine: engine, tools: { list: () => [] }, logger,
+     llm: { chat: async (request: any) => {
+       requests.push(structuredClone({ messages: request.messages, max_tokens: request.max_tokens }));
+-      return reply(request.max_tokens === 1024 ? shortOutput : request.max_tokens === 4096 ? longOutput : "收到。");
++      return reply(request.max_tokens ? (maintenanceKind(request) === "short" ? shortOutput : longOutput) : "收到。");
+     } } };
+   sessions = new Sessions(root, config, services);
+   const seed = async (count: number, days = 0, repetitions = 100) => {
+@@ -63,7 +65,8 @@ async function fixture(t: TestContext) {
+     await sessions!.chat("one", "继续", () => {});
+     const calls = requests.slice(start).filter(x => x.max_tokens);
+     assert.ok(calls.length <= 1, "one conversation may spend at most one maintenance request");
+-    return calls.map(x => x.max_tokens);
++    assert.ok(calls.every(x => x.max_tokens === 8192), "maintenance uses the shared thinking-model budget");
++    return calls.map(maintenanceKind);
+   };
+   return { memory, engine, config, services, requests, logs, seed, compress, chat,
+     short: (value: string) => { shortOutput = value; }, long: (value: string) => { longOutput = value; } };
+@@ -159,7 +162,7 @@ test("constant short-term pressure and long-term backlog alternate maintenance a
+   const recovered = new MemoryEngine(f.memory);
+   f.services.memoryEngine = recovered;
+   rounds.push(await f.chat(), await f.chat());
+-  assert.deepEqual(rounds, [[1024], [4096], [1024], [4096]]);
++  assert.deepEqual(rounds, [["short"], ["long"], ["short"], ["long"]]);
+   const state = await recovered.state("one");
+   assert.ok(state.summaries[longKey].covered > 0);
+   assert.ok(state.summaries[shortKey].covered > 0);
+@@ -168,16 +171,16 @@ test("constant short-term pressure and long-term backlog alternate maintenance a
+ test("a failed long-term attempt retains progress and does not prevent either kind from later receiving an opportunity", async t => {
+   const f = await fixture(t);
+   await f.seed(45, 30, 30); await f.seed(45, 0, 100);
+-  assert.deepEqual(await f.chat(), [1024]);
++  assert.deepEqual(await f.chat(), ["short"]);
+   f.long('{"summary":PRIVATE_INVALID_LONG');
+-  assert.deepEqual(await f.chat(), [4096]);
++  assert.deepEqual(await f.chat(), ["long"]);
+   const failed = await f.engine.summaryState("one", longKey);
+   assert.equal(failed.covered, 0); assert.equal(failed.last_id, undefined);
+   assert.ok(failed.retry_at > Date.now());
+   await f.engine.summaryState("one", longKey, { ...failed, retry_at: 0 });
+   f.long(JSON.stringify({ summary: "过去讨论过活动安排。", cognition: [], reviews: [] }));
+-  assert.deepEqual(await f.chat(), [1024]);
+-  assert.deepEqual(await f.chat(), [4096]);
++  assert.deepEqual(await f.chat(), ["short"]);
++  assert.deepEqual(await f.chat(), ["long"]);
+   const recovered = await f.engine.summaryState("one", longKey);
+   assert.ok(recovered.covered > 0);
+   assert.equal(recovered.retry_at, undefined);
+@@ -189,10 +192,10 @@ test("a failed long-term attempt retains progress and does not prevent either ki
+ test("long-term preflight failure does not block the chat or leak details, while cancellation still propagates", async t => {
+   const f = await fixture(t);
+   await f.seed(45, 30, 30); await f.seed(45, 0, 100);
+-  assert.deepEqual(await f.chat(), [1024]);
++  assert.deepEqual(await f.chat(), ["short"]);
+   const before = f.requests.length;
+   f.engine.cognitionCandidates = async () => { throw Error("PRIVATE_CANDIDATE_STORAGE_ERROR"); };
+-  assert.deepEqual(await f.chat(), [1024]);
++  assert.deepEqual(await f.chat(), ["short"]);
+   assert.equal(f.requests.slice(before).filter(x => x.max_tokens === undefined).length, 1);
+   assert.equal((await f.memory.readSession("one")).at(-1).text, "收到。");
+   assert.equal((await f.engine.summaryState("one", longKey)).covered, 0);
+diff --git a/tests/memory-v2-integration.test.ts b/tests/memory-v2-integration.test.ts
+index af44d32..910aefe 100644
+--- a/tests/memory-v2-integration.test.ts
++++ b/tests/memory-v2-integration.test.ts
+@@ -166,8 +166,8 @@ test("incremental consolidation catches up after restart without gaps, duplicate
+   const batches: any[][] = [];
+   f.services.llm.chat = async (request: any) => {
+     if (request.messages[0].content.includes("只返回JSON")) {
+-      assert.equal(request.max_tokens, 4096);
+-      const reservation = estimateTokens(JSON.stringify(request.messages)) + 4096;
++      assert.equal(request.max_tokens, 8192);
++      const reservation = estimateTokens(JSON.stringify(request.messages)) + 8192;
+       assert.equal((await f.memoryEngine.state("one")).daily.reserved, batches.length * 40 + reservation,
+         "in-flight work holds its full estimate in addition to previously settled usage");
+       const input = JSON.parse(request.messages[1].content);
+diff --git a/tests/memory-v2-resilience.test.ts b/tests/memory-v2-resilience.test.ts
+index 881a9d7..64c4898 100644
+--- a/tests/memory-v2-resilience.test.ts
++++ b/tests/memory-v2-resilience.test.ts
+@@ -67,7 +67,7 @@ async function fixture(t: TestContext) {
+     },
+     llm: {
+       chat: async (request: any) => {
+-        if (request.max_tokens === 4096) {
++        if (request.messages[0].content.includes("长期概要")) {
+           const input = JSON.parse(request.messages[1].content);
+           extractions.push(input);
+           return {
+diff --git a/tests/memory-v2-ui.test.ts b/tests/memory-v2-ui.test.ts
+index 43d2d91..1cb2682 100644
+--- a/tests/memory-v2-ui.test.ts
++++ b/tests/memory-v2-ui.test.ts
+@@ -252,7 +252,7 @@ test("knowledge view escapes sources and separates measured cumulative usage fro
+   assert.match(html, /含 1 次未报告用量请求/);
+   assert.match(
+     html,
+-    /name="daily_memory_tokens" required min="0" max="10000000" step="1" value="20000"/,
++    /name="daily_memory_tokens" required min="0" max="10000000" step="1" value="200000"/,
+   );
+   assert.match(html, /0 会停止后续整理。已有有效日记仍可使用/);
+ });
 diff --git a/tests/model-compatibility-config.test.ts b/tests/model-compatibility-config.test.ts
 index 27b865e..cae2aa1 100644
 --- a/tests/model-compatibility-config.test.ts
@@ -3889,7 +4155,7 @@ index 0000000..12d13e8
 +  assert.match(proxied, /经代理 http:\/\/127\.0\.0\.1:7890/);
 +});
 diff --git a/tests/official-plugins.test.ts b/tests/official-plugins.test.ts
-index aa57087..e206508 100644
+index aa57087..8378ca5 100644
 --- a/tests/official-plugins.test.ts
 +++ b/tests/official-plugins.test.ts
 @@ -415,7 +415,7 @@ async function isolatedManager(root: string, plugins: unknown[], installedBuilds
@@ -3897,7 +4163,7 @@ index aa57087..e206508 100644
    await mkdir(core);
    await mkdir(join(market, "inventories"), { recursive: true });
 -  for (const file of ["cache-advice.ts", "channel-history.ts", "community-install-receipts.ts", "diagnostics.ts", "instance-directory.ts", "log-output.ts", "logger.ts", "memory.ts", "model-config.ts", "model-connection.ts", "model-context.ts", "model-http.ts", "model-usage.ts", "official-package-download.ts", "official-package-files.ts", "official-plugins.ts", "optional-services.ts", "package-host-range.ts", "package-update-journal.ts", "plugin-api.ts", "plugin-compatibility.ts", "plugin-events.ts", "plugin-http-bridge.ts", "plugin-process.ts", "plugin-removal-files.ts", "plugin-removal-recovery.ts", "plugin-replacement-recovery.ts", "plugin-rpc.ts", "plugin-state.ts", "provenance.ts", "reasoning-compatibility.ts", "runtime.ts", "sender-profile.ts", "session-background.ts", "storage-errors.ts", "time.ts", "web-errors.ts"]) {
-+  for (const file of ["cache-advice.ts", "channel-history.ts", "claude-compat.ts", "claude-native.ts", "community-install-receipts.ts", "diagnostics.ts", "glm-compat.ts", "instance-directory.ts", "log-output.ts", "logger.ts", "memory.ts", "model-config.ts", "model-connection.ts", "model-context.ts", "model-http.ts", "model-usage.ts", "network-proxy.ts", "official-package-download.ts", "official-package-files.ts", "official-plugins.ts", "optional-services.ts", "package-host-range.ts", "package-update-journal.ts", "plugin-api.ts", "plugin-compatibility.ts", "plugin-events.ts", "plugin-http-bridge.ts", "plugin-process.ts", "plugin-removal-files.ts", "plugin-removal-recovery.ts", "plugin-replacement-recovery.ts", "plugin-rpc.ts", "plugin-state.ts", "provenance.ts", "qx-bridge.ts", "reasoning-compatibility.ts", "reasoning-language.ts", "runtime.ts", "sender-profile.ts", "session-background.ts", "storage-errors.ts", "time.ts", "web-errors.ts"]) {
++  for (const file of ["cache-advice.ts", "channel-history.ts", "claude-compat.ts", "claude-native.ts", "community-install-receipts.ts", "diagnostics.ts", "glm-compat.ts", "instance-directory.ts", "log-output.ts", "logger.ts", "memory-budget.ts", "memory.ts", "model-config.ts", "model-connection.ts", "model-context.ts", "model-http.ts", "model-usage.ts", "network-proxy.ts", "official-package-download.ts", "official-package-files.ts", "official-plugins.ts", "optional-services.ts", "package-host-range.ts", "package-update-journal.ts", "plugin-api.ts", "plugin-compatibility.ts", "plugin-events.ts", "plugin-http-bridge.ts", "plugin-process.ts", "plugin-removal-files.ts", "plugin-removal-recovery.ts", "plugin-replacement-recovery.ts", "plugin-rpc.ts", "plugin-state.ts", "provenance.ts", "qx-bridge.ts", "reasoning-compatibility.ts", "reasoning-language.ts", "runtime.ts", "sender-profile.ts", "session-background.ts", "storage-errors.ts", "time.ts", "web-errors.ts"]) {
      await copyFile(new URL("../core/" + file, import.meta.url), join(core, file));
    }
    await writeFile(join(market, "official-releases.json"), JSON.stringify({ plugins, installedBuilds }));
@@ -4829,6 +5095,25 @@ index 0000000..c5db902
 +  assert.deepEqual(pulses, [200, 400]);
 +  assert.equal(faults.length, 1);
 +});
+diff --git a/tests/provenance.test.ts b/tests/provenance.test.ts
+index 23c6573..e434216 100644
+--- a/tests/provenance.test.ts
++++ b/tests/provenance.test.ts
+@@ -24,11 +24,11 @@ async function fixture(t: TestContext) {
+   const app = await boot(root), requests: any[] = [];
+   app.llm.chat = async (r: any) => {
+     requests.push({ messages: structuredClone(r.messages), max_tokens: r.max_tokens });
+-    if (r.max_tokens === 1024) return { text: JSON.stringify({ summary: "保留不同来源的交流约定。" }), toolCalls: [] };
+-    if (r.max_tokens === 4096) {
++    if (r.max_tokens && r.messages[0].content.includes("短期摘要")) return { text: JSON.stringify({ summary: "保留不同来源的交流约定。" }), toolCalls: [], usage: { prompt_tokens: 100, completion_tokens: 30 } };
++    if (r.max_tokens && r.messages[0].content.includes("长期概要")) {
+       const input = JSON.parse(r.messages[1].content);
+       return { text: JSON.stringify({ summary: "交流中讨论了星光。", cognition: [{ text: "用户讨论过星光。", evidence: [input.episodes[0].id],
+-        origins: [{ plugin: "forged-by-model" }] }] }), toolCalls: [] };
++        origins: [{ plugin: "forged-by-model" }] }] }), toolCalls: [], usage: { prompt_tokens: 100, completion_tokens: 40 } };
+     }
+     return { text: "收到", toolCalls: [], usage: { prompt_tokens: 12, completion_tokens: 3 } };
+   };
 diff --git a/tests/session-background-context.test.ts b/tests/session-background-context.test.ts
 index 06062f5..c9980dd 100644
 --- a/tests/session-background-context.test.ts
@@ -5196,6 +5481,45 @@ index 0000000..336b0d2
 +  assert.equal(app.state.sessions.find((x: any) => x.id === "s1").name, "新名字");
 +  assert.equal(app.state.sessionName, "另一个会话");
 +});
+diff --git a/tests/time-context.test.ts b/tests/time-context.test.ts
+index a00d378..679ab1b 100644
+--- a/tests/time-context.test.ts
++++ b/tests/time-context.test.ts
+@@ -184,7 +184,7 @@ test("short/long summaries receive dated evidence and persist source ranges inde
+   app.llm.chat = async (r: any) => {
+     requests.push(structuredClone(r.messages));
+     const data = JSON.parse(r.messages[1].content);
+-    return { text: JSON.stringify(r.max_tokens === 1024 ? { summary: "约定2026-10-01看牙。" } : {
++    return { text: JSON.stringify(r.messages[0].content.includes("短期摘要") ? { summary: "约定2026-10-01看牙。" } : {
+       summary: "2026-09-30讨论过看牙约定。", cognition: [{ text: "2026-09-30提到牙科安排。", evidence: [data.episodes[0].id], time_range: { start: "forged" } }],
+     }), toolCalls: [], usage: { prompt_tokens: 100, completion_tokens: 20 } };
+   };
+diff --git a/tests/transient-input.test.ts b/tests/transient-input.test.ts
+index 6618cba..4888d00 100644
+--- a/tests/transient-input.test.ts
++++ b/tests/transient-input.test.ts
+@@ -178,7 +178,7 @@ test("excluded inputs invalidate derived context, reject stale consolidation, an
+   await engine.summaryState(f.id, key, { ...stale, retry_at: Date.now() });
+   assert.equal(await engine.readSummary(f.id, key), "");
+   const rows = await engine.contextRows(f.id);
+-  f.model(input => ({ text: JSON.stringify({ summary: "用户喜欢蓝莓", ...(input.max_tokens === 4096
++  f.model(input => ({ text: JSON.stringify({ summary: "用户喜欢蓝莓", ...(input.messages[0].content.includes("长期概要")
+     ? { cognition: [{ text: "用户喜欢蓝莓", evidence: ["good0"], uncertain: false }], reviews: [] } : {}) }),
+     toolCalls: [], usage: { prompt_tokens: 15, completion_tokens: 5 } }));
+   const options = { services: f.app, id: f.id, provider: {}, limit: 32000, timezone: "Asia/Shanghai" };
+diff --git a/tests/transient-tools.test.ts b/tests/transient-tools.test.ts
+index 999b91e..8ebe66b 100644
+--- a/tests/transient-tools.test.ts
++++ b/tests/transient-tools.test.ts
+@@ -334,7 +334,7 @@ test("short and long memory consolidation only receives durable projections", as
+   // Supply enough ordinary evidence to exercise both summarizers rather than a threshold no-op.
+   for (let i = 0; i < 12; i++) rows.push({ id: `ordinary${i}`, type: "message", role: "user", text: "用户喜欢蓝莓。".repeat(40), ts: "2020-01-02T00:00:00Z" });
+   f.requests.length = 0;
+-  f.model(request => ({ text: JSON.stringify({ summary: "用户喜欢蓝莓", ...(request.max_tokens === 4096 ? { cognition: [], reviews: [] } : {}) }), toolCalls: [] }));
++  f.model(request => ({ text: JSON.stringify({ summary: "用户喜欢蓝莓", ...(request.messages[0].content.includes("长期概要") ? { cognition: [], reviews: [] } : {}) }), toolCalls: [] }));
+   const options = { services: f.app, id: f.id, provider: {}, limit: 32000, timezone: "Asia/Shanghai", rows };
+   await compressShort({ ...options, key: "s_test", overflow: rows.slice(0, 4), checkpoint: {} });
+   await consolidateLong({ ...options, key: "p_test", policy: contextPolicy({ short_term_min_messages: 1, short_term_days: 1 }), revision: "test" });
 diff --git a/tests/turn-input-persist.test.ts b/tests/turn-input-persist.test.ts
 index 0c5fc10..3cd280f 100644
 --- a/tests/turn-input-persist.test.ts

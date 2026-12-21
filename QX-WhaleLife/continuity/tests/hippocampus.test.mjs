@@ -495,7 +495,7 @@ test('one approved pending batch, no fake user message, strict source slots and 
   const {hip,add,db,memory,writer,now,advance}=boot(t);
   const a=add('我喜欢闻栀子花。').source,b=add('我希望把西窗留给茶席。').source;
   let batch=[a,b],calls=0;
-  const budget=openCacheDashboard(db,QX_OWNER,{now}).budget({activity:'memory',currency:'CNY',maxCalls:4,maxCost:.08,session});
+  const budget=openCacheDashboard(db,QX_OWNER,{now}).budget({activity:'memory',currency:'CNY',maxCalls:8,maxCost:.08,session});
   const provider=async req=>{
     calls++;
     assert.ok(req.messages.every(m=>m.role==='system'));
@@ -528,7 +528,7 @@ test('one approved pending batch, no fake user message, strict source slots and 
   }});
   assert.equal(withheld.status,'pending');
   assert.equal(memory.records().length,2);
-  assert.equal(db.prepare('SELECT count(*) AS n FROM qx_cache_reservations WHERE settled=1').get().n,3);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM qx_cache_reservations WHERE settled=1').get().n,4);
 });
 
 test('administrative fee uncertainty never applies a model proposal or retries it automatically',async t=>{
@@ -550,6 +550,104 @@ test('administrative fee uncertainty never applies a model proposal or retries i
   assert.equal(memory.records().length,0);
   assert.equal(db.prepare('SELECT settled FROM qx_cache_reservations').get().settled,0);
   assert.equal((await hip.plan(opts)).calls,0);assert.equal(calls,1);
+});
+test('semantic review gives thinking models real output room and records unusable replies', async t => {
+  const { hip, add, db, now, advance } = boot(t);
+  const budget = openCacheDashboard(db, QX_OWNER, { now }).budget({
+    activity: 'memory',
+    currency: 'CNY',
+    maxCalls: 4,
+    maxCost: 0.08,
+    session,
+  });
+  const controller = new AbortController();
+  let reply;
+  let source;
+  let calls = 0;
+  const opts = {
+    budget,
+    authorize: true,
+    maxCost: 0.02,
+    signal: controller.signal,
+    readSources: async () => [source],
+    provider: async req => {
+      calls++;
+      assert.equal(req.max_tokens, 8192);
+      assert.equal(req.signal, controller.signal);
+      return Array.isArray(reply) ? reply.shift() : reply;
+    },
+  };
+  const lastFailure = () => {
+    const row = db.prepare('SELECT body FROM qx_hip_review ORDER BY at DESC LIMIT 1').get();
+    return JSON.parse(row.body).failure;
+  };
+
+  source = add('我喜欢雨后青草的味道。').source;
+  reply = { finish_reason: 'length', text: '', usage: { completion_tokens: 8192 } };
+  assert.equal((await hip.plan(opts)).failure, 'output_budget_exhausted');
+  assert.equal(lastFailure(), 'output_budget_exhausted');
+  const diagnostic = hip.view().reviews[0];
+  assert.equal(diagnostic.failure, 'output_budget_exhausted');
+  assert.deepEqual(
+    Object.keys(diagnostic).sort(),
+    ['applied', 'at', 'calls', 'conflicts', 'failure', 'pending', 'stage', 'status'],
+  );
+  assert.doesNotMatch(JSON.stringify(hip.view()), /我喜欢雨后青草的味道/u);
+
+  advance(1);
+  source = add('今天下午去湖边走了走。').source;
+  reply = { finish_reason: 'stop', text: '', usage: { completion_tokens: 97 } };
+  assert.equal((await hip.plan(opts)).failure, 'empty_reply');
+  assert.equal(lastFailure(), 'empty_reply');
+
+  advance(1);
+  source = add('我还是喜欢喝乌龙茶。').source;
+  const badTarget = {
+    results: [{
+      slot: 0,
+      operations: [{
+        action: 'revise',
+        target: 'slot0',
+        quote: '我还是喜欢喝乌龙茶。',
+        text: '喜欢喝乌龙茶',
+        kind: 'preference',
+        subject: 'owner',
+        world: 'real',
+        certainty: 'stated',
+      }],
+    }],
+  };
+  reply = {
+    finish_reason: 'stop',
+    text: JSON.stringify(badTarget),
+    usage: { completion_tokens: 120 },
+  };
+  assert.equal((await hip.plan(opts)).failure, 'schema_rejected');
+  assert.equal(lastFailure(), 'schema_rejected');
+  assert.equal(calls, 5);
+  assert.equal((await hip.plan(opts)).calls, 0);
+
+  advance(1);
+  source = add('我决定以后每天早晨喝一杯温水。').source;
+  reply = [
+    { finish_reason: 'stop', text: '', usage: { completion_tokens: 97 } },
+    {
+      finish_reason: 'stop',
+      text: JSON.stringify({
+        results: [{
+          slot: 0,
+          operations: [{ ...claim('preference', source.text), quote: source.text }],
+        }],
+      }),
+      usage: { completion_tokens: 120 },
+    },
+  ];
+  const recovered = await hip.plan(opts);
+  assert.equal(recovered.status, 'applied');
+  assert.equal(recovered.calls, 2);
+  assert.equal(hip.view().reviews[0].status, 'applied');
+  assert.equal(hip.view().reviews[0].failure, undefined);
+  assert.equal(calls, 7);
 });
 test('an unconfirmed charge never resends its sources and does not hold up later unrelated experiences',async t=>{
   const {hip,add,memory,db,now,advance}=boot(t);

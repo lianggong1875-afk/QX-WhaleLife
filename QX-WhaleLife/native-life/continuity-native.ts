@@ -9,19 +9,39 @@ import {openQuotes} from './continuity/quote.mjs';
 import {importWorldHome,isWorldHomeSource} from './continuity/world-home.mjs';
 import {openHippocampus} from './continuity/hippocampus.mjs';
 import {openCacheDashboard} from './continuity/cache-dashboard.mjs';
+import {openModelBudgets} from './continuity/model-budgets.mjs';
 import {sendJson as send,readBoundedJson,sameOrigin} from './life-routes.ts';
 
 const actions:Record<string,string[]>={read:[],setup:['policy'],setFullFirst:['enabled'],refresh:[],importExamples:['name','text','source'],retractExamples:['sourceId'],importQuoteArchive:['name','text','source'],importWorldHome:['directory','confirmed'],quote:['query','id','role','engineering','source','sourceId','archiveSession'],quoteSessions:['source','sourceId'],revokeQuote:['id','source','sourceId','archiveSession'],hipRead:[],hipRun:[],hipExplain:['id'],hipRevise:['id','change'],hipReflect:['thought'],hipConfig:['config'],hipModels:[],hipPlan:['modelId','revision','confirmed'],cacheView:['period','activity','model'],cachePolicy:['policy'],select:['ids','scene','preference'],
   removeSample:['id'],preview:[],revokeHandoff:['id'],restoreHandoff:['id'],
   recordHistory:['id'],correct:['id','text','reason','expectedVersion'],retire:['id','reason','expectedVersion'],restore:['id','reason','expectedVersion']};
 
-type ContinuityEnv={
-  ctx:any; dataRoot:string; settings:any; memory:any; world:any; cycle:any; trusted:any;
-  changed:any; semanticStatus:any; dialogue:any; samples:any; handoffs:any;
-  quotes:any; hip:any; dashboard:any;
+type ContinuityEnv = {
+  ctx: any;
+  dataRoot: string;
+  settings: any;
+  memory: any;
+  world: any;
+  cycle: any;
+  trusted: any;
+  changed: any;
+  semanticStatus: any;
+  dialogue: any;
+  samples: any;
+  handoffs: any;
+  quotes: any;
+  hip: any;
+  dashboard: any;
+  budgets: any;
 };
-type ContinuityHooks={readMeaning:any; refreshMeaningTool:()=>void};
-type Handler=(v:any,session:string,signal:AbortSignal,origin:string|undefined,res:any)=>unknown;
+type ContinuityHooks = { readMeaning: any; refreshMeaningTool: () => void };
+type Handler = (
+  value: any,
+  session: string,
+  signal: AbortSignal,
+  origin: string | undefined,
+  response: any,
+) => unknown;
 
 async function sessionRows(env:ContinuityEnv,session:string,signal:AbortSignal,limit=96){
   const rows=await env.ctx.memory.readSession(session,limit,undefined,{life:true});
@@ -58,22 +78,55 @@ function reviewChoice(id:string,label:string,provider:any){
   return {id,label,paid,revision,provider};
 }
 
-async function runPending(env:ContinuityEnv,hooks:ContinuityHooks,selected:any,session:string,signal:AbortSignal){
-  const maxCost=.08,reserve=env.dashboard.budget({activity:'memory',currency:'CNY',maxCalls:1,maxCost,session});
-  const provider=selected.provider;
-  const pinned={...provider,parameters:{...provider.parameters,
-    ...(selected.paid?{thinking:{type:'disabled'},response_format:{type:'json_object'}}:{})}};
-  const result=await env.hip.plan({authorize:true,maxCost,signal,
-    readSources:async (recheck:any,excluded?:string[])=>{
-      if(env.cycle.recallPaused()||session!==await env.trusted())return [];
-      const current=reviewChoice(selected.id,selected.label,env.ctx.models.connection(selected.id));
-      if(current?.revision!==selected.revision)return [];
-      return hooks.readMeaning({session,signal,recheck,excluded});
-    },
-    budget:{reserve:reserve.reserve,settle:(ticket:string,evidence:any)=>reserve.settle(ticket,{...evidence,provider})},
-    provider:(input:any)=>env.ctx.llm.chat({...input,provider:pinned,tools:[],tool_choice:'none',privateTaskData:true,qxPromptChannel:'memory'}),
+async function runPending(
+  env: ContinuityEnv,
+  hooks: ContinuityHooks,
+  selected: any,
+  session: string,
+  signal: AbortSignal,
+) {
+  const maxCost = 0.08;
+  const reserve = env.dashboard.budget({
+    activity: 'memory',
+    currency: 'CNY',
+    maxCalls: 2,
+    maxCost,
+    session,
   });
-  if(result.changed)env.changed();
+  const provider = selected.provider;
+  const pinned = {
+    ...provider,
+    parameters: {
+      ...provider.parameters,
+      response_format: { type: 'json_object' },
+      ...(selected.paid ? { thinking: { type: 'disabled' } } : {}),
+    },
+  };
+  const result = await env.hip.plan({
+    authorize: true,
+    maxCost,
+    signal,
+    maxTokens: env.budgets.resolve('memory'),
+    readSources: async (recheck: any, excluded?: string[]) => {
+      if (env.cycle.recallPaused() || session !== await env.trusted()) return [];
+      const current = reviewChoice(selected.id, selected.label, env.ctx.models.connection(selected.id));
+      if (current?.revision !== selected.revision) return [];
+      return hooks.readMeaning({ session, signal, recheck, excluded });
+    },
+    budget: {
+      reserve: reserve.reserve,
+      settle: (ticket: string, evidence: any) => reserve.settle(ticket, { ...evidence, provider }),
+    },
+    provider: (input: any) => env.ctx.llm.chat({
+      ...input,
+      provider: pinned,
+      tools: [],
+      tool_choice: 'none',
+      privateTaskData: true,
+      qxPromptChannel: 'memory',
+    }),
+  });
+  if (result.changed) env.changed();
   return result;
 }
 
@@ -245,26 +298,88 @@ function registerRoute(env:ContinuityEnv,handlers:Record<string,Handler>){
   });
 }
 
-export function openContinuity(ctx:any,{dataRoot,memory,world,cycle,trusted,changed,onSemanticsApplied}:any){
-  const settings=openContinuitySettings(dataRoot);
-  const {semanticStatus}=bindOwnerLedger(memory,QX_OWNER);
-  let dialogue:any,samples:any,handoffs:any,quotes:any,hip:any,dashboard:any;
+/** 让日记与海马体共用同一个预算存储；调用方负责在挂载结束或失败时关闭。 */
+export function openContinuityStore(dataRoot: string) {
+  const settings = openContinuitySettings(dataRoot);
+  let closed = false;
   try {
-    dialogue=openDialogue(settings.db,QX_OWNER);
-    samples=openSamples(settings.db,QX_OWNER);
-    handoffs=openHandoffs(settings.db,QX_OWNER);
-    quotes=openQuotes(settings.db,QX_OWNER,{exclude:(rows:any[])=>memory.invalidated({matching:rows})});
-    hip=openHippocampus(settings.db,QX_OWNER,{memory,onSemanticsApplied});
-    dashboard=openCacheDashboard(settings.db,QX_OWNER);
-  } catch(error){settings.close();throw error;}
-  ctx.effect(()=>()=>settings.close());
-  const env:ContinuityEnv={ctx,dataRoot,settings,memory,world,cycle,trusted,changed,semanticStatus,
-    dialogue,samples,handoffs,quotes,hip,dashboard};
-  return {env,hip,cachePolicy:()=>dashboard.policy(),modelIdentity:(id:string)=>dashboard.modelIdentity(id),
-    modelHistory:(id:string)=>dashboard.modelHistory(id)};
+    return {
+      settings,
+      budgets: openModelBudgets(settings.db),
+      close: () => {
+        if (closed) return;
+        closed = true;
+        settings.close();
+      },
+    };
+  } catch (error) {
+    settings.close();
+    throw error;
+  }
 }
 
-export function attachContinuityRoutes(env:ContinuityEnv,hooks:ContinuityHooks){
-  registerRoute(env,buildHandlers(env,hooks));
-  return {reviewPending:(signal:AbortSignal)=>reviewPending(env,hooks,signal)};
+export function openContinuity(
+  ctx: any,
+  {
+    dataRoot,
+    store,
+    memory,
+    world,
+    cycle,
+    trusted,
+    changed,
+    onSemanticsApplied,
+  }: any,
+) {
+  const { settings, budgets } = store;
+  const { semanticStatus } = bindOwnerLedger(memory, QX_OWNER);
+  let dialogue: any;
+  let samples: any;
+  let handoffs: any;
+  let quotes: any;
+  let hip: any;
+  let dashboard: any;
+  try {
+    dialogue = openDialogue(settings.db, QX_OWNER);
+    samples = openSamples(settings.db, QX_OWNER);
+    handoffs = openHandoffs(settings.db, QX_OWNER);
+    quotes = openQuotes(settings.db, QX_OWNER, {
+      exclude: (rows: any[]) => memory.invalidated({ matching: rows }),
+    });
+    hip = openHippocampus(settings.db, QX_OWNER, { memory, onSemanticsApplied });
+    dashboard = openCacheDashboard(settings.db, QX_OWNER);
+  } catch (error) {
+    store.close();
+    throw error;
+  }
+  const env: ContinuityEnv = {
+    ctx,
+    dataRoot,
+    settings,
+    memory,
+    world,
+    cycle,
+    trusted,
+    changed,
+    semanticStatus,
+    dialogue,
+    samples,
+    handoffs,
+    quotes,
+    hip,
+    dashboard,
+    budgets,
+  };
+  return {
+    env,
+    hip,
+    cachePolicy: () => dashboard.policy(),
+    modelIdentity: (id: string) => dashboard.modelIdentity(id),
+    modelHistory: (id: string) => dashboard.modelHistory(id),
+  };
+}
+
+export function attachContinuityRoutes(env: ContinuityEnv, hooks: ContinuityHooks) {
+  registerRoute(env, buildHandlers(env, hooks));
+  return { reviewPending: (signal: AbortSignal) => reviewPending(env, hooks, signal) };
 }

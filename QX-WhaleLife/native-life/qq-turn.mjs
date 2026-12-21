@@ -493,7 +493,8 @@ async function runTurn(msg, env) {
     if (!directReceipt) display.reason = 'budget_exhausted';
     return directReceipt;
   }
-  const signal = AbortSignal.any([control.signal, AbortSignal.timeout(45000)]);
+  // Let the provider handle its configured timeout and the caller cancel the turn.
+  const signal = control.signal;
   const voice = privateChat
     ? await readFile(process.env.QX_QQ_PERSONA, { encoding: 'utf8', signal })
     : '你是千星。' + publicVoice;

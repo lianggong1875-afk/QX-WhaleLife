@@ -169,7 +169,15 @@ export function apply(ctx: QxContext) {
     });
 
     const localSwitches = (id: string) => tools.switches({ kind: "private", id });
-    mountPlanner(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences, normal.turnUserText);
+    mountPlanner(
+      ctx,
+      world,
+      localSwitches,
+      (id) => assets.cottageSnapshot(id),
+      normal.projectExperiences,
+      normal.turnUserText,
+      normal.taskBudget,
+    );
     mountNovelArt(ctx, dataRoot, localSwitches);
 
     const qq = mountQQConsole(ctx, dataRoot, {
@@ -181,7 +189,7 @@ export function apply(ctx: QxContext) {
       semantic: normal.semantic,
       world,
     });
-    const considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot);
+    const considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot, normal.taskBudget);
     normal.startIdleCycle((snapshot: any) => {
       assets.tick(snapshot);
       considerContact();

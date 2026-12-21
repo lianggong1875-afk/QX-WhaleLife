@@ -55,7 +55,7 @@ test('loopback model drafts, review receipt CAS, and no raw title, URL or scope 
   assert.deepEqual(row.proposal,{type:'local-plan-draft',actions:JSON.parse(plan).actions});
   assert.equal(scopeReceived,'private-room');
   assert.equal(packets.length,1);
-  assert.equal(packets[0].maxOutputTokens,384);
+  assert.equal(packets[0].maxOutputTokens,8192);
   assert.doesNotMatch(JSON.stringify(packets[0]),/receipt-secret-x|private-room|Raw user title|example\.invalid/u);
   assert.deepEqual(JSON.parse(packets[0].input).receipts,[{id:'r1',kind:'owner-completed',time:new Date(clock-123).toISOString()}]);
   assert.deepEqual(await run(p),row);
