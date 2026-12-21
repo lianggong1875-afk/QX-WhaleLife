@@ -457,6 +457,9 @@ function paintLifeSettings(life, ctx) {
   $('life-diary-latest').hidden = !last;
   $('life-diary-text').textContent = last ? last.day + ' · ' + last.text : '';
   if (unresolved) $('life-diary-usage').textContent += ' 本次未保存，今天不会重复请求。';
+  if (life.enabled && life.modelId && life.modelReady === false) {
+    $('life-diary-usage').textContent += ' 已选模型配置已变化，自动日记不会执行；请重新选择并保存。';
+  }
 }
 
 function resetImportPreview(ctx) {

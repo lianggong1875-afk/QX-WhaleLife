@@ -475,6 +475,10 @@ async function cloudLookup(context, currentConfig, text, signal, deadlineAt, cri
       .filter(item => sameSource(latest.get(item.fingerprint), item))
       .map(({ id, score, part }) => part ? { id, score, part } : { id, score });
   } catch (error) {
+    if (signal?.aborted && signal.reason?.name !== 'TimeoutError') {
+      report.semantic = 'skipped';
+      return [];
+    }
     const code = errorCode(error);
     report.semantic = code === 'limit' || code === 'denied' ? 'skipped' : 'failed';
     cloudRememberError(context, currentConfig, code);
