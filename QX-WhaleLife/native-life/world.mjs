@@ -676,7 +676,12 @@ export function createLifeScheduler(engine, {
   let retryAt = null;
   let failures = 0;
   let lastFailure = null;
+  let failureStage = null;
   const fallbackDelays = [1, 5, 15, 30, 60].map(minutes => minutes * MINUTE);
+  const failureMessages = {
+    nextWake: '无法读取下一项生活安排',
+    tick: '本轮生活安排执行失败',
+  };
   function clear() {
     if (timer !== undefined) {
       clearTimer(timer);
@@ -697,11 +702,11 @@ export function createLifeScheduler(engine, {
   function recovered() {
     failures = 0;
     retryAt = null;
+    failureStage = null;
   }
-  function recover(error) {
-    const message = (error instanceof Error ? error.message : String(error))
-      .replace(/\s+/gu, ' ').trim().slice(0, 240);
-    lastFailure = { at: now(), message: message || '调度执行失败' };
+  function recover(error, stage) {
+    lastFailure = { at: now(), message: failureMessages[stage] };
+    failureStage = stage;
     const delay = fallbackDelays[Math.min(failures, fallbackDelays.length - 1)];
     failures += 1;
     if (!stopped) schedule(wake, delay, true);
@@ -716,13 +721,27 @@ export function createLifeScheduler(engine, {
   }
   function arm() {
     if (stopped || running) return;
+    if (retryAt !== null) {
+      let nextAt;
+      try {
+        nextAt = engine.nextWake();
+      } catch {
+        // A repeated read failure leaves the active retry record and timer untouched.
+        return;
+      }
+      if (failureStage === 'tick' && nextAt !== null && nextAt <= now()) return;
+      clear();
+      recovered();
+      waitUntil(nextAt);
+      return;
+    }
     clear();
     try {
       const nextAt = engine.nextWake();
       recovered();
       waitUntil(nextAt);
     } catch (error) {
-      recover(error);
+      recover(error, 'nextWake');
     }
   }
   function wake() {
@@ -731,22 +750,36 @@ export function createLifeScheduler(engine, {
     if (stopped || running) return;
     running = true;
     try {
-      const planned = engine.nextWake();
-      if (planned !== null && planned <= now()) {
-        if (isBusy()) {
-          recovered();
-          schedule(wake, 15_000);
-          return;
-        }
-        const result = engine.tick();
-        recovered();
-        waitUntil(result.nextAt);
-      } else {
+      let planned;
+      try {
+        planned = engine.nextWake();
+      } catch (error) {
+        recover(error, 'nextWake');
+        return;
+      }
+      if (planned === null || planned > now()) {
         recovered();
         waitUntil(planned);
+        return;
       }
-    } catch (error) {
-      recover(error);
+      if (isBusy()) {
+        if (failureStage === 'tick') {
+          schedule(wake, 15_000, true);
+        } else {
+          recovered();
+          schedule(wake, 15_000);
+        }
+        return;
+      }
+      let result;
+      try {
+        result = engine.tick();
+      } catch (error) {
+        recover(error, 'tick');
+        return;
+      }
+      recovered();
+      waitUntil(result.nextAt);
     } finally {
       running = false;
     }
