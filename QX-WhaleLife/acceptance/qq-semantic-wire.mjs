@@ -90,6 +90,7 @@ const pendingCorrection='等等，青鹤乐谱匣其实还没有修好，齿轮�
 const pendingAsk='你还能翻到青鹤乐谱匣的记录吗？';
 let mixedWebLine;
 const semName='qx_organize_memory',frames=new Map(),outgoingMemory=new Map(),toolRounds=new Map();
+let qqPromptShape;
 const readName='qx_read_shared_memory',reads=new Map();
 const lifeReadName='qx_read_owner_life',lifeReads=new Map();
 const letterOne='合成_不准进入模型_第一封信',letterTwo='合成_允许查阅_第二封信';
@@ -244,7 +245,24 @@ const loop=createServer(async(req,res)=>{
     if(candidate&&profile&&!continuation){
       assert.ok(semantic&&offeredFns.includes(semName),'real turn did not offer the scoped memory tool');
       const input=JSON.parse(semantic.content.trim().split('\n').at(-1));
-      assert.deepEqual(input.原话.发言者,'owner');assert.equal(input.原话.内容,latest);
+      assert.equal(input.原话.发言者, 'owner');
+      const qq = body.messages.some(message => message.role === 'system' &&
+        message.content.startsWith('收到这条消息的北京时间：'));
+      if (qq) {
+        assert.deepEqual(body.messages.at(-1), { role: 'user', content: latest });
+        assert.ok(!body.messages.some(message => message.role === 'system' &&
+          message.content.startsWith('在 QQ 上聊天，日常回一两句就好')));
+        assert.equal(input.原话.来源, '最后一条用户消息');
+        assert.ok(!Object.hasOwn(input.原话, '内容') && !Object.hasOwn(input, '同一会话前文'));
+        qqPromptShape ??= {
+          roles: body.messages.map(message => message.role),
+          systemChars: body.messages.filter(message => message.role === 'system')
+            .reduce((count, message) => count + [...message.content].length, 0),
+          tools: offeredFns.length,
+        };
+      } else {
+        assert.equal(input.原话.内容, latest);
+      }
       frames.set(latest,input);
       const {targetText,...operation}=profile;
       if(targetText){
@@ -949,6 +967,7 @@ try{
       'http://127.0.0.1:'+loop.address().port+'/v1')},loopbackProviderCalls:posted.length,oneBotFrames:talk.length,
     positiveGroundedQuote:JSON.stringify(memorySystem(physicalWire)).includes(physical),qqProof,ownerReadProof,
     strictHistory:candidate?{quotedCompletedTurns:true,currentPairIntact:true,providerPosts:3}:null,decisionFrames:frames.size,
+    qqPromptShape,
     plannerRoles:planFrame.messages.map(m=>m.role),typed,
     diary:{roles,verifiedEventId:completed.id,modelFrameHasEventId:diaryActualBody.includes(completed.id),promotedNoise:false},cases:wall};
   if(mode==='--baseline'){
