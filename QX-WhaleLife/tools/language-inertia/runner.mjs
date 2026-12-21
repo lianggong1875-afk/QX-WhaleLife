@@ -104,6 +104,7 @@ const plugin=(name,body)=>post('/plugins/qx-life/'+name,{session,...body});
 const wait=async(check,what,ms=150000)=>{const until=Date.now()+ms;while(Date.now()<until){const v=await check();if(v)return v;await delay(180);}throw Error('timeout waiting for '+what);};
 let stderr='';
 async function launch(){
+  if(channel==='qq'&&existsSync(join(data,'qx-qq-settings.json'))){const saved=JSON.parse(await readFile(join(data,'qx-qq-settings.json'),'utf8'));saved.enabled=false;await writeFile(join(data,'qx-qq-settings.json'),JSON.stringify(saved,null,2));}
   const started=performance.now();child=spawn(process.execPath,[join(product,'native-runtime','start.mjs'),'--upstream',upstream,'--data',data],{env:{...envStage,QX_NATIVE_AUDIT:'0'},stdio:['pipe','pipe','pipe'],windowsHide:true});
   exited=once(child,'exit');void exited.catch(()=>{});let stdout='';
   child.stdout.setEncoding('utf8').on('data',text=>{stdout+=text;for(const line of stdout.split('\n'))if(line.startsWith('QX-NATIVE-READY ')){try{url=JSON.parse(line.slice(16)).url;}catch{}}});
