@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 const MAX_FETCH_BYTES = 262_144;
 const MAX_TEXT_CHARS = 5_000;
 const WEB_TIMEOUT_MS = 10_000;
+const MAX_REDIRECTS = 5;
 
 function noAccess(status, detail) {
   return { content: { 状态: '未执行', 说明: detail }, receipt: { status } };
@@ -25,19 +26,29 @@ async function ensureOwnerAccess({ webSession, trusted, permits }, session, requ
   return null;
 }
 
-function isPrivateHost(hostname) {
+export function isPrivateHost(hostname) {
   const h = hostname.replace(/^\[|\]$/gu, '').toLowerCase();
   if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
   const ipKind = isIP(h);
   if (ipKind === 4) {
     const parts = h.split('.').map(Number);
     if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
     if (parts[0] === 169 && parts[1] === 254) return true;
     if (parts[0] === 192 && parts[1] === 168) return true;
     if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
   }
   if (ipKind === 6) {
-    if (h === '::1' || h === '::' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true;
+    if (
+      h === '::1' ||
+      h === '::' ||
+      h.startsWith('::ffff:') ||
+      h.startsWith('fc') ||
+      h.startsWith('fd') ||
+      /^fe[89ab]/u.test(h)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -111,29 +122,43 @@ async function readBoundedText(response) {
 }
 
 async function runWebFetch(rawUrl, signal) {
-  let parsed;
-  try { parsed = new URL(rawUrl); } catch { return noAccess('invalid-url', '请提供合法的 http:// 或 https:// 网址。'); }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  let currentUrl;
+  try { currentUrl = new URL(rawUrl); } catch { return noAccess('invalid-url', '请提供合法的 http:// 或 https:// 网址。'); }
+  if (currentUrl.protocol !== 'http:' && currentUrl.protocol !== 'https:') {
     return noAccess('invalid-url', '只允许访问 http:// 或 https:// 公开网页。');
   }
-  if (isPrivateHost(parsed.hostname)) {
+  if (isPrivateHost(currentUrl.hostname)) {
     return noAccess('blocked-host', '出于安全边界，不能用公开网页抓取访问本机或内网地址。');
   }
   const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(WEB_TIMEOUT_MS)]) : AbortSignal.timeout(WEB_TIMEOUT_MS);
-  const res = await fetch(parsed.href, {
-    redirect: 'follow',
-    signal: fetchSignal,
-    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QX-WhaleLife/1.0', Accept: 'text/html,application/json,text/plain;q=0.9' },
-  });
-  if (res.url) {
-    const finalHost = new URL(res.url).hostname;
-    if (isPrivateHost(finalHost)) return noAccess('blocked-host', '网页重定向到了内网地址，已中止读取。');
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QX-WhaleLife/1.0', Accept: 'text/html,application/json,text/plain;q=0.9' };
+  let res;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    res = await fetch(currentUrl.href, { redirect: 'manual', signal: fetchSignal, headers });
+    const location = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      await res.body?.cancel();
+      if (hop === MAX_REDIRECTS) {
+        return noAccess('too-many-redirects', '网页重定向次数过多，已中止读取。');
+      }
+      let nextUrl;
+      try { nextUrl = new URL(location, currentUrl); } catch { return noAccess('invalid-url', '网页重定向地址无效，已中止读取。'); }
+      if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
+        return noAccess('invalid-url', '网页重定向到了非 http/https 地址，已中止读取。');
+      }
+      if (isPrivateHost(nextUrl.hostname)) {
+        return noAccess('blocked-host', '网页重定向到了内网地址，已中止读取。');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+    break;
   }
   const raw = await readBoundedText(res);
   const ctype = res.headers.get('content-type') || '';
   const parsedBody = ctype.includes('html') ? extractReadableHtml(raw) : { title: '', text: raw.slice(0, MAX_TEXT_CHARS) };
   return {
-    content: { 状态: res.ok ? '已获取' : `HTTP ${res.status}`, url: res.url || parsed.href, 标题: parsedBody.title, 正文摘录: parsedBody.text },
+    content: { 状态: res.ok ? '已获取' : `HTTP ${res.status}`, url: currentUrl.href, 标题: parsedBody.title, 正文摘录: parsedBody.text },
     receipt: { ok: res.ok, status: res.status },
   };
 }
@@ -150,6 +175,7 @@ async function runWebSearch(query, limit, signal) {
     const bingUrl = `https://cn.bing.com/search?q=${encodeURIComponent(q)}&count=${count}`;
     const res = await fetch(bingUrl, { signal: fetchSignal, headers });
     if (res.ok) items = parseBingResults(await readBoundedText(res), count);
+    else await res.body?.cancel();
   } catch { fetchSignal.throwIfAborted(); }
   if (!items.length) {
     engine = 'duckduckgo';
@@ -157,6 +183,7 @@ async function runWebSearch(query, limit, signal) {
       const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`;
       const res = await fetch(ddgUrl, { signal: fetchSignal, headers });
       if (res.ok) items = parseDdgResults(await readBoundedText(res), count);
+      else await res.body?.cancel();
     } catch { fetchSignal.throwIfAborted(); }
   }
   if (!items.length) {

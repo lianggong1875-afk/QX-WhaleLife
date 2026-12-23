@@ -171,7 +171,7 @@ export function openPromptStudio({db,read},host,{readOnly=false}={}){
         // its tool chain and the separately authorized private background.
         const budget=window-(options.max_tokens??0);
         const current=messages.findLastIndex(m=>m.role==='user');
-        const history=messages.slice(0,current).filter(m=>m.role!=='system');
+        const history=current>0?messages.slice(0,current).filter(m=>m.role!=='system'):[];
         while(history.length&&host.estimateTokens(JSON.stringify({messages,tools:options.tools}))>budget){
           const oldest=history.shift();
           const answer=oldest.role==='user'&&history[0]?.role==='assistant'?history.shift():null;

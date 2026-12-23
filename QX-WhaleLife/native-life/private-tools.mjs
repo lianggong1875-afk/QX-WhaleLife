@@ -389,10 +389,11 @@ const VIEW_HANDLERS = {
 };
 const PLAN_MUTATORS = {
   reschedule: (world, args) => {
-    if (!Number.isSafeInteger(args.dueAt)) return null;
+    const dueAt = resolveAppointmentTime(args, world);
+    if (!Number.isSafeInteger(dueAt)) return null;
     const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
     const changed = world.reschedule(args.id, {
-      ...(title ? { title } : {}), dueAt: args.dueAt, rev: args.rev,
+      ...(title ? { title } : {}), dueAt, rev: args.rev,
     });
     world.tick();
     return changed;
@@ -545,8 +546,11 @@ function mutateOwnPlan(world, toolTurns, session, action, args) {
     }
   }
   if (!Number.isSafeInteger(args.rev)) return noChange('invalid', '调整计划需要带上当前修订号 rev。');
+  if (action === 'reschedule' && !Number.isSafeInteger(resolveAppointmentTime(args, world))) {
+    return noChange('invalid', '调整计划需要新的时间（when 或 dueAt）。');
+  }
   const changedRow = mutate(world, args);
-  if (!changedRow) return noChange('invalid', '调整计划需要新的时间。');
+  if (!changedRow) return noChange('conflict', '计划状态已变化或修订号过期，未执行修改。');
   return {
     content: {
       状态: isOwnerAgreement
