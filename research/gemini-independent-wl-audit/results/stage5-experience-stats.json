@@ -1,0 +1,1452 @@
+{
+  "generatedAt": "2026-12-25T14:40:24.465Z",
+  "qqOverview": {
+    "totalReceipts": 39,
+    "totalBodies": 35,
+    "focusWindowCount": 26,
+    "byStatus": {
+      "observed": 4,
+      "sent": 31,
+      "uncertain": 2,
+      "not_sent": 2
+    },
+    "distinctContextScopes": [
+      "e2cddcbdea567990"
+    ],
+    "distinctModelsRequested": [
+      "deepseek-v4.1-flash"
+    ],
+    "distinctModelsReported": [
+      "deepseek-v4.1-flash"
+    ],
+    "turnsMeta": [
+      {
+        "idx": 1,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797756677410,
+        "cst": "2026-12-20 16:51:17 CST",
+        "inFocusWindow": false,
+        "status": "sent",
+        "userChars": 3,
+        "answerChars": 49,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 2,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": null,
+        "contextRefsCount": 0,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-20 16:51:19 CST",
+        "latencySec": 2.2
+      },
+      {
+        "idx": 2,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797756715927,
+        "cst": "2026-12-20 16:51:55 CST",
+        "inFocusWindow": false,
+        "status": "sent",
+        "userChars": 11,
+        "answerChars": 299,
+        "answerLines": 6,
+        "hasContext": true,
+        "contextV": 2,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": null,
+        "contextRefsCount": 1,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-20 16:51:59 CST",
+        "latencySec": 3.4
+      },
+      {
+        "idx": 3,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797756822342,
+        "cst": "2026-12-20 16:53:42 CST",
+        "inFocusWindow": false,
+        "status": "sent",
+        "userChars": 6,
+        "answerChars": 227,
+        "answerLines": 6,
+        "hasContext": true,
+        "contextV": 2,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": null,
+        "contextRefsCount": 0,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-20 16:53:47 CST",
+        "latencySec": 5.4
+      },
+      {
+        "idx": 4,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797756888667,
+        "cst": "2026-12-20 16:54:48 CST",
+        "inFocusWindow": false,
+        "status": "sent",
+        "userChars": 10,
+        "answerChars": 188,
+        "answerLines": 4,
+        "hasContext": true,
+        "contextV": 2,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": null,
+        "contextRefsCount": 1,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-20 16:54:58 CST",
+        "latencySec": 10
+      },
+      {
+        "idx": 5,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797757119603,
+        "cst": "2026-12-20 16:58:39 CST",
+        "inFocusWindow": false,
+        "status": "sent",
+        "userChars": 17,
+        "answerChars": 57,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 2,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": null,
+        "contextRefsCount": 4,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-20 16:58:43 CST",
+        "latencySec": 4.3
+      },
+      {
+        "idx": 6,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797785303441,
+        "cst": "2026-12-21 00:48:23 CST",
+        "inFocusWindow": false,
+        "status": "uncertain",
+        "userChars": 10,
+        "answerChars": 0,
+        "answerLines": 0,
+        "hasContext": false,
+        "contextV": null,
+        "contextScopePrefix": null,
+        "contextReplay": null,
+        "contextRefsCount": 0,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": null,
+        "receiptReported": null,
+        "receiptReceiverPrefix": null,
+        "receiptAt": null,
+        "latencySec": null
+      },
+      {
+        "idx": 7,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797785871377,
+        "cst": "2026-12-21 00:57:51 CST",
+        "inFocusWindow": false,
+        "status": "uncertain",
+        "userChars": 7,
+        "answerChars": 0,
+        "answerLines": 0,
+        "hasContext": false,
+        "contextV": null,
+        "contextScopePrefix": null,
+        "contextReplay": null,
+        "contextRefsCount": 0,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": null,
+        "receiptReported": null,
+        "receiptReceiverPrefix": null,
+        "receiptAt": null,
+        "latencySec": null
+      },
+      {
+        "idx": 8,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797787090237,
+        "cst": "2026-12-21 01:18:10 CST",
+        "inFocusWindow": false,
+        "status": "not_sent",
+        "userChars": 14,
+        "answerChars": 0,
+        "answerLines": 0,
+        "hasContext": false,
+        "contextV": null,
+        "contextScopePrefix": null,
+        "contextReplay": null,
+        "contextRefsCount": 0,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": null,
+        "receiptReported": null,
+        "receiptReceiverPrefix": null,
+        "receiptAt": null,
+        "latencySec": null
+      },
+      {
+        "idx": 9,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797787134439,
+        "cst": "2026-12-21 01:18:54 CST",
+        "inFocusWindow": false,
+        "status": "not_sent",
+        "userChars": 8,
+        "answerChars": 0,
+        "answerLines": 0,
+        "hasContext": false,
+        "contextV": null,
+        "contextScopePrefix": null,
+        "contextReplay": null,
+        "contextRefsCount": 0,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": null,
+        "receiptReported": null,
+        "receiptReceiverPrefix": null,
+        "receiptAt": null,
+        "latencySec": null
+      },
+      {
+        "idx": 10,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797852671804,
+        "cst": "2026-12-21 19:31:11 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 3,
+        "answerChars": 45,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 4,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:31:15 CST",
+        "latencySec": 3.7
+      },
+      {
+        "idx": 11,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797852731247,
+        "cst": "2026-12-21 19:32:11 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 49,
+        "answerChars": 147,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 9,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:32:14 CST",
+        "latencySec": 2.8
+      },
+      {
+        "idx": 12,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797852830499,
+        "cst": "2026-12-21 19:33:50 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 93,
+        "answerChars": 207,
+        "answerLines": 4,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 12,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:34:20 CST",
+        "latencySec": 29.9
+      },
+      {
+        "idx": 13,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797852910655,
+        "cst": "2026-12-21 19:35:10 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 51,
+        "answerChars": 102,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 16,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:35:21 CST",
+        "latencySec": 10.9
+      },
+      {
+        "idx": 14,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797852968400,
+        "cst": "2026-12-21 19:36:08 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 32,
+        "answerChars": 60,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 18,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:36:26 CST",
+        "latencySec": 17.9
+      },
+      {
+        "idx": 15,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797852989416,
+        "cst": "2026-12-21 19:36:29 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 26,
+        "answerChars": 98,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 20,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:36:33 CST",
+        "latencySec": 4.1
+      },
+      {
+        "idx": 16,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853019117,
+        "cst": "2026-12-21 19:36:59 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 9,
+        "answerChars": 74,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 21,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:37:05 CST",
+        "latencySec": 6.6
+      },
+      {
+        "idx": 17,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853090671,
+        "cst": "2026-12-21 19:38:10 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 52,
+        "answerChars": 105,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 23,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:38:20 CST",
+        "latencySec": 9.9
+      },
+      {
+        "idx": 18,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853101521,
+        "cst": "2026-12-21 19:38:21 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 19,
+        "answerChars": 86,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 27,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:38:33 CST",
+        "latencySec": 12.2
+      },
+      {
+        "idx": 19,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853131390,
+        "cst": "2026-12-21 19:38:51 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 8,
+        "answerChars": 72,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 27,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:38:57 CST",
+        "latencySec": 6.1
+      },
+      {
+        "idx": 20,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853254233,
+        "cst": "2026-12-21 19:40:54 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 14,
+        "answerChars": 54,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 30,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:40:58 CST",
+        "latencySec": 4.2
+      },
+      {
+        "idx": 21,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853316985,
+        "cst": "2026-12-21 19:41:56 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 19,
+        "answerChars": 52,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 30,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:42:05 CST",
+        "latencySec": 8.2
+      },
+      {
+        "idx": 22,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853338085,
+        "cst": "2026-12-21 19:42:18 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 1,
+        "answerChars": 19,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 30,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:42:19 CST",
+        "latencySec": 1.8
+      },
+      {
+        "idx": 23,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853408606,
+        "cst": "2026-12-21 19:43:28 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 60,
+        "answerChars": 30,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 32,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 2,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:43:34 CST",
+        "latencySec": 5.9
+      },
+      {
+        "idx": 24,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853472276,
+        "cst": "2026-12-21 19:44:32 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 38,
+        "answerChars": 71,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 34,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 2,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:44:34 CST",
+        "latencySec": 2.5
+      },
+      {
+        "idx": 25,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853527691,
+        "cst": "2026-12-21 19:45:27 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 41,
+        "answerChars": 114,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 34,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 2,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:45:59 CST",
+        "latencySec": 32.3
+      },
+      {
+        "idx": 26,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853583605,
+        "cst": "2026-12-21 19:46:23 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 32,
+        "answerChars": 74,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 35,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 2,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:46:28 CST",
+        "latencySec": 5.2
+      },
+      {
+        "idx": 27,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853619177,
+        "cst": "2026-12-21 19:46:59 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 35,
+        "answerChars": 71,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 26,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 2,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:47:10 CST",
+        "latencySec": 11
+      },
+      {
+        "idx": 28,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853676417,
+        "cst": "2026-12-21 19:47:56 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 48,
+        "answerChars": 77,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 26,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 2,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:48:13 CST",
+        "latencySec": 17.3
+      },
+      {
+        "idx": 29,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853728009,
+        "cst": "2026-12-21 19:48:48 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 24,
+        "answerChars": 57,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 25,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:48:50 CST",
+        "latencySec": 2.7
+      },
+      {
+        "idx": 30,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853749774,
+        "cst": "2026-12-21 19:49:09 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 22,
+        "answerChars": 47,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 26,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:49:13 CST",
+        "latencySec": 4
+      },
+      {
+        "idx": 31,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853826382,
+        "cst": "2026-12-21 19:50:26 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 81,
+        "answerChars": 134,
+        "answerLines": 3,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 26,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:50:42 CST",
+        "latencySec": 15.6
+      },
+      {
+        "idx": 32,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797853877698,
+        "cst": "2026-12-21 19:51:17 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 36,
+        "answerChars": 380,
+        "answerLines": 5,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 28,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:51:22 CST",
+        "latencySec": 4.8
+      },
+      {
+        "idx": 33,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797854039577,
+        "cst": "2026-12-21 19:53:59 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 40,
+        "answerChars": 18,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 29,
+        "recallRefsValidNow": false,
+        "brokenRefsNow": 1,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:54:09 CST",
+        "latencySec": 10
+      },
+      {
+        "idx": 34,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797854150115,
+        "cst": "2026-12-21 19:55:50 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 25,
+        "answerChars": 21,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 24,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:56:00 CST",
+        "latencySec": 10.2
+      },
+      {
+        "idx": 35,
+        "kind": "private",
+        "idPrefix": "msg",
+        "atMs": 1797854203033,
+        "cst": "2026-12-21 19:56:43 CST",
+        "inFocusWindow": true,
+        "status": "sent",
+        "userChars": 11,
+        "answerChars": 29,
+        "answerLines": 2,
+        "hasContext": true,
+        "contextV": 3,
+        "contextScopePrefix": "e2cddcbdea567990",
+        "contextReplay": false,
+        "contextRefsCount": 24,
+        "recallRefsValidNow": true,
+        "brokenRefsNow": 0,
+        "receiptRequested": "deepseek-v4.1-flash",
+        "receiptReported": "deepseek-v4.1-flash",
+        "receiptReceiverPrefix": "887a2b3a2036",
+        "receiptAt": "2026-12-21 19:56:48 CST",
+        "latencySec": 5.3
+      }
+    ]
+  },
+  "qqSemanticReceiptStates": {
+    "pending": 24,
+    "applied": 11
+  },
+  "webSemanticReceiptStates": {
+    "noop": 14,
+    "applied": 4,
+    "conflict": 1,
+    "withdrawn": 2,
+    "pending": 3
+  },
+  "desktopMainSessionOverview": {
+    "totalTurns": 26,
+    "turnsWithTools": 18,
+    "totalToolCalls": 53,
+    "turnsMeta": [
+      {
+        "turnIdx": 1,
+        "ts": "2026-12-16 06:15:53 CST",
+        "userChars": 4,
+        "tools": [],
+        "assistantChars": 23,
+        "assistantLines": 1,
+        "model": "deepseek-v4.1-flash",
+        "reported": null,
+        "inputTokens": 2274,
+        "outputTokens": 57
+      },
+      {
+        "turnIdx": 2,
+        "ts": "2026-12-16 06:16:15 CST",
+        "userChars": 14,
+        "tools": [
+          {
+            "name": "recall_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 145,
+        "assistantLines": 2,
+        "model": "deepseek-v4.1-flash",
+        "reported": null,
+        "inputTokens": 2907,
+        "outputTokens": 142
+      },
+      {
+        "turnIdx": 3,
+        "ts": "2026-12-16 08:53:31 CST",
+        "userChars": 6,
+        "tools": [
+          {
+            "name": "recall_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 198,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": null,
+        "inputTokens": 3313,
+        "outputTokens": 254
+      },
+      {
+        "turnIdx": 4,
+        "ts": "2026-12-16 08:55:56 CST",
+        "userChars": 20,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 144,
+        "assistantLines": 2,
+        "model": "deepseek-v4.1-flash",
+        "reported": null,
+        "inputTokens": 3631,
+        "outputTokens": 136
+      },
+      {
+        "turnIdx": 5,
+        "ts": "2026-12-16 16:53:56 CST",
+        "userChars": 4,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": false
+          }
+        ],
+        "assistantChars": 0,
+        "assistantLines": 0,
+        "model": null,
+        "reported": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      {
+        "turnIdx": 6,
+        "ts": "2026-12-16 17:38:10 CST",
+        "userChars": 4,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 271,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": null,
+        "inputTokens": 3217,
+        "outputTokens": 253
+      },
+      {
+        "turnIdx": 7,
+        "ts": "2026-12-16 18:36:50 CST",
+        "userChars": 4,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 294,
+        "assistantLines": 5,
+        "model": "deepseek-v4.1-flash",
+        "reported": null,
+        "inputTokens": 4104,
+        "outputTokens": 399
+      },
+      {
+        "turnIdx": 8,
+        "ts": "2026-12-17 20:03:38 CST",
+        "userChars": 17,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "inspect_execution",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 222,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 6559,
+        "outputTokens": 346
+      },
+      {
+        "turnIdx": 9,
+        "ts": "2026-12-17 20:17:46 CST",
+        "userChars": 6,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_organize_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 645,
+        "assistantLines": 5,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 7217,
+        "outputTokens": 450
+      },
+      {
+        "turnIdx": 10,
+        "ts": "2026-12-19 12:20:14 CST",
+        "userChars": 13,
+        "tools": [],
+        "assistantChars": 229,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 6592,
+        "outputTokens": 606
+      },
+      {
+        "turnIdx": 11,
+        "ts": "2026-12-19 12:21:37 CST",
+        "userChars": 34,
+        "tools": [
+          {
+            "name": "qx_life_plan",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 250,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 7672,
+        "outputTokens": 1198
+      },
+      {
+        "turnIdx": 12,
+        "ts": "2026-12-19 12:22:50 CST",
+        "userChars": 16,
+        "tools": [
+          {
+            "name": "qx_life_plan",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_life_plan",
+            "ok": true
+          },
+          {
+            "name": "qx_life_plan",
+            "ok": true
+          },
+          {
+            "name": "qx_organize_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 308,
+        "assistantLines": 5,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 16846,
+        "outputTokens": 377
+      },
+      {
+        "turnIdx": 13,
+        "ts": "2026-12-19 12:24:26 CST",
+        "userChars": 18,
+        "tools": [],
+        "assistantChars": 164,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 7569,
+        "outputTokens": 209
+      },
+      {
+        "turnIdx": 14,
+        "ts": "2026-12-19 12:24:58 CST",
+        "userChars": 5,
+        "tools": [],
+        "assistantChars": 185,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 7464,
+        "outputTokens": 414
+      },
+      {
+        "turnIdx": 15,
+        "ts": "2026-12-19 12:27:01 CST",
+        "userChars": 42,
+        "tools": [],
+        "assistantChars": 150,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 7868,
+        "outputTokens": 328
+      },
+      {
+        "turnIdx": 16,
+        "ts": "2026-12-19 12:27:40 CST",
+        "userChars": 39,
+        "tools": [],
+        "assistantChars": 158,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 8015,
+        "outputTokens": 208
+      },
+      {
+        "turnIdx": 17,
+        "ts": "2026-12-19 12:28:34 CST",
+        "userChars": 11,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 208,
+        "assistantLines": 2,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 12217,
+        "outputTokens": 355
+      },
+      {
+        "turnIdx": 18,
+        "ts": "2026-12-19 12:31:21 CST",
+        "userChars": 15,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 0,
+        "assistantLines": 0,
+        "model": null,
+        "reported": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      {
+        "turnIdx": 19,
+        "ts": "2026-12-19 16:09:38 CST",
+        "userChars": 15,
+        "tools": [
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_organize_memory",
+            "ok": true
+          }
+        ],
+        "assistantChars": 0,
+        "assistantLines": 0,
+        "model": null,
+        "reported": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      {
+        "turnIdx": 20,
+        "ts": "2026-12-19 17:38:25 CST",
+        "userChars": 15,
+        "tools": [
+          {
+            "name": "qx_review_candidates",
+            "ok": true
+          },
+          {
+            "name": "qx_review_candidates",
+            "ok": true
+          },
+          {
+            "name": "qx_review_candidates",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_read_local_memory",
+            "ok": true
+          },
+          {
+            "name": "qx_review_candidates",
+            "ok": true
+          }
+        ],
+        "assistantChars": 411,
+        "assistantLines": 4,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 14847,
+        "outputTokens": 273
+      },
+      {
+        "turnIdx": 21,
+        "ts": "2026-12-19 17:39:21 CST",
+        "userChars": 17,
+        "tools": [
+          {
+            "name": "qx_skill",
+            "ok": true
+          },
+          {
+            "name": "qx_skill",
+            "ok": true
+          }
+        ],
+        "assistantChars": 143,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 13758,
+        "outputTokens": 427
+      },
+      {
+        "turnIdx": 22,
+        "ts": "2026-12-20 00:27:55 CST",
+        "userChars": 8,
+        "tools": [],
+        "assistantChars": 285,
+        "assistantLines": 4,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 8773,
+        "outputTokens": 420
+      },
+      {
+        "turnIdx": 23,
+        "ts": "2026-12-20 19:18:36 CST",
+        "userChars": 8,
+        "tools": [
+          {
+            "name": "qx_web_lookup",
+            "ok": true
+          },
+          {
+            "name": "qx_web_lookup",
+            "ok": true
+          }
+        ],
+        "assistantChars": 150,
+        "assistantLines": 2,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 10460,
+        "outputTokens": 372
+      },
+      {
+        "turnIdx": 24,
+        "ts": "2026-12-20 19:19:14 CST",
+        "userChars": 9,
+        "tools": [
+          {
+            "name": "qx_web_lookup",
+            "ok": true
+          }
+        ],
+        "assistantChars": 312,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 9670,
+        "outputTokens": 396
+      },
+      {
+        "turnIdx": 25,
+        "ts": "2026-12-20 19:20:52 CST",
+        "userChars": 17,
+        "tools": [
+          {
+            "name": "qx_life_plan",
+            "ok": true
+          },
+          {
+            "name": "qx_thought",
+            "ok": true
+          }
+        ],
+        "assistantChars": 182,
+        "assistantLines": 3,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 10051,
+        "outputTokens": 394
+      },
+      {
+        "turnIdx": 26,
+        "ts": "2026-12-21 18:30:26 CST",
+        "userChars": 3,
+        "tools": [],
+        "assistantChars": 127,
+        "assistantLines": 2,
+        "model": "deepseek-v4.1-flash",
+        "reported": "deepseek-v4.1-flash",
+        "inputTokens": 9836,
+        "outputTokens": 142
+      }
+    ]
+  },
+  "diariesMeta": [
+    {
+      "day": "2026-12-17",
+      "state": "uncertain",
+      "chars": 0,
+      "attemptedAt": "2026-12-17 20:30:28 CST"
+    },
+    {
+      "day": "2026-12-19",
+      "state": "uncertain",
+      "chars": 0,
+      "attemptedAt": "2026-12-19 20:30:33 CST"
+    },
+    {
+      "day": "2026-12-20",
+      "state": "uncertain",
+      "chars": 0,
+      "attemptedAt": "2026-12-20 20:30:03 CST"
+    },
+    {
+      "day": "2026-12-21",
+      "state": "saved",
+      "chars": 262,
+      "attemptedAt": "2026-12-21 20:30:53 CST"
+    }
+  ],
+  "automaticMemoriesCount": 16
+}
