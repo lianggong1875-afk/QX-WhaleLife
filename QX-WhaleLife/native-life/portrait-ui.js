@@ -21,7 +21,7 @@ const validSession=id=>typeof id==='string'&&/^web_[a-f0-9]{32}$/u.test(id);
 export function mountNativePortrait(app){
   let record=null,url=null,controller=null,last=0,scope=null;
   const active=()=>app.authenticated&&app.state.status?.persona==='qx'&&['chat','personas'].includes(app.state.page);
-  const channel=new BroadcastChannel(channelName);
+  let channel = new BroadcastChannel(channelName);
   function forget(){
     if(url)URL.revokeObjectURL(url);
     url=null;record=null;
@@ -108,6 +108,14 @@ export function mountNativePortrait(app){
   }
   channel.onmessage=event=>{if(event.data==='changed')void sync(true);};
   window.addEventListener('focus',()=>{void sync(true);});
-  window.addEventListener('pagehide',()=>{controller?.abort();forget();});
+  window.addEventListener('pagehide', () => {
+    controller?.abort();
+    forget();
+    if (channel) {
+      channel.onmessage = null;
+      channel.close();
+      channel = null;
+    }
+  });
   return {sync,paint};
 }
