@@ -5,12 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   numeric, actionId, qqDisplayName, parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
-  readQQPictures, writeQQPicture, readSavedQQ, openBodyLedger, clearQQHistory,
+  readQQPictures, writeQQPicture, readSavedQQ, readQQMeaningSources, openBodyLedger, clearQQHistory,
 } from "./onebot-store.mjs";
 
 export {
   parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
-  readQQPictures, writeQQPicture, readSavedQQ, clearQQHistory,
+  readQQPictures, writeQQPicture, readSavedQQ, readQQMeaningSources, clearQQHistory,
 };
 
 const BYTES = 256 * 1024;

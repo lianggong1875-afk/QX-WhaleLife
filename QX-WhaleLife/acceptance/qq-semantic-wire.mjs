@@ -266,7 +266,8 @@ const loop=createServer(async(req,res)=>{
           hasCurrentCopyInOrganizer: Object.hasOwn(input.原话, '内容'),
         };
       } else {
-        assert.equal(input.原话.内容, latest);
+        assert.equal(input.原话.来源, '最后一条用户消息');
+        assert.ok(!Object.hasOwn(input.原话, '内容'));
       }
       frames.set(latest,input);
       const {targetText,...operation}=profile;

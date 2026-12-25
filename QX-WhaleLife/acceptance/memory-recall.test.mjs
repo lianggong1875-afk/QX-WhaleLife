@@ -18,7 +18,9 @@ test('subject and world are facts about a source, not relevance votes, and expli
   const guess=row('e','event','千夏猜想那幅纸鸢已经完成。','owner','real','uncertain','candidate');
   const persona=row('f','event','千星做了纸鸢。','persona');
   const all=[friend,dream,virtual,guess,persona,real];
-  assert.deepEqual(all.filter(x=>matchesClaim(x)),[real]);
+  // Default recall includes real stated facts for owner, joint, and persona (e.g. persona birthday/history),
+  // while keeping third-party, dream, virtual, and uncertain claims excluded unless requested.
+  assert.deepEqual(all.filter(x=>matchesClaim(x)),[persona,real]);
   for(const [filters,source] of [[{subject:'third-party'},friend],[{world:'dream'},dream],
     [{world:'virtual'},virtual],[{subject:'persona'},persona],[{certainty:'uncertain'},guess]]){
     const eligible=all.filter(x=>matchesClaim(x,filters));

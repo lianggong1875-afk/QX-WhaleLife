@@ -166,28 +166,39 @@ function storeDialogueContext(scope, replay, refs = [], receipt, calendar) {
 function privateHistory(voice, limit, receiver, env, shareAllowed) {
   const { normal, rooms, owner, s, crossModel, pictureKey, shared, lifeStamp } = env;
   const room = rooms.get('private:' + owner);
-  const voiceId = digest(['qx', voice]);
-  const same = digest(['qq-direct-dialogue-v2', s.approved, voiceId]);
-  const legacy = enabled => digest(['qq-direct-dialogue-v1', s.approved, voiceId, enabled]);
-  const suffix = enabled => ':' + digest(['qq-private-dialogue-v2', pictureKey(room.key), voiceId, enabled]);
-  const open = suffix(true), closed = suffix(false);
+  const stableVoiceId = digest(['qx', 'stable']);
+  const legacyVoiceId = digest(['qx', voice]);
+  const voiceIds = stableVoiceId === legacyVoiceId ? [stableVoiceId] : [stableVoiceId, legacyVoiceId];
+  const sameOf = id => digest(['qq-direct-dialogue-v2', s.approved, id]);
+  const legacyOf = (id, enabled) => digest(['qq-direct-dialogue-v1', s.approved, id, enabled]);
+  const suffixOf = (id, enabled) => ':' + digest(['qq-private-dialogue-v2', pictureKey(room.key), id, enabled]);
+  const same = sameOf(stableVoiceId);
+  const open = suffixOf(stableVoiceId, true);
+  const closed = suffixOf(stableVoiceId, false);
   const scope = crossModel ? same + (shared ? open : closed) : same;
   if (!limit) return { scope, entries: [], receipts: [] };
-  const sameModel = new Set([same, legacy(true), legacy(false)]);
-  const unshared = new Set([legacy(false), same + closed, legacy(false) + closed]);
+  const validLifeStamps = new Set(voiceIds.map(id => lifeStamp(id)));
+  const sameModel = new Set(voiceIds.flatMap(id => [sameOf(id), legacyOf(id, true), legacyOf(id, false)]));
+  const validTails = new Set(voiceIds.flatMap(id => [suffixOf(id, true), suffixOf(id, false)]));
+  const closedTails = new Set(voiceIds.map(id => suffixOf(id, false)));
+  const unshared = new Set(voiceIds.flatMap(id => [
+    legacyOf(id, false),
+    sameOf(id) + suffixOf(id, false),
+    legacyOf(id, false) + suffixOf(id, false),
+  ]));
   const candidates = [], receipts = [];
   for (const row of room.rows) {
     if (row.status !== 'sent' || row.recalled || !row.context) continue;
     if (row.id.startsWith('life:')) {
       const answer = qqVisibleText(row.answer ?? '');
-      if (answer && row.context === lifeStamp(voiceId)) candidates.push({ ...row, answer });
+      if (answer && validLifeStamps.has(row.context)) candidates.push({ ...row, answer });
       continue;
     }
     const saved = parseSavedContext(row.context);
     if (!saved) continue;
     const stem = saved.scope.slice(0, 64);
     const tail = saved.scope.slice(64);
-    if (tail && tail !== open && tail !== closed) continue;
+    if (tail && !validTails.has(tail)) continue;
     // A conversation grant cannot turn an earlier same-model-only turn
     // into material that a subsequent model may inherit.
     if (crossModel && !tail) continue;
@@ -198,7 +209,7 @@ function privateHistory(voice, limit, receiver, env, shareAllowed) {
     const refs = saved.refs ?? [];
     const replay = saved.v === 3
       ? (refs.length ? shareAllowed && normal.recallRefsValid(refs) : saved.replay === true)
-      : saved.replay !== false && !refs.length && (tail === closed || unshared.has(saved.scope));
+      : saved.replay !== false && !refs.length && (closedTails.has(tail) || unshared.has(saved.scope));
     const answer = replay ? qqVisibleText(row.answer ?? '') : '';
     if (row.text || answer) candidates.push({ ...row, answer, refs: answer ? refs : [] });
   }
@@ -530,11 +541,13 @@ async function runTurn(msg, env) {
   const { messages, recalled, earlier, earlierRefs, mood, semantic } = buildTurnMessages({
     voice, evidence, ownerChat, canAppointment, history, selected, msg, receivedAt, recallTurn, calendar,
   }, { ...env, shared, organize: shareAllowed ? organize : null });
-  let seenHistoryRefs = [], lastHistoryRefs = [];
+  let lastHistoryRefs = [];
   function receipt(answer, refs = [], privateToolData = false, calendar) {
     if (!history) return null;
     const trackable = !privateToolData && (!recalled || !!recall?.refs?.length);
-    const sources = trackable ? mergeRefs(refs, semantic?.refs, seenHistoryRefs) : [];
+    // Record only memory refs directly recalled/read in this turn; never snowball
+    // prior turns' refs or mutable semantic-organizer candidates into future turns.
+    const sources = trackable ? mergeRefs(refs) : [];
     // Older loaders honor replay:false but cannot check the current sharing switch.
     return storeDialogueContext(history.scope, trackable && !sources.length, sources, {
       ...selected, reported: answer.reported_model ?? null, at: Date.now(),
@@ -564,7 +577,6 @@ async function runTurn(msg, env) {
     const wire = input.filter(message => !earlierRefs.has(message) || normal.recallRefsValid(earlierRefs.get(message)));
     const historyOnWire = earlier.filter(message => wire.includes(message));
     lastHistoryRefs = mergeRefs(...historyOnWire.map(message => earlierRefs.get(message)));
-    seenHistoryRefs = mergeRefs(seenHistoryRefs, lastHistoryRefs);
     const start = wire.indexOf(historyOnWire[0]);
     const result = await ctx.llm.chat({
       provider,

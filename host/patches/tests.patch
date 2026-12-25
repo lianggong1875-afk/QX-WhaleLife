@@ -225,10 +225,21 @@ index 0000000..31e68ae
 +  }
 +}
 diff --git a/tests/cache-context.test.ts b/tests/cache-context.test.ts
-index 1625038..775b071 100644
+index 1625038..b3400b7 100644
 --- a/tests/cache-context.test.ts
 +++ b/tests/cache-context.test.ts
-@@ -217,38 +217,51 @@ test("imported tool-role history remains quoted data and grows behind the same p
+@@ -156,6 +156,10 @@ test("only the verified official endpoint enables a trailing system block", () =
+     "https://user:pass@api.deepseek.com/v1", "https://api.deepseek.com.proxy.example/v1", "http://localhost:8000/v1"])
+     assert.equal(supportsContextPrefix({ base_url }), false);
+   assert.equal(supportsContextPrefix({ base_url: "https://api.deepseek.com", protocol: "custom" }), false);
++  assert.equal(supportsContextPrefix({ base_url: "http://127.0.0.1:8788/v1", model: "deepseek-v4.1-flash" }), true);
++  assert.equal(supportsContextPrefix({ base_url: "http://localhost:8788/v1", model: "wb/deepseek-v4-pro" }), true);
++  assert.equal(supportsContextPrefix({ base_url: "http://127.0.0.1:8788/v1", model: "other-chat" }), false);
++  assert.equal(supportsContextPrefix({ base_url: "https://proxy.example/v1", model: "deepseek-v4.1-flash" }), false);
+ });
+ 
+ test("real adjacent chats retain the complete growing history prefix as facts, retrieval, source and time change", async t => {
+@@ -217,38 +221,51 @@ test("imported tool-role history remains quoted data and grows behind the same p
    assert.equal(dynamicIndex(first), 2);
  });
  
@@ -3576,10 +3587,10 @@ index e17cde3..9ac4e52 100644
      app.saveConfig = async (next: any) => { saves.push(next); };
 diff --git a/tests/native-deepseek-history.test.ts b/tests/native-deepseek-history.test.ts
 new file mode 100644
-index 0000000..cce9341
+index 0000000..3332c47
 --- /dev/null
 +++ b/tests/native-deepseek-history.test.ts
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,180 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -3682,8 +3693,10 @@ index 0000000..cce9341
 +});
 +
 +for (const [name, options, expected] of [
++  ["local WB DeepSeek defaults to native completed history", { model: "deepseek-v4.1-flash" }, ["user", "assistant"]],
 +  ["verified WB", { model: "deepseek-v4.1-flash", compatibility: { completed_history: "native" } }, ["user", "assistant"]],
-+  ["unknown gateway (a field mapping is not evidence)", { compatibility: { response_field: "reasoning_content" } }, ["user"]],
++  ["explicit quoted override on local WB", { model: "deepseek-v4.1-flash", compatibility: { completed_history: "quoted" } }, ["user"]],
++  ["remote unknown gateway (a field mapping is not evidence)", { endpoint: "https://proxy.example/v1", compatibility: { response_field: "reasoning_content" } }, ["user"]],
 +  ["strict protocol with an opaque model ID", { model: "alias", parameters: {}, compatibility: { completed_history: "quoted" } }, ["user"]],
 +  ["unknown gateway with thinking enabled via boolean", { model: "alias", parameters: { enable_thinking: true } }, ["user"]],
 +  ["no tools", { toolPermission: "off" }, ["user", "assistant"]],
@@ -6075,6 +6088,20 @@ index 0000000..336b0d2
 +  assert.equal(app.state.sessions.find((x: any) => x.id === "s1").name, "新名字");
 +  assert.equal(app.state.sessionName, "另一个会话");
 +});
+diff --git a/tests/thinking-protocol.test.ts b/tests/thinking-protocol.test.ts
+index e025bac..bffdb3e 100644
+--- a/tests/thinking-protocol.test.ts
++++ b/tests/thinking-protocol.test.ts
+@@ -94,7 +94,8 @@ async function fixture(t: TestContext) {
+     log: { level: "error" }, web: { port: 0 },
+     providers: [{ id: "test", base_url: base, api_key: "synthetic-secret" }],
+     models: [{ id: "chat", provider: "test", name: "Protocol", model: "deepseek-flash", type: "chat", enabled: true,
+-      context_window: 32000, parameters: { thinking: { type: "enabled" }, reasoning_effort: "high" } }],
++      context_window: 32000, parameters: { thinking: { type: "enabled" }, reasoning_effort: "high" },
++      reasoning_compatibility: { completed_history: "quoted" } }],
+     model_bindings: { chat: "chat" }, personas: { p: { name: "P", file: "p.md", permission: "full" } },
+     channels: { web: { persona: "p", permission: "full" } }, memory: { root: "memory", budget_tokens: 6000 },
+   }));
 diff --git a/tests/time-context.test.ts b/tests/time-context.test.ts
 index a00d378..679ab1b 100644
 --- a/tests/time-context.test.ts

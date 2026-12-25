@@ -380,8 +380,31 @@ function recallRefsValid(memory, refs) {
   return refs.every(ref => {
     if (!ref || typeof ref.id !== 'string' || typeof ref.status !== 'string') return false;
     const fresh = resolveRecallSource(memory, ref);
-    return fresh?.version === ref.version && fresh?.status === ref.status &&
-      (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null);
+    if (fresh?.version === ref.version && fresh?.status === ref.status &&
+        (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null)) {
+      return true;
+    }
+    // Normal semantic/owner revision supersedes a current fact with a live successor;
+    // keep earlier dialogue replayable unless the fact was withdrawn, deleted, or evicted.
+    if (ref.status !== 'current') return false;
+    const archived = memory.history(ref.id);
+    const record = archived?.record;
+    if (!record || record.status !== 'superseded' || !record.successor) return false;
+    if ((record.sourceEvicted ?? null) !== (ref.sourceEvicted ?? null)) return false;
+    const latestChange = archived.changes?.at(-1);
+    if (latestChange?.actor === 'source') return false;
+    let cursor = record.successor;
+    const visited = new Set([ref.id]);
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      if (memory.current(cursor)) return true;
+      const next = memory.history(cursor);
+      const nextRec = next?.record;
+      if (!nextRec || nextRec.status !== 'superseded' || !nextRec.successor) return false;
+      if (next.changes?.at(-1)?.actor === 'source') return false;
+      cursor = nextRec.successor;
+    }
+    return false;
   });
 }
 const qqShareAllowed = ({ cycle }) => !cycle.recallPaused();

@@ -215,11 +215,11 @@ export function isNoRecallTurn(text) {
 }
 
 // Relevance ranks candidates only after structured provenance agrees with the query.
-export function matchesClaim({ claim, kind }, { subject, world, certainty } = {}) {
+export function matchesClaim({ claim }, { subject, world, certainty } = {}) {
   if (!claim) return !subject && !world && certainty !== "uncertain";
   const subjectMatch = subject
     ? claim.subject === subject
-    : ["owner", "joint"].includes(claim.subject) || (kind === "identity" && claim.subject === "persona");
+    : ["owner", "joint", "persona"].includes(claim.subject);
   return subjectMatch &&
     claim.world === (world ?? "real") &&
     claim.certainty === (certainty ?? "stated");

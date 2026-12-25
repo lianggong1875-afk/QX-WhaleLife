@@ -476,7 +476,7 @@ test('real cloud adapter with local stub rejects a just-replaced semantic hit be
       return Response.json({data:r.input.map((_,index)=>({index,embedding:Array.from({length:r.dimensions},(_,i)=>Number(i===0))}))});
     }});
   try{
-    cloud.configure({enabled:true,apiKey:'synthetic-not-a-live-key'});
+    cloud.configure({enabled:true,rerank:true,apiKey:'synthetic-not-a-live-key'});
     assert.equal((await cloud.sync()).indexed,1);
     race=true;
     assert.deepEqual(await cloud.search('选择了什么？'),[]);

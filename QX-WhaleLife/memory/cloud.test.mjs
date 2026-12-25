@@ -37,7 +37,7 @@ function setup(t,initial=[example('柚子茶')]) {
   t.after(()=>{instances.forEach(x=>x.close());rmSync(dir,{recursive:true,force:true});});
   return {open,calls,send,records,dbPath};
 }
-const enabled={enabled:true,apiKey:key};
+const enabled={enabled:true,rerank:true,apiKey:key};
 
 test('structured provenance narrows rerank before any document leaves the authoritative snapshot',async t=>{
   const claim=(id,text,subject,world='real',certainty='stated')=>({id,text,status:'current',
@@ -48,7 +48,7 @@ test('structured provenance narrows rerank before any document leaves the author
     claim('guess','柚子猜想','owner','real','uncertain'),
   ]);
   const cloud=open();
-  cloud.configure({enabled:true,baseUrl:'http://127.0.0.1:1/v1',dimensions:2});
+  cloud.configure({enabled:true,rerank:true,baseUrl:'http://127.0.0.1:1/v1',dimensions:2});
   await cloud.sync();
   assert.equal(calls.length,1);
   assert.equal(JSON.parse(calls[0].options.body).input.filter(t=>t==='柚子茶').length,1);

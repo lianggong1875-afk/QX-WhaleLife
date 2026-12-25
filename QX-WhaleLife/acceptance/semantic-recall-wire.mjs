@@ -90,7 +90,7 @@ export function capture(body,res){
     const payload=material?.content.split('【当轮记忆整理】').at(-1).split('\n').find(line=>line.trim().startsWith('{'));
     assert.ok(payload,'the actual request must carry the source-bound meaning frame');
     const frame=JSON.parse(payload);
-    assert.equal(frame.原话.内容,prompt);
+    assert.equal(frame.原话.来源,'最后一条用户消息');
     const operation=definitions.get(prompt)(frame);
     if(operation.action!=='create')assert.ok(Number.isInteger(operation.target),'the existing record must be selectable');
     asTool(res,'qx_organize_memory',{operations:[operation]});actions++;return true;
