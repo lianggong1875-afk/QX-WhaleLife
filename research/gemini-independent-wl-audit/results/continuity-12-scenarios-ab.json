@@ -1,0 +1,540 @@
+{
+  "generatedAt": "2026-12-25T14:50:15.755Z",
+  "basis": "offline-deterministic-production-module-verification",
+  "objectA": {
+    "label": "A",
+    "verifiedFlags": {
+      "scopeUsesVoiceHash": true,
+      "voiceHashChangesOn1Punct": true,
+      "hasSnowballRefs": true,
+      "hasRecallRefsValidBlanking": true,
+      "semQueueHardcodedWeb": true,
+      "matchesClaimFiltersHistory": true,
+      "matchesBdayHistoryDefault": false,
+      "matchesBdayEventDefault": false,
+      "matchesBdayEventExplicit": true,
+      "recallPrefHits": 1,
+      "recallBdayDefaultHits": 0,
+      "recallBdayExplicitHits": 1,
+      "versionChangedAfterRevise": false,
+      "oldRefStillValidAfterRevise": null,
+      "afterRestartCurrent": 4
+    },
+    "scenarios": [
+      {
+        "id": "C01",
+        "mutation": "用户修改千星人格文本 (qx.md)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "qq-turn.mjs:privateHistory() — scope = sha256(voice); old rows have old scope so replay=false"
+        },
+        "desktopHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "longTermFacts": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "designRationale": "Author intentionally isolates old assistant style when persona changes, but couples it to exact raw string hash with zero warning or grace window."
+      },
+      {
+        "id": "C02",
+        "mutation": "仅修改一个标点 (。→！)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "qq-turn.mjs:voiceScope() — raw SHA-256 of qx.md changes on 1 punctuation char, silently zeroing ALL QQ replay history!"
+        },
+        "desktopHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "longTermFacts": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        }
+      },
+      {
+        "id": "C03",
+        "mutation": "修改人格名称 (personas.qx.name)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "personaConfig": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "Owner binding keys on persona ID \"qx\", not display name, so renaming display name keeps DB ownership intact unless qx.md itself is edited."
+        }
+      },
+      {
+        "id": "C04",
+        "mutation": "切换模型 (如 deepseek-v4.1-flash → deepseek-v4-pro)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "transfer=conversation preserves QQ history across model switch and injects modelBackground system notice; transfer=model starts clean replay."
+        },
+        "desktopHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline"
+        },
+        "modelSwitchAwareness": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "continuity/dialogue-model.mjs emits 【本次对话运行事实】 notice."
+        }
+      },
+      {
+        "id": "C05",
+        "mutation": "模型供应商别名变化 (如 wb/deepseek-v4.1-flash)",
+        "qqMaxTokensGuard": {
+          "isThinkingDetected": false,
+          "maxTokensCap": 480,
+          "breakPoint": "qq-turn.mjs:550 /^deepseek|glm-5/i misses prefixed alias wb/deepseek-*, choking thinking model to max_tokens=480!"
+        },
+        "thinkingProtocol": {
+          "stillQuotedOnWB": true,
+          "breakPoint": "core/llm.ts:thinkingHistoryProtocol() only whitelists https://api.deepseek.com; WB alias still falls back to \"quoted\" in both A and B."
+        }
+      },
+      {
+        "id": "C06",
+        "mutation": "修改表达偏好 (qx-prompts 设置)",
+        "desktopAndQQHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "qx_prompt_settings lives in separate SQLite table; does NOT invalidate qq_bodies scope hash or memory arbiter."
+        }
+      },
+      {
+        "id": "C07",
+        "mutation": "修改插件开关 (暂停/禁用 qx-life 或 qq-tide)",
+        "rawRecords": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "note": "Disabling plugin cleanly stops injection/bridge while preserving SQLite & JSONL data on disk; re-enabling restores access."
+        }
+      },
+      {
+        "id": "C08",
+        "mutation": "关闭再开启共享记忆 (recall=false → true)",
+        "sharedMemories": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "When off, qqShareAllowed() blocks L2/L3/L4; when turned back on, existing active memories resume eligibility. Past QQ turns recorded while off had refs=[] so remain unaffected."
+        }
+      },
+      {
+        "id": "C09",
+        "mutation": "重启产品 (冷重启所有进程与 SQLite)",
+        "memoriesPersisted": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "activeCountAfterRestart": 4
+        },
+        "qqBridgeAutoResume": {
+          "note": "Resumes only if previously connected and not manually disconnected; qq_bodies & qx-memory persist cleanly."
+        }
+      },
+      {
+        "id": "C10",
+        "mutation": "更换桌面聊天窗口 (web_A → web_B)",
+        "rawChatSession": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "Desktop session episodes are strictly partitioned per sessionId (web_A JSONL is not replayed in web_B)."
+        },
+        "longTermFactsAndDiary": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "Shared across desktop sessions via qx-memory.sqlite auto-recall & qx_read_local_memory."
+        }
+      },
+      {
+        "id": "C11",
+        "mutation": "桌面与 QQ 共同经历 (跨渠道互通)",
+        "rawDialogueHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "Desktop (host/memory/sessions/web_*/episodes/*.jsonl) and QQ (qx-qq-receipts.sqlite) are completely isolated chat stores; neither reads the other's raw transcript, and daily diary ignores QQ transcripts!"
+        },
+        "qqSemanticQueueDrain": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "private-native.ts:100 calls semanticQueue('web', 12) — hardcoded to 'web', NEVER drains channel='qq' pending receipts!"
+        },
+        "personaBirthdayHistoryKind": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible_defaultAutoRecall": false,
+          "L2_accessEligible_explicitCriteria": true,
+          "L3_retrieved_default": false,
+          "L4_entersWireRequest_default": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "migration/recall.mjs:matchesClaim() filters out kind='history' by default; real birthday stored as kind='history', subject='persona' is invisible to default recall!"
+        },
+        "ordinaryPreferenceCrossChannel": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline"
+        }
+      },
+      {
+        "id": "C12",
+        "mutation": "历史记忆被修订、撤销或失效",
+        "revisedMemoryNewVersion": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "versionChangedAfterRevise": false,
+          "historyRowStillPhysicallyExists": false
+        },
+        "priorQQAssistantReplies": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": null,
+          "L3_retrieved": null,
+          "L4_entersWireRequest": null,
+          "L5_usableByModel": "unverified-offline",
+          "hasSnowballRefs": true,
+          "breakPoint": "qq-turn.mjs:520 snowballs seenHistoryRefs into every subsequent turn; revising 1 preference invalidates oldRef (version mismatch) and silently blanks assistant answers for ALL turns carrying that ref!"
+        }
+      }
+    ]
+  },
+  "objectB": {
+    "label": "B",
+    "verifiedFlags": {
+      "scopeUsesVoiceHash": true,
+      "voiceHashChangesOn1Punct": true,
+      "hasSnowballRefs": true,
+      "hasRecallRefsValidBlanking": true,
+      "semQueueHardcodedWeb": true,
+      "matchesClaimFiltersHistory": true,
+      "matchesBdayHistoryDefault": false,
+      "matchesBdayEventDefault": false,
+      "matchesBdayEventExplicit": true,
+      "recallPrefHits": 1,
+      "recallBdayDefaultHits": 0,
+      "recallBdayExplicitHits": 1,
+      "versionChangedAfterRevise": false,
+      "oldRefStillValidAfterRevise": null,
+      "afterRestartCurrent": 4
+    },
+    "scenarios": [
+      {
+        "id": "C01",
+        "mutation": "用户修改千星人格文本 (qx.md)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "qq-turn.mjs:privateHistory() — scope = sha256(voice); old rows have old scope so replay=false"
+        },
+        "desktopHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "longTermFacts": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "designRationale": "Author intentionally isolates old assistant style when persona changes, but couples it to exact raw string hash with zero warning or grace window."
+      },
+      {
+        "id": "C02",
+        "mutation": "仅修改一个标点 (。→！)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "qq-turn.mjs:voiceScope() — raw SHA-256 of qx.md changes on 1 punctuation char, silently zeroing ALL QQ replay history!"
+        },
+        "desktopHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "longTermFacts": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        }
+      },
+      {
+        "id": "C03",
+        "mutation": "修改人格名称 (personas.qx.name)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": null
+        },
+        "personaConfig": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "Owner binding keys on persona ID \"qx\", not display name, so renaming display name keeps DB ownership intact unless qx.md itself is edited."
+        }
+      },
+      {
+        "id": "C04",
+        "mutation": "切换模型 (如 deepseek-v4.1-flash → deepseek-v4-pro)",
+        "qqReplayHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "transfer=conversation preserves QQ history across model switch and injects modelBackground system notice; transfer=model starts clean replay."
+        },
+        "desktopHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline"
+        },
+        "modelSwitchAwareness": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "continuity/dialogue-model.mjs emits 【本次对话运行事实】 notice."
+        }
+      },
+      {
+        "id": "C05",
+        "mutation": "模型供应商别名变化 (如 wb/deepseek-v4.1-flash)",
+        "qqMaxTokensGuard": {
+          "isThinkingDetected": true,
+          "maxTokensCap": "unlimited (>=32k window)",
+          "breakPoint": null
+        },
+        "thinkingProtocol": {
+          "stillQuotedOnWB": true,
+          "breakPoint": "core/llm.ts:thinkingHistoryProtocol() only whitelists https://api.deepseek.com; WB alias still falls back to \"quoted\" in both A and B."
+        }
+      },
+      {
+        "id": "C06",
+        "mutation": "修改表达偏好 (qx-prompts 设置)",
+        "desktopAndQQHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "qx_prompt_settings lives in separate SQLite table; does NOT invalidate qq_bodies scope hash or memory arbiter."
+        }
+      },
+      {
+        "id": "C07",
+        "mutation": "修改插件开关 (暂停/禁用 qx-life 或 qq-tide)",
+        "rawRecords": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "note": "Disabling plugin cleanly stops injection/bridge while preserving SQLite & JSONL data on disk; re-enabling restores access."
+        }
+      },
+      {
+        "id": "C08",
+        "mutation": "关闭再开启共享记忆 (recall=false → true)",
+        "sharedMemories": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "When off, qqShareAllowed() blocks L2/L3/L4; when turned back on, existing active memories resume eligibility. Past QQ turns recorded while off had refs=[] so remain unaffected."
+        }
+      },
+      {
+        "id": "C09",
+        "mutation": "重启产品 (冷重启所有进程与 SQLite)",
+        "memoriesPersisted": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "activeCountAfterRestart": 4
+        },
+        "qqBridgeAutoResume": {
+          "note": "Resumes only if previously connected and not manually disconnected; qq_bodies & qx-memory persist cleanly."
+        }
+      },
+      {
+        "id": "C10",
+        "mutation": "更换桌面聊天窗口 (web_A → web_B)",
+        "rawChatSession": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "Desktop session episodes are strictly partitioned per sessionId (web_A JSONL is not replayed in web_B)."
+        },
+        "longTermFactsAndDiary": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "note": "Shared across desktop sessions via qx-memory.sqlite auto-recall & qx_read_local_memory."
+        }
+      },
+      {
+        "id": "C11",
+        "mutation": "桌面与 QQ 共同经历 (跨渠道互通)",
+        "rawDialogueHistory": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "Desktop (host/memory/sessions/web_*/episodes/*.jsonl) and QQ (qx-qq-receipts.sqlite) are completely isolated chat stores; neither reads the other's raw transcript, and daily diary ignores QQ transcripts!"
+        },
+        "qqSemanticQueueDrain": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": false,
+          "L3_retrieved": false,
+          "L4_entersWireRequest": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "private-native.ts:100 calls semanticQueue('web', 12) — hardcoded to 'web', NEVER drains channel='qq' pending receipts!"
+        },
+        "personaBirthdayHistoryKind": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible_defaultAutoRecall": false,
+          "L2_accessEligible_explicitCriteria": true,
+          "L3_retrieved_default": false,
+          "L4_entersWireRequest_default": false,
+          "L5_usableByModel": "unverified-offline",
+          "breakPoint": "migration/recall.mjs:matchesClaim() filters out kind='history' by default; real birthday stored as kind='history', subject='persona' is invisible to default recall!"
+        },
+        "ordinaryPreferenceCrossChannel": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline"
+        }
+      },
+      {
+        "id": "C12",
+        "mutation": "历史记忆被修订、撤销或失效",
+        "revisedMemoryNewVersion": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": true,
+          "L3_retrieved": true,
+          "L4_entersWireRequest": true,
+          "L5_usableByModel": "unverified-offline",
+          "versionChangedAfterRevise": false,
+          "historyRowStillPhysicallyExists": false
+        },
+        "priorQQAssistantReplies": {
+          "L1_physicallyExists": true,
+          "L2_accessEligible": null,
+          "L3_retrieved": null,
+          "L4_entersWireRequest": null,
+          "L5_usableByModel": "unverified-offline",
+          "hasSnowballRefs": true,
+          "breakPoint": "qq-turn.mjs:520 snowballs seenHistoryRefs into every subsequent turn; revising 1 preference invalidates oldRef (version mismatch) and silently blanks assistant answers for ALL turns carrying that ref!"
+        }
+      }
+    ]
+  }
+}
