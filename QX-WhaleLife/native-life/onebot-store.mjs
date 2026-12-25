@@ -233,6 +233,27 @@ export function openBodyLedger(db, config) {
   };
 }
 
+export function readQQMeaningSources(database, scopeKey, nativeIds) {
+  const match = typeof scopeKey === "string" ? archiveKey.exec(scopeKey) : null;
+  if (!match || !nativeIds?.length || !existsSync(database)) return [];
+  const wanted = new Set(nativeIds);
+  const db = new DatabaseSync(database, { readOnly: true, timeout: 1000 });
+  try {
+    if (!hasArchive(db)) return [];
+    const rows = readBodyRoom(db)(...match.slice(1));
+    const prior = [];
+    const out = [];
+    for (const row of rows) {
+      if (row.status === "recalled" || row.id.startsWith("life:") || typeof row.text !== "string") continue;
+      const text = row.text.trim();
+      if (!text) continue;
+      if (wanted.has(row.id)) out.push({ id: row.id, text, prior: prior.slice(-2) });
+      prior.push(text);
+    }
+    return out;
+  } finally { db.close(); }
+}
+
 export function clearQQHistory(database) {
   if (!existsSync(database)) return;
   const db = new DatabaseSync(database);

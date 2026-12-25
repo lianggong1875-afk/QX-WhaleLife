@@ -6,7 +6,7 @@ import {normalizeVector, vectorCosine} from './hybrid/providers.mjs';
 export const CLOUD_DEFAULTS = Object.freeze({
   enabled:false, baseUrl:'https://api.siliconflow.cn/v1',
   embeddingModel:'Qwen/Qwen3-Embedding-8B', rerankModel:'Qwen/Qwen3-Reranker-8B',
-  dimensions:4096, rerank:true, autoSync:true, syncMinutes:30, dailyLimit:100, fullChunks:true,
+  dimensions:4096, rerank:false, autoSync:true, syncMinutes:30, dailyLimit:100, fullChunks:true,
 });
 export const CLOUD_APP_ID = 0x51584353;
 const BLOCK_SIZE = 4000;

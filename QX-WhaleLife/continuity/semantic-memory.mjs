@@ -52,12 +52,14 @@ export const meaningFunction={name:meaningTool,description:meaningDescription,
 const numbered=targets=>targets.map((row,slot)=>({slot,subject:row.claim?.subject??null,
   world:row.claim?.world??null,kind:row.kind,status:row.status,text:row.text,at:new Date(row.observedAt??row.createdAt).toISOString()}));
 export function meaningFrame(source, targets, recent = []) {
+  const inline = source.channel === 'qq' || source.channel === 'web';
   const qq = source.channel === 'qq';
-  // QQ already carries the original input and authorized dialogue in the same request.
+  // Live chat requests (desktop web and QQ) already carry the owner's current message
+  // as the final user turn, so reference it instead of duplicating the text.
   const original = {
     发言者: source.actor,
     时间: new Date(source.at).toISOString(),
-    ...(qq ? { 来源: '最后一条用户消息' } : { 内容: source.text }),
+    ...(inline ? { 来源: '最后一条用户消息' } : { 内容: source.text }),
   };
   return {
     role: 'system',

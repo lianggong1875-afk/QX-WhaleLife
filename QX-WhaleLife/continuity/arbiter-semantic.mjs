@@ -195,10 +195,12 @@ export function createSemanticController(ctx,views,ops){
     return {...saved,actor:channel==='world'?'persona':'owner',at:saved.observedAt,text:text.trim()};
   }
   function semanticQueue(channel='web',limit=8,excluded=[]){
-    return read(()=>sql("SELECT r.id,r.scope,r.nativeId,r.lineId,r.observedAt FROM qx_semantic_receipts r "+
-      "WHERE r.owner=? AND r.state='pending' AND r.channel=? AND r.id NOT IN (SELECT value FROM json_each(?)) "+
+    const channels = Array.isArray(channel) ? channel : [channel];
+    return read(()=>sql("SELECT r.id,r.channel,r.scope,r.nativeId,r.lineId,r.observedAt FROM qx_semantic_receipts r "+
+      "WHERE r.owner=? AND r.state='pending' AND r.channel IN (SELECT value FROM json_each(?)) "+
+      "AND r.id NOT IN (SELECT value FROM json_each(?)) "+
       "ORDER BY EXISTS(SELECT 1 FROM qx_source_links l WHERE l.owner=r.owner AND l.producer='semantic-topic' AND l.signature=r.id) DESC,"+
-      "r.observedAt,r.rowid LIMIT ?").all(owner,channel,JSON.stringify(excluded),limit));
+      "r.observedAt,r.rowid LIMIT ?").all(owner,JSON.stringify(channels),JSON.stringify(excluded),limit));
   }
   function semanticStatus(){
     if(!hasSemantics)return {};

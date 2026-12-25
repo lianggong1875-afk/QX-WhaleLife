@@ -757,7 +757,9 @@ test('QQ native console isolates durable room history, owner identity, current m
   await until(async()=>(await rows('private:101')).some(r=>r.id==='12'&&r.status==='sent'));
   assert.equal(requests.length,5);
   assert.match(JSON.stringify(requests.at(-1).messages),/NEW_VOICE/);
-  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages),/ONLY_PRIVATE|SAME_IDENTITY|OWNER_VOICE/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages),/OWNER_VOICE/);
+  assert.match(JSON.stringify(requests.at(-1).messages),/ONLY_PRIVATE/);
+  assert.match(JSON.stringify(requests.at(-1).messages),/SAME_IDENTITY/);
 
   await setModel({enabled:false});
   emit(13,undefined,'MODEL_DISABLED');
@@ -1343,7 +1345,7 @@ test('QQ native console isolates durable room history, owner identity, current m
     } }, 'private');
     await remember('cloud-only-memory', qqCloudRecord);
     const allowed = await call({ action: 'configure', session, revision: state.semantic.revision, settings: {
-      enabled: true, autoSync: false, baseUrl: 'http://127.0.0.1:'+chat.address().port+'/v1',
+      enabled: true, rerank: true, autoSync: false, baseUrl: 'http://127.0.0.1:'+chat.address().port+'/v1',
       apiKey: 'qq-cloud-fixture',
     } }, 'private');
     await call({ action: 'sync', session, revision: allowed.semantic.revision }, 'private');

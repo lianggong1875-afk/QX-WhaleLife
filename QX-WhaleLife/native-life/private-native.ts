@@ -20,6 +20,7 @@ import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
 import { qqCancelledCommitment, qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
+import { readQQMeaningSources } from './onebot-store.mjs';
 
 function isCommitmentTarget(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
@@ -82,7 +83,7 @@ function buildMeaningFrame({ channel, scope, nativeId, text, recent = [], captur
   };
 }
 
-async function readMeaningSources({ session, signal, recheck, excluded, ctx, captureMeaning,
+async function readMeaningSources({ session, signal, recheck, excluded, ctx, dataRoot, captureMeaning,
   semanticQueue, isLegacySource, stage, openSource }: any) {
   if (!captureMeaning()) return [];
   // Backfill only prior entries whose original ID once produced a claim.
@@ -93,15 +94,17 @@ async function readMeaningSources({ session, signal, recheck, excluded, ctx, cap
       if (source && isLegacySource(source.id)) stage(source);
     }
   }
-  const queue = recheck ?? semanticQueue('web', 12, excluded);
-  const scopes = new Map<string, string[]>();
+  const queue = recheck ?? semanticQueue(['web', 'qq'], 12, excluded);
+  const webScopes = new Map<string, string[]>();
+  const qqScopes = new Map<string, string[]>();
   for (const row of queue) {
-    const scopeIds = scopes.get(row.scope);
+    const bucket = (row.channel ?? 'web') === 'qq' ? qqScopes : webScopes;
+    const scopeIds = bucket.get(row.scope);
     if (scopeIds) scopeIds.push(row.nativeId);
-    else scopes.set(row.scope, [row.nativeId]);
+    else bucket.set(row.scope, [row.nativeId]);
   }
   const ready = new Map<string, any>();
-  for (const [scope, scopeIds] of scopes) {
+  for (const [scope, scopeIds] of webScopes) {
     signal.throwIfAborted();
     if (!captureMeaning()) return [];
     const rows = await ctx.memory.meaningSources(scope, scopeIds);
@@ -114,6 +117,17 @@ async function readMeaningSources({ session, signal, recheck, excluded, ctx, cap
         if (saved) ready.set(saved.id, { ...saved, recent: briefText(prior) });
       }
       prior.push(source.text);
+    }
+  }
+  const qqDatabase = dataRoot ? join(dataRoot, 'qx-qq-receipts.sqlite') : null;
+  if (qqDatabase && qqScopes.size) {
+    for (const [scope, scopeIds] of qqScopes) {
+      signal.throwIfAborted();
+      if (!captureMeaning()) return [];
+      for (const row of readQQMeaningSources(qqDatabase, scope, scopeIds)) {
+        const saved = openSource('qq', scope, row.id, row.text);
+        if (saved) ready.set(saved.id, { ...saved, recent: briefText(row.prior) });
+      }
     }
   }
   signal.throwIfAborted();
@@ -213,7 +227,7 @@ function createSemanticBridge({ ctx, dataRoot, world, cycle, hip, toolTurns, liv
     buildMeaningFrame({ channel, scope, nativeId, text, recent, captureMeaning, openSource, semanticTargets,
       applySemantics, originalIds, world, warn, changed });
   const readMeaning = (args: any) => readMeaningSources({
-    ...args, ctx, captureMeaning, semanticQueue, isLegacySource, stage, openSource,
+    ...args, ctx, dataRoot, captureMeaning, semanticQueue, isLegacySource, stage, openSource,
   });
   const refreshMeaningTool = createMeaningToolRefresher({ ctx, dataRoot, liveMeaning, captureMeaning, warn });
   const semantic = {
