@@ -124,9 +124,17 @@ export function openSkillLibrary(dataRoot) {
     const safeTitle = cleanLine(title, MAX_TITLE);
     const safeTrigger = cleanLine(trigger, MAX_TRIGGER);
     const safeContent = typeof content === 'string' ? content.replace(/\r\n?/gu, '\n').trim() : '';
+    const safeTags = Array.isArray(tags) ? tags.map(t => cleanLine(t, 32)).filter(Boolean).slice(0, 8) : [];
+    const rawTagsText = Array.isArray(tags) ? tags.filter(t => typeof t === 'string').join(' ') : '';
     if (!safeTitle || !safeContent) throw Error('invalid-skill-input');
     if (safeContent.length > MAX_CONTENT) throw Error('skill-too-large');
-    if (SKILL_SECRET_RE.test(safeTitle) || SKILL_SECRET_RE.test(safeContent)) {
+    if (
+      SKILL_SECRET_RE.test(safeTitle) ||
+      SKILL_SECRET_RE.test(safeTrigger) ||
+      SKILL_SECRET_RE.test(safeContent) ||
+      SKILL_SECRET_RE.test(safeTags.join(' ')) ||
+      SKILL_SECRET_RE.test(rawTagsText)
+    ) {
       throw Error('skill-contains-secret');
     }
     const slug = makeSlug(id, safeTitle);
@@ -136,7 +144,6 @@ export function openSkillLibrary(dataRoot) {
     if (!existed && loadAllSkills(dir).length >= MAX_SKILLS) throw Error('skill-library-full');
     mkdirSync(dir, { recursive: true });
     const updatedAt = new Date().toISOString().slice(0, 19) + 'Z';
-    const safeTags = Array.isArray(tags) ? tags.map(t => cleanLine(t, 32)).filter(Boolean).slice(0, 8) : [];
     const payload = serializeSkill({
       title: safeTitle, trigger: safeTrigger, tags: safeTags, updatedAt, source, content: safeContent,
     });
