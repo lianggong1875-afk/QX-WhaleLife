@@ -146,7 +146,7 @@ const server=createServer(async(req,res)=>{
       if(activeTurn.label==='create'||activeTurn.label==='revise'){
         const frame=semanticFrame(messages);
         assert.ok(frame,'semantic organizer frame missing from first request');
-        assert.equal(frame.原话?.内容,latestUser);
+        assert.equal(frame.原话?.来源,'最后一条用户消息');
         if(activeTurn.label==='create'){
           const args={operations:[{action:'create',quote:'我平时喜欢蓝莓藤图案',text:prefOldText,kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
           return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_organize_memory',args));
@@ -424,7 +424,7 @@ try{
   })+'\n'}]});
   await q('import',{previewId:preview.previewId});
   const configured=await q('configure',{revision:(await q('read')).semantic.revision,settings:{
-    enabled:true,baseUrl:'http://127.0.0.1:'+modelPort+'/v1',apiKey:'synthetic-cloud-fixture',autoSync:false,
+    enabled:true,baseUrl:'http://127.0.0.1:'+modelPort+'/v1',apiKey:'synthetic-cloud-fixture',autoSync:false,rerank:true,
   }});
   assert.equal((await q('sync',{revision:configured.semantic.revision})).semantic.remaining,0);
   const continuity=(action,more={})=>api('/plugins/qx-life/continuity',{action,session,...more});

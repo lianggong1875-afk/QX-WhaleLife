@@ -72,7 +72,7 @@ const server=createServer(async(req,res)=>{
       if(['storage-failure','create','retry-create'].includes(activeTurn.label)){
         const frame=semanticFrame(messages);
         assert.ok(frame,'semantic organizer frame missing from first request');
-        assert.equal(frame.原话?.内容,latestUser);
+        assert.equal(frame.原话?.来源,'最后一条用户消息');
         entry.existingSlots=(frame.可改对象??[]).map(x=>x.text).filter(Boolean);
         const args={operations:[{action:'create',quote:'我平时喜欢蓝莓藤图案',text:prefOldText,kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
         return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_organize_memory',args));

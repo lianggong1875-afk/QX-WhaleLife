@@ -117,7 +117,7 @@ export function capture(body,res){
   if(decision&&last.role!=='tool'){
     assert.ok(meta&&tools?.some(x=>x.function?.name===tool),'original source must be visible before recognition');
     assert.equal(meta.原话.发言者,'owner');
-    assert.equal(meta.原话.内容,user.content);
+    assert.equal(meta.原话.来源,'最后一条用户消息');
     return proposal(res,[decision(meta)]);
   }
   if(user?.content===samples.liveFix&&last.role!=='tool')return proposal(res,liveOperations(meta,false));
