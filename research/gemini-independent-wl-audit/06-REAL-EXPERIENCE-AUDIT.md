@@ -2,8 +2,8 @@
 
 > **隐私与证据声明**
 > - 本报告基于只读核查 `native-life/qx-qq-receipts.sqlite`（全量 35 条 QQ 正文 / 39 条回执，重点覆盖 2026-12-21 19:31–19:56 CST 主人私聊共 26 轮）、`native-life/qx-memory.sqlite`（16 条自动记忆与 1 篇已保存日记）及桌面主会话 `web_225bd5...`（26 轮对话、53 次工具调用）完成。
-> - 完整原文级私有证据仅保存在本机仓库外目录 `D:\0噢鲸鲸！？\缓存\gemini-independent-wl-audit-private\stage5-private-evidence.md`（**不提交 Git**）；本公开文档仅保留脱敏统计、语境化定性分析与结构归因。
-> - 统计机器结果见 [`results/stage5-experience-stats.json`](file:///D:/0QX-WhaleLife-Trial/gemini-independent-wl-audit/research/gemini-independent-wl-audit/results/stage5-experience-stats.json)（可由 [`scripts/stage5-extract-experience.mjs`](file:///D:/0QX-WhaleLife-Trial/gemini-independent-wl-audit/research/gemini-independent-wl-audit/scripts/stage5-extract-experience.mjs) 复算）。
+> - 完整原文级私有证据仅保存在本机仓库外私有隔离目录（`stage5-private-evidence.md`，**不提交 Git**）；本公开文档仅保留脱敏统计、语境化定性分析与结构归因。
+> - 统计机器结果见 [`results/stage5-experience-stats.json`](results/stage5-experience-stats.json)（可由 [`scripts/stage5-extract-experience.mjs`](scripts/stage5-extract-experience.mjs) 复算）。
 
 ---
 

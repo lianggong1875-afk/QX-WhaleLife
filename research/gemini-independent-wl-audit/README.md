@@ -1,38 +1,77 @@
-# QX-WhaleLife 独立技术研究与架构审查（进行中检查点：已完成 Stage 1–4）
+# QX-WhaleLife 独立技术研究与架构审查（10 分钟总览）
 
-> **当前状态**：已完成 **环境核实 + 第一至第四阶段**（全部基于实际源码、配置、只读数据库元统计与同版本离线重建，**尚未阅读任何真实私人聊天原文或既有研究报告**），因 5 小时额度将尽先行收尾冻结进度。下次会话可直接读取 [`PROGRESS.json`](./PROGRESS.json) 从 **Stage 5（真实用户体验只读研究）** 无缝续跑。
+> **研究分支**：`research/gemini-independent-wl-audit`（基于旧日用基线 `6bd4486d` 创建，严禁合入 `main`）
+> **对照版本**：
+> - **对象 A（旧日用基线，当前正在运行）**：产品 `6bd4486d3040d9ef493d51e8cd7da5941a512716` + 宿主 `0338acc85de652f22a1083d64990bcd666d2e429`
+> - **对象 B（最新远端主干，2026-12-25 固定）**：产品 `34a3f38d1e95f1c08a0e2343ecd0031efe4ee814`（含 PR `#38/#39/#40/#32/#36/#41`）+ 宿主 `52561566143d7ea4081b5c24bcff958d200803c1`（树 SHA `73b4919356b2de5a097c952b4345f807b5d00ab2`）
+> - **Stage 1 冻结证据**：[`01-INDEPENDENT-FIRST-IMPRESSION.md`](01-INDEPENDENT-FIRST-IMPRESSION.md)（提交 `79da886`，SHA-256 `ad8fd6e7bb2948b36756501b073d70dd682477f97c4c81feb28ffcafac36784f`，全程未改 1 字节）
+> - **零付费 / 零破坏声明**：全程 0 次外部付费 API 调用、0 条真实 QQ 发送、0 改动日用程序或正式数据库；所有原始私人摘录仅存本机隔离目录，未提交 Git。
 
-## 研究基线与分支信息
+---
 
-- **独立研究工作树**：`D:\0QX-WhaleLife-Trial\gemini-independent-wl-audit`
-- **独立研究分支**：`research/gemini-independent-wl-audit`（自 `6bd4486d3040d9ef493d51e8cd7da5941a512716` 切出）
-- **本地日用产品 SHA**：`6bd4486d3040d9ef493d51e8cd7da5941a512716`（已核实与当前运行进程 PID `33932`/`34432`/`34616` 及 `.qx-desktop` 一致）
-- **GitHub 远端 `origin/main` SHA**：`8f598330a39f0e6d8760dcf8ba75086458b65485`（与本地日用基线不同，尚未拉取或混合）
-- **配对宿主 SHA**：`0338acc85de652f22a1083d64990bcd666d2e429`（`D:\0QX-WhaleLife-Trial\whalelife-pinned`，工作树干净）
-- **Stage 1 冻结证据**：提交 `79da886df8e5aeca13a7fee8e0983b7f04c34bd0`，`01-INDEPENDENT-FIRST-IMPRESSION.md` SHA-256 = `ad8fd6e7bb2948b36756501b073d70dd682477f97c4c81feb28ffcafac36784f`
-- **私有证据目录（不入 Git）**：`D:\0噢鲸鲸！？\缓存\gemini-independent-wl-audit-private`（预建空目录，供 Stage 5 使用）
+## 一、这个项目目前是什么？（2 分钟）
 
-## 已完成交付物清单
+QX-WhaleLife 是一个基于自主维护版 WhaleLife 桌面宿主构建的**单人 AI 长期陪伴与生活系统（人格名：千星）**，支持桌面 Web 聊天、OneBot v11 QQ 私聊/群聊、SQLite 长期记忆账本、资产/旧信库、生活日程、每日日记和模型热切换。
 
-| 文件 | 阶段 | 核心内容 |
-|---|---|---|
-| [`01-INDEPENDENT-FIRST-IMPRESSION.md`](./01-INDEPENDENT-FIRST-IMPRESSION.md) | Stage 1（已冻结） | 无历史结论的 12 项独立源码审查判断（禁止回改） |
-| [`02-ACTUAL-ARCHITECTURE.md`](./02-ACTUAL-ARCHITECTURE.md) | Stage 2 | 真实 3 进程架构图、14 模块健康度矩阵、A–E 五条单轮全链路追踪 |
-| [`03-MODEL-REQUEST-TRACE.md`](./03-MODEL-REQUEST-TRACE.md) | Stage 2 | 83 次真实请求实测遥测 + 隔离同版本 wire 重建 + 完整请求来源追踪表 |
-| [`04-PERSONA-AND-CONTINUITY.md`](./04-PERSONA-AND-CONTINUITY.md) | Stage 3 | 人格 6 层来源图谱、9 项表达影响因素独立评估、9 维人格连续性矩阵 |
-| [`05-MEMORY-LIFECYCLE.md`](./05-MEMORY-LIFECYCLE.md) | Stage 4 | 记忆全生命周期追踪、16 库全景审计、10 项核心记忆问题独立判断 |
-| [`scripts/`](./scripts/) | Stage 1–4 | `index-codebase.mjs`、`analyze-telemetry.mjs`、`reconstruct-wire-requests.mjs`、`analyze-memory-stats.mjs` |
-| [`results/`](./results/) | Stage 1–4 | 脱敏统计与重建 JSON（`stage1-freeze.json`、`stage1-inventory.json`、`stage2-telemetry.json`、`stage2-wire-reconstruction.json`、`stage34-memory-stats.json`） |
+从源码体量看（Object B 实测）：**65,646 行生产代码 + 15,166 行四分片宿主补丁 + 44,993 行测试/研究脚本 + 92 份文档 ≈ 13 万行级工程**。底层数据持久化与记忆审计账本（`qx_memories` + `qx_memory_changes`）相当扎实，但**核心聊天传输协议、上下文装配与 QQ 历史回放存在多个叠加型 A 级硬缺陷**，导致“底座没坏，聊起来却频繁失忆、机械复读、高延迟烧额度”。
 
-## 阶段性核心发现速览（Stage 1–4 已证伪/证实，待 Stage 5–7 交叉验证）
+---
 
-1. **[A 级证实] `"quoted"` 历史折叠协议在当前主力配置下全面生效**：`wb-deepseek-v4.1-flash` 走 `127.0.0.1:8788/v1`（非 `api.deepseek.com` 白名单）触发 `thinkingHistoryProtocol() === "quoted"`，导致桌面（34/34 首轮实测 `message_count <= 6`，84.2% 在第 2 条 `replace`，首轮缓存命中中位数 **0.0%**）与 QQ 私聊均把全部多轮对话压进单条 `role: "user"` JSON 字符串，请求中 **0 条 `assistant` 历史消息**。
-2. **[A 级证实] 桌面单轮框架与工具开销极高**：用户发言 p50 仅 **23 tokens**，但系统固定叠加 `system`(2,672) + `toolDefinitions`(3,174–3,581) + `pluginReference`(860) ≈ **6,700+ tokens**，且 34 轮桌面私聊触发 55 次工具调用（含 `qx_read_local_memory` 32 次）与 42 次续轮（平均 2.24 次 LLM/消息），输出 token 中位 **62.5%** 消耗在思考链，首可见延迟 p50 2.92s / p90 7.25s。
-3. **[A 级证实] 跨进程边界令召回诊断 100% 静默失效**：`private-context.mjs` 在插件子进程调用 `noteTurnEvidence()`，而 `AsyncLocalStorage` 仅在宿主进程激活，24/24 条诊断记录 `recall` 全为 `unknown/null`。
-4. **[A 级证实] 记忆规模极小却背负重型易超时云端 RAG + 多个真实断层**：全部活跃长期记忆仅 **75 条、5,049 字**，却对远端 SiliconFlow 设 **355ms 硬超时**（实测 34 轮出现 **10 次失败**）；后台语义队列硬编码只消费 `channel='web'`，导致 **24 条 QQ 原话（68.6%）永久滞留 `pending`**；`matchesClaim()` 默认屏蔽 `persona`（非 identity）和 `creative`/`virtual`（已隐藏 3/11 活跃语义记忆）；每日日记 4 次仅成功 1 次且不带 `qx.md`、不读 QQ 原话；`host/` 下堆积 10 个几乎全空的遗留 SQLite 库。
-5. **[A 级代码证实] 跨渠道彻底割裂与 QQ 历史脆弱性**：桌面（`sessions/*.jsonl`）与 QQ（`qx-qq-receipts.sqlite`）完全独立实现且不共享对话流；QQ `privateHistory()` 将 `qx.md` 全文 SHA-256 编入历史 `scope`，修改 `qx.md` 任意字符会静默丢弃全部 QQ 历史；`qq-turn.mjs` 每轮发送 6 条 `system` 消息（含放错位置击穿缓存的 `相关往事`、每 2 小时爬升的 `潮汐`、精确到分钟时间、以及紧贴用户输入的 500–1,000 字 `【当轮记忆整理】` 表单协议）。
+## 二、最重要的 6 个实证问题（A 级直接证实，3 分钟）
 
-## 下一阶段续跑入口
+| 优先级 | 问题 | 直接证据 | Object B (`34a3f38`) 状态 |
+|---|---|---|---|
+| **P0** | **QQ `recallRefsValid` 滚雪球清空助手历史** | 12/21 QQ 争执中盘中修订偏好 4 次，导致 **17/26（65.4%）千星回复被静默清空**，模型看不到自己刚道过歉而反复套用三段式道歉模板 | **仍然存在** |
+| **P0** | **WB 本地代理强制落入 `"quoted"` 历史折叠** | `core/llm.ts` 仅白名单 `api.deepseek.com`；桌面与 QQ 多轮历史全部被压成 1 条 `user` JSON（**0 条历史 `assistant`**）。3,000 轮原始线体实证原生多轮缓存命中 **93–95%**，`"quoted"` 暴跌至 **27–58%**（日用桌面首轮中位 **0.0%**），且污染了此前全部 3,900 轮语言惯性实验 | **仍然存在** |
+| **P0** | **千星生日等个人史被 `matchesClaim` 默认过滤** | `migration/recall.mjs:218` 默认只放行 `owner/joint` 与 `identity`，真实库中千星生日（`kind='history', subject='persona'`）等 3/11 自动记忆默认不可召回；PR #39 测试靠显式传 `criteria` 绕过了该 Bug | **仍然存在** |
+| **P0** | **QQ 语义整理队列永久积压** | `private-native.ts:100` 硬编码 `semanticQueue('web', 12)` 永不排空 `'qq'`，致真实库 **24/35（68.6%）QQ 语义回执永久 `pending`** | **仍然存在** |
+| **P1** | **DSML 泄漏 + 改 1 标点清空 QQ 历史** | `onebot.mjs` 正则漏前导空白导致 12/21 QQ #5 原始标签直发真人 QQ；`qq-turn` 用 `sha256(qx.md)` 做 `scope` 导致改 1 标点清零全部 QQ 历史 | **仍然存在** |
+| **P1** | **桌面重脚手架 + 双引擎割裂 + 日记断链** | 桌面单轮 ~6,700 tok 脚手架、7 工具常驻致 `qx_life_plan` 误触 390 次、平均 2.24 请求/轮、首字 p90 7.25s；桌面↔QQ 对话割裂；日记 4 次仅成 1 次且不读 `qx.md`/QQ；24/24 诊断行因跨进程 `AsyncLocalStorage` 断裂而 `recall=null` | **仍然存在** |
 
-- **立即从 Stage 5 开始**：只读研究 `qx-qq-receipts.sqlite`（重点 2026-12-21 19:31–19:56 主人私聊）、`qx-memory.sqlite`、日记与回执，将含原文的私有证据写入 `D:\0噢鲸鲸！？\缓存\gemini-independent-wl-audit-private\`（绝不入 Git），脱敏统计与定性分析写入 `06-REAL-EXPERIENCE-AUDIT.md`。
-- 随后依次完成：Stage 6（外部论文与官方文档验证 → `07-EXTERNAL-RESEARCH.md`）→ Stage 7（既有研究独立复核与离线复算 → `08-PREVIOUS-STUDIES-REVIEW.md`）→ Stage 8（软件工程可维护性审查 → `09-MAINTAINABILITY.md`）→ Stage 9（根因清单、三套方案设计、正式 `README.md` 与 `12-CODEX-HANDOFF.md`）。
+> **独立百分制评分**：旧日用基线 Object A = **46.4 / 100**；最新主干 Object B = **51.4 / 100**（PR #38/#40/#41 在安全、UI 失败态、WB 目录和窄窗裁剪上带来明确 +5.0 分进步，但 5 个核心 P0/P1 聊天断点一项未修，**当前不建议直接推日用版**）。
+
+---
+
+## 三、哪些结论尚未确定？（2 分钟）
+
+1. 修复上述 A 级工程根因后，真实 `deepseek-v4.1-flash` 的聊天自然度能提升到何种程度（仍受基模自身在批评场景下的防御/奉承惯性影响，须真模最小对照验证）。
+2. PR #39 删除 QQ 固定短句提示（“日常回一两句就好”）在真实模型上是更自然还是更啰嗦（离线未验证）。
+3. 1,000,000 窗口数月后自然触发宿主压缩是否复现 16k 压力测试中出现的排程失忆。
+4. WB 本地代理 `127.0.0.1:8788/v1` 在原生 `user/assistant` 多轮 + 带 `tools` 且不带历史 `reasoning_content` 时是否返回 HTTP 200（需 2 轮轻量探针确认）。
+
+---
+
+## 四、接下来最值得做什么？（3 分钟）
+
+**推荐路线：先方案 A 外科修复 → 极小真模验证（14–24 次 Flash，< ¥2）→ 升级日用 → 方案 B 减法收口；明确否决方案 C 全量重写。**
+
+1. **立即执行方案 A（2–3 天，~200–350 行生产改动，零 schema 风险）**：
+   - 删除 `seenHistoryRefs` 滚雪球、`recallRefsValid` 仅拦截撤回隐私不拦正常修订；
+   - 2 轮 WB 探针后打通 `native` 多轮历史协议（彻底恢复原生 `assistant` 角色与 80%+ KV 缓存）；
+   - `matchesClaim` 默认放行 `subject='persona'` 真实记忆；
+   - `semanticQueue` 统一排空 `'web'` 与 `'qq'` 并取消后台 1024 思考硬帽；
+   - 修补 `onebot.mjs` DSML 空白正则 + 解耦 QQ `scope` 与 `sha256(qx.md)`；
+   - 桌面同步去重 `meaningFrame`、关闭 <500 条同步云端 Rerank（29.4% 超时）与 `qq-tide` 虚假情绪注入。
+2. **随后执行方案 B（2–3 周，做减法）**：合并自主维护宿主取消 15,166 行 patch 层 → 统一 wire 诊断 → 桌面闲聊隐藏非必要工具并打通日记读 QQ/`qx.md` → 统一桌面/QQ 私聊编排并清理遗留空库与膨胀测试。
+
+---
+
+## 五、完整报告导航
+
+| 文件 | 核心内容 |
+|---|---|
+| [`01-INDEPENDENT-FIRST-IMPRESSION.md`](01-INDEPENDENT-FIRST-IMPRESSION.md) | **Stage 1 冻结初判**（无历史偏见，SHA-256 锁定） |
+| [`02-ACTUAL-ARCHITECTURE.md`](02-ACTUAL-ARCHITECTURE.md) | Stage 2 真实三进程架构、14 模块矩阵与 A–E 五条完整调用链 |
+| [`03-MODEL-REQUEST-TRACE.md`](03-MODEL-REQUEST-TRACE.md) | Stage 2 真实 83 条遥测 + 线体来源追踪表 |
+| [`04-PERSONA-AND-CONTINUITY.md`](04-PERSONA-AND-CONTINUITY.md) | Stage 3 人格六层来源、九大表达影响因子与九维连续性 |
+| [`05-MEMORY-LIFECYCLE.md`](05-MEMORY-LIFECYCLE.md) | Stage 4 记忆完整生命周期与 16 个 SQLite 库只读审计 |
+| [`06-REAL-EXPERIENCE-AUDIT.md`](06-REAL-EXPERIENCE-AUDIT.md) | Stage 5 12/21 真实 QQ/桌面/日记只读体验审计（脱敏） |
+| [`07-EXTERNAL-RESEARCH.md`](07-EXTERNAL-RESEARCH.md) | Stage 6 外部论文与官方文档核验（DeepSeek/Anthropic/ICLR/COLM） |
+| [`08-PREVIOUS-STUDIES-REVIEW.md`](08-PREVIOUS-STUDIES-REVIEW.md) | Stage 7 四大既有研究离线复算与“阅读前后判断变化”对照 |
+| [`09-MAINTAINABILITY.md`](09-MAINTAINABILITY.md) | Stage 8 软件工程审查、A/B/C/D 技术债分类与删增论证 |
+| [`10-ROOT-CAUSES.md`](10-ROOT-CAUSES.md) | Stage 9 统一格式根因总表（`RC-01`–`RC-14`）与因果边界 |
+| [`11-RECOMMENDED-ROADMAP.md`](11-RECOMMENDED-ROADMAP.md) | Stage 9 方案 A/B/C 13 维度对比与最小真模验证计划 |
+| [`13-MAINLINE-DELTA-REVIEW.md`](13-MAINLINE-DELTA-REVIEW.md) | **追加专项**：6 PR 12 问审查、旧新对照表、15 场景线体 A/B 与 12 场景五层连续性 |
+| [`14-RELEASE-READINESS.md`](14-RELEASE-READINESS.md) | **追加专项**：15 子系统持续开发基础与日用发布就绪评估 |
+| [`15-INDEPENDENT-SCORE.md`](15-INDEPENDENT-SCORE.md) | **追加专项**：预设权重 100 分独立评分（Object A vs B + 四视角） |
+| [`CODEX-FINAL-REVIEW.md`](CODEX-FINAL-REVIEW.md) | **Codex 终审交接总报告**（全 18 项 + 5 个最值得推翻的结论） |

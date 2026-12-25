@@ -1,15 +1,16 @@
 /**
  * Stage 5 Read-Only Real User Experience Extractor.
  * - Strictly READ-ONLY against native-life SQLite & JSONL files.
- * - Writes raw private evidence ONLY to D:\0噢鲸鲸！？\缓存\gemini-independent-wl-audit-private\
+ * - Writes raw private evidence ONLY to process.env.QX_AUDIT_PRIVATE_DIR (outside Git)
  * - Writes sanitized statistical/structural metrics ONLY to research/gemini-independent-wl-audit/results/stage5-experience-stats.json
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const DATA_DIR = 'D:\\0QX-WhaleLife-Trial\\native-life';
-const PRIV_DIR = 'D:\\0噢鲸鲸！？\\缓存\\gemini-independent-wl-audit-private';
+const PRIV_DIR = process.env.QX_AUDIT_PRIVATE_DIR ?? path.join(os.tmpdir(), 'qx-audit-private');
 const OUT_STATS = 'D:\\0QX-WhaleLife-Trial\\gemini-independent-wl-audit\\research\\gemini-independent-wl-audit\\results\\stage5-experience-stats.json';
 
 fs.mkdirSync(PRIV_DIR, { recursive: true });
@@ -153,7 +154,7 @@ for (const r of deskRows) {
   }
 }
 
-// 4. Write PRIVATE raw evidence ONLY to D:\0噢鲸鲸！？\缓存\gemini-independent-wl-audit-private\
+// 4. Write PRIVATE raw evidence ONLY to PRIV_DIR (outside Git)
 let privMd = `# Stage 5 私有原始证据摘录（严禁提交 Git）\n\n生成时间: ${new Date().toISOString()}\n\n`;
 privMd += `## 一、QQ 全部记录（共 ${qqTurns.length} 条，标 ★ 为 2026-12-21 19:31–19:56 重点时段）\n\n`;
 for (const t of qqTurns) {

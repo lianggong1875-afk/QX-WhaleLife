@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const ROOT_A = 'D:\\0QX-WhaleLife-Trial\\gemini-independent-wl-audit\\QX-WhaleLife';
-const ROOT_B = 'D:\\0噢鲸鲸！？\\缓存\\audit-object-b\\product-34a3f38\\QX-WhaleLife';
+const ROOT_B = process.env.QX_AUDIT_OBJ_B_ROOT ?? path.resolve(process.cwd(), '..', 'audit-object-b', 'product-34a3f38', 'QX-WhaleLife');
 const OUT_PATH = 'D:\\0QX-WhaleLife-Trial\\gemini-independent-wl-audit\\research\\gemini-independent-wl-audit\\results\\continuity-12-scenarios-ab.json';
 
 const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');

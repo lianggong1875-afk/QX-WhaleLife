@@ -2,7 +2,7 @@
 
 > **对照对象**：
 > - **对象 A（旧日用基线）**：产品 `6bd4486d3040d9ef493d51e8cd7da5941a512716` + 配对宿主 `0338acc85de652f22a1083d64990bcd666d2e429`（树 SHA `3986ab61dcdeabceb2d77e7d293f79c426bf647d`，当前用户本机正在运行的日用版本）。
-> - **对象 B（最新远端主干，2026-12-25 固定）**：产品 `34a3f38d1e95f1c08a0e2343ecd0031efe4ee814`（经 `git fetch origin refs/heads/main:refs/remotes/origin/main` 显式核实，含 6 个已合并 PR：`#38`、`#39`、`#40`、`#32`、`#36`、`#41`）+ 配对宿主 `52561566143d7ea4081b5c24bcff958d200803c1`（已于仓库外缓存目录 `D:\0噢鲸鲸！？\缓存\audit-object-b\host-5256156` 基于 `1e68207` 应用 4 份 patch 重建，实测树 SHA `73b4919356b2de5a097c952b4345f807b5d00ab2`，与 `desktop-release.json` 逐字节一致）。
+> - **对象 B（最新远端主干，2026-12-25 固定）**：产品 `34a3f38d1e95f1c08a0e2343ecd0031efe4ee814`（经 `git fetch origin refs/heads/main:refs/remotes/origin/main` 显式核实，含 6 个已合并 PR：`#38`、`#39`、`#40`、`#32`、`#36`、`#41`）+ 配对宿主 `52561566143d7ea4081b5c24bcff958d200803c1`（已于仓库外隔离缓存目录基于 `1e68207` 应用 4 份 patch 重建，实测树 SHA `73b4919356b2de5a097c952b4345f807b5d00ab2`，与 `desktop-release.json` 逐字节一致）。
 >
 > **验证边界**：全部离线、合成、本机回环 HTTP 验证；**零付费模型调用、零真实 QQ 发送、零改动日用程序或正式数据库**。所有重建请求均显式标记为 `reconstructed-synthetic-wire-http`，不冒充真实历史请求。
 
