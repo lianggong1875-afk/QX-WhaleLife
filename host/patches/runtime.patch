@@ -3047,7 +3047,7 @@ index 8b20794..ed7fb1e 100644
    }
  }
 diff --git a/core/model-config.ts b/core/model-config.ts
-index 2b21c1c..592863d 100644
+index 2b21c1c..de4e1b6 100644
 --- a/core/model-config.ts
 +++ b/core/model-config.ts
 @@ -12,8 +12,11 @@ import { join, resolve, dirname } from "node:path";
@@ -3062,7 +3062,7 @@ index 2b21c1c..592863d 100644
  import { reasoningLanguageMessages } from "./reasoning-language.ts";
  import { validateReasoningCompatibility, type ReasoningCompatibility } from "./reasoning-compatibility.ts";
  
-@@ -329,6 +332,37 @@ export function modelConfigurationError(
+@@ -329,6 +332,38 @@ export function modelConfigurationError(
    return null;
  }
  
@@ -3078,11 +3078,12 @@ index 2b21c1c..592863d 100644
 +}
 +/** Only the selected service's own /models catalog declares adjustable effort levels. */
 +function advertisedEfforts(metadata: any, provider: ProviderConfig): string[] {
-+  const declared = metadata.effort?.supported_levels;
++  const declared = metadata.effort?.supported_levels ?? metadata.reasoning_efforts;
 +  if (!Array.isArray(declared)) return [];
 +  const levels = declared.filter((level): level is string => typeof level === "string" && level.length > 0);
-+  // DeepSeek lists enabled levels only; its Chat Completions API additionally documents none.
-+  if (levels.length && /^https:\/\/api\.deepseek\.com(?:\/v1)?$/.test(provider.base_url)) levels.unshift("none");
++  // WB declares the off switch; DeepSeek documents it separately from its enabled levels.
++  if (levels.length && (metadata.reasoning_can_disable === true ||
++    /^https:\/\/api\.deepseek\.com(?:\/v1)?$/.test(provider.base_url))) levels.unshift("none");
 +  return [...new Set(levels)];
 +}
 +
@@ -3100,7 +3101,7 @@ index 2b21c1c..592863d 100644
  function modelRecord(model: ModelDefinition) {
    return {
      id: model.id,
-@@ -498,6 +532,7 @@ export class ModelConfig {
+@@ -498,6 +533,7 @@ export class ModelConfig {
    source: any;
    queue: Promise<unknown> = Promise.resolve();
    private compatibilityRunning = false;
@@ -3108,7 +3109,7 @@ index 2b21c1c..592863d 100644
    constructor(root: string, config: any, logger: Logger) {
      this.file = join(root, "config", "config.json");
      this.config = config;
-@@ -521,6 +556,10 @@ export class ModelConfig {
+@@ -521,6 +557,10 @@ export class ModelConfig {
      this.config.channel_reasoning_visible = this.source.channelReasoningVisible;
      if (this.config.web) this.config.web.open_browser_on_start = this.source.openBrowserOnStart;
      this.protectKeys(this.source.providers);
@@ -3119,7 +3120,7 @@ index 2b21c1c..592863d 100644
      this.config.providers = this.source.providers;
      this.config.models = this.source.models;
      this.config.model_bindings = this.source.bindings;
-@@ -555,6 +594,9 @@ export class ModelConfig {
+@@ -555,6 +595,9 @@ export class ModelConfig {
          type: m.type,
          enabled: m.enabled !== false,
          parameters: validateModelParameters(m.parameters),
@@ -3129,7 +3130,7 @@ index 2b21c1c..592863d 100644
          dimensions: m.dimensions ?? null,
          context_window: m.context_window ?? null,
          ...(m.reasoning_language != null ? { reasoning_language: m.reasoning_language } : {}),
-@@ -606,6 +648,31 @@ export class ModelConfig {
+@@ -606,6 +649,31 @@ export class ModelConfig {
      this.queue = task.catch(() => {});
      return task;
    }
@@ -3161,7 +3162,7 @@ index 2b21c1c..592863d 100644
    setOpenBrowserOnStart(enabled: unknown) {
      if (typeof enabled !== "boolean") throw new ModelConfigError("启动时自动打开控制台须设为开启或关闭");
      const task = this.queue.then(async () => {
-@@ -661,6 +728,42 @@ export class ModelConfig {
+@@ -661,6 +729,42 @@ export class ModelConfig {
      this.queue = task.catch(() => {});
      return task;
    }
@@ -3204,7 +3205,7 @@ index 2b21c1c..592863d 100644
    setCacheOptimization(modelId: string, revision: string, enabled: boolean, baseline?: CacheCostBaseline) {
      const task = this.queue.then(async () => {
        const raw = await readFile(this.file, "utf8");
-@@ -841,6 +944,14 @@ export class ModelConfig {
+@@ -841,6 +945,14 @@ export class ModelConfig {
            "模型引用的提供商不存在；请先移除其模型再删除提供商",
          );
        const provider = providers.find((p) => p.id === model.provider)!;
@@ -3219,7 +3220,7 @@ index 2b21c1c..592863d 100644
        if (previousModel?.cache_prefix_for && previousModel.cache_prefix_for === cacheConnectionKey(provider, model)) {
          model.cache_prefix_for = previousModel.cache_prefix_for;
          if (provider.enabled && model.enabled && previousModel.cache_cost_baseline)
-@@ -848,6 +959,18 @@ export class ModelConfig {
+@@ -848,6 +960,18 @@ export class ModelConfig {
        }
        const error = modelConfigurationError(model, provider);
        if (error) {
@@ -3238,7 +3239,7 @@ index 2b21c1c..592863d 100644
          const old = previous.models.find((m) => m.id === model.id);
          const oldProvider = previous.providers.find(
            (p) => p.id === old?.provider,
-@@ -855,11 +978,11 @@ export class ModelConfig {
+@@ -855,11 +979,11 @@ export class ModelConfig {
          const unchanged =
            old &&
            oldProvider &&
@@ -3252,7 +3253,7 @@ index 2b21c1c..592863d 100644
        }
        return model;
      });
-@@ -1005,7 +1128,14 @@ export class ModelConfig {
+@@ -1005,7 +1129,14 @@ export class ModelConfig {
    }
    async listModels(providerId: string, signal?: AbortSignal) {
      const provider = this.provider(providerId);
@@ -3268,14 +3269,21 @@ index 2b21c1c..592863d 100644
    }
    async listDraftModels(input: any) {
      if (!object(input?.provider))
-@@ -1034,6 +1164,7 @@ export class ModelConfig {
-         .map((m: any) => ({
-           id: m.id,
-           context_window: modelContextMetadata(m),
-+          ...(m.effort ? { efforts: advertisedEfforts(m, provider) } : {}),
-         })),
+@@ -1031,10 +1162,10 @@ export class ModelConfig {
+     return {
+       details: data.data
+         .filter((m: any) => typeof m?.id === "string" && m.id.length <= 300)
+-        .map((m: any) => ({
+-          id: m.id,
+-          context_window: modelContextMetadata(m),
+-        })),
++        .map((m: any) => {
++          const efforts = advertisedEfforts(m, provider);
++          return { id: m.id, context_window: modelContextMetadata(m), ...(efforts.length ? { efforts } : {}) };
++        }),
        models: [
          ...new Set<string>(
+           data.data
 @@ -1131,6 +1262,8 @@ export class ModelConfig {
        throw new ModelConfigError("兼容检测仅支持已启用的 OpenAI 兼容对话模型");
      const error = modelConfigurationError(model, provider);
