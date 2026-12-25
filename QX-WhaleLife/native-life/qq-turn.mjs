@@ -547,7 +547,7 @@ async function runTurn(msg, env) {
     !s.paused && !row.recalled && currentModel(privateChat)?.version === modelVersion;
 
   const isThinkingModel = !!(provider?.parameters?.reasoning_effort || provider?.parameters?.thinking ||
-    /^deepseek|glm-5/i.test(provider?.model ?? ''));
+    /deepseek|glm-5|gemini-2\.5|gemini-3/i.test(provider?.model ?? ''));
   // Don't choke thinking models on large windows; keep 480 cap only for narrow <=10k windows.
   const qqMaxTokens = (isThinkingModel && contextWindow > 10000)
     ? (contextWindow >= 32768 ? undefined : Math.min(8192, Math.max(2048, Math.floor(contextWindow * 0.25))))
