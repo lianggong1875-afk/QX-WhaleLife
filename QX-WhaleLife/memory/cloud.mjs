@@ -395,11 +395,15 @@ async function cloudRerank(context, currentConfig, ordered, text, signal, deadli
         if (stop.aborted) onAbort();
         else stop.addEventListener('abort', onAbort, { once: true });
       });
+      // Suppress unhandledRejection on the losing Promise.race arm; the winning arm is awaited below.
+      abort.catch(() => {});
       const payload = {
         model: currentConfig.cfg.rerankModel, query: text, documents,
         return_documents: false, top_n: documents.length,
       };
-      result = await Promise.race([cloudRequest(context, currentConfig, 'rerank', payload, stop), abort]);
+      const pending = cloudRequest(context, currentConfig, 'rerank', payload, stop);
+      pending.catch(() => {});
+      result = await Promise.race([pending, abort]);
     } catch (error) {
       // A revoked grant, caller cancellation or unavailable credential is
       // not a basis for a fallback. No model call is ever retried here.

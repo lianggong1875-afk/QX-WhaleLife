@@ -545,8 +545,16 @@ function mutateOwnPlan(world, toolTurns, session, action, args) {
     }
   }
   if (!Number.isSafeInteger(args.rev)) return noChange('invalid', '调整计划需要带上当前修订号 rev。');
-  const changedRow = mutate(world, args);
-  if (!changedRow) return noChange('invalid', '调整计划需要新的时间。');
+  let mutateArgs = args;
+  if (action === 'reschedule') {
+    const dueAt = resolveAppointmentTime(args, world);
+    if (!Number.isSafeInteger(dueAt)) {
+      return noChange('invalid', '调整计划需要新的时间（when 或 dueAt）。');
+    }
+    mutateArgs = { ...args, dueAt };
+  }
+  const changedRow = mutate(world, mutateArgs);
+  if (!changedRow) return noChange('conflict', '计划状态已变化或修订号过期，未执行修改。');
   return {
     content: {
       状态: isOwnerAgreement
@@ -577,8 +585,11 @@ async function runLifePlan(deps, args, session) {
     if (action === 'plan') return recordOwnPlan(world, args);
     if (action === 'appointment') return recordOwnerAppointment(world, toolTurns, session, args);
     return mutateOwnPlan(world, toolTurns, session, action, args);
-  } catch {
+  } catch (error) {
     if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
+    if (error?.statusCode === 409) {
+      return noChange('conflict', '计划状态已变化或修订号过期，未执行修改。');
+    }
     return noChange('failed', '计划没有改动；请检查时间范围、修订号或当前状态后重试。');
   }
 }
