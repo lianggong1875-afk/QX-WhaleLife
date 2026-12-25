@@ -6,7 +6,10 @@ import {randomUUID} from 'node:crypto';
 import {isAbsolute} from 'node:path';
 
 const APP_ID=0x51585037;
-const TIMEOUT_DEFAULT=15_000,OUTPUT_MAX=384,RECEIPT_MAX=15_000;
+// 输出上限同时覆盖隐藏推理与可见 JSON；小额度只约束正文，不能勒死思考。
+const TIMEOUT_DEFAULT = 125_000;
+const OUTPUT_MAX = 8192;
+const RECEIPT_MAX = 15_000;
 const KEY=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/u;
 const kindSet=new Set(['plan','diary']);
 const eventKinds=new Set(['owner-completed','became-due','became-missed','local-review','owner-scheduled']);
@@ -101,13 +104,28 @@ function parse(kind,raw,source){
 }
 const unpack=row=>row&&({...row,proposal:row.proposal===null?null:JSON.parse(row.proposal)});
 
-export function createLocalPlanner(path,{invoke,now=Date.now,timeoutMs=TIMEOUT_DEFAULT,dailyCalls=2,monthlyCalls=20}={}){
-  if(typeof now!=='function'||(invoke!==undefined&&typeof invoke!=='function')||
-    !Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30_000||
-    !Number.isInteger(dailyCalls)||dailyCalls<1||dailyCalls>10||
-    !Number.isInteger(monthlyCalls)||monthlyCalls<dailyCalls||monthlyCalls>100)
-    error('bad-input','自主规划限制无效');
-  const db=open(path);
+/** @param {string} path @param {{invoke?:(input:any)=>Promise<any>, now?:()=>number, timeoutMs?:number, dailyCalls?:number, monthlyCalls?:number}} [options] */
+export function createLocalPlanner(path, {
+  invoke,
+  now = Date.now,
+  timeoutMs = TIMEOUT_DEFAULT,
+  dailyCalls = 2,
+  monthlyCalls = 20,
+} = {}) {
+  const invalidArgs =
+    typeof now !== 'function' ||
+    (invoke !== undefined && typeof invoke !== 'function') ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 50 ||
+    timeoutMs > 125_000 ||
+    !Number.isInteger(dailyCalls) ||
+    dailyCalls < 1 ||
+    dailyCalls > 10 ||
+    !Number.isInteger(monthlyCalls) ||
+    monthlyCalls < dailyCalls ||
+    monthlyCalls > 100;
+  if (invalidArgs) error('bad-input', '自主规划限制无效');
+  const db = open(path);
   const active=new Map();
   let closed=false;
   try{

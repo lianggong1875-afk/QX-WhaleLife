@@ -38,7 +38,7 @@ async function stop(){
 }
 async function api(path,input,auth=cookie){
   const r=await fetch(url+path,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(4000),
-    headers:{'Content-Type':'application/json',...(auth?{Cookie:auth}:{})},body:JSON.stringify(input)});
+    headers:{'Content-Type':'application/json',Origin:url,...(auth?{Cookie:auth}:{})},body:JSON.stringify(input)});
   return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};
 }
 async function start(persona){
@@ -115,7 +115,7 @@ try{
   assert.equal((await gallery('portraitSave',{session:'web_'+'e'.repeat(32),revision:0,
     selection:{id:photo.hash,ref:photo.id,zoom:215,x:39,y:0}})).status,409);
   step='gallery-native-header-messages-settings-clear';
-  await edgeFor('qx-edge',async({cdp,evaluate,expect})=>{
+  await edgeFor('qx-edge',async({cdp,evaluate,expect,ws})=>{
     const origin="/plugins/qx-life/assets.html#gallery";
     const img="document.querySelector('.chat-header img[data-qx-avatar]')";
     const topbar="document.querySelector('header .topbar-right > .avatar')";
@@ -143,6 +143,74 @@ try{
     assert.equal(await evaluate("Array.from(document.querySelectorAll('.message')).some(el=>/合成同名他人历史|合成无人格ID历史/.test(el.textContent)&&el.querySelector('img[data-qx-avatar]'))"),false);
     step='chat-layout';
     await verifyChatLayout({cdp,evaluate,expect},{session,png:PNG,proofDir});
+    step='desktop-permissions-and-real-files';
+    const permissionTrigger = '[popovertarget="composer-permission"]';
+    const privateApi = (action, payload) => api('/plugins/qx-life/private', {action, session, ...payload});
+    const homeFile = operation => privateApi('home', {operation});
+    let readback;
+    async function clickPermission(selector) {
+      const point = await evaluate(`(() => {
+        const el=document.querySelector(${JSON.stringify(selector)});
+        const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+        return el.contains(document.elementFromPoint(x,y))?{x,y}:null;
+      })()`);
+      assert.ok(point, 'permission control reachable: ' + selector);
+      await cdp('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+      if (readback && selector.includes('data-choice')) {
+        const id=await timeout(readback,3000);
+        const resource="performance.getEntriesByType('resource').filter(e => e.name.endsWith('/plugins/qx-life/private')).length";
+        const startCount=await evaluate(resource);
+        await cdp('Fetch.continueRequest',{requestId:id});
+        await expect(resource+' > '+startCount);
+        await cdp('Runtime.evaluate',{expression:"new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))",awaitPromise:true});
+        await cdp('Fetch.disable');
+        readback=null;
+      }
+      await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
+    }
+    async function mode(value) {
+      if (value==='full'){
+        await cdp('Fetch.enable',{patterns:[{urlPattern:'*/plugins/qx-life/private',requestStage:'Response'}]});
+        readback=new Promise(resolve=>{
+          const handler=raw=>{
+            const m=JSON.parse(String(raw));
+            if(m.method==='Fetch.requestPaused'){
+              ws.removeListener('message',handler);resolve(m.params.requestId);
+            }
+          };
+          ws.on('message',handler);
+        });
+      }
+      await clickPermission(permissionTrigger);
+      const button = `#composer-permission [data-choice="${value}"]`;
+      await expect(`document.querySelector('#composer-permission')?.matches(':popover-open') &&
+        !!document.querySelector('${button}')`);
+      if (proofDir && value === 'read-only') await capture(cdp,'native-chat-permissions.png');
+      await clickPermission(button);
+      await expect(`document.querySelector('${permissionTrigger}')?.dataset.mode === ${JSON.stringify(value)}`);
+      assert.equal((await privateApi('read',{view:'capabilities'})).body.permission,value);
+    }
+    const outside = join(stage,'outside-home');
+    await mkdir(outside);
+    const outsideFile = join(outside,'outside.txt');
+    await writeFile(outsideFile,'outside-original');
+    await mode('workspace');
+    assert.equal((await privateApi('externalDirectory',{directory:outside})).status,200);
+    const personal = { action:'write', path:'note.md', text:'workspace-wrote' };
+    assert.equal((await homeFile(personal)).status,200);
+    assert.equal(await readFile(join(data,'personal-space','note.md'),'utf8'),'workspace-wrote');
+    assert.equal((await homeFile({action:'read',space:'external',path:'outside.txt'})).status,409);
+    await mode('full');
+    const read = (await homeFile({action:'read',space:'external',path:'outside.txt'})).body;
+    assert.equal(read.text,'outside-original');
+    assert.equal((await homeFile({action:'write',space:'external',path:'outside.txt',text:'full-wrote',revision:read.revision})).status,200);
+    assert.equal(await readFile(outsideFile,'utf8'),'full-wrote');
+    await mode('read-only');
+    const note = (await homeFile({action:'read',path:'note.md'})).body;
+    assert.equal(note.text,'workspace-wrote');
+    assert.equal((await homeFile({...personal,text:'must-not-change',revision:note.revision})).status,409);
+    assert.equal(await readFile(join(data,'personal-space','note.md'),'utf8'),'workspace-wrote');
+
     step='gallery-native-settings-clear';
     await evaluate("document.querySelector('a[data-page=personas]').click()");
     await expect("document.querySelector('.persona-list [data-persona=qx] img[data-qx-avatar]') && document.querySelector('[data-qx-portrait-controls] button')");
@@ -174,6 +242,7 @@ try{
   });
   step='reopen-and-withdraw';
   await stop();await start('qx');
+  assert.equal((await api('/plugins/qx-life/private',{action:'read',view:'capabilities',session})).body.permission,'read-only');
   await edgeFor('withdraw-edge',async({cdp,evaluate,expect})=>{
     await cdp('Page.navigate',{url:url+'/#chat'});
     await expect("document.querySelector('.chat-header img[data-qx-avatar]')?.naturalWidth===96");
@@ -186,7 +255,7 @@ try{
     await expect("document.querySelector('.persona-list [data-persona=qx] .avatar') && !document.querySelector('img[data-qx-avatar]')");
   });
   process.stdout.write(JSON.stringify({ok:true,syntheticOnly:true,realNative:true,edge:true,avatarSelection:true,
-    crop:true,pixelProof:true,chatLayout:true,settingsGalleryLink:true,topbar:true,authenticatedMedia:true,messagePersonaId:true,clear:true,otherPersonaUntouched:true,reopen:true,sourceWithdrawn:true})+'\n');
+    crop:true,pixelProof:true,chatLayout:true,desktopPermissionFiles:true,settingsGalleryLink:true,topbar:true,authenticatedMedia:true,messagePersonaId:true,clear:true,otherPersonaUntouched:true,reopen:true,sourceWithdrawn:true})+'\n');
 }catch(error){
   process.stderr.write(JSON.stringify({step,message:error.message,stack:error.stack.split('\n').slice(0,5)})+'\n');process.exitCode=1;
 }finally{

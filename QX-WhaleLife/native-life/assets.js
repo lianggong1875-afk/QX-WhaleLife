@@ -6,6 +6,7 @@ import { $, node, button, run, nice, bytes, status, replaceList } from './assets
 import { mountCottage } from './cottage-ui.js';
 import { mountGalleryPanel } from './gallery-ui.js';
 import { portraitChanged } from './portrait-ui.js';
+import { mountPersonalFiles } from './personal-files-ui.js';
 import { mountNotebook } from './notebook-ui.js';
 
 let session = null;
@@ -41,6 +42,7 @@ const op = (action, rest = {}) => api('assets-state', { action, ...rest });
 const gallery = mountGalleryPanel(api);
 const sessionReady = () => !!session;
 const notebook = mountNotebook({ op, sessionReady });
+const files = mountPersonalFiles(operation => api('private', { action: 'home', operation }));
 const cottage = mountCottage({ op, sessionReady, refresh });
 
 function artworkOf(code) {
@@ -619,6 +621,10 @@ $('asset-cancel').onclick = () => run(() => batchAction(() => preview && cancelB
 async function activate(nextTab, artwork) {
   const visit = ++activation;
   const change = nextTab !== tab;
+  if (change && tab === 'files' && !files.close()) {
+    history.replaceState(null, '', '#files');
+    return;
+  }
   if (change && tab === 'notebook') notebook.close();
   if (change && tab === 'room') cottage.close();
   tab = nextTab;
@@ -642,6 +648,7 @@ async function activate(nextTab, artwork) {
   } else if (change && nextTab === 'room') {
     return cottage.open();
   }
+  if (nextTab === 'files') return files.open();
   if (nextTab === 'gallery') return gallery.open();
   if (nextTab === 'notebook') return notebook.open();
 }

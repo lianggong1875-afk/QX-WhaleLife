@@ -4,12 +4,13 @@ import { isIP } from 'node:net';
 const MAX_FETCH_BYTES = 262_144;
 const MAX_TEXT_CHARS = 5_000;
 const WEB_TIMEOUT_MS = 10_000;
+const MAX_REDIRECTS = 5;
 
 function noAccess(status, detail) {
   return { content: { 状态: '未执行', 说明: detail }, receipt: { status } };
 }
 
-async function ensureOwnerFullAccess({ dataRoot, webSession, trusted, lifePermission }, session) {
+async function ensureOwnerAccess({ webSession, trusted, permits }, session, required) {
   const validSession =
     session?.channel === 'web' &&
     session.account === 'local' &&
@@ -19,25 +20,50 @@ async function ensureOwnerFullAccess({ dataRoot, webSession, trusted, lifePermis
     webSession(session.id) &&
     session.id === await trusted();
   if (!validSession) return noAccess('forbidden', '仅限千星本机私聊窗口使用此工具。');
-  if (lifePermission && (await lifePermission(dataRoot, session.signal)) === 'workspace') {
-    return noAccess('workspace-only', '当前处于仅工作区模式，请切回完全权限后再操作。');
+  if (permits && !await permits(required, session.signal)) {
+    return noAccess('permission-denied', required === 'full' ? '此工具需完全权限。' : '当前仅可查看，未执行修改。');
   }
   return null;
 }
 
-function isPrivateHost(hostname) {
-  const h = hostname.replace(/^\[|\]$/gu, '').toLowerCase();
-  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
-  const ipKind = isIP(h);
+export function isPrivateHost(hostname) {
+  const raw = typeof hostname === 'string' ? hostname.trim() : '';
+  const stripped = raw.replace(/^\[|\]$/gu, '').replace(/%[^/]*$/u, '').replace(/\.+$/u, '').toLowerCase();
+  if (
+    !stripped ||
+    stripped === 'localhost' ||
+    stripped.endsWith('.localhost') ||
+    stripped.endsWith('.local') ||
+    stripped.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipKind = isIP(stripped);
   if (ipKind === 4) {
-    const parts = h.split('.').map(Number);
+    const parts = stripped.split('.').map(Number);
     if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
     if (parts[0] === 169 && parts[1] === 254) return true;
     if (parts[0] === 192 && parts[1] === 168) return true;
     if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    return false;
   }
   if (ipKind === 6) {
-    if (h === '::1' || h === '::' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true;
+    let canonical = stripped;
+    try {
+      canonical = new URL(`http://[${stripped}]/`).hostname.replace(/^\[|\]$/gu, '');
+    } catch {
+      return true;
+    }
+    if (
+      canonical === '::1' ||
+      canonical === '::' ||
+      canonical.startsWith('::ffff:') ||
+      /^f[cd][0-9a-f]{2}:/u.test(canonical) ||
+      /^fe[89ab][0-9a-f]:/u.test(canonical)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -95,45 +121,116 @@ export function parseDdgResults(html, limit = 6) {
   return results;
 }
 
+function cancelBody(body) {
+  return body?.cancel?.().catch(() => { /* ignore already-closed stream */ });
+}
+
 async function readBoundedText(response) {
   if (!response.body) return '';
   const chunks = [];
   let total = 0;
+  if (typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    let finished = false;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          finished = true;
+          break;
+        }
+        const buf = Buffer.from(value);
+        const remaining = MAX_FETCH_BYTES - total;
+        if (remaining <= 0) break;
+        chunks.push(buf.length > remaining ? buf.subarray(0, remaining) : buf);
+        total += buf.length;
+        if (total >= MAX_FETCH_BYTES) break;
+      }
+    } finally {
+      if (!finished) {
+        await reader.cancel().catch(() => { /* ignore already-closed stream */ });
+      }
+      reader.releaseLock();
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  let truncated = false;
   for await (const part of response.body) {
     const buf = Buffer.from(part);
     const remaining = MAX_FETCH_BYTES - total;
-    if (remaining <= 0) break;
+    if (remaining <= 0) {
+      truncated = true;
+      break;
+    }
     chunks.push(buf.length > remaining ? buf.subarray(0, remaining) : buf);
     total += buf.length;
-    if (total >= MAX_FETCH_BYTES) break;
+    if (total >= MAX_FETCH_BYTES) {
+      truncated = true;
+      break;
+    }
   }
+  if (truncated) await cancelBody(response.body);
   return Buffer.concat(chunks).toString('utf8');
 }
 
 async function runWebFetch(rawUrl, signal) {
-  let parsed;
-  try { parsed = new URL(rawUrl); } catch { return noAccess('invalid-url', '请提供合法的 http:// 或 https:// 网址。'); }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  let currentUrl;
+  try {
+    currentUrl = new URL(rawUrl);
+  } catch {
+    return noAccess('invalid-url', '请提供合法的 http:// 或 https:// 网址。');
+  }
+  if (currentUrl.protocol !== 'http:' && currentUrl.protocol !== 'https:') {
     return noAccess('invalid-url', '只允许访问 http:// 或 https:// 公开网页。');
   }
-  if (isPrivateHost(parsed.hostname)) {
+  if (isPrivateHost(currentUrl.hostname)) {
     return noAccess('blocked-host', '出于安全边界，不能用公开网页抓取访问本机或内网地址。');
   }
-  const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(WEB_TIMEOUT_MS)]) : AbortSignal.timeout(WEB_TIMEOUT_MS);
-  const res = await fetch(parsed.href, {
-    redirect: 'follow',
-    signal: fetchSignal,
-    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QX-WhaleLife/1.0', Accept: 'text/html,application/json,text/plain;q=0.9' },
-  });
-  if (res.url) {
-    const finalHost = new URL(res.url).hostname;
-    if (isPrivateHost(finalHost)) return noAccess('blocked-host', '网页重定向到了内网地址，已中止读取。');
+  const fetchSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(WEB_TIMEOUT_MS)])
+    : AbortSignal.timeout(WEB_TIMEOUT_MS);
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QX-WhaleLife/1.0',
+    Accept: 'text/html,application/json,text/plain;q=0.9',
+  };
+  let res;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    res = await fetch(currentUrl.href, { redirect: 'manual', signal: fetchSignal, headers });
+    const location = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      await cancelBody(res.body);
+      if (hop === MAX_REDIRECTS) {
+        return noAccess('too-many-redirects', '网页重定向次数过多，已中止读取。');
+      }
+      let nextUrl;
+      try {
+        nextUrl = new URL(location, currentUrl);
+      } catch {
+        return noAccess('invalid-url', '网页重定向地址无效，已中止读取。');
+      }
+      if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
+        return noAccess('invalid-url', '网页重定向到了非 http/https 地址，已中止读取。');
+      }
+      if (isPrivateHost(nextUrl.hostname)) {
+        return noAccess('blocked-host', '网页重定向到了内网地址，已中止读取。');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+    break;
   }
   const raw = await readBoundedText(res);
   const ctype = res.headers.get('content-type') || '';
-  const parsedBody = ctype.includes('html') ? extractReadableHtml(raw) : { title: '', text: raw.slice(0, MAX_TEXT_CHARS) };
+  const parsedBody = ctype.includes('html')
+    ? extractReadableHtml(raw)
+    : { title: '', text: raw.slice(0, MAX_TEXT_CHARS) };
   return {
-    content: { 状态: res.ok ? '已获取' : `HTTP ${res.status}`, url: res.url || parsed.href, 标题: parsedBody.title, 正文摘录: parsedBody.text },
+    content: {
+      状态: res.ok ? '已获取' : `HTTP ${res.status}`,
+      url: currentUrl.href,
+      标题: parsedBody.title,
+      正文摘录: parsedBody.text,
+    },
     receipt: { ok: res.ok, status: res.status },
   };
 }
@@ -142,14 +239,20 @@ async function runWebSearch(query, limit, signal) {
   const q = typeof query === 'string' ? query.trim().slice(0, 160) : '';
   if (!q) return noAccess('invalid-query', '请提供搜索关键词。');
   const count = Number.isSafeInteger(limit) && limit > 0 ? Math.min(8, limit) : 6;
-  const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(WEB_TIMEOUT_MS)]) : AbortSignal.timeout(WEB_TIMEOUT_MS);
-  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9' };
+  const fetchSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(WEB_TIMEOUT_MS)])
+    : AbortSignal.timeout(WEB_TIMEOUT_MS);
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    'Accept-Language': 'zh-CN,zh;q=0.9',
+  };
   let items = [];
   let engine = 'bing';
   try {
     const bingUrl = `https://cn.bing.com/search?q=${encodeURIComponent(q)}&count=${count}`;
     const res = await fetch(bingUrl, { signal: fetchSignal, headers });
     if (res.ok) items = parseBingResults(await readBoundedText(res), count);
+    else await cancelBody(res.body);
   } catch { fetchSignal.throwIfAborted(); }
   if (!items.length) {
     engine = 'duckduckgo';
@@ -157,6 +260,7 @@ async function runWebSearch(query, limit, signal) {
       const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`;
       const res = await fetch(ddgUrl, { signal: fetchSignal, headers });
       if (res.ok) items = parseDdgResults(await readBoundedText(res), count);
+      else await cancelBody(res.body);
     } catch { fetchSignal.throwIfAborted(); }
   }
   if (!items.length) {
@@ -169,9 +273,9 @@ async function runWebSearch(query, limit, signal) {
 }
 
 async function runSkillTool(deps, args, session) {
-  const denied = await ensureOwnerFullAccess(deps, session);
-  if (denied) return denied;
   const action = args?.action;
+  const denied = await ensureOwnerAccess(deps, session, ['list', 'read'].includes(action) ? 'read-only' : 'workspace');
+  if (denied) return denied;
   const { skills } = deps;
   try {
     if (action === 'list') {
@@ -207,7 +311,7 @@ function hasVerifiedOwnerQuote(turnUserText, sessionId, rawQuote) {
 }
 
 async function runCandidateReview(deps, args, session) {
-  const denied = await ensureOwnerFullAccess(deps, session);
+  const denied = await ensureOwnerAccess(deps, session, args?.action === 'list' ? 'read-only' : 'workspace');
   if (denied) return denied;
   const { memory, cycle, changed } = deps;
   if (cycle.recallPaused()) return noAccess('paused', '记忆召回当前已暂停，暂不操作候选条目。');
@@ -249,7 +353,7 @@ async function runCandidateReview(deps, args, session) {
 }
 
 async function runWebLookup(deps, args, session) {
-  const denied = await ensureOwnerFullAccess(deps, session);
+  const denied = await ensureOwnerAccess(deps, session, 'full');
   if (denied) return denied;
   const action = args?.action;
   const signal = session.signal;

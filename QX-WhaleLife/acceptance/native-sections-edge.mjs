@@ -11,6 +11,7 @@ import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {withNativeEdge} from './starmap-edge.mjs';
+import { verifyPersonalFiles } from './personal-files-edge.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {openArbiter} from '../continuity/arbiter.mjs';
 import {QX_OWNER} from '../continuity/settings.mjs';
@@ -155,6 +156,9 @@ try {
   if(output)await mkdir(output,{recursive:true});
   const fulfilled=[];
   await withNativeEdge({edge,profile:join(stage,'edge'),url,cookie,WebSocket,webGL:false},async({cdp,evaluate,expect})=>{
+    stageName = 'personal-files';
+    await verifyPersonalFiles({ cdp, evaluate, expect, url, data, output });
+    fulfilled.push('个人文件创建、编辑、改名、搜索及五档真实点击');
     const frame="document.querySelector('iframe.extension-frame')?.contentDocument";
     const inner=expression=>"(d=>{const q=s=>d?.querySelector(s), visible=s=>Boolean(q(s)&&!q(s).closest('[hidden]')&&q(s).getClientRects().length);return ("+expression+")})("+frame+")";
     const see=expression=>expect(frame+" && "+inner(expression));
@@ -273,6 +277,31 @@ try {
           await see("visible('#cloud-chunks') && !q('#cloud-chunks').checked && !q('#cloud-enabled').checked");
           await evaluate(inner("q('#cloud-summary').scrollIntoView({block:'center'}),true"));
           await shot('memory-index-'+width);
+        }
+        if(key==='daily'){
+          await see([
+            "visible('#model-budget-form')",
+            "q('#budget-diary-tokens').value===''",
+            "q('#budget-memory-tokens').placeholder==='默认 8192'",
+            "q('#budget-thought-tokens').placeholder==='跟随模型服务'",
+          ].join(' && '));
+          if(width===1280){
+            const setDiaryBudget = (value) => evaluate(inner(
+              "q('#budget-diary-tokens').value="+JSON.stringify(value)+","+
+              "q('#model-budget-form').requestSubmit(),true",
+            ));
+            const statusSays = (text) => see(
+              "q('#model-budget-status').textContent.includes("+JSON.stringify(text)+")",
+            );
+            await setDiaryBudget('2047');
+            await statusSays('需为 2048 至 32768');
+            await setDiaryBudget('4096');
+            await see("q('#model-budget-status').textContent.includes('已保存') && "+
+              "q('#budget-diary-tokens').value==='4096'");
+            await setDiaryBudget('');
+            await see("q('#model-budget-status').textContent.includes('已保存') && "+
+              "q('#budget-diary-tokens').value===''");
+          }
         }
         if(key==='runner') {
           await see("q('#runner-state').textContent==='未开启' && q('#runner-dispatch').disabled && q('#runner-key').textContent==='' && q('#runner-credentials').hidden");

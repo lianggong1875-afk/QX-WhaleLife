@@ -147,7 +147,7 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
   if (status === 'accepted') {
     if (msg.text && msg.kind === 'private' && msg.peer === rt.owner) acceptOwnerText(rt, room, msg, at);
     room.rows.push({
-      id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, media: msg.media, status,
+      id: msg.message, at, sender: msg.sender, text: msg.text, replyTo: msg.replyTo, media: msg.media, display: msg.display, status,
     });
   } else {
     let row = room.rows.find((entry: any) => entry.id === msg.message);
@@ -155,8 +155,9 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
       row = { id: msg.message, at, sender: msg.sender, text: '' };
       room.rows.push(row);
     }
-    if (!row) return;
+    if (!row || (row.recalled && status !== 'recalled')) return;
     row.status = status;
+    if (msg.display) row.display = msg.display;
     if (status === 'recalled') {
       row.recalled = true;
       row.media = null;
@@ -229,12 +230,14 @@ function qqPictures(rt: any, key?: string) {
 function qqReadState(rt: any, key?: string, revision?: number) {
   const room = key ? rt.rooms.get(key) : null;
   if (key && !room) throw Error('unknown room');
-  const { state, ledgerFull } = rt.client.status({ counts: false });
+  const { state, ledgerFull, accountName } = rt.client.status({ counts: false });
   return {
-    connection: rt.connection, state, ledgerFull, remaining: rt.s.remaining,
+    connection: rt.connection, account: rt.config.account, accountName, state, ledgerFull, remaining: rt.s.remaining,
     talking: rt.talking && !rt.s.modelChanged, modelChanged: rt.s.modelChanged, groupChanged: rt.s.groupChanged,
     shared: rt.shared, keepHistory: rt.keepHistory, paused: rt.s.paused,
-    rooms: Array.from(rt.rooms.values(), ({ key, mode, revision, rows }) => ({ key, mode, revision, count: rows.length })),
+    rooms: Array.from(rt.rooms.values(), ({ key, mode, revision, rows }) => ({
+      key, mode, revision, count: rows.length, name: rows.findLast((row: any) => row.display?.roomName)?.display.roomName,
+    })),
     room: room ? { key, revision: room.revision,
       rows: room.revision === revision ? undefined : room.rows.map(({ context, ...row }: any) => row) } : null,
   };
@@ -331,10 +334,11 @@ function stopQQInstance(consoleCtx: any, reason = 'off') {
 }
 
 async function startSavedQQ(consoleCtx: any, prefs: any) {
-  const { ctx, root, database, normal, state } = consoleCtx;
+  const { ctx, root, database, normal, state, closed } = consoleCtx;
   let setup: any;
   if (prefs.source === 'local') {
     const selected = await selectedLocalQQ(root, prefs.localId);
+    if (closed()) return;
     if (!selected || String(selected.account) !== String(prefs.account)) {
       throw Error('保存的本机 OneBot 入口或账号已变化');
     }
@@ -354,29 +358,42 @@ async function startSavedQQ(consoleCtx: any, prefs: any) {
   setup = { ...prefs, ...setup, mode, ...(model ? { model: model.id, modelVersion: model.version } : {}),
     fixed: true, resilient: true, transfer: qqRestoreTransfer(prefs.transfer),
     recall: prefs.recall === true, keepHistory: prefs.keepHistory === true };
-  state.instance = openQQ(ctx, database, normal, setup, (reason) => {
-    void stopQQInstance(consoleCtx, reason);
+  const instance = openQQ(ctx, database, normal, setup, (reason) => {
+    void stopQQInstance(consoleCtx, reason).catch((error: any) => {
+      ctx.logger?.warn?.('QQ 连接已断开，但关闭状态未能保存。', { code: error?.code ?? 'Error' });
+    });
   }, async () => {
     if (prefs.source !== 'local') return true;
     const current = await selectedLocalQQ(root, prefs.localId);
     return !!current && current.account === setup.account && current.accessToken === setup.accessToken;
   });
-  if (prefs.paused === true) state.instance.pause();
-  if (setup.owner && typeof normal.thoughts?.claimOwner === 'function') normal.thoughts.claimOwner(setup.owner);
-  state.disconnected = 'off';
+  if (closed()) { instance.close(); return; }
+  state.instance = instance;
+  try {
+    if (prefs.paused === true) state.instance.pause();
+    if (setup.owner && typeof normal.thoughts?.claimOwner === 'function') normal.thoughts.claimOwner(setup.owner);
+    state.disconnected = 'off';
+  } catch (error) {
+    if (state.instance === instance) state.instance = undefined;
+    instance.close();
+    throw error;
+  }
 }
 
 async function initializeQQConsole(consoleCtx: any) {
-  const { root, state } = consoleCtx;
+  const { ctx, root, state, closed } = consoleCtx;
   state.saved = await loadQQSettings(root);
-  if (!state.saved?.enabled || state.restoring) return;
+  if (closed() || !state.saved?.enabled || state.restoring) return;
   state.restoring = startSavedQQ(consoleCtx, state.saved)
     .catch((error: any) => {
+      if (closed()) return;
       state.lastRestoreError = String(error?.message ?? '自动恢复失败').slice(0, 120);
       const old = state.instance; state.instance = undefined; old?.close();
       state.disconnected = 'restore-failed';
       if (state.saved) { state.saved.enabled = false; state.saved.lastError = state.lastRestoreError; }
-      return consoleCtx.persist();
+      return consoleCtx.persist().catch(() => {
+        ctx.logger?.warn?.('QQ 自动恢复失败后未能保存关闭状态。');
+      });
     })
     .finally(() => { state.restoring = null; });
   await state.restoring;
@@ -385,20 +402,29 @@ async function initializeQQConsole(consoleCtx: any) {
 export function mountQQConsole(ctx: any, root: string, normal: any) {
   const database = join(root, 'qx-qq-receipts.sqlite');
   const state: any = { instance: undefined, disconnected: 'off', saved: null, restoring: null, lastRestoreError: '' };
+  let disposed = false;
   let persistQueue = Promise.resolve();
   const persist = () => {
-    persistQueue = persistQueue.then(() => state.saved ? saveQQSettings(root, state.saved) : undefined)
-      .catch(() => { ctx.logger?.warn?.('QQ 设置未能保存。'); });
-    return persistQueue;
+    const pending = persistQueue.then(() => state.saved ? saveQQSettings(root, state.saved) : undefined);
+    persistQueue = pending.catch((error: any) => {
+      ctx.logger?.warn?.('QQ 设置未能保存。', { code: error?.code ?? 'Error' });
+    });
+    return pending;
   };
-  const consoleCtx: any = { ctx, root, database, normal, state, persist };
+  const closed = () => disposed || ctx.signal.aborted;
+  const consoleCtx: any = { ctx, root, database, normal, state, persist, closed };
   const stop = (reason = 'off') => stopQQInstance(consoleCtx, reason);
   // Graceful program shutdown only drops the socket. The saved enabled intent
   // stays on disk so the next launch restores it; an explicit stop disables it.
-  ctx.effect(() => () => {
+  let ready: Promise<void>;
+  ctx.effect(() => async () => {
+    disposed = true;
     const old = state.instance; state.instance = undefined; old?.close();
+    await ready;
+    const late = state.instance; state.instance = undefined; late?.close();
+    await persistQueue;
   });
-  const ready = initializeQQConsole(consoleCtx);
+  ready = initializeQQConsole(consoleCtx);
   registerQQConsoleRoutes(ctx, { root, database, normal, state, ready, stop, persist, openQQ, chatModels });
   return {
     owner: () => state.instance?.owner,

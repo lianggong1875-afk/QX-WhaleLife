@@ -1,6 +1,19 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fingerprintProgramFile, managedProgramFiles, sameProgramTree } from './program-integrity.mjs';
+
+// Windows may briefly hold the freshly written tree open. Only retry the rename, never the transaction.
+async function publishStage(stage, target) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rename(stage, target);
+    } catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM' || attempt >= 3) throw error;
+      await delay(50 * (attempt + 1));
+    }
+  }
+}
 
 async function stat(path) {
   try {
@@ -126,7 +139,7 @@ export async function deployManagedLife(host, project, instance, { preview = fal
     }
     if (current) await rename(target, prev);
     try {
-      await rename(stage, target);
+      await publishStage(stage, target);
     } catch (error) {
       if (current && !await stat(target)) await rename(prev, target);
       throw error;

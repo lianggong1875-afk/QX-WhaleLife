@@ -332,6 +332,14 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
     assert.equal(llmCalls.length, 2);
     assert.deepEqual(llmCalls[1].tools, []);
     assert.equal(llmCalls[1].replyOnly, true);
+    const shortBody = '我还在。\n刚泡了杯茶。';
+    const ordinary = await run({ ...ask, message: 'native-style' }, [{ text: shortBody }]);
+    assert.equal(ordinary.text, shortBody, 'the host does not reformat a short reply');
+    assert.equal(llmCalls[0].messages[0].content, '我是千星。\n');
+    assert.equal(llmCalls[0].messages.at(-1).content, ask.text);
+    assert.ok(!llmCalls[0].messages.some(message => message.role === 'system' &&
+      message.content.startsWith('在 QQ 上聊天，日常回一两句就好')));
+
     const mixed = await run({ ...ask, message: 'mixed' }, [{ text:
       '我记得<||DSML||calls><||DSML||invoke><||DSML||parameter>private</||DSML||parameter></||DSML||invoke></||DSML||calls>呀'
     }]);

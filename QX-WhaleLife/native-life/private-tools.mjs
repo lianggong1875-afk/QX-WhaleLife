@@ -1,10 +1,11 @@
 
 /** Transient read/plan tools (qx_read_local_memory, qx_life_plan) for mountPrivate. */
 import { createHash } from 'node:crypto';
+import { accessHomeFiles, homeFileTool } from './home/personal-files.mjs';
 import { recallValue, searchCurrentMemory } from './memory/cloud.mjs';
 import { recallQuery, recallSchema } from './migration/recall.mjs';
 import {
-  readWorkspaceNotes, readWorkspaceNote, listWorkspaceNotes, lifePermission, workspaceQuery,
+  readWorkspaceNotes, readWorkspaceNote, listWorkspaceNotes, lifePermission, lifePermissionAllows, workspaceQuery,
   parseLetterRef, mentionsLetters,
 } from './migration/workspace-notes.mjs';
 import { holdsLetter, letterPage, readLetterPage } from './migration/letter-access.mjs';
@@ -144,12 +145,8 @@ async function readMemoryView(deps, { lookup, query, turn, session, signal }) {
     const cloud = searchCurrentMemory(deps.settings, turn, lookup.criteria, signal);
     if (cloud) {
       const remote = await cloud;
-      const [route, access] = await Promise.all([
-        ctx.memory.localFacts(session.id, { scopeOnly: true }),
-        lifePermission(dataRoot, signal),
-      ]);
+      const route = await ctx.memory.localFacts(session.id, { scopeOnly: true });
       signal.throwIfAborted();
-      if (access === 'workspace') return noRead('workspace-mode', '当前只开放已指定的生活工作区。');
       if (!route.current || route.binding !== turn.binding || deps.toolTurns.get(session.id) !== turn) {
         return supersededRead();
       }
@@ -194,8 +191,8 @@ export function readLettersView(
   if (!letterShelf || !readLetter) {
     return noRead('unavailable', '信匣接口尚未接入；不表示信不存在。');
   }
-  if (lookup.ordinal !== undefined) {
-    return readLetterPage({ number: lookup.ordinal, page: lookup.page ?? 1 },
+  if (lookup.ordinal !== undefined || lookup.id) {
+    return readLetterPage({ number: lookup.ordinal, id: lookup.id, page: lookup.page ?? 1 },
       turn.letters, readLetter, turn.selfRead, turn.letterAccess, letterShelf);
   }
   if (query) {
@@ -235,8 +232,8 @@ export function readLettersView(
       已保存封数: count,
       条目: items,
       说明: query
-        ? '没有匹配到精确页句；要读正文可传 view=letters、ordinal=封信顺序、page=页数。'
-        : '要读正文可传 view=letter、ordinal=序号、page=页数。',
+        ? '没有匹配到精确页句；要读正文可传 view=letters、id 或 ordinal、page。'
+        : '要读正文可传 view=letter、id 或 ordinal、page。',
     },
     receipt: { letterCount: count, listed: items.length },
   };
@@ -425,7 +422,7 @@ const outOfScopeRead = () =>
   noRead('out-of-scope', '只允许千星在桌面私人会话使用自己的生活资料。');
 const supersededRead = () =>
   noRead('superseded', '本轮已经结束、会话已切换或被中断。');
-async function readLifeResource(deps, args, turn, session, permission) {
+async function readLifeResource(deps, args, turn, session) {
   const { cycle, warn } = deps;
   const signal = session.signal ?? new AbortController().signal;
   const lookup = recallQuery(args);
@@ -436,10 +433,6 @@ async function readLifeResource(deps, args, turn, session, permission) {
     };
   }
   const { view, query } = lookup;
-  if (permission === 'workspace' && view !== 'workspace') {
-    return noRead('workspace-mode',
-      '当前生活桌面设置为「工作区」模式，只开放已指定的工作区资料；要读记忆、信匣、日记、作品等请在主人设置中切到「完全权限」。');
-  }
   if (!turn.workspace && view === 'workspace') {
     return noRead('owner-opt-out', '主人这一轮明确不读工作区资料；这条限制只对这一轮有效。');
   }
@@ -460,7 +453,7 @@ async function readLifeResource(deps, args, turn, session, permission) {
     return noRead('owner-opt-out', '本轮不展开这封信：主人明确拒绝了当轮读信。');
   }
   const wantsLetterBody = view === 'letter' ||
-    (view === 'letters' && (lookup.ordinal !== undefined || !!parseLetterRef(query)));
+    (view === 'letters' && (lookup.ordinal !== undefined || lookup.id || !!parseLetterRef(query)));
   if (wantsLetterBody && turn.letterAccess?.inventoryOnly) {
     return noRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
   }
@@ -473,14 +466,13 @@ async function readLifeResource(deps, args, turn, session, permission) {
   }
 }
 async function runReadLocalMemory(deps, args, session) {
-  const { ctx, dataRoot, toolTurns, trusted, webSession, letterPolicy, warn } = deps;
+  const { ctx, toolTurns, trusted, webSession, letterPolicy, warn } = deps;
   try {
     if (!await isTrustedPrivateSession(session, webSession, trusted)) return outOfScopeRead();
     if (session.signal?.aborted) return supersededRead();
-    const [route, persona, permission] = await Promise.all([
+    const [route, persona] = await Promise.all([
       ctx.memory.localFacts(session.id, { scopeOnly: true }),
       ctx.sessions.currentPersona(),
-      lifePermission(dataRoot, session.signal),
     ]);
     if (persona !== 'qx' || !route.current || route.binding == null) return outOfScopeRead();
     const stored = toolTurns.get(session.id);
@@ -490,12 +482,12 @@ async function runReadLocalMemory(deps, args, session) {
       workspace: true, explicitWorkspace: false, topic: null, letters: new Map(),
       letterAccess: await letterPolicy.access(session.id),
       selfRead: true, messageId: session.qxMemoryTurn, binding: route.binding,
-      noRecall: false, permission,
+      noRecall: false,
     };
     if (session.signal?.aborted || (stored && stored !== toolTurns.get(session.id))) {
       return supersededRead();
     }
-    return await readLifeResource(deps, args, turn, session, permission);
+    return await readLifeResource(deps, args, turn, session);
   } catch {
     if (session.signal?.aborted) return supersededRead();
     warn('本轮生活资料读取失败，未返回资料。');
@@ -553,8 +545,16 @@ function mutateOwnPlan(world, toolTurns, session, action, args) {
     }
   }
   if (!Number.isSafeInteger(args.rev)) return noChange('invalid', '调整计划需要带上当前修订号 rev。');
-  const changedRow = mutate(world, args);
-  if (!changedRow) return noChange('invalid', '调整计划需要新的时间。');
+  let mutateArgs = args;
+  if (action === 'reschedule') {
+    const dueAt = resolveAppointmentTime(args, world);
+    if (!Number.isSafeInteger(dueAt)) {
+      return noChange('invalid', '调整计划需要新的时间（when 或 dueAt）。');
+    }
+    mutateArgs = { ...args, dueAt };
+  }
+  const changedRow = mutate(world, mutateArgs);
+  if (!changedRow) return noChange('conflict', '计划状态已变化或修订号过期，未执行修改。');
   return {
     content: {
       状态: isOwnerAgreement
@@ -571,11 +571,11 @@ async function runLifePlan(deps, args, session) {
     if (!await isTrustedPrivateSession(session, webSession, trusted)) {
       return noChange('out-of-scope', '只允许千星在桌面私人会话操作自己的生活计划。');
     }
-    if ((await lifePermission(dataRoot, session.signal)) !== 'full') {
-      return noChange('workspace-mode',
-        '当前是工作区模式，只开放已指定的工作区资料；生活方式能力要在完全权限下使用。');
-    }
     const action = args?.action;
+    if (action !== 'read' && !lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+      return noChange('read-only', '当前仅可查看；计划没有改动。');
+    }
+    session.signal?.throwIfAborted();
     if (action === 'read') {
       return {
         content: { 类别: '千星当前生活状态与自己的计划', ...lifeWorld(world) },
@@ -585,14 +585,17 @@ async function runLifePlan(deps, args, session) {
     if (action === 'plan') return recordOwnPlan(world, args);
     if (action === 'appointment') return recordOwnerAppointment(world, toolTurns, session, args);
     return mutateOwnPlan(world, toolTurns, session, action, args);
-  } catch {
+  } catch (error) {
     if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
+    if (error?.statusCode === 409) {
+      return noChange('conflict', '计划状态已变化或修订号过期，未执行修改。');
+    }
     return noChange('failed', '计划没有改动；请检查时间范围、修订号或当前状态后重试。');
   }
 }
 const readLocalMemoryDescription =
   '按需查阅自己的记忆、旧聊天、私人信匣、日记、工作区笔记、手记愿望、相册画作、生活安排与自我目录。' +
-  '读信传 view=letter、ordinal（第几封）、page（页码，只读结尾传 last）；看笔记传 view=workspace + id。';
+  '读信传 view=letter、目录的 id 或 ordinal（第几封）、page（页码，只读结尾传 last）；看笔记传 view=workspace + id。';
 const lifePlanDescription =
   '查看或管理本机生活日程与定时提醒（写入后到点会自动触发提醒）。' +
   'action=read 看当前时间与日程；plan 记自己的计划；appointment 记千夏本轮明确提出的提醒或约定' +
@@ -609,6 +612,16 @@ const lifePlanSchema = {
 };
 export function registerPrivateTools(deps) {
   const { ctx } = deps;
+  ctx.tools.registerTransient({
+    ...homeFileTool,
+    danger: 'safe',
+    async run(args, session) {
+      const result = await accessHomeFiles(deps.dataRoot, args, session.signal,
+        () => isTrustedPrivateSession(session, deps.webSession, deps.trusted));
+      // Only the current tool continuation sees file bodies; history receives a small operation receipt.
+      return { content: result, receipt: { action: args.action, status: result.ok ? 'completed' : result.code } };
+    },
+  });
   ctx.tools.registerTransient({
     name: 'qx_read_local_memory',
     description: readLocalMemoryDescription,

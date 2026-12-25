@@ -1,3 +1,5 @@
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
@@ -15,6 +17,37 @@ const usingPinnedFixture = version => ({ previous: () => historicalProgramTree(v
 const project=fileURLToPath(new URL('..',import.meta.url));
 const {version}=JSON.parse(await readFile(join(project,'desktop-release.json'),'utf8'));
 const installedVersion=async plugin=>/^version:[ \t]*(\S+)/mu.exec(await readFile(join(plugin,'plugin.yaml'),'utf8'))?.[1];
+
+test('a blocked stage rename never repeats installation or hides a persistent failure', async t => {
+  const host = await mkdtemp(join(tmpdir(), 'qx-publish-'));
+  const original = fsPromises.rename;
+  let blocked = true;
+  let calls = 0;
+  t.after(async () => {
+    fsPromises.rename = original;
+    syncBuiltinESMExports();
+    await rm(host, { recursive: true, force: true });
+  });
+  fsPromises.rename = async (from, to) => {
+    if (from.includes('.qx-life-stage-') && (blocked || calls === 0)) {
+      calls++;
+      throw Object.assign(new Error('held open'), { code: 'EPERM' });
+    }
+    return original(from, to);
+  };
+  syncBuiltinESMExports();
+  await assert.rejects(deployManagedLife(host, project, 'held'), { code: 'EPERM' });
+  assert.equal(calls, process.platform === 'win32' ? 4 : 1);
+  assert.equal(existsSync(join(host, 'plugins', 'qx-life')), false);
+  if (process.platform === 'win32') {
+    blocked = false;
+    calls = 0;
+    const receipt = await deployManagedLife(host, project, 'released');
+    assert.equal(calls, 1);
+    assert.equal(await installedVersion(join(host, 'plugins', 'qx-life')), version);
+    await receipt.rollback();
+  }
+});
 
 test('managed plugin installs separate program files, rolls back before commit, and refuses unknown edits',async t=>{
   const host=await mkdtemp(join(tmpdir(),'qx-life-managed-test-'));
