@@ -67,10 +67,15 @@ if (!Tools) {
       }
       assert.equal((await call(tools, 'bookmark_list')).result.items.length, 1);
 
-      // Missing title throws inside the tool; the host reports a failed call, not a success.
+      // Missing title or empty id returns a structured error without throwing out of tool.run().
       const bad = await call(tools, 'bookmark_save', {note: '没有标题'});
-      assert.equal(bad.ok, false);
-      assert.match(bad.result, /临时工具调用失败，未保存原始错误/);
+      assert.equal(bad.ok, true);
+      assert.equal(bad.result.ok, false);
+      assert.match(bad.result.error, /书签需要标题/);
+      const missingId = await call(tools, 'bookmark_remove', {id: ''});
+      assert.equal(missingId.ok, true);
+      assert.equal(missingId.result.ok, false);
+      assert.match(missingId.result.error, /缺少书签 id/);
       assert.equal((await call(tools, 'bookmark_remove', {id: 'not-there'})).result.ok, false);
       // Permission: safe tools need ask/full; off and an explicit tool override deny before run.
       const blocked = await call(tools, 'bookmark_save', {title: '没权限'}, {...owner, permission: 'off'});

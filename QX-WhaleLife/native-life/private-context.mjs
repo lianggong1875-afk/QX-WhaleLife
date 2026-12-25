@@ -155,10 +155,20 @@ function readOwnerWorks(
   }
   return toOwnerResult('works', readGalleryView({ galleryList }, { query, offset, limitArg }));
 }
+function isNotebookLetterQuery(query) {
+  return !/愿望|心愿|日记/u.test(query) && (query === '信' || mentionsLetters(query));
+}
 const OWNER_VIEWS = {
   works: readOwnerWorks, gallery: readOwnerWorks, artwork: readOwnerWorks,
-  notebook: (deps, { query, offset, limitArg }) =>
-    toOwnerResult('notebook', readNotebookView(deps, { query, offset, limitArg })),
+  notebook: (deps, { query, offset, limitArg, letterAccess }) => {
+    if (isNotebookLetterQuery(query) && letterAccess?.stop) {
+      return { ok: false, kind: 'notebook', error: '本轮不展开这封信：主人明确拒绝了当轮读信。' };
+    }
+    return toOwnerResult('notebook', readNotebookView(deps, {
+      query, offset, limitArg,
+      turn: { letters: new Map(), selfRead: true, letterAccess },
+    }));
+  },
   self: ({ selfKnowledge }) => ({ ok: true, kind: 'self', ...selfKnowledge.brief() }),
   life: readOwnerLife, assets: readOwnerLife, world: readOwnerLife,
   diary: ({ cycle }, { input, query }) => {
@@ -468,6 +478,25 @@ async function readOwnerMemory(deps, { rawKind, input, query, turn, signal }) {
     items: found.items, refs: found.refs, stillActive: found.stillActive,
   };
 }
+async function loadOwnerLetterAccess(deps, turnText, signal) {
+  const current = letterTurnAccess(turnText);
+  if (!deps.letterPolicy) return current;
+  try {
+    let session = await deps.trusted?.();
+    if (!session && typeof deps.ctx?.sessions?.current === 'function') {
+      const candidate = await deps.ctx.sessions.current();
+      if (!deps.webSession || deps.webSession(candidate)) session = candidate;
+    }
+    signal?.throwIfAborted();
+    if (!session) return { ...current, holdUnavailable: true };
+    const access = await deps.letterPolicy.access(session, current);
+    signal?.throwIfAborted();
+    return access;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { ...current, holdUnavailable: true };
+  }
+}
 async function ownerReadLife(deps, input = {}, signal, turn) {
   const { cycle } = deps;
   const { rawKind, query, offset, limitArg, id } = normalizeOwnerReadInput(input);
@@ -477,10 +506,13 @@ async function ownerReadLife(deps, input = {}, signal, turn) {
   const wantsLetter = rawKind === 'letter' || rawKind === 'letters' ||
     (rawKind === 'auto' && (!!refFromQuery ||
       /(?:第\s*[一二三四五六七八九十\d]+\s*封信|信匣)/u.test(query)));
+  const wantsNotebookLetter = rawKind === 'notebook' && isNotebookLetterQuery(query);
   const workspace = workspaceQuery(query);
   const wantsWorkspace = !wantsLetter && (rawKind === 'workspace' || !!workspace);
   const turnText = typeof turn?.text === 'string' ? turn.text : '';
-  const letterAccess = wantsLetter ? letterTurnAccess(turnText) : null;
+  const letterAccess = (wantsLetter || wantsNotebookLetter)
+    ? await loadOwnerLetterAccess(deps, turnText, signal)
+    : null;
   const recallView =
     wantsLetter || ['auto', 'memory', 'history', 'diary', 'notebook'].includes(rawKind);
   if (recallView && cycle.recallPaused()) {
@@ -501,7 +533,7 @@ async function ownerReadLife(deps, input = {}, signal, turn) {
   if (wantsWorkspace) {
     return readOwnerWorkspace(deps, { id, query: workspace ?? query, signal, turnText });
   }
-  const resource = readOwnerResource(deps, { rawKind, input, query, offset, limitArg, id });
+  const resource = readOwnerResource(deps, { rawKind, input, query, offset, limitArg, id, letterAccess });
   if (resource) return resource;
   return readOwnerMemory(deps, { rawKind, input, query, turn, signal });
 }

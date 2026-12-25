@@ -7,8 +7,35 @@ import {startRunnerHttp} from './services/tasks/runner-http.mjs';
 import {lifePermission} from './migration/workspace-notes.mjs';
 import {sendJson as json} from './life-routes.ts';
 
-const base='/plugins/qx-life/';
-const valid=(id:unknown)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/u.test(id);
+const base = '/plugins/qx-life/';
+const valid = (id: unknown) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,96}$/u.test(id);
+const handoffAborted = () => ({
+  content: { 状态: '未执行', 说明: '本轮已结束或被中断。' },
+  receipt: { status: 'aborted' },
+});
+const handoffInvalid = () => ({
+  content: { status: 'invalid', 说明: '参数格式无效，请检查 action（prepare/submit/status）及字段格式。' },
+  receipt: null,
+});
+
+function formatHandoffError(error: any, aborted: boolean, logger: any) {
+  if (error?.message === 'invalid-or-sensitive-summary') {
+    return {
+      content: {
+        status: 'invalid',
+        说明: '标题需单行且不超过 160 字、正文不超过 1200 字，且不能包含密钥、Token、控制字符或本机绝对路径（如 C:\\、D:\\）。',
+      },
+      receipt: null,
+    };
+  }
+  if (error?.message === 'invalid-id') return handoffInvalid();
+  if (aborted || error?.name === 'AbortError') return handoffAborted();
+  logger?.warn?.('DSH 工程委托工具执行失败。', { error: error?.message ?? String(error) });
+  return {
+    content: { 状态: '未执行', 说明: '工程委托暂时不可用，请检查连接或本机状态后重试。' },
+    receipt: { status: 'error' },
+  };
+}
 
 export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLookup,localSwitches,projectExperiences,turnUserText,dataRoot}:any){
   type Draft={id:string,title:string,summary:string};
@@ -57,67 +84,85 @@ export function mountConnections(ctx:any,{owner,readJson,exchangePath,publicLook
       action:{type:'string',enum:['prepare','submit','status']},title:{type:'string',maxLength:160},
       summary:{type:'string',maxLength:1200},id:{type:'string',maxLength:128},quote:{type:'string',maxLength:200}}},
     danger:'safe',
-    async run(args:any,session:any){
-      const currentOwner=await owner(ctx);
-      if(session.channel!=='web'||session.account!=='local'||session.origin?.channel!=='web'||
-         session.contextScope||session.personaId!=='qx'||!currentOwner||session.id!==currentOwner||
-         closing||session.signal?.aborted)return {content:{status:'unavailable'},receipt:null};
-      if (args?.action !== 'status' && await lifePermission(dataRoot, session.signal) !== 'full') {
-        return { content: { status: 'permission-denied', 说明: '委托外部工程任务需完全权限。' }, receipt: null };
+    async run(args: any, session: any) {
+      // The pinned worker unloads a plugin if any error escapes a transient tool.
+      try {
+        if (session?.signal?.aborted) return handoffAborted();
+        const currentOwner = await owner(ctx);
+        const ownerOk = session.channel === 'web' && session.account === 'local' &&
+          session.origin?.channel === 'web' && !session.contextScope &&
+          session.personaId === 'qx' && Boolean(currentOwner) && session.id === currentOwner && !closing;
+        if (!ownerOk) return { content: { status: 'unavailable' }, receipt: null };
+        if (session.signal?.aborted) return handoffAborted();
+        if (args?.action !== 'status' && await lifePermission(dataRoot, session.signal) !== 'full') {
+          return { content: { status: 'permission-denied', 说明: '委托外部工程任务需完全权限。' }, receipt: null };
+        }
+        session.signal?.throwIfAborted();
+        const scope: Scope = { kind: 'private', id: session.id };
+        const activeRunner = runner?.session === session.id ? runner : null;
+        const standalone = standaloneDraft?.session === session.id ? standaloneDraft : null;
+        const currentDraft = activeRunner ? activeRunner.draft : standalone?.draft;
+
+        if (args?.action === 'prepare') {
+          const draft = taskDraft({ id: randomUUID(), title: args.title, summary: args.summary });
+          if (activeRunner) activeRunner.draft = draft;
+          else standaloneDraft = { session: session.id, draft };
+          return {
+            content: {
+              id: draft.id,
+              状态: '已拟定草稿，等待确认。如需直接入队请在主人明确授权后携带原话 quote 调用 submit，或在生活 → 设置 → DSH 工程委托中核对。',
+            },
+            receipt: { id: draft.id, status: 'draft' },
+          };
+        }
+        if (args?.action === 'submit') {
+          const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
+          const userText = typeof turnUserText === 'function' ? turnUserText(session.id) : null;
+          if (!quote || typeof userText !== 'string' || !userText.includes(quote)) {
+            return {
+              content: {
+                status: 'missing-quote',
+                说明: '直接提交到 DSH 工程队列必须附带本轮主人明确口头授权的原话片段 quote；如尚未授权请先用 action="prepare" 拟定草稿。',
+              },
+              receipt: { status: 'missing-quote' },
+            };
+          }
+          const draft = taskDraft({ id: randomUUID(), title: args.title, summary: args.summary });
+          let queued: any;
+          if (activeRunner) queued = activeRunner.exchange.submit(scope, draft);
+          else {
+            const handle = openExchangeFile(scope, randomBytes(32).toString('hex'));
+            try { queued = handle.submit(scope, draft); } finally { handle.close(); }
+          }
+          if (activeRunner) activeRunner.draft = undefined;
+          if (standaloneDraft?.session === session.id) standaloneDraft = null;
+          return {
+            content: {
+              id: queued.id,
+              status: queued.status,
+              runnerAttached: Boolean(activeRunner),
+              状态: activeRunner
+                ? '已提交到 DSH 工程队列，当前已挂载的 DSH 执行端可立即认领。'
+                : '已写入本地 DSH 工程队列，等待 DSH 执行端挂载后认领。',
+            },
+            receipt: { id: queued.id, status: queued.status, runnerAttached: Boolean(activeRunner) },
+          };
+        }
+        if (args?.action === 'status') {
+          const key = args.id === undefined ? currentDraft?.id : args.id;
+          let result: any = null;
+          if (activeRunner) result = activeRunner.exchange.status(scope, key);
+          else {
+            const filename = await ledgerFor(scope, session.signal ?? ctx.signal);
+            if (filename) result = readTaskReceipt(filename, scope, key);
+          }
+          if (!result && key && key === currentDraft?.id) result = { id: key, status: 'draft' };
+          return { content: result ?? { status: 'not-found' }, receipt: result };
+        }
+      } catch (error: any) {
+        return formatHandoffError(error, Boolean(session?.signal?.aborted || ctx.signal?.aborted), ctx.logger);
       }
-      session.signal?.throwIfAborted();
-      const scope:Scope={kind:'private',id:session.id};
-      const activeRunner=runner?.session===session.id?runner:null;
-      const standalone=standaloneDraft?.session===session.id?standaloneDraft:null;
-      const currentDraft=activeRunner?activeRunner.draft:standalone?.draft;
-      // The pinned worker unloads a plugin if an expected input error escapes a tool.
-      try{
-        if(args?.action==='prepare'){
-          const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
-          if(activeRunner)activeRunner.draft=draft;
-          else standaloneDraft={session:session.id,draft};
-          return {content:{id:draft.id,状态:'已拟定草稿，等待确认。如需直接入队请在主人明确授权后携带原话 quote 调用 submit，或在生活 → 设置 → DSH 工程委托中核对。'},
-            receipt:{id:draft.id,status:'draft'}};
-        }
-        if(args?.action==='submit'){
-          const quote=typeof args.quote==='string'?args.quote.trim():'';
-          const userText=typeof turnUserText==='function'?turnUserText(session.id):null;
-          if(!quote||typeof userText!=='string'||!userText.includes(quote)){
-            return {content:{status:'missing-quote',说明:'直接提交到 DSH 工程队列必须附带本轮主人明确口头授权的原话片段 quote；如尚未授权请先用 action="prepare" 拟定草稿。'},
-              receipt:{status:'missing-quote'}};
-          }
-          const draft=taskDraft({id:randomUUID(),title:args.title,summary:args.summary});
-          let queued:any;
-          if(activeRunner){
-            queued=activeRunner.exchange.submit(scope,draft);
-          }else{
-            const handle=openExchangeFile(scope,randomBytes(32).toString('hex'));
-            try{queued=handle.submit(scope,draft);}finally{handle.close();}
-          }
-          if(activeRunner&&activeRunner.draft?.id===draft.id)activeRunner.draft=undefined;
-          if(standaloneDraft?.session===session.id)standaloneDraft=null;
-          return {content:{id:queued.id,status:queued.status,runnerAttached:Boolean(activeRunner),
-            状态:activeRunner?'已提交到 DSH 工程队列，当前已挂载的 DSH 执行端可立即认领。':'已写入本地 DSH 工程队列，等待 DSH 执行端挂载后认领。'},
-            receipt:{id:queued.id,status:queued.status,runnerAttached:Boolean(activeRunner)}};
-        }
-        if(args?.action==='status'){
-          const key=args.id===undefined?currentDraft?.id:args.id;
-          let result:any=null;
-          if(activeRunner){
-            result=activeRunner.exchange.status(scope,key);
-          }else{
-            const filename=await ledgerFor(scope,session.signal??ctx.signal);
-            if(filename)result=readTaskReceipt(filename,scope,key);
-          }
-          if(!result&&key&&key===currentDraft?.id)result={id:key,status:'draft'};
-          return {content:result??{status:'not-found'},receipt:result};
-        }
-      }catch(error:any){
-        if(error.message==='invalid-or-sensitive-summary')
-          return {content:{status:'invalid',说明:'标题需单行且不超过 160 字、正文不超过 1200 字，且不能包含密钥、Token、控制字符或本机绝对路径（如 C:\\、D:\\）。'},receipt:null};
-        if(error.message!=='invalid-id')throw error;
-      }
-      return {content:{status:'invalid',说明:'参数格式无效，请检查 action（prepare/submit/status）及字段格式。'},receipt:null};
+      return handoffInvalid();
     }
   });
   ctx.effect(()=>async()=>{

@@ -20,36 +20,65 @@ export const bookmarksCapability = {
     const store = openBookmarks(join(dataRoot, 'qx-capability-bookmarks.json'));
     const disposers = [];
     const register = tool => { disposers.push(registerTransientTool(ctx, tool)); };
-    const deny = {ok: false, error: '收藏夹只在主人的桌面私聊里可用。'};
+    const deny = { ok: false, error: '收藏夹只在主人的桌面私聊里可用。' };
+    const bookmarkError = (error) => {
+      if (error?.code) {
+        return { ok: false, error: '收藏夹本机文件暂时不可读写，数据未改。' };
+      }
+      const message = error instanceof Error && error.message ? error.message : '收藏夹操作失败。';
+      return { ok: false, error: message };
+    };
     try {
       register({
         name: 'bookmark_save', danger: 'safe', description: '把一条书签保存在本机收藏夹。',
-        schema: {type: 'object', additionalProperties: false, required: ['title'], properties: {
-          title: {type: 'string'}, url: {type: 'string'}, note: {type: 'string'}}},
+        schema: {
+          type: 'object', additionalProperties: false, required: ['title'],
+          properties: { title: { type: 'string' }, url: { type: 'string' }, note: { type: 'string' } },
+        },
         run(args, session) {
           if (!isOwnerChat(session)) return deny;
-          return {ok: true, item: store.add(OWNER_SCOPE, args ?? {})};
-        }
+          const title = typeof args?.title === 'string' ? args.title.trim() : '';
+          if (!title) return { ok: false, error: '书签需要标题' };
+          try {
+            return { ok: true, item: store.add(OWNER_SCOPE, { ...args, title }) };
+          } catch (error) {
+            return bookmarkError(error);
+          }
+        },
       });
       register({
         name: 'bookmark_list', danger: 'safe', description: '列出或按关键词查询本机收藏夹。',
-        schema: {type: 'object', additionalProperties: false, properties: {
-          query: {type: 'string'}, limit: {type: 'integer'}}},
+        schema: {
+          type: 'object', additionalProperties: false,
+          properties: { query: { type: 'string' }, limit: { type: 'integer' } },
+        },
         run(args, session) {
           if (!isOwnerChat(session)) return deny;
-          return {ok: true, items: store.list(OWNER_SCOPE, args ?? {})};
-        }
+          try {
+            return { ok: true, items: store.list(OWNER_SCOPE, args ?? {}) };
+          } catch (error) {
+            return bookmarkError(error);
+          }
+        },
       });
       register({
         name: 'bookmark_remove', danger: 'safe', description: '按 id 移除本机收藏夹中的一条书签。',
-        schema: {type: 'object', additionalProperties: false, required: ['id'], properties: {id: {type: 'string'}}},
+        schema: {
+          type: 'object', additionalProperties: false, required: ['id'],
+          properties: { id: { type: 'string' } },
+        },
         run(args, session) {
           if (!isOwnerChat(session)) return deny;
-          if (!args?.id) throw Error('缺少书签 id');
-          return store.remove(OWNER_SCOPE, args.id)
-            ? {ok: true, id: args.id}
-            : {ok: false, error: '没有找到这条书签'};
-        }
+          const id = typeof args?.id === 'string' ? args.id.trim() : '';
+          if (!id) return { ok: false, error: '缺少书签 id' };
+          try {
+            return store.remove(OWNER_SCOPE, id)
+              ? { ok: true, id }
+              : { ok: false, error: '没有找到这条书签' };
+          } catch (error) {
+            return bookmarkError(error);
+          }
+        },
       });
     } catch (error) {
       for (const remove of disposers.reverse()) remove?.();

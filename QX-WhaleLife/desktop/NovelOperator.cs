@@ -21,22 +21,14 @@ internal static class NovelOperator
         throw new IOException("Missing PowerShell 7 executable");
     }
 
-    public static async Task OpenAsync(string runner, string node, byte[] job, CancellationToken cancellation, string? reference = null)
+    internal static ProcessStartInfo BuildStartInfo(
+        string executable, string script, string nonce, string node, string? reference = null)
     {
-        var runtime = Path.GetDirectoryName(runner)!;
-        if (Path.GetFileName(runner) != "start.mjs" || Path.GetFileName(runtime) != "native-runtime")
-            throw new IOException("Invalid installed runner");
-        var script = Path.Combine(Path.GetDirectoryName(runtime)!, "services","novel", "Invoke-NovelArt.ps1");
-        if (!File.Exists(script)) throw new IOException("Missing installed NovelAI operator");
-        var nonce = Guid.NewGuid().ToString("N");
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(12));
-        using var pipe = new NamedPipeServerStream("QX.NovelDraft." + nonce, PipeDirection.Out, 1,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        var start = new ProcessStartInfo(PowerShell())
+        var start = new ProcessStartInfo(executable)
         {
-            UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(script)!,
-            WindowStyle = ProcessWindowStyle.Normal,
+            UseShellExecute = false,
+            CreateNoWindow = false,
+            WorkingDirectory = Path.GetDirectoryName(script)!,
         };
         foreach (var arg in new[] { "-NoProfile", "-File", script, "-DraftPipe", nonce, "-NodePath", node })
             start.ArgumentList.Add(arg);
@@ -45,6 +37,22 @@ internal static class NovelOperator
             start.ArgumentList.Add("-ReferenceFile");
             start.ArgumentList.Add(reference);
         }
+        return start;
+    }
+
+    public static async Task OpenAsync(string runner, string node, byte[] job, CancellationToken cancellation, string? reference = null)
+    {
+        var runtime = Path.GetDirectoryName(runner)!;
+        if (Path.GetFileName(runner) != "start.mjs" || Path.GetFileName(runtime) != "native-runtime")
+            throw new IOException("Invalid installed runner");
+        var script = Path.Combine(Path.GetDirectoryName(runtime)!, "services", "novel", "Invoke-NovelArt.ps1");
+        if (!File.Exists(script)) throw new IOException("Missing installed NovelAI operator");
+        var nonce = Guid.NewGuid().ToString("N");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        using var pipe = new NamedPipeServerStream("QX.NovelDraft." + nonce, PipeDirection.Out, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var start = BuildStartInfo(PowerShell(), script, nonce, node, reference);
         deadline.Token.ThrowIfCancellationRequested();
         using var process = Process.Start(start) ?? throw new IOException("NovelAI operator did not start");
         await pipe.WaitForConnectionAsync(deadline.Token);

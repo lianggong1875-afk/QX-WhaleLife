@@ -8,8 +8,24 @@ export function registerTransientTool(ctx, tool) {
   return ctx.tools.registerTransient({
     ...tool,
     async run(args, session) {
-      return {content: await tool.run(args, session), receipt: null};
-    }
+      try {
+        return { content: await tool.run(args, session), receipt: null };
+      } catch (error) {
+        const aborted = Boolean(session?.signal?.aborted || error?.name === 'AbortError');
+        ctx.logger?.warn?.('临时能力工具执行失败', {
+          tool: tool.name,
+          aborted,
+          code: error?.code ?? error?.name ?? 'Error',
+        });
+        return {
+          content: {
+            ok: false,
+            error: aborted ? '本轮已结束或被中断。' : '工具执行失败，请检查参数或本机状态后重试。',
+          },
+          receipt: null,
+        };
+      }
+    },
   });
 }
 
