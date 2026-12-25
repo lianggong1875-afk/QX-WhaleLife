@@ -29,9 +29,11 @@ if(isDaily&&dailyProduct){
 }
 const source=file=>import(pathToFileURL(join(root,file)).href);
 const {HOST_PIN}=await source('native-runtime/host-release.mjs');
+const {estimatedTokens}=await source('memory/core/select.mjs');
 const {openAssetVault}=await source('assets/vault.mjs');
 const {openNotebook}=await source('assets/notebook.mjs');
-const daily=isDaily?dailyQQExercise(await source('memory/core/select.mjs')):null;
+const fixturePersona = '我是千星。这是只认合成数据的隔离验证。';
+const daily=isDaily?dailyQQExercise(await source('memory/core/select.mjs'), fixturePersona):null;
 if(isDaily)assert.equal(git(upstream,'rev-parse','HEAD'),HOST_PIN,'must test the exact paired host');
 const {WebSocket,WebSocketServer}=createRequire(join(upstream,'package.json'))('ws');
 const osTemp=await realpath(tmpdir());
@@ -90,6 +92,7 @@ const pendingCorrection='等等，青鹤乐谱匣其实还没有修好，齿轮�
 const pendingAsk='你还能翻到青鹤乐谱匣的记录吗？';
 let mixedWebLine;
 const semName='qx_organize_memory',frames=new Map(),outgoingMemory=new Map(),toolRounds=new Map();
+let qqPromptShape;
 const readName='qx_read_shared_memory',reads=new Map();
 const lifeReadName='qx_read_owner_life',lifeReads=new Map();
 const letterOne='合成_不准进入模型_第一封信',letterTwo='合成_允许查阅_第二封信';
@@ -244,7 +247,27 @@ const loop=createServer(async(req,res)=>{
     if(candidate&&profile&&!continuation){
       assert.ok(semantic&&offeredFns.includes(semName),'real turn did not offer the scoped memory tool');
       const input=JSON.parse(semantic.content.trim().split('\n').at(-1));
-      assert.deepEqual(input.原话.发言者,'owner');assert.equal(input.原话.内容,latest);
+      assert.equal(input.原话.发言者, 'owner');
+      const qq = body.messages.some(message => message.role === 'system' &&
+        message.content.startsWith('收到这条消息的北京时间：'));
+      if (qq) {
+        assert.deepEqual(body.messages.at(-1), { role: 'user', content: latest });
+        assert.ok(!body.messages.some(message => message.role === 'system' &&
+          message.content.startsWith('在 QQ 上聊天，日常回一两句就好')));
+        assert.equal(input.原话.来源, '最后一条用户消息');
+        assert.ok(!Object.hasOwn(input.原话, '内容') && !Object.hasOwn(input, '同一会话前文'));
+        qqPromptShape ??= {
+          roles: body.messages.map(message => message.role),
+          chars: Object.fromEntries(['system', 'user', 'assistant'].map(role => [role, body.messages
+            .filter(message => message.role === role).reduce((count, { content }) => count + [...content].length, 0)])),
+          tools: offeredFns.length,
+          estimatedInput: estimatedTokens(JSON.stringify({ messages: body.messages, tools: body.tools })),
+          historicalCopiesInOrganizer: input.同一会话前文?.length ?? 0,
+          hasCurrentCopyInOrganizer: Object.hasOwn(input.原话, '内容'),
+        };
+      } else {
+        assert.equal(input.原话.内容, latest);
+      }
       frames.set(latest,input);
       const {targetText,...operation}=profile;
       if(targetText){
@@ -464,7 +487,7 @@ try{
         {id:'fixture-narrow',type:'chat',name:'合成窄窗口',model:'fixture-narrow',provider:'fixture',enabled:true,context_window:8192}]:[])],
     model_bindings:{chat:'fixture'},personas:{qx:{name:'千星',file:'memory/personas/qx.md',model:'fixture',permission:'ask'}},
     channels:{...defaultConfig.channels,web:{persona:'qx',permission:'ask'}}};
-  await writeFile(join(host,'memory','personas','qx.md'),'我是千星。这是只认合成数据的隔离验证。');
+  await writeFile(join(host,'memory','personas','qx.md'),fixturePersona);
   await writeFile(join(config,'config.json'),JSON.stringify(conf));
   await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');
   if(ownerRead||daily){
@@ -949,6 +972,7 @@ try{
       'http://127.0.0.1:'+loop.address().port+'/v1')},loopbackProviderCalls:posted.length,oneBotFrames:talk.length,
     positiveGroundedQuote:JSON.stringify(memorySystem(physicalWire)).includes(physical),qqProof,ownerReadProof,
     strictHistory:candidate?{quotedCompletedTurns:true,currentPairIntact:true,providerPosts:3}:null,decisionFrames:frames.size,
+    qqPromptShape,
     plannerRoles:planFrame.messages.map(m=>m.role),typed,
     diary:{roles,verifiedEventId:completed.id,modelFrameHasEventId:diaryActualBody.includes(completed.id),promotedNoise:false},cases:wall};
   if(mode==='--baseline'){

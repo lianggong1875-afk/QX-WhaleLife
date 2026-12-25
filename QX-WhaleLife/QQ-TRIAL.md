@@ -2,6 +2,8 @@
 
 > 本页记录独立 OneBot 功能范围、潮汐与合成验收方法；当前宿主配对见 [desktop-release.json](desktop-release.json)。正式冻结旧回复者、同步归档与回退的操作步骤另见 [QQ 正式切换与回退](docs/QQ-DEPLOYMENT-SWITCH.md)。
 
+表达、提示词和历史预算变更的证据见 [QQ 私聊表达与上下文复验](docs/QQ-PERSONA-RECOVERY.md)。
+
 ## 千星桌面 · QQ
 
 在日用环境的侧栏打开「千星·QQ」，左侧选私聊、群及记录，右侧显示消息。进入「连接设置」会查看已知的本机 SnowCat/NapCat 配置，不连接、不读聊天、不填令牌；可选择找到的带独立令牌配置，也可手动填地址。默认未连接。退出停止当前连接；下次启动会尝试恢复上一次仍启用的连接。按「断开连接」才关闭下次自动恢复。使用独立、固定账号的本机 OneBot v11 正向 WebSocket，消息须为分段数组；需要至少 12 字符的专用令牌。不要与 DSH 同时自动回复同一账号。只填写本人绑定的好友号和获准监听的群号，不回读历史。协议见 [OneBot v11 正向 WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws.md)。

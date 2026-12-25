@@ -4531,15 +4531,17 @@ index 4bd8cc3..6b51054 100644
    if (value.request_field !== undefined) result.request_field = field(value.request_field, false);
    if (value.fill_missing !== undefined && typeof value.fill_missing !== "boolean")
 diff --git a/core/runtime.ts b/core/runtime.ts
-index c0fdfdb..8119352 100644
+index c0fdfdb..22790e6 100644
 --- a/core/runtime.ts
 +++ b/core/runtime.ts
-@@ -317,7 +317,8 @@ export class Runtime {
+@@ -317,7 +317,10 @@ export class Runtime {
            };
            if (name === "llm") facade = { chat: (options: any) => {
              alive();
 -            const run = () => value.chat({ ...options, signal: AbortSignal.any([controller.signal, ...(options.signal ? [options.signal] : [])]) });
-+            const outgoing = id === "qx-life" && value.qxPrompts ? value.qxPrompts.direct(value.projectCompletedDialogue(options)) : options;
++            const outgoing = id === "qx-life" && value.qxPrompts
++              ? value.qxPrompts.direct(options, value.projectCompletedDialogue.bind(value))
++              : options;
 +            const run = () => value.chat({ ...outgoing, signal: AbortSignal.any([controller.signal, ...(options.signal ? [options.signal] : [])]) });
              return value.diagnostics?.enabled ? value.diagnostics.run({ plugin_id: id, purpose: "plugin_chat" }, run) : run();
            } };
