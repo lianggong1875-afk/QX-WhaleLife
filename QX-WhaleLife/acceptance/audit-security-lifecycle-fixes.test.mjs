@@ -51,6 +51,7 @@ function createWebLookupHarness() {
     },
     trusted: async () => sid,
     webSession: id => id === sid,
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
   });
   registerWeb();
   const session = {

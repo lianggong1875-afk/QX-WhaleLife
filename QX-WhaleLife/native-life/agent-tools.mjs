@@ -1,4 +1,5 @@
 /** 注册千星主控 Agent 口头授权工具：自主技能进化(qx_skill)、候选记忆审核(qx_review_candidates)与联网查询(qx_web_lookup)。 */
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
 const MAX_FETCH_BYTES = 262_144;
@@ -8,6 +9,15 @@ const MAX_REDIRECTS = 5;
 
 function noAccess(status, detail) {
   return { content: { 状态: '未执行', 说明: detail }, receipt: { status } };
+}
+
+function isAbortError(signal, error) {
+  return Boolean(signal?.aborted || error?.name === 'AbortError');
+}
+
+function normalizeHost(hostname) {
+  const raw = typeof hostname === 'string' ? hostname.trim() : '';
+  return raw.replace(/^\[|\]$/gu, '').replace(/%[^/]*$/u, '').replace(/\.+$/u, '').toLowerCase();
 }
 
 async function ensureOwnerAccess({ webSession, trusted, permits }, session, required) {
@@ -27,8 +37,7 @@ async function ensureOwnerAccess({ webSession, trusted, permits }, session, requ
 }
 
 export function isPrivateHost(hostname) {
-  const raw = typeof hostname === 'string' ? hostname.trim() : '';
-  const stripped = raw.replace(/^\[|\]$/gu, '').replace(/%[^/]*$/u, '').replace(/\.+$/u, '').toLowerCase();
+  const stripped = normalizeHost(hostname);
   if (
     !stripped ||
     stripped === 'localhost' ||
@@ -41,7 +50,7 @@ export function isPrivateHost(hostname) {
   const ipKind = isIP(stripped);
   if (ipKind === 4) {
     const parts = stripped.split('.').map(Number);
-    if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+    if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0 || parts[0] >= 224) return true;
     if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
     if (parts[0] === 169 && parts[1] === 254) return true;
     if (parts[0] === 192 && parts[1] === 168) return true;
@@ -60,12 +69,57 @@ export function isPrivateHost(hostname) {
       canonical === '::' ||
       canonical.startsWith('::ffff:') ||
       /^f[cd][0-9a-f]{2}:/u.test(canonical) ||
-      /^fe[89ab][0-9a-f]:/u.test(canonical)
+      /^fe[89ab][0-9a-f]:/u.test(canonical) ||
+      /^ff[0-9a-f]{2}:/u.test(canonical)
     ) {
       return true;
     }
   }
   return false;
+}
+
+async function lookupWithSignal(lookup, hostname, signal) {
+  signal?.throwIfAborted();
+  const pending = Promise.resolve().then(() => lookup(hostname, { all: true, verbatim: true }));
+  if (!signal) return await pending;
+  const aborted = Promise.withResolvers();
+  const onAbort = () => aborted.reject(signal.reason ?? Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+  signal.addEventListener('abort', onAbort, { once: true });
+  pending.catch(() => {});
+  try {
+    return await Promise.race([pending, aborted.promise]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+export async function resolvePublicHost(hostname, lookup = dnsLookup, signal = undefined) {
+  const stripped = normalizeHost(hostname);
+  if (isPrivateHost(stripped)) {
+    return { ok: false, status: 'blocked-host', detail: '出于安全边界，不能用公开网页抓取访问本机或内网地址。' };
+  }
+  if (isIP(stripped) !== 0) {
+    return { ok: true, addresses: [stripped] };
+  }
+  let records;
+  try {
+    records = await lookupWithSignal(lookup, stripped, signal);
+  } catch (error) {
+    if (isAbortError(signal, error)) throw error;
+    return { ok: false, status: 'dns-failed', detail: '域名解析失败，无法确认目标为公开地址，已中止读取。' };
+  }
+  if (!Array.isArray(records) || records.length === 0) {
+    return { ok: false, status: 'dns-failed', detail: '域名未解析到有效公网地址，已中止读取。' };
+  }
+  const addresses = [];
+  for (const entry of records) {
+    const address = typeof entry?.address === 'string' ? normalizeHost(entry.address) : '';
+    if (!address || isIP(address) === 0 || isPrivateHost(address)) {
+      return { ok: false, status: 'blocked-host', detail: '出于安全边界，域名解析结果包含本机或内网地址，已中止读取。' };
+    }
+    addresses.push(address);
+  }
+  return { ok: true, addresses };
 }
 
 export function extractReadableHtml(html) {
@@ -173,7 +227,7 @@ async function readBoundedText(response) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function runWebFetch(rawUrl, signal) {
+export async function runWebFetch(rawUrl, signal, { lookup = dnsLookup } = {}) {
   let currentUrl;
   try {
     currentUrl = new URL(rawUrl);
@@ -183,12 +237,13 @@ async function runWebFetch(rawUrl, signal) {
   if (currentUrl.protocol !== 'http:' && currentUrl.protocol !== 'https:') {
     return noAccess('invalid-url', '只允许访问 http:// 或 https:// 公开网页。');
   }
-  if (isPrivateHost(currentUrl.hostname)) {
-    return noAccess('blocked-host', '出于安全边界，不能用公开网页抓取访问本机或内网地址。');
-  }
   const fetchSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(WEB_TIMEOUT_MS)])
     : AbortSignal.timeout(WEB_TIMEOUT_MS);
+  const initialHost = await resolvePublicHost(currentUrl.hostname, lookup, fetchSignal);
+  if (!initialHost.ok) {
+    return noAccess(initialHost.status, initialHost.detail);
+  }
   const headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QX-WhaleLife/1.0',
     Accept: 'text/html,application/json,text/plain;q=0.9',
@@ -211,8 +266,12 @@ async function runWebFetch(rawUrl, signal) {
       if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
         return noAccess('invalid-url', '网页重定向到了非 http/https 地址，已中止读取。');
       }
-      if (isPrivateHost(nextUrl.hostname)) {
-        return noAccess('blocked-host', '网页重定向到了内网地址，已中止读取。');
+      const nextHost = await resolvePublicHost(nextUrl.hostname, lookup, fetchSignal);
+      if (!nextHost.ok) {
+        return noAccess(
+          nextHost.status,
+          nextHost.status === 'blocked-host' ? '网页重定向到了内网地址，已中止读取。' : nextHost.detail,
+        );
       }
       currentUrl = nextUrl;
       continue;
@@ -273,11 +332,13 @@ async function runWebSearch(query, limit, signal) {
 }
 
 async function runSkillTool(deps, args, session) {
-  const action = args?.action;
-  const denied = await ensureOwnerAccess(deps, session, ['list', 'read'].includes(action) ? 'read-only' : 'workspace');
-  if (denied) return denied;
-  const { skills } = deps;
+  const signal = session?.signal;
   try {
+    const action = args?.action;
+    const denied = await ensureOwnerAccess(deps, session, ['list', 'read'].includes(action) ? 'read-only' : 'workspace');
+    if (denied) return denied;
+    signal?.throwIfAborted();
+    const { skills } = deps;
     if (action === 'list') {
       const items = skills.list(args.query ?? '');
       return { content: { 总数: items.length, 技能列表: items }, receipt: { action, count: items.length } };
@@ -291,7 +352,10 @@ async function runSkillTool(deps, args, session) {
       const saved = skills.save({
         id: args.id, title: args.title, trigger: args.trigger ?? '', content: args.content, tags: args.tags, source: 'self',
       });
-      return { content: { 状态: saved.created ? '已沉淀新技能' : '已更新技能', ...saved }, receipt: { action, id: saved.id, created: saved.created } };
+      return {
+        content: { 状态: saved.created ? '已沉淀新技能' : '已更新技能', ...saved },
+        receipt: { action, id: saved.id, created: saved.created },
+      };
     }
     if (action === 'retire') {
       const retired = skills.retire(args.id);
@@ -300,7 +364,8 @@ async function runSkillTool(deps, args, session) {
     }
     return noAccess('invalid-action', 'action 仅支持 list、read、save、retire。');
   } catch (error) {
-    return noAccess('failed', `技能操作未完成：${error?.message || '参数无效'}`);
+    if (isAbortError(signal, error)) return noAccess('aborted', '本轮已结束或被中断。');
+    return noAccess('error', `技能操作未完成：${error?.message || '参数无效'}`);
   }
 }
 
@@ -311,55 +376,63 @@ function hasVerifiedOwnerQuote(turnUserText, sessionId, rawQuote) {
 }
 
 async function runCandidateReview(deps, args, session) {
-  const denied = await ensureOwnerAccess(deps, session, args?.action === 'list' ? 'read-only' : 'workspace');
-  if (denied) return denied;
-  const { memory, cycle, changed } = deps;
-  if (cycle.recallPaused()) return noAccess('paused', '记忆召回当前已暂停，暂不操作候选条目。');
-  const action = args?.action;
-  if (action === 'list') {
-    const candidates = memory.records({ includeCandidates: true })
-      .filter(r => r.status === 'candidate')
-      .map(r => ({
-        id: r.id, kind: r.kind, text: r.text, origin: r.origin ?? null,
-        observedAt: r.observedAt ? new Date(r.observedAt).toISOString().slice(0, 10) : null,
-      }));
-    return { content: { 候选总数: candidates.length, 候选列表: candidates }, receipt: { action, count: candidates.length } };
-  }
-  if (action !== 'approve' && action !== 'reject') {
-    return noAccess('invalid-action', 'action 仅支持 list、approve、reject。');
-  }
-  if (!hasVerifiedOwnerQuote(deps.turnUserText, session.id, args.quote)) {
-    return noAccess('missing-quote', '审核或转正候选记忆必须附带本轮主人明确口头授权的原话片段 quote。');
-  }
-  const ids = Array.isArray(args.ids) ? [...new Set(args.ids.filter(x => typeof x === 'string' && x.trim()))].slice(0, 20) : [];
-  if (!ids.length) return noAccess('invalid-ids', '请提供至少一个候选条目的 id（先用 action="list" 获取）。');
-  const approved = action === 'approve';
-  const sourceId = deps.turnSourceId?.(session.id) ?? null;
-  const succeeded = [];
-  const failed = [];
-  for (const id of ids) {
-    try {
-      const rec = memory.review(id, approved, sourceId ? { sourceId } : undefined);
-      succeeded.push({ id, status: rec?.status ?? (approved ? 'current' : 'rejected'), text: rec?.text ?? '' });
-    } catch (error) {
-      failed.push({ id, reason: error?.message || '操作失败' });
+  const signal = session?.signal;
+  try {
+    const action = args?.action;
+    const denied = await ensureOwnerAccess(deps, session, action === 'list' ? 'read-only' : 'workspace');
+    if (denied) return denied;
+    signal?.throwIfAborted();
+    const { memory, cycle, changed } = deps;
+    if (cycle.recallPaused()) return noAccess('paused', '记忆召回当前已暂停，暂不操作候选条目。');
+    if (action === 'list') {
+      const candidates = memory.records({ includeCandidates: true })
+        .filter(r => r.status === 'candidate')
+        .map(r => ({
+          id: r.id, kind: r.kind, text: r.text, origin: r.origin ?? null,
+          observedAt: r.observedAt ? new Date(r.observedAt).toISOString().slice(0, 10) : null,
+        }));
+      return { content: { 候选总数: candidates.length, 候选列表: candidates }, receipt: { action, count: candidates.length } };
     }
+    if (action !== 'approve' && action !== 'reject') {
+      return noAccess('invalid-action', 'action 仅支持 list、approve、reject。');
+    }
+    if (!hasVerifiedOwnerQuote(deps.turnUserText, session.id, args.quote)) {
+      return noAccess('missing-quote', '审核或转正候选记忆必须附带本轮主人明确口头授权的原话片段 quote。');
+    }
+    const ids = Array.isArray(args.ids) ? [...new Set(args.ids.filter(x => typeof x === 'string' && x.trim()))].slice(0, 20) : [];
+    if (!ids.length) return noAccess('invalid-ids', '请提供至少一个候选条目的 id（先用 action="list" 获取）。');
+    const approved = action === 'approve';
+    const sourceId = deps.turnSourceId?.(session.id) ?? null;
+    const succeeded = [];
+    const failed = [];
+    for (const id of ids) {
+      try {
+        const rec = memory.review(id, approved, sourceId ? { sourceId } : undefined);
+        succeeded.push({ id, status: rec?.status ?? (approved ? 'current' : 'rejected'), text: rec?.text ?? '' });
+      } catch (error) {
+        failed.push({ id, reason: error?.message || '操作失败' });
+      }
+    }
+    if (succeeded.length) changed();
+    return {
+      content: { 状态: succeeded.length ? '已处理' : '未变更', 动作: approved ? '转正生效' : '拒绝不启用', 成功: succeeded, 失败: failed },
+      receipt: { action, succeeded: succeeded.length, failed: failed.length },
+    };
+  } catch (error) {
+    if (isAbortError(signal, error)) return noAccess('aborted', '本轮已结束或被中断。');
+    return noAccess('error', `候选记忆审核未完成：${error?.message || '存储暂不可用'}`);
   }
-  if (succeeded.length) changed();
-  return {
-    content: { 状态: succeeded.length ? '已处理' : '未变更', 动作: approved ? '转正生效' : '拒绝不启用', 成功: succeeded, 失败: failed },
-    receipt: { action, succeeded: succeeded.length, failed: failed.length },
-  };
 }
 
 async function runWebLookup(deps, args, session) {
-  const denied = await ensureOwnerAccess(deps, session, 'full');
-  if (denied) return denied;
-  const action = args?.action;
-  const signal = session.signal;
+  const signal = session?.signal;
   try {
+    const denied = await ensureOwnerAccess(deps, session, 'full');
+    if (denied) return denied;
+    signal?.throwIfAborted();
+    const action = args?.action;
     if (action === 'search') return await runWebSearch(args.query, args.limit, signal);
-    if (action === 'fetch_url') return await runWebFetch(args.url, signal);
+    if (action === 'fetch_url') return await runWebFetch(args.url, signal, { lookup: deps.lookup });
     if (action === 'bili_search' || action === 'bili_video') {
       const reader = deps.biliReader;
       if (!reader) return noAccess('unavailable', 'B 站查询模块当前未启用。');
@@ -383,8 +456,8 @@ async function runWebLookup(deps, args, session) {
     }
     return noAccess('invalid-action', 'action 仅支持 search、fetch_url、bili_search、bili_video。');
   } catch (error) {
-    if (signal?.aborted) return noAccess('aborted', '查询已中止。');
-    return noAccess('failed', `公开联网查询失败：${error?.message || '网络不可用'}`);
+    if (isAbortError(signal, error)) return noAccess('aborted', '查询已中止。');
+    return noAccess('error', `公开联网查询失败：${error?.message || '网络不可用'}`);
   }
 }
 
