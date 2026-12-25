@@ -1,14 +1,42 @@
 {
-    "branch":  "research/gemini-independent-wl-audit",
-    "productSha":  "6bd4486d3040d9ef493d51e8cd7da5941a512716",
-    "hostSha":  "0338acc85de652f22a1083d64990bcd666d2e429",
-    "remoteMainSha":  "8f598330a39f0e6d8760dcf8ba75086458b65485",
-    "stage1FreezeSha256":  "ad8fd6e7bb2948b36756501b073d70dd682477f97c4c81feb28ffcafac36784f",
-    "completedStages":  [
-                            "env-verify",
-                            "stage1-first-impression",
-                            "stage2-architecture-and-request-trace"
-                        ],
-    "nextStage":  "stage3-persona-and-continuity",
-    "updatedAt":  "2026-12-25T18:02:39.8898587+08:00"
+  "branch": "research/gemini-independent-wl-audit",
+  "worktree": "D:\\0QX-WhaleLife-Trial\\gemini-independent-wl-audit",
+  "privateEvidenceDir": "D:\\0噢鲸鲸！？\\缓存\\gemini-independent-wl-audit-private",
+  "productSha": "6bd4486d3040d9ef493d51e8cd7da5941a512716",
+  "hostSha": "0338acc85de652f22a1083d64990bcd666d2e429",
+  "remoteMainSha": "8f598330a39f0e6d8760dcf8ba75086458b65485",
+  "stage1FreezeCommit": "79da886df8e5aeca13a7fee8e0983b7f04c34bd0",
+  "stage1FreezeSha256": "ad8fd6e7bb2948b36756501b073d70dd682477f97c4c81feb28ffcafac36784f",
+  "completedStages": [
+    "env-verify",
+    "stage1-first-impression",
+    "stage2-architecture-and-request-trace",
+    "stage3-persona-and-continuity",
+    "stage4-memory-lifecycle"
+  ],
+  "remainingStages": [
+    "stage5-real-experience-audit",
+    "stage6-external-research",
+    "stage7-previous-studies-review",
+    "stage8-maintainability",
+    "stage9-root-causes-roadmap-handoff"
+  ],
+  "nextStage": "stage5-real-experience-audit",
+  "nextStageEntryInstructions": [
+    "Read PROGRESS.json and README.md first (do NOT re-read Stage 1-4 source files unnecessarily).",
+    "Stage 5: Write read-only script to inspect native-life/qx-qq-receipts.sqlite (focus 2026-12-21 19:31-19:56 CST owner private chat), qx-memory.sqlite, and saved diary; write private evidence ONLY to D:\\0噢鲸鲸！？\\缓存\\gemini-independent-wl-audit-private; write sanitized 06-REAL-EXPERIENCE-AUDIT.md.",
+    "Stage 6: External web/paper research to verify technical mechanisms -> 07-EXTERNAL-RESEARCH.md.",
+    "Stage 7: Read and independently audit prior studies (language-inertia-research, language-inertia-ablation-20261221, audit/language-*) with offline recomputation only (NO paid API calls!) -> 08-PREVIOUS-STUDIES-REVIEW.md.",
+    "Stage 8: Maintainability review -> 09-MAINTAINABILITY.md.",
+    "Stage 9: Synthesize 10-ROOT-CAUSES.md, 11-RECOMMENDED-ROADMAP.md, 12-CODEX-HANDOFF.md, and finalize README.md."
+  ],
+  "strictConstraintsVerified": {
+    "paidApiCalls": 0,
+    "realDataModified": false,
+    "mainBranchModified": false,
+    "runningAppTouched": false,
+    "privateDataInGit": false,
+    "priorStudiesReadYet": false
+  },
+  "updatedAt": "2026-12-25T18:06:00+08:00"
 }

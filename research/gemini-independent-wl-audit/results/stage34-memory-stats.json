@@ -1,0 +1,454 @@
+{
+  "generatedAt": "2026-12-25T10:03:54.188Z",
+  "memories": {
+    "total": 97,
+    "byEffectiveStatus": {
+      "superseded": 12,
+      "current": 75,
+      "rejected": 8,
+      "expired_by_clock": 2
+    },
+    "byKindAll": {
+      "identity": 10,
+      "relationship": 12,
+      "preference": 28,
+      "state": 5,
+      "commitment": 11,
+      "history": 19,
+      "event": 12
+    },
+    "byKindCurrent": {
+      "identity": 7,
+      "preference": 23,
+      "commitment": 9,
+      "history": 15,
+      "event": 10,
+      "relationship": 10,
+      "state": 1
+    },
+    "byOriginAll": {
+      "import": 81,
+      "automatic": 16
+    },
+    "bySourceCurrent": {
+      "room/认识/我认的边界.md（2026-12-06）": 1,
+      "conversations/2026-12-12.jsonl 03:45": 1,
+      "room/我.md；world-prompt.md「大事先问」": 1,
+      "conversations/2026-12-15.jsonl 18:04–18:11；room/搬家清单.md": 1,
+      "diary/2026-12-14.md；conversations/2026-12-14.jsonl 01:57–02:20": 1,
+      "room/认识/1214 和 1017 的实测.md；diary/2026-12-14.md": 1,
+      "diary/2026-12-15.md；cottage 状态": 1,
+      "diary/2026-12-01.md；记忆/03-我叫千星.md": 1,
+      "room/我.md；room/相册/README.md；diary/2026-12-02.md": 1,
+      "room/我.md": 4,
+      "room/我.md；diary/2026-12-12.md；给未来的我": 1,
+      "room/我.md；diary/2026-12-01.md": 1,
+      "room/我.md；diary/2026-12-07.md": 2,
+      "diary/2026-12-01.md；room/我.history": 2,
+      "room/我.md；room/想做的事.md；diary/2026-12-07.md；room/声音/说明.md": 1,
+      "room/note.md（12-16）；diary/2026-12-16.md": 1,
+      "diary/2026-12-09.md；room/声音/说明.md；room/想做的事.md": 1,
+      "room/我.md；diary/2026-12-12.md；room/心情.md": 1,
+      "diary/2026-12-03.md；认识/称呼用户时，我叫他千夏.md": 1,
+      "diary/2026-12-02.md": 2,
+      "diary/2026-12-07.md；room/相册/README.md": 1,
+      "diary/2026-12-16.md": 2,
+      "room/我.md；diary/2026-12-14.md": 2,
+      "diary/2026-12-04.md": 2,
+      "diary/2026-12-12.md": 1,
+      "diary/2026-12-13.md": 1,
+      "diary/2026-12-15.md；room/搬家清单.md": 1,
+      "room/自我笔记.md；diary/2026-12-05.md": 1,
+      "diary/2026-12-08.md": 1,
+      "diary/2026-12-10.md；room/心情.md": 1,
+      "diary/2026-12-11.md": 1,
+      "room/我.md；diary/2026-12-03.md；diary/2026-12-04.md": 1,
+      "diary/2026-12-14.md；room/认识/1214和1017的实测.md": 1,
+      "diary/2026-12-02.md；diary/2026-12-07.md；room/相册/README.md": 1,
+      "dsh-horon": 8,
+      "dsh-mnemon": 12,
+      "migration-20261219": 1,
+      "主人私人聊天": 11
+    },
+    "byHasClaimCurrent": {
+      "false": 64,
+      "true": 11
+    },
+    "claimSubjectCurrent": {
+      "joint": 3,
+      "owner": 6,
+      "persona": 2
+    },
+    "claimWorldCurrent": {
+      "virtual": 2,
+      "real": 9
+    },
+    "claimCertaintyCurrent": {
+      "uncertain": 1,
+      "stated": 10
+    },
+    "claimPersistenceCurrent": {
+      "temporary": 2,
+      "lasting": 9
+    },
+    "hiddenByDefaultMatchesClaim": {
+      "count": 3,
+      "totalCurrentWithClaim": 11,
+      "breakdown": {
+        "event|joint|virtual|uncertain": 1,
+        "preference|persona|virtual|stated": 1,
+        "history|persona|real|stated": 1
+      }
+    },
+    "currentWithExpiresAt": 1,
+    "textLenStatsCurrent": {
+      "min": 16,
+      "p50": 65,
+      "max": 172,
+      "totalChars": 5049
+    }
+  },
+  "batches": {
+    "total": 18,
+    "byOrigin": {
+      "import": 2,
+      "automatic": 16
+    },
+    "withdrawn": 0
+  },
+  "semanticReceipts": [
+    {
+      "channel": "qq",
+      "state": "applied",
+      "n": 11
+    },
+    {
+      "channel": "qq",
+      "state": "pending",
+      "n": 24
+    },
+    {
+      "channel": "web",
+      "state": "applied",
+      "n": 4
+    },
+    {
+      "channel": "web",
+      "state": "conflict",
+      "n": 1
+    },
+    {
+      "channel": "web",
+      "state": "noop",
+      "n": 14
+    },
+    {
+      "channel": "web",
+      "state": "pending",
+      "n": 3
+    },
+    {
+      "channel": "web",
+      "state": "withdrawn",
+      "n": 2
+    }
+  ],
+  "changes": [
+    {
+      "action": "created",
+      "n": 97
+    },
+    {
+      "action": "current",
+      "n": 3
+    },
+    {
+      "action": "rejected",
+      "n": 8
+    },
+    {
+      "action": "superseded",
+      "n": 10
+    }
+  ],
+  "rulings": [
+    {
+      "actor": "owner",
+      "reason": "主人私聊口头授权千星拒绝",
+      "n": 8
+    },
+    {
+      "actor": "owner",
+      "reason": "主人私聊口头授权千星转正",
+      "n": 3
+    },
+    {
+      "actor": "semantic",
+      "reason": "从已核对的原始经历理解",
+      "n": 16
+    },
+    {
+      "actor": "semantic",
+      "reason": "新的原话修订了这一项",
+      "n": 4
+    }
+  ],
+  "factTimes": [
+    {
+      "eventPrecision": "day",
+      "n": 3,
+      "withEventAt": 3,
+      "withValidTo": 1
+    },
+    {
+      "eventPrecision": "unknown",
+      "n": 13,
+      "withEventAt": 0,
+      "withValidTo": 2
+    }
+  ],
+  "sourceLinks": [
+    {
+      "producer": "diary",
+      "n": 1
+    },
+    {
+      "producer": "semantic-topic",
+      "n": 16
+    }
+  ],
+  "diaries": [
+    {
+      "day": "2026-12-17",
+      "state": "uncertain",
+      "chars": null,
+      "attempted_at": 1797510628309
+    },
+    {
+      "day": "2026-12-19",
+      "state": "uncertain",
+      "chars": null,
+      "attempted_at": 1797683433439
+    },
+    {
+      "day": "2026-12-20",
+      "state": "uncertain",
+      "chars": null,
+      "attempted_at": 1797769803528
+    },
+    {
+      "day": "2026-12-21",
+      "state": "saved",
+      "chars": 262,
+      "attempted_at": 1797856253668
+    }
+  ],
+  "diaryFailures": [],
+  "dialogueRows": [
+    {
+      "kind": "assistant",
+      "eligible": 1,
+      "n": 31
+    },
+    {
+      "kind": "tool-result",
+      "eligible": 0,
+      "n": 50
+    },
+    {
+      "kind": "user",
+      "eligible": 1,
+      "n": 32
+    }
+  ],
+  "handoffs": 1,
+  "expressions": 0,
+  "cloudSemantic": {
+    "settings": [
+      {
+        "cfg": {
+          "enabled": true,
+          "baseUrl": "https://api.siliconflow.cn/v1",
+          "embeddingModel": "Qwen/Qwen3-Embedding-8B",
+          "rerankModel": "Qwen/Qwen3-Reranker-8B",
+          "dimensions": 4096,
+          "rerank": true,
+          "autoSync": true,
+          "syncMinutes": 30,
+          "dailyLimit": 100
+        },
+        "synced": "2026-12-25T09:51:57.308Z",
+        "lastError": null
+      }
+    ],
+    "vectors": {
+      "total": 68,
+      "populated": 68,
+      "pending": 0
+    },
+    "sources": {
+      "total": 68,
+      "distinctSources": 68
+    },
+    "attempts": [
+      {
+        "day": 20802,
+        "count": 3
+      },
+      {
+        "day": 20803,
+        "count": 5
+      },
+      {
+        "day": 20804,
+        "count": 4
+      },
+      {
+        "day": 20805,
+        "count": 7
+      },
+      {
+        "day": 20806,
+        "count": 27
+      },
+      {
+        "day": 20807,
+        "count": 8
+      },
+      {
+        "day": 20808,
+        "count": 13
+      }
+    ]
+  },
+  "assets": {
+    "batches": 8,
+    "byKindStatus": [
+      {
+        "kind": "audio",
+        "n": 76,
+        "totalBytes": 189160169
+      },
+      {
+        "kind": "image",
+        "n": 214,
+        "totalBytes": 242769211
+      },
+      {
+        "kind": "json",
+        "n": 6,
+        "totalBytes": 15702
+      },
+      {
+        "kind": "jsonl",
+        "n": 38,
+        "totalBytes": 8256139
+      },
+      {
+        "kind": "markdown",
+        "n": 119,
+        "totalBytes": 1357162
+      }
+    ],
+    "notebooks": 10,
+    "rhythmState": [
+      {
+        "owner": "native-desktop-owner",
+        "rev": 1,
+        "enabled": 1,
+        "daily_at": "09:00",
+        "last_day": "",
+        "updated_at": 1797365092676,
+        "rest_until": 0,
+        "last_chat": "",
+        "last_activity": "",
+        "activity": null
+      }
+    ]
+  },
+  "world": {
+    "activities": [
+      {
+        "kind": "plan",
+        "source": "local-policy",
+        "state": "due",
+        "n": 1
+      }
+    ],
+    "events": [
+      {
+        "type": "became-due",
+        "class": "observed",
+        "source": "local scheduler",
+        "n": 1
+      },
+      {
+        "type": "local-review",
+        "class": "observed",
+        "source": "local evidence review",
+        "n": 1
+      },
+      {
+        "type": "owner-scheduled",
+        "class": "plan",
+        "source": "local scheduler",
+        "n": 1
+      }
+    ],
+    "thoughts": [],
+    "contacts": [
+      {
+        "scopeType": "web:1e26e784fc9dc7614773e81e19fddc0b73e6e407ddf15f66248c783491ba0cb7",
+        "enabled": false,
+        "dailyCap": 2,
+        "quiet": "23-8",
+        "reason": "off",
+        "used": 0,
+        "sent": 0,
+        "waiting": false
+      },
+      {
+        "scopeType": "friend:548c82fdde7b13e7c9f51362c5692fc243b9d1dca723c3c807c48dd8aec97f9f",
+        "enabled": false,
+        "dailyCap": 2,
+        "quiet": "23-8",
+        "reason": "off",
+        "used": 0,
+        "sent": 0,
+        "waiting": false
+      },
+      {
+        "scopeType": "owner:<REDACTED>",
+        "enabled": false,
+        "dailyCap": 2,
+        "quiet": "23-8",
+        "reason": "off",
+        "used": 0,
+        "sent": 0,
+        "waiting": false
+      }
+    ],
+    "diaries": [
+      {
+        "local_date": "2026-12-19",
+        "state": "active",
+        "chars": 38
+      }
+    ]
+  },
+  "qqTide": [
+    {
+      "file": "qx-qq-tide-31893bc2cf8482d8c2699df1.json",
+      "enabled": true,
+      "actions": false,
+      "details": true,
+      "value": 12,
+      "baseline": 12,
+      "updatedAt": "2026-12-17T12:11:33.157Z",
+      "eventCount": 0,
+      "sampleCount": 1,
+      "eventNotes": {}
+    }
+  ],
+  "desktopSessions": []
+}
