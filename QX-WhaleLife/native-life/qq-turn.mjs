@@ -208,8 +208,7 @@ function privateHistory(voice, limit, receiver, env, shareAllowed) {
 function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history, selected,
   msg, receivedAt, recallTurn, calendar }, env) {
   const { shared, s, organize, canSpend } = env;
-  const style = '在 QQ 上聊天，日常回一两句就好，想换个话头就换行。对方想听细节时再展开。';
-  const messages = [{ role: 'system', content: voice }, { role: 'system', content: style }];
+  const messages = [{ role: 'system', content: voice }];
   const recalled = evidence?.length ? memoryMessage(evidence) : null;
   if (recalled) messages.push(recalled);
   const earlier = [], earlierRefs = new Map();

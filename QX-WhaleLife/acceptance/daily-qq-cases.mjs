@@ -21,7 +21,7 @@ const sig=v=>createHash('sha256').update(v).digest('hex');
 const toolBody=body=>{try{return JSON.parse(body?.messages.at(-1)?.content);}catch{return null;}};
 const projection=body=>body?.messages.filter(m=>m.role==='system'&&String(m.content).startsWith('相关往事'));
 
-export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
+export function dailyQQExercise({estimatedReferenceTokens, estimatedTokens}, persona){
   const planned=new Map(),samples=[];
   function respond(body){
     if(body.messages.some(m=>String(m.content).includes('用我的第一人称写一则')))return {content:diary};
@@ -108,6 +108,17 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
     record('CROSS-THOUGHT-QQ-WEB',Boolean(webThought)&&nowQQ.items.some(x=>x.id===webThought.id)&&note.sent===0,
       {...summary(note),webVisible:Boolean(webThought),sameItem:nowQQ.items.some(x=>x.id===webThought?.id),sameScope:nowWeb.scope===nowQQ.scope});
 
+    const birthday = '千星的生日是九月二十七日。';
+    const recorded = await turn('web', 'CROSS-BIRTHDAY-RECORD', birthday,
+      organizer(claim(birthday, birthday, 'event', 'persona')));
+    const date = await turn('qq', 'CROSS-BIRTHDAY-QQ', '你记得自己的生日吗？',
+      ownerLookup('memory', '生日', { criteria: { subject: 'persona' } }));
+    const visibleInBoth = recorded.first?.messages.some(m => m.role === 'system' && m.content.includes(persona)) &&
+      date.first?.messages.some(m => m.role === 'system' && m.content.includes(persona));
+    record('CROSS-PERSONA-BIRTHDAY', visibleInBoth && contains(date.receipt, birthday), {
+      visibleInBoth, birthdayReceived: contains(date.receipt, birthday), ...summary(date),
+    });
+
     const opened=await turn('web','CROSS-LETTER-DESKTOP','你可以看看第二封信的第一页。',webLookup('letter',null,{ordinal:2,page:1}));
     const asked=await turn('qq','CROSS-LETTER-QQ','第二封信提到书签的那一页，可以再看看吗？',ownerLookup('letter',null,{ordinal:2,page:1}));
     record('CROSS-LETTERS',contains(opened.receipt,secondLetter)&&contains(asked.receipt,secondLetter),{
@@ -122,7 +133,7 @@ export function dailyQQExercise({estimatedReferenceTokens,estimatedTokens}){
       room:'group:822',user:813,mention:true,status:'draft'});
     const groupSearch=await pr({action:'search',query:'热柚子茶'});
     record('CROSS-CHANNEL-SCOPE',dMark.frames===1&&qMark.frames===1&&group.frames===1&&group.sent===0&&
-      !recent(group.first,privateQQOnly)&&!recent(group.first,newClaim)&&!recent(group.first,secondLetter)&&!recent(qMark.first,privateWebOnly)&&
+      !recent(group.first,persona)&&!recent(group.first,privateQQOnly)&&!recent(group.first,newClaim)&&!recent(group.first,secondLetter)&&!recent(qMark.first,privateWebOnly)&&
       !group.first?.tools?.some(t=>[lifeRead,'qx_read_shared_memory',semantic,'qx_thought'].includes(t.function.name))&&
       groupSearch.results.every(x=>x.status!=='current'),
       {groupModelPosts:posted.length-groupBefore,...summary(group),tools:group.first?.tools?.map(x=>x.function.name)??[],

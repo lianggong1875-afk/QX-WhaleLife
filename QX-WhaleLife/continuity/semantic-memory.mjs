@@ -51,10 +51,22 @@ export const meaningFunction={name:meaningTool,description:meaningDescription,
   parameters:{type:'object',properties:meaningSchema,required:['operations'],additionalProperties:false}};
 const numbered=targets=>targets.map((row,slot)=>({slot,subject:row.claim?.subject??null,
   world:row.claim?.world??null,kind:row.kind,status:row.status,text:row.text,at:new Date(row.observedAt??row.createdAt).toISOString()}));
-export function meaningFrame(source,targets,recent=[]){
-  return {role:'system',content:'【当轮记忆整理】'+chatRules+'\n'+JSON.stringify({
-    原话:{发言者:source.actor,时间:new Date(source.at).toISOString(),内容:source.text},
-    ...(recent.length?{同一会话前文:recent}:{}),可改对象:numbered(targets)})};
+export function meaningFrame(source, targets, recent = []) {
+  const qq = source.channel === 'qq';
+  // QQ already carries the original input and authorized dialogue in the same request.
+  const original = {
+    发言者: source.actor,
+    时间: new Date(source.at).toISOString(),
+    ...(qq ? { 来源: '最后一条用户消息' } : { 内容: source.text }),
+  };
+  return {
+    role: 'system',
+    content: '【当轮记忆整理】' + chatRules + '\n' + JSON.stringify({
+      原话: original,
+      ...(!qq && recent.length ? { 同一会话前文: recent } : {}),
+      可改对象: numbered(targets),
+    }),
+  };
 }
 export function meaningBatch(sources,targets){
   const fieldNames = Object.keys(fields).join('/');
