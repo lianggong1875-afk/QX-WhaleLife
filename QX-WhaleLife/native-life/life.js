@@ -44,6 +44,7 @@ const eventNames = {
 };
 
 let worldRequest = 0;
+let worldLoaded = false;
 let writing = false;
 let policyRev = null;
 let editing = null;
@@ -175,6 +176,7 @@ function render(payload) {
   if (payload.lastChatActionOutcome && view === 'today') {
     $('feedback').textContent = payload.lastChatActionOutcome;
   }
+  worldLoaded = true;
 }
 
 function performFeedback(body, next) {
@@ -214,6 +216,11 @@ async function perform(body = { action: 'read' }, silent = false) {
     if (form === policyForm && e.status === 409) policyForm.dataset.dirty = 'conflict';
     $('feedback').textContent = e.message;
     $('mode').textContent = '请检查连接或操作';
+    if (!worldLoaded) {
+      $('day').textContent = '暂未同步时间';
+      $('current-state').textContent = '未能同步';
+      $('current').textContent = '暂时未能打开生活档案，请点击刷新重试。';
+    }
   } finally {
     if (form) form.inert = false;
     if (request === worldRequest) writing = false;

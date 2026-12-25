@@ -17,7 +17,14 @@ function mulberry32(a) { return function () {
   return ((t ^ t >>> 14) >>> 0) / 4294967296;
 }; }
 var rnd = mulberry32(20261207);
-function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function esc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 function trunc(s, n) {
   s = String(s);
   return s.length > n ? s.slice(0, n - 1) + '…' : s;

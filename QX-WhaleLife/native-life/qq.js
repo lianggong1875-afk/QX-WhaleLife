@@ -605,10 +605,14 @@ privateModel.onchange = () => {
 
 applyModel.onclick = async () => {
   applyModel.disabled = true;
-  await request('switch-model', {
-    model: privateModel.value,
-    modelVersion: privateModel.selectedOptions[0]?.dataset.version,
-  });
+  try {
+    await request('switch-model', {
+      model: privateModel.value,
+      modelVersion: privateModel.selectedOptions[0]?.dataset.version,
+    });
+  } finally {
+    applyModel.disabled = !status.dialogue || privateModel.value === status.dialogue.id;
+  }
 };
 
 function resetReply() {
@@ -800,11 +804,13 @@ async function request(action, extra = {}) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
     if (ticket !== serial) return false;
-    if (!res.ok) {
+    if (!res.ok || !data || typeof data !== 'object' || Array.isArray(data)) {
       scopeChanged = res.status === 409;
-      throw Error(data.error || '没有读到，请重试。');
+      const statusFallback = res.status ? `没有读到（HTTP ${res.status}），请重试。` : '没有读到，请重试。';
+      const fallback = res.ok ? '返回格式异常，请重试。' : statusFallback;
+      throw Error(data?.error || fallback);
     }
     adopt(data, action);
     if (action === 'locate') relocate = false;
@@ -834,6 +840,9 @@ function handleRequestFailure(action, extra, ticket, scopeChanged, error) {
     if (pictureDialog.open) pictureDialog.close();
     browse();
     $('#state').textContent = '会话已切换';
+  } else if (!session || action === 'locate') {
+    $('#state').textContent = '读取失败';
+    delete $('#state').dataset.state;
   }
 
   $('#error').textContent = error.message;
@@ -864,11 +873,14 @@ async function find() {
   checked = true;
   $('#discover').disabled = true;
   $('#discover-note').textContent = '正在查看本机配置…';
-  if (!(await request('discover'))) {
-    $('#discover-note').textContent = '未能看清本机配置，请重试或手动填写。';
-    checked = false;
+  try {
+    if (!(await request('discover'))) {
+      $('#discover-note').textContent = '未能看清本机配置，请重试或手动填写。';
+      checked = false;
+    }
+  } finally {
+    $('#discover').disabled = false;
   }
-  $('#discover').disabled = false;
 }
 
 function useSource(value) {
@@ -1078,64 +1090,72 @@ form.onsubmit = async (event) => {
   event.preventDefault();
   const submit = form.querySelector('button.primary');
   submit.disabled = true;
+  try {
+    const config = Object.fromEntries(new FormData(form));
+    config.mode = fields.reply.checked ? 'reply' : 'observe';
+    if (fields.reply.checked) {
+      config.modelVersion = fields.model.selectedOptions[0]?.dataset.version;
+      const transfer = fields.transfer.value;
+      config.transfer = transfer === 'conversation' ? 'conversation' : transfer === 'model';
+    }
+    config.groups = [...groupRules(fields.listen, 'listen'), ...groupRules(fields.mention, 'mention')];
+    for (const field of ['fixed', 'recall', 'keepHistory']) config[field] = fields[field].checked;
 
-  const config = Object.fromEntries(new FormData(form));
-  config.mode = fields.reply.checked ? 'reply' : 'observe';
-  if (fields.reply.checked) {
-    config.modelVersion = fields.model.selectedOptions[0]?.dataset.version;
-    const transfer = fields.transfer.value;
-    config.transfer = transfer === 'conversation' ? 'conversation' : transfer === 'model';
-  }
-  config.groups = [...groupRules(fields.listen, 'listen'), ...groupRules(fields.mention, 'mention')];
-  for (const field of ['fixed', 'recall', 'keepHistory']) config[field] = fields[field].checked;
+    const calls = fields.calls.value.trim();
+    if (calls === '') delete config.calls;
+    else config.calls = Number(calls);
+    fields.accessToken.value = '';
 
-  const calls = fields.calls.value.trim();
-  if (calls === '') delete config.calls;
-  else config.calls = Number(calls);
-  fields.accessToken.value = '';
-
-  if (localChoice) {
-    const owner = fields.owner.value.trim();
-    if (config.mode === 'reply' && (!owner || !config.modelVersion)) {
-      $('#scope-needed').hidden = false;
-      (owner ? fields.model : fields.owner).focus();
-      submit.disabled = false;
+    if (localChoice) {
+      const owner = fields.owner.value.trim();
+      if (config.mode === 'reply' && (!owner || !config.modelVersion)) {
+        $('#scope-needed').hidden = false;
+        (owner ? fields.model : fields.owner).focus();
+        return;
+      }
+      if (!owner && !config.groups.length) {
+        $('#scope-needed').hidden = false;
+        fields.owner.focus();
+        return;
+      }
+      $('#scope-needed').hidden = true;
+      await request('connect-local', { ...config, choice: localChoice.id, owner, resilient: true });
       return;
     }
-    if (!owner && !config.groups.length) {
-      $('#scope-needed').hidden = false;
-      fields.owner.focus();
-      submit.disabled = false;
-      return;
-    }
-    $('#scope-needed').hidden = true;
-    await request('connect-local', { ...config, choice: localChoice.id, owner, resilient: true });
+
+    await request('connect', config);
+  } finally {
     submit.disabled = false;
-    return;
   }
-
-  await request('connect', config);
-  submit.disabled = false;
 };
 
 stop.onclick = async () => {
   stop.disabled = true;
-  await request('stop');
-  stop.disabled = false;
+  try {
+    await request('stop');
+  } finally {
+    stop.disabled = false;
+  }
 };
 
 $('#pause').onclick = async () => {
   const button = $('#pause');
   button.disabled = true;
-  await request(status.paused ? 'resume' : 'pause');
-  button.disabled = false;
+  try {
+    await request(status.paused ? 'resume' : 'pause');
+  } finally {
+    button.disabled = false;
+  }
 };
 
 $('#reconnect').onclick = async () => {
   const button = $('#reconnect');
   button.disabled = true;
-  await request('reconnect');
-  button.disabled = false;
+  try {
+    await request('reconnect');
+  } finally {
+    button.disabled = false;
+  }
 };
 
 $('#clear').onclick = () => dialog.showModal();

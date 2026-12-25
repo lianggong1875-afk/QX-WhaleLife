@@ -16,6 +16,7 @@ let activation = 0;
 const rhythm = $('rhythm-plan').closest('section');
 
 let readNumber = 0;
+let loaded = false;
 let batchReads = 0;
 let rhythmRevision = 0;
 
@@ -170,25 +171,42 @@ function lifeStateText(state) {
   return labels[state] ?? '本机生活';
 }
 
+function showInitialReadFailure() {
+  $('today-state').textContent = '未能读取本机状态';
+  $('memory-state').textContent = '暂未读到记忆状态';
+  $('memory-caption').textContent = '刷新本页再试。';
+  $('assets-inventory').textContent = '暂未读到资产状态';
+  $('assets-caption').textContent = '刷新本页再试。';
+  $('world-source').textContent = '暂未读到小屋存档';
+}
+
+async function readSnapshot(current, selected) {
+  try {
+    return { snapshot: await op('read', selected.query), offset: selected.query.offset ?? 0 };
+  } catch (error) {
+    if (selected.query.worldId === undefined || error.cause !== 'session-changed') throw error;
+    if (current !== readNumber || !selected.current()) return null;
+    session = null;
+    cottage.show({ worlds: [], canCreate: false });
+    status('');
+    return { snapshot: await op('read'), offset: 0 };
+  }
+}
+
 async function refresh() {
   const current = ++readNumber;
   const batchRead = ++batchReads;
   const selected = cottage.readSelection();
   const rev = rhythmRevision;
-  let offset = selected.query.offset ?? 0;
-  let s;
+  let read;
   try {
-    s = await op('read', selected.query);
+    read = await readSnapshot(current, selected);
   } catch (error) {
-    if (selected.query.worldId === undefined || error.cause !== 'session-changed') throw error;
-    if (current !== readNumber || !selected.current()) return;
-    session = null;
-    offset = 0;
-    cottage.show({ worlds: [], canCreate: false });
-    status('');
-    s = await op('read');
+    if (current === readNumber && !loaded) showInitialReadFailure();
+    throw error;
   }
-  if (current !== readNumber) return;
+  if (!read || current !== readNumber) return;
+  const { snapshot: s, offset } = read;
   session = s.session;
   if (s.world && selected.current()) {
     cottage.show(s.world, s.world.worldId ? offset : 0);
@@ -215,6 +233,7 @@ async function refresh() {
     node('li', item.title ?? item),
   );
   if (batchRead === batchReads) showBatches(s.batches ?? []);
+  loaded = true;
 }
 
 async function refreshBatches() {
