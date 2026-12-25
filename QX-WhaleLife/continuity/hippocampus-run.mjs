@@ -121,13 +121,14 @@ async function invokeSemanticProvider(provider, rows, targets, maxTokens, stop) 
       cancel = () => reject(Error('整理已中止'));
       stop.addEventListener('abort', cancel, { once: true });
     });
+    // Suppress unhandledRejection on the losing Promise.race arm; the winning arm is awaited below.
     interrupted.catch(() => {});
     stop.throwIfAborted();
-    const pending = provider({
+    const pending = Promise.resolve(provider({
       max_tokens: maxTokens,
       signal: stop,
       messages: meaningBatch(rows, targets),
-    });
+    }));
     pending.catch(() => {});
     reply = await Promise.race([interrupted, pending]);
     stop.throwIfAborted();

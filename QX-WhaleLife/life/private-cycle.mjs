@@ -597,7 +597,7 @@ async function completeDiaryAttempt(ctx, {
   const cancel = () => cancelled.resolve(null);
   if (signal.aborted) cancel();
   else signal.addEventListener('abort', cancel, { once: true });
-  let captured = 0;
+  let captured = [];
   let reply = null;
   let error = null;
   try {
@@ -620,20 +620,23 @@ async function completeDiaryAttempt(ctx, {
       今天的生活安排与变化: activities,
       今天的原话: lines,
     };
-    const pending = chat({
-      model: model.id,
-      max_tokens: maxTokens,
-      signal,
-      messages: [
-        { role: 'system', content: instruction },
-        { role: 'system', content: JSON.stringify(materials) },
-      ],
-    });
-    pending.catch(() => {});
-    reply = await Promise.race([pending, cancelled.promise]);
-  } catch (caught) {
-    error = caught;
-    reply = null;
+    try {
+      const pending = Promise.resolve(chat({
+        model: model.id,
+        max_tokens: maxTokens,
+        signal,
+        messages: [
+          { role: 'system', content: instruction },
+          { role: 'system', content: JSON.stringify(materials) },
+        ],
+      }));
+      // Suppress unhandledRejection if cancellation settles the race before chat rejects.
+      pending.catch(() => {});
+      reply = await Promise.race([pending, cancelled.promise]);
+    } catch (caught) {
+      error = caught;
+      reply = null;
+    }
   } finally {
     signal.removeEventListener('abort', cancel);
     state.interrupted = null;

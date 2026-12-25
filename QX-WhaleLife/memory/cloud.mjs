@@ -395,6 +395,7 @@ async function cloudRerank(context, currentConfig, ordered, text, signal, deadli
         if (stop.aborted) onAbort();
         else stop.addEventListener('abort', onAbort, { once: true });
       });
+      // Suppress unhandledRejection on the losing Promise.race arm; the winning arm is awaited below.
       abort.catch(() => {});
       const payload = {
         model: currentConfig.cfg.rerankModel, query: text, documents,
