@@ -188,6 +188,9 @@ export function readLettersView(
   { letterShelf, readLetter },
   { lookup, query, offset, limitArg, turn },
 ) {
+  if (turn?.letterAccess?.stop) {
+    return noRead('owner-opt-out', '本轮不展开这封信：主人明确拒绝了当轮读信。');
+  }
   if (!letterShelf || !readLetter) {
     return noRead('unavailable', '信匣接口尚未接入；不表示信不存在。');
   }
@@ -495,11 +498,13 @@ async function runReadLocalMemory(deps, args, session) {
   }
 }
 function recordOwnPlan(world, args) {
-  if (typeof args.title !== 'string' || !args.title.trim() || !Number.isSafeInteger(args.dueAt)) {
-    return noChange('invalid', '新建计划需要标题和毫秒时间戳。');
+  const title = typeof args.title === 'string' ? args.title.trim() : '';
+  const resolved = resolveAppointmentTime(args, world);
+  if (!title || !Number.isSafeInteger(resolved)) {
+    return noChange('invalid', '新建计划需要标题和明确时间（when 或 dueAt）。');
   }
   const saved = world.schedule({
-    title: args.title.trim(), dueAt: args.dueAt, kind: 'plan', source: 'local-policy',
+    title, dueAt: resolved, kind: 'plan', source: 'local-policy',
   });
   world.tick();
   return {
@@ -616,10 +621,26 @@ export function registerPrivateTools(deps) {
     ...homeFileTool,
     danger: 'safe',
     async run(args, session) {
-      const result = await accessHomeFiles(deps.dataRoot, args, session.signal,
-        () => isTrustedPrivateSession(session, deps.webSession, deps.trusted));
-      // Only the current tool continuation sees file bodies; history receives a small operation receipt.
-      return { content: result, receipt: { action: args.action, status: result.ok ? 'completed' : result.code } };
+      try {
+        const result = await accessHomeFiles(
+          deps.dataRoot,
+          args,
+          session?.signal,
+          () => isTrustedPrivateSession(session, deps.webSession, deps.trusted),
+        );
+        // Only the current tool continuation sees file bodies; history receives a small operation receipt.
+        return { content: result, receipt: { action: args?.action, status: result.ok ? 'completed' : result.code } };
+      } catch (error) {
+        const aborted = Boolean(session?.signal?.aborted || error?.name === 'AbortError');
+        if (!aborted) deps.warn?.('个人文件工具执行失败，未返回文件正文。');
+        return {
+          content: {
+            状态: '未执行',
+            说明: aborted ? '本轮已结束或被中断。' : '个人文件操作暂时失败，原文件未受损，请稍后重试。',
+          },
+          receipt: { action: args?.action, status: aborted ? 'aborted' : 'error' },
+        };
+      }
     },
   });
   ctx.tools.registerTransient({
