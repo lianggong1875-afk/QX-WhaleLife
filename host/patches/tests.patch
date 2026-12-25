@@ -3363,10 +3363,10 @@ index 38d4e41..f7837c0 100644
    assert.equal(saved.models[0].reasoning_compatibility, null);
  });
 diff --git a/tests/model-reasoning-request.test.ts b/tests/model-reasoning-request.test.ts
-index df9c29b..b7a29f5 100644
+index df9c29b..c3e21cf 100644
 --- a/tests/model-reasoning-request.test.ts
 +++ b/tests/model-reasoning-request.test.ts
-@@ -12,17 +12,27 @@ import { temporaryDirectory } from "./temporary-directory.ts";
+@@ -12,17 +12,30 @@ import { temporaryDirectory } from "./temporary-directory.ts";
  import { ModelConfig, resolveChatModel } from "../core/model-config.ts";
  import { Logger } from "../core/logger.ts";
  import { LLM } from "../core/llm.ts";
@@ -3375,13 +3375,17 @@ index df9c29b..b7a29f5 100644
  
  const { renderModels, configWithDraft } = await import(new URL("../core/ui/models.js", import.meta.url).href);
  
- async function requestFixture(t: TestContext) {
+-async function requestFixture(t: TestContext) {
++async function requestFixture(t: TestContext, catalog: Array<{
++  id: string; effort?: { supported_levels: string[] }; reasoning_efforts?: string[]; reasoning_can_disable?: boolean;
++}> = [
++  { id: "mock-chat" }, { id: "second-chat", effort: { supported_levels: ["none", "low", "high"] } },
++]) {
    const requests: any[] = [];
    const server = createServer(async (req, res) => {
 +    if (req.method === "GET" && req.url === "/v1/models") {
 +      res.setHeader("Content-Type", "application/json");
-+      res.end(JSON.stringify({ data: [{ id: "mock-chat" },
-+        { id: "second-chat", effort: { supported_levels: ["none", "low", "high"] } }] }));
++      res.end(JSON.stringify({ data: catalog }));
 +      return;
 +    }
      let body = "";
@@ -3396,7 +3400,7 @@ index df9c29b..b7a29f5 100644
    });
    t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
    server.listen(0, "127.0.0.1");
-@@ -137,3 +147,91 @@ test("reasoning language is opt-in per saved model and only changes the outgoing
+@@ -137,3 +150,118 @@ test("reasoning language is opt-in per saved model and only changes the outgoing
    assert.deepEqual(requests.at(-1).messages, original);
    assert.equal(requests.length, 4);
  });
@@ -3487,6 +3491,33 @@ index df9c29b..b7a29f5 100644
 +  } finally {
 +    socket.close();
 +  }
++});
++
++
++test("WB catalog exposes only provider-declared reasoning choices and sends the saved effort", async t => {
++  const { requests, config, manager, llm } = await requestFixture(t, [
++    { id: "mock-chat", reasoning_efforts: ["high", "xhigh"], reasoning_can_disable: false },
++    { id: "second-chat", reasoning_efforts: ["low", "high", "max"], reasoning_can_disable: true },
++  ]);
++  const initial = manager.snapshot();
++  const active = initial.models[0];
++  assert.deepEqual(active.reasoning.options, []);
++  const catalog = await manager.listModels(active.provider);
++  assert.deepEqual(catalog.details.map((model: { efforts?: string[] }) => model.efforts), [
++    ["high", "xhigh"], ["none", "low", "high", "max"],
++  ]);
++  const discovered = manager.snapshot();
++  assert.deepEqual(discovered.models[0].reasoning.options, ["high", "xhigh"]);
++  assert.throws(() => manager.setChatSelection({
++    revision: discovered.revision, modelId: active.id, effort: "none",
++  }));
++  await manager.setChatSelection({ revision: discovered.revision, modelId: active.id, effort: "xhigh" });
++  assert.equal(requests.length, 0);
++  const reply = await llm.chat({
++    provider: resolveChatModel(config, "test"), messages: [{ role: "user", content: "test" }],
++  });
++  assert.equal(reply.text, "ok");
++  assert.equal(requests[0].reasoning_effort, "xhigh");
 +});
 diff --git a/tests/model-reasoning-ui.test.ts b/tests/model-reasoning-ui.test.ts
 index 190b8aa..2906ee0 100644
