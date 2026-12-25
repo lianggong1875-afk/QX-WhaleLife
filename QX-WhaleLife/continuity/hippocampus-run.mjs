@@ -99,36 +99,91 @@ function runConsolidation(h, { manual = false, world, diary } = {}) {
   });
 }
 
+function semanticReplyFailure(reply, maxTokens) {
+  if (reply?.toolCalls?.length || reply?.tool_calls?.length) return 'unexpected_tool_call';
+  if (reply?.finish_reason === 'length') return 'output_budget_exhausted';
+  if (reply?.finish_reason && reply.finish_reason !== 'stop') return 'provider_stopped';
+  if (typeof reply?.text !== 'string' || !reply.text.trim()) {
+    const used = Number(reply?.usage?.completion_tokens);
+    return Number.isFinite(used) && used >= maxTokens ? 'output_budget_exhausted' : 'empty_reply';
+  }
+  if (reply.text.length > 8192) return 'reply_too_long';
+  return null;
+}
+
 async function invokeSemanticProvider(provider, rows, targets, maxTokens, stop) {
-  let reply;
-  let decisions;
-  let cancel;
+  let reply = null;
+  let decisions = null;
+  let cancel = null;
+  let failure = null;
   try {
     const interrupted = new Promise((_, reject) => {
       cancel = () => reject(Error('整理已中止'));
       stop.addEventListener('abort', cancel, { once: true });
     });
+    // Suppress unhandledRejection on the losing Promise.race arm; the winning arm is awaited below.
+    interrupted.catch(() => {});
     stop.throwIfAborted();
-    reply = await Promise.race([interrupted, provider({ max_tokens: maxTokens, signal: stop, messages: meaningBatch(rows, targets) })]);
+    const pending = Promise.resolve(provider({
+      max_tokens: maxTokens,
+      signal: stop,
+      messages: meaningBatch(rows, targets),
+    }));
+    pending.catch(() => {});
+    reply = await Promise.race([interrupted, pending]);
     stop.throwIfAborted();
-    if (reply?.toolCalls?.length || reply?.tool_calls?.length || (reply?.finish_reason && reply.finish_reason !== 'stop') ||
-        typeof reply?.text !== 'string' || reply.text.length > 8192) {
-      fail('未收到完整的语义判断');
+    failure = semanticReplyFailure(reply, maxTokens);
+    if (!failure) {
+      try {
+        JSON.parse(reply.text);
+      } catch {
+        failure = 'invalid_json';
+      }
     }
-    decisions = batchDecisions(reply.text, rows, targets);
-    if (!decisions) fail('语义判断未能定位证据');
-  } catch {
+    if (!failure) {
+      decisions = batchDecisions(reply.text, rows, targets);
+      if (!decisions) failure = 'schema_rejected';
+    }
+  } catch (error) {
+    const status = Number(error?.status);
+    if (stop.aborted) failure = 'cancelled';
+    else if (status === 429) failure = 'rate_limited';
+    else if (status === 408 || status === 504) failure = 'timeout';
+    else if (status >= 500) failure = 'provider_error';
+    else if (status >= 400) failure = 'request_rejected';
+    else failure = 'request_failed';
     decisions = null;
   } finally {
     stop.removeEventListener('abort', cancel);
   }
-  return { reply, decisions };
+  return { reply, decisions, failure };
 }
 
-function commitSemanticBatch(h, { config, rows, targets, sourceIds, signature, eligibleCount, decisions, current, reply, stage }) {
+function commitSemanticBatch(h, {
+  config,
+  rows,
+  targets,
+  sourceIds,
+  signature,
+  eligibleCount,
+  decisions,
+  current,
+  reply,
+  stage,
+  failure,
+  calls,
+}) {
   const appliedBatches = [];
   const out = h.tx(() => {
-    const result = { status: 'uncertain', stage, calls: 1, applied: 0, conflicts: 0, pending: eligibleCount, changed: false };
+    const result = {
+      status: 'uncertain',
+      stage,
+      calls,
+      applied: 0,
+      conflicts: 0,
+      pending: eligibleCount,
+      changed: false,
+    };
     if (decisions && h.currentConfig().revision === config.revision) {
       result.status = 'applied';
       result.stage = 'adjudication';
@@ -148,8 +203,14 @@ function commitSemanticBatch(h, { config, rows, targets, sourceIds, signature, e
       }
       if (!result.applied) result.status = 'pending';
     }
+    if (failure) result.failure = failure;
+    const body = {
+      ...result,
+      sources: sourceIds,
+      chargeUnknown: !reply || stage === 'settlement',
+    };
     h.stmt('UPDATE qx_hip_review SET status=?,body=? WHERE owner=? AND signature=?')
-      .run(result.status, JSON.stringify({ ...result, sources: sourceIds, chargeUnknown: !reply || stage === 'settlement' }), h.owner, signature);
+      .run(result.status, JSON.stringify(body), h.owner, signature);
     return result;
   });
   if (h.onSemanticsApplied && appliedBatches.length) {
@@ -158,23 +219,39 @@ function commitSemanticBatch(h, { config, rows, targets, sourceIds, signature, e
   return out;
 }
 
-// One existing review budget. Raw source IDs are re-read before adopting a reply.
+// 一次整理只使用现有回顾预算额度；采用回复前重新读取原始凭据。
 async function planSemanticReview(h, {
-  provider, signal, authorize = false, budget, maxCost = 0, maxCalls = 1, maxTokens = 1024, readSources,
+  provider,
+  signal,
+  authorize = false,
+  budget,
+  maxCost = 0,
+  maxCalls = 1,
+  maxTokens = 8192,
+  readSources,
 } = {}) {
-  const invalidArgs = authorize !== true || typeof provider !== 'function' || typeof readSources !== 'function' ||
-    typeof budget?.reserve !== 'function' || typeof budget?.settle !== 'function' ||
-    !Number.isFinite(maxCost) || maxCost <= 0 || !int(maxCalls, 1, 100) || !int(maxTokens, 32, 1024);
+  const invalidArgs =
+    authorize !== true ||
+    typeof provider !== 'function' ||
+    typeof readSources !== 'function' ||
+    typeof budget?.reserve !== 'function' ||
+    typeof budget?.settle !== 'function' ||
+    !Number.isFinite(maxCost) ||
+    maxCost <= 0 ||
+    !int(maxCalls, 1, 100) ||
+    !int(maxTokens, 32, 32768);
   if (invalidArgs) return { status: 'disabled', calls: 0 };
   signal?.throwIfAborted();
   const at = h.now();
   const config = h.currentConfig();
   if (!config.enabled) return { status: 'disabled', calls: 0 };
-  // A charge of unknown outcome must not send the same sources again.
-  // It must also not leave the next unrelated experience behind that batch.
-  const held = new Set(h.all("SELECT DISTINCT s.value AS id FROM qx_hip_review r,json_each(r.body,'$.sources') s " +
-    "WHERE r.owner=? AND (r.status='attempted' OR json_extract(r.body,'$.chargeUnknown')=1)").map(r => r.id));
-  const eligible = (await readSources(undefined, [...held])).filter(r => !held.has(r.id));
+  // 费用结果未知时不能重发同批原话，也不能让后面的新经历一直排在这批之后。
+  const heldRows = h.all(
+    "SELECT DISTINCT s.value AS id FROM qx_hip_review r,json_each(r.body,'$.sources') s " +
+    'WHERE r.owner=? AND (r.status=\'attempted\' OR json_extract(r.body,\'$.chargeUnknown\')=1)',
+  );
+  const held = new Set(heldRows.map(row => row.id));
+  const eligible = (await readSources(undefined, [...held])).filter(row => !held.has(row.id));
   const rows = eligible.slice(0, 6);
   if (!rows.length) return { status: 'no-evidence', calls: 0 };
   const seen = new Map();
@@ -184,48 +261,113 @@ async function planSemanticReview(h, {
     }
   }
   const targets = [...seen.values()];
-  const sourceIds = rows.map(r => r.id);
-  const signature = digest([day(at), rows.map(x => [x.id, x.signature])]);
+  const sourceIds = rows.map(row => row.id);
+  const signature = digest([day(at), rows.map(row => [row.id, row.signature])]);
   const reserved = h.tx(() => {
-    if (h.get('SELECT 1 FROM qx_hip_review WHERE owner=? AND signature=?', signature)) return 'already-tried';
-    if (h.get('SELECT count(*) AS n FROM qx_hip_review WHERE owner=? AND at>=?', day(at) * DAY - ZONE).n >= maxCalls) return 'daily-limit';
-    h.put("INSERT INTO qx_hip_review VALUES(?,?,?,'attempted',?)", signature, at, JSON.stringify({ sources: sourceIds }));
+    const existing = h.get(
+      'SELECT 1 FROM qx_hip_review WHERE owner=? AND signature=?',
+      signature,
+    );
+    if (existing) return 'already-tried';
+    const daily = h.get(
+      'SELECT count(*) AS n FROM qx_hip_review WHERE owner=? AND at>=?',
+      day(at) * DAY - ZONE,
+    );
+    if (daily.n >= maxCalls) return 'daily-limit';
+    h.put(
+      "INSERT INTO qx_hip_review VALUES(?,?,?,'attempted',?)",
+      signature,
+      at,
+      JSON.stringify({ sources: sourceIds }),
+    );
     return true;
   });
-  if (reserved !== true) return { status: 'cached-or-limited', reason: reserved, calls: 0, eligible: eligible.length };
-  let ticket;
-  try {
-    ticket = budget.reserve({ maxCost });
-  } finally {
-    if (!ticket) h.put("DELETE FROM qx_hip_review WHERE owner=? AND signature=? AND status='attempted'", signature);
+  if (reserved !== true) {
+    return {
+      status: 'cached-or-limited',
+      reason: reserved,
+      calls: 0,
+      eligible: eligible.length,
+    };
   }
-  if (!ticket) return { status: 'budget', calls: 0 };
-  const deadline = AbortSignal.timeout(15_000);
-  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  // 使用宿主传入的信号。供应商负责已配置的超时；这里另设短期限
+  // 会在思考模型回答途中把请求杀掉。
+  const stop = signal ?? new AbortController().signal;
   const started = Date.now();
   let stage = 'model';
-  let { reply, decisions } = await invokeSemanticProvider(provider, rows, targets, maxTokens, stop);
-  try {
-    if (budget.settle(ticket, { usage: reply?.usage, provider: 'memory', ok: !!decisions, totalMs: Date.now() - started }) === false) {
-      fail('费用结算未确认');
+  let reply = null;
+  let decisions = null;
+  let failure = null;
+  let calls = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let ticket;
+    try {
+      ticket = budget.reserve({ maxCost });
+    } finally {
+      if (!ticket && !calls) {
+        h.put(
+          "DELETE FROM qx_hip_review WHERE owner=? AND signature=? AND status='attempted'",
+          signature,
+        );
+      }
     }
-  } catch {
-    decisions = null;
-    stage = 'settlement';
+    if (!ticket) {
+      if (!calls) return { status: 'budget', calls: 0 };
+      break;
+    }
+    calls++;
+    const result = await invokeSemanticProvider(provider, rows, targets, maxTokens, stop);
+    reply = result.reply;
+    decisions = result.decisions;
+    failure = result.failure;
+    if (decisions) failure = null;
+    try {
+      const settled = budget.settle(ticket, {
+        usage: reply?.usage,
+        provider: 'memory',
+        ok: !!decisions,
+        totalMs: Date.now() - started,
+      });
+      if (settled === false) fail('费用结算未确认');
+    } catch {
+      decisions = null;
+      stage = 'settlement';
+      failure = 'settlement_failed';
+    }
+    // 已计费但空回或格式错误的回答可以修正一次。
+    // 传输结果未知、预算耗尽和结算失败绝不重发：
+    // 留待以后回顾或用户明确操作。
+    const correctable = ['empty_reply', 'invalid_json', 'schema_rejected'].includes(failure);
+    if (decisions || !reply || !correctable || stage === 'settlement' || stop.aborted) break;
   }
-  let current;
+  let current = null;
   if (decisions) {
     try {
-      current = new Map((await readSources(rows)).map(source => [source.id, source.signature]));
-      if (stop.aborted) decisions = null;
+      const sources = await readSources(rows);
+      current = new Map(sources.map(source => [source.id, source.signature]));
+      if (stop.aborted) {
+        decisions = null;
+        failure = 'cancelled';
+      }
     } catch {
       decisions = null;
       stage = 'source';
+      failure = 'source_failed';
     }
   }
   return commitSemanticBatch(h, {
-    config, rows, targets, sourceIds, signature,
-    eligibleCount: eligible.length, decisions, current, reply, stage,
+    config,
+    rows,
+    targets,
+    sourceIds,
+    signature,
+    eligibleCount: eligible.length,
+    decisions,
+    current,
+    reply,
+    stage,
+    failure,
+    calls,
   });
 }
 

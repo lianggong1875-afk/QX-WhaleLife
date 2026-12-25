@@ -18,6 +18,7 @@
       <div class="summary-top"><p class="eyebrow">此刻</p><span class="badge" id="current-state">等待同步</span></div>
       <h2 id="current">正在打开生活档案…</h2>
       <p id="next">这里会显示下一件实际安排。</p>
+      <p id="scheduler-detail" class="help" role="status"></p>
     </div>
     <div class="quick-links" aria-label="快捷入口">
       <a target="_top" href="/#chat">回到对话</a>
@@ -241,10 +242,10 @@
       <section id="workspace-panel" class="qx-task-card">
           <form id="life-permission-form" class="form">
             <h4>千星生活权限</h4>
+            <label><input type="radio" name="life-permission" value="read-only"> 仅可查看</label>
+            <label><input type="radio" name="life-permission" value="workspace"> 工作区内修改</label>
             <label><input type="radio" name="life-permission" value="full" checked> 完全权限（默认）</label>
-            <p class="help">千星可以在自己的本机私聊里自主查阅自己的记忆、信匣、日记、聊天记录、工作区、手记愿望、相册画作、当前生活与历史模型，也可以自主记录念头和安排自己的生活计划。不需要每件事都让主人重新点名授权；主人明确拒绝、撤回或暂停的仍然有效。</p>
-            <label><input type="radio" name="life-permission" value="workspace"> 工作区</label>
-            <p class="help">只开放下面已经指定的生活笔记目录；其他私人生活资料不因同一程序顺带开放。这不是 Windows 管理员权限，也不会把私人资料发给群聊、陌生人或工程代理。</p>
+            <p class="help">只改变千星在桌面对话里的权限，不改变 QQ 或自主唤醒的范围。聊天和记录照常。</p>
             <p role="status" id="life-permission-feedback"></p>
           </form>
           <h4>本机工作区 · 只读 <span id="workspace-state" class="meta"></span></h4>
@@ -269,7 +270,14 @@
               <button type="button" id="workspace-off">关闭工作区</button>
             </div>
             <p role="status" id="workspace-feedback"></p>
-            <p class="help">千星可以自己列目录、用关键词查笔记，也能打开所选工作区里已列出的原文件正文。完全权限下，她也可以自己决定何时翻信匣；不是每封都要主人先点名。</p>
+            <p class="help">千星可以自行列目录和阅读获准的生活资料，不用逐轮点名。</p>
+            <form id="external-directory-form" class="form">
+              <label for="external-directory">外部文件目录（完全权限下可修改）</label>
+              <input id="external-directory" autocomplete="off" maxlength="480" placeholder="绝对路径，留空保存可解除">
+              <p class="help">只授权此目录。不改变上面的只读笔记挂载，也不开放给 QQ。</p>
+              <button type="submit">保存外部目录</button>
+              <p role="status" id="external-directory-feedback"></p>
+            </form>
           </section>
     </section>
         <section class="qx-pane" id="memory-continuity" data-qx-scope="memory" data-qx-pane="continuity" aria-labelledby="memory-continuity-title" hidden>
@@ -661,7 +669,7 @@
               <label>日记模型<select id="life-diary-model"></select></label>
               <label>回顾时间（北京时间）<input id="life-diary-time" type="time" required value="22:00"></label>
             </div>
-            <p class="help">只发送近期普通事实、活动类型和时间，不发送整段聊天。选中的原生模型可能收费。每天最多尝试一次，失败也计入。</p>
+            <p class="help">发送当天的日常事实、生活安排与变化，以及近期完整的聊天原话；隐藏推理和正文共用输出预算。选中的原生模型可能收费。</p>
             <label class="check"><input type="checkbox" id="life-pause-recall">暂停千星插件向对话提供记忆</label>
             <p class="help">暂停不会删除记忆，不影响原生对话历史、后台索引或日记授权。</p>
             <div class="controls"><button type="submit" class="primary" id="life-auto-save">保存日常设置</button><button type="button" id="life-diary-now">现在写日记</button></div>
@@ -669,6 +677,35 @@
           <p id="life-diary-usage" class="help"></p>
           <p id="life-auto-status" role="status"></p>
           <details id="life-diary-latest" hidden><summary>最近保存的日记</summary><p id="life-diary-text"></p></details>
+        </section>
+        <section class="private-card" aria-labelledby="model-budget-title">
+          <h4 id="model-budget-title">后台任务输出预算</h4>
+          <form id="model-budget-form" class="form" novalidate>
+            <p class="help">
+              每个上限同时包含模型的隐藏推理、正文或工具参数；留空使用任务默认值。
+              数值越大，可能产生的费用越高。改动在下一份请求生效，不修改模型服务里的思考模式和宿主超时。
+            </p>
+            <div class="cloud-grid">
+              <label>日记写作（token）
+                <input id="budget-diary-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+              <label>语义记忆整理（token）
+                <input id="budget-memory-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+              <label>自主规划（token）
+                <input id="budget-planner-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+              <label>主动念头（token）
+                <input id="budget-thought-tokens" type="number" min="2048" max="32768" step="1" inputmode="numeric">
+              </label>
+            </div>
+            <p class="help">
+              主动念头留空表示沿用所选模型服务的输出设置。
+              上限太低会让回答以“达到输出上限”失败，本机会如实显示，不自动抬高。
+            </p>
+            <div class="controls"><button type="submit" class="primary" id="model-budget-save">保存输出预算</button></div>
+          </form>
+          <p id="model-budget-status" role="status"></p>
         </section>
     </section>
     <section class="qx-pane" id="preferences-search" data-qx-scope="preferences" data-qx-pane="search" aria-labelledby="preferences-search-title" hidden>

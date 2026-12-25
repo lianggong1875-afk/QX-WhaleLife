@@ -13,6 +13,7 @@ export function registerTransientTool(ctx, tool) {
   });
 }
 
+/** @param {any} ctx @param {{dataRoot:any, entries?:any[]}} options */
 export function mountCapabilities(ctx, {dataRoot, entries = []}) {
   const records = [];
   const removeCatalog = registerTransientTool(ctx, {

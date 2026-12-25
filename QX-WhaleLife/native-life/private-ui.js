@@ -39,13 +39,37 @@ const STATUS_NAMES = {
 
 const DIARY_STATE_MESSAGES = {
   saved: '已写入今天的回顾。',
-  uncertain: '本次结果未知，今天不会重复请求。',
+  uncertain: '本次未保存，可以重新生成。',
   paused: '自动生活已暂停。',
-  'daily-budget-used': '今天已尝试过一次，不会重复请求。',
+  'in-progress': '今天的日记正在生成，请稍候。',
+  'daily-budget-used': '今天已有一则保存的日记。',
   'reselect-model': '日记模型不可用，请重新选择。',
   'no-evidence': '还没有可供回顾的记录。',
   'disabled-or-not-due': '日记未开启，或尚未到回顾时间。',
 };
+
+// 后台只上送失败分类和供应商计量，不把原始错误、隐藏推理或私人正文带到界面。
+const DIARY_FAILURE_MESSAGES = {
+  output_budget_exhausted: '模型已消耗全部输出预算，未返回日记正文。',
+  truncated_reply: '模型输出达到长度上限，日记没有写完，未保存。',
+  empty_reply: '模型没有返回可保存的日记正文。',
+  unexpected_tool_call: '模型返回了工具调用，而不是日记正文。',
+  provider_stopped: '模型提前停止了本次生成，未保存。',
+  timeout: '模型请求超时，未保存。',
+  rate_limited: '模型服务正在限流，稍后可以重新生成。',
+  provider_error: '模型服务返回错误，未保存。',
+  network_error: '未能连接模型服务，未保存。',
+  request_rejected: '模型服务拒绝了本次请求，请检查模型设置。',
+  unsafe_output: '正文包含不适合保存的敏感信息，未保存。',
+  configuration_changed: '模型或设置已变更，本次结果未保存，可以重新生成。',
+  cancelled: '本次生成已取消，未保存，可以重新生成。',
+  capture_changed: '参考资料在生成期间已变化，本次未保存，可以重新生成。',
+  interrupted: '参考资料或生活状态已变化，本次未保存，可以重新生成。',
+  storage_failed: '日记已生成，但未能写入本机存储。',
+};
+
+const diaryFailureMessage = (failure, fallback = '本次未保存，可以重新生成。') =>
+  DIARY_FAILURE_MESSAGES[failure?.code] || fallback;
 
 const privateKindText = (kind) => (Object.hasOwn(PRIVATE_KINDS, kind) ? PRIVATE_KINDS[kind] : '其他');
 
@@ -159,17 +183,13 @@ function memoryStateMessage(data) {
   return '还没有迁入记忆。可以先查已挂载的工作区，或导入一批。';
 }
 
-const lifePermissionMessage = (permission) => (
-  permission === 'full'
-    ? '当前：完全权限。千星可自主使用自己的生活资料与工具。'
-    : '当前：工作区。只开放已指定的生活笔记目录。'
-);
-
-const savedLifePermissionMessage = (permission) => (
-  permission === 'full'
-    ? '已保存：完全权限。千星可自主使用自己的生活资料与工具。'
-    : '已保存：工作区。只开放已指定的生活笔记目录。'
-);
+const lifePermissionLabel = {
+  'read-only': '仅可查看。可阅读自己的资料，不修改个人文件。',
+  workspace: '工作区内修改。千星可整理自己的资料。',
+  full: '完全权限。千星可使用本机已开放的能力。',
+};
+const lifePermissionMessage = permission => '当前：' + lifePermissionLabel[permission];
+const savedLifePermissionMessage = permission => '已保存：' + lifePermissionLabel[permission];
 
 const workspaceModeLabel = (mode) => ({ topic: '相关话题', explicit: '明确点名' }[mode] ?? '原清单');
 
@@ -294,6 +314,7 @@ function paintMemoryView(data, ctx) {
   ctx.say('workspace-state', workspaceStatusMessage(workspace));
   ctx.say('workspace-current', workspaceDirectoryMessage(workspace));
   $('workspace-directory').value = folder ? workspace.directory : '';
+  $('external-directory').value = workspace?.externalDirectory ?? '';
   $('workspace-mode').value = folder ? workspace.mode : 'explicit';
   $('workspace-list').hidden = workspace?.mode === 'list';
   $('workspace-off').hidden = workspace?.mode === 'off';
@@ -451,12 +472,57 @@ function paintLifeSettings(life, ctx) {
   $('life-diary-time').value = life.dailyAt;
   ctx.selectOptions($('life-diary-model'), life.models ?? [], life.modelId);
   const unresolved = life.callsToday && ['uncertain', 'attempted'].includes(life.diaryAttempt?.status);
-  $('life-diary-usage').textContent = `今天已尝试 ${life.callsToday} / 1 次。`;
-  $('life-diary-now').disabled = !life.enabled || life.callsToday >= 1;
+  const attempts = life.diaryAttemptsToday ?? life.callsToday;
+  $('life-diary-usage').textContent = attempts > 0 ? `今天已发起 ${attempts} 次生成。` : '今天还没有生成日记。';
+  $('life-diary-now').disabled = !life.enabled || !life.diaryCanWrite;
   const last = life.latestDiary;
   $('life-diary-latest').hidden = !last;
   $('life-diary-text').textContent = last ? last.day + ' · ' + last.text : '';
-  if (unresolved) $('life-diary-usage').textContent += ' 本次未保存，今天不会重复请求。';
+  if (life.diaryGenerating) $('life-diary-usage').textContent += ' 正在生成，尚未保存。';
+  else if (unresolved) $('life-diary-usage').textContent += ' ' + diaryFailureMessage(life.diaryFailure);
+  else if (life.diaryAttempt?.status === 'saved') $('life-diary-usage').textContent += ' 今天已保存。';
+  if (life.enabled && life.modelId && life.modelReady === false) {
+    $('life-diary-usage').textContent += ' 已选模型配置已变化，自动日记不会执行；请重新选择并保存。';
+  }
+}
+
+const budgetInputs = {
+  diary: 'budget-diary-tokens',
+  memory: 'budget-memory-tokens',
+  planner: 'budget-planner-tokens',
+  thought: 'budget-thought-tokens',
+};
+
+function paintBudgetSettings(budget, ctx) {
+  const { $, state } = ctx;
+  state.budget = budget;
+  for (const [task, id] of Object.entries(budgetInputs)) {
+    const spec = budget.tasks[task];
+    const input = $(id);
+    input.value = spec.override ?? '';
+    input.placeholder = spec.defaultOutputTokens === null
+      ? '跟随模型服务'
+      : '默认 ' + spec.defaultOutputTokens;
+  }
+}
+
+function readBudgetSettings(ctx) {
+  const { $, state } = ctx;
+  const tasks = {};
+  for (const [task, id] of Object.entries(budgetInputs)) {
+    const spec = state.budget.tasks[task];
+    const raw = $(id).value.trim();
+    if (!raw) {
+      tasks[task] = null;
+      continue;
+    }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < spec.min || value > spec.max) {
+      throw Error(spec.label + '需为 ' + spec.min + ' 至 ' + spec.max + ' 的整数 token。');
+    }
+    tasks[task] = value;
+  }
+  return { revision: state.budget.revision, tasks };
 }
 
 function resetImportPreview(ctx) {
@@ -715,6 +781,8 @@ function releasePanel(ctx) {
   ctx.continuityTools.reset();
   $('workspace-form').reset();
   $('life-permission-form').reset();
+  $('external-directory-form').reset();
+  ctx.say('external-directory-feedback', '');
   ctx.resetWorkspacePicker();
   for (const id of ['workspace-state', 'workspace-current', 'workspace-feedback']) {
     ctx.say(id, '');
@@ -744,6 +812,9 @@ function releasePanel(ctx) {
   $('life-diary-latest').open = false;
   $('life-diary-model').replaceChildren();
   ctx.say('life-auto-status', '');
+  state.budget = null;
+  $('model-budget-form').reset();
+  ctx.say('model-budget-status', '');
   $('private-sources').open = false;
   $('cloud-key').placeholder = '';
   $('cloud-alert').textContent = '';
@@ -801,6 +872,7 @@ async function activatePrivatePanel(ctx, target, legacyOpening) {
     } else {
       ctx.paintCloud(data.semantic);
       ctx.paintLife(data.life);
+      if (data.budget) ctx.paintBudget(data.budget);
       $('cloud-content').hidden = false;
       ctx.say(where, '');
     }
@@ -883,6 +955,18 @@ function mountMemoryPanel(panel) {
   };
   $('workspace-off').onclick = () => {
     void setWorkspace('off');
+  };
+  $('external-directory-form').onsubmit = event => {
+    event.preventDefault();
+    const directory = $('external-directory').value.trim();
+    void panel.run('external-directory-feedback', async n => {
+      await panel.request('externalDirectory', { directory });
+      if (!panel.active(n)) return;
+      await panel.updateMemory(n);
+      if (panel.active(n)) {
+        panel.say('external-directory-feedback', directory ? '已保存外部目录。' : '已解除外部目录。');
+      }
+    });
   };
   const setLifePermission = (permission) => panel.run('life-permission-feedback', async (n) => {
     const saved = await panel.request('lifePermission', { permission });
@@ -1025,6 +1109,23 @@ function mountLifePanel(panel) {
   const { $, state } = panel;
   const paintLife = (life) => paintLifeSettings(life, panel);
   panel.paintLife = paintLife;
+  panel.paintBudget = (budget) => paintBudgetSettings(budget, panel);
+  $('model-budget-form').onsubmit = (event) => {
+    event.preventDefault();
+    let settings;
+    try {
+      settings = readBudgetSettings(panel);
+    } catch (error) {
+      panel.say('model-budget-status', error.message, true);
+      return;
+    }
+    void panel.run('model-budget-status', async (n) => {
+      const data = await panel.request('budgetSettings', { settings });
+      if (!panel.active(n)) return;
+      panel.paintBudget(data.budget);
+      panel.say('model-budget-status', '后台输出预算已保存，下一份请求生效。');
+    });
+  };
   $('life-auto-form').onsubmit = (event) => {
     event.preventDefault();
     const settings = {
@@ -1051,7 +1152,10 @@ function mountLifePanel(panel) {
     const data = await panel.request('diaryNow');
     if (!panel.active(n)) return;
     paintLife(data.life);
-    panel.say('life-auto-status', DIARY_STATE_MESSAGES[data.result?.status] || '请刷新后查看日记状态。');
+    const outcome = data.result?.status === 'uncertain'
+      ? diaryFailureMessage({ code: data.result.reason })
+      : DIARY_STATE_MESSAGES[data.result?.status] || '请刷新后查看日记状态。';
+    panel.say('life-auto-status', outcome, data.result?.status === 'uncertain');
   });
 }
 

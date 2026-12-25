@@ -4,7 +4,7 @@ import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbit
 import { ownerTurnId } from './continuity/arbiter-schema.mjs';
 import { currentPrivateTurn } from './continuity/turn-scope.mjs';
 import { QX_OWNER as owner, isPrivateWebId as webSession } from './continuity/settings.mjs';
-import { mountContinuity } from './continuity-native.ts';
+import { openContinuity, attachContinuityRoutes, openContinuityStore } from './continuity-native.ts';
 import { openPrivateCycle } from './life/private-cycle.mjs';
 import { meaningDescription, meaningFrame, meaningFunction, meaningTool } from './continuity/semantic-memory.mjs';
 import { openCloudMemory } from './memory/cloud.mjs';
@@ -14,7 +14,7 @@ import { openSelfCognition } from './self-cognition.mjs';
 import { registerPrivateTools } from './private-tools.mjs';
 import { openSkillLibrary } from './agent-skills.mjs';
 import { registerAgentTools } from './agent-tools.mjs';
-import { lifePermission } from './migration/workspace-notes.mjs';
+import { lifePermission, lifePermissionAllows } from './migration/workspace-notes.mjs';
 import { createLetterPolicy, letterTurnAccess } from './migration/letter-access.mjs';
 import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
@@ -123,13 +123,16 @@ async function readMeaningSources({ session, signal, recheck, excluded, ctx, cap
   });
 }
 
-async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, session: any) {
+async function runMeaningTool({ ctx, dataRoot, liveMeaning, warn }: any, args: any, session: any) {
   const frame = liveMeaning.get(session.id);
   let result = { status: 'pending', changed: false };
   const isCurrentScope = frame?.source.nativeId === session.qxMemoryTurn && !session.contextScope &&
     session.channel === 'web' && session.account === 'local' && session.personaId === 'qx';
   if (isCurrentScope) {
     try {
+      if (!lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+        return { content: { status: 'read-only', changed: false }, receipt: { status: 'read-only' } };
+      }
       const rows = await ctx.memory.readSession(session.id, 100, undefined, { life: true });
       const origin = rows.find((row: any) => row.id === frame.source.nativeId);
       const current = admitOwnerTurn(origin, owner, Date.now());
@@ -148,7 +151,7 @@ async function runMeaningTool({ ctx, liveMeaning, warn }: any, args: any, sessio
   return { content: result, receipt: { status: result.status } };
 }
 
-function createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn }: any) {
+function createMeaningToolRefresher({ ctx, dataRoot, liveMeaning, captureMeaning, warn }: any) {
   let removeMeaning: (() => void) | undefined;
   return function refreshMeaningTool() {
     if (!captureMeaning()) {
@@ -158,7 +161,7 @@ function createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn }: 
       return;
     }
     if (removeMeaning) return;
-    const toolDeps = { ctx, liveMeaning, warn };
+    const toolDeps = { ctx, dataRoot, liveMeaning, warn };
     removeMeaning = ctx.tools.registerTransient({
       name: meaningTool, description: meaningDescription, schema: meaningFunction.parameters, danger: 'safe',
       async run(args: any, session: any) { return runMeaningTool(toolDeps, args, session); },
@@ -201,7 +204,7 @@ function stageQQMessage({ key, id, at, text, takeMeaning, stage }: any) {
   });
 }
 
-function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }: any) {
+function createSemanticBridge({ ctx, dataRoot, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger }: any) {
   const { stage, openSource, semanticQueue, semanticTargets, applySemantics, semanticStatus, retract,
     evictQQ, clearSemanticQQ, isLegacySource, originalIds } = ledger;
   const takeMeaning = () => cycle.shouldCapture() && !ctx.signal.aborted;
@@ -212,7 +215,7 @@ function createSemanticBridge({ ctx, world, cycle, hip, toolTurns, liveMeaning, 
   const readMeaning = (args: any) => readMeaningSources({
     ...args, ctx, captureMeaning, semanticQueue, isLegacySource, stage, openSource,
   });
-  const refreshMeaningTool = createMeaningToolRefresher({ ctx, liveMeaning, captureMeaning, warn });
+  const refreshMeaningTool = createMeaningToolRefresher({ ctx, dataRoot, liveMeaning, captureMeaning, warn });
   const semantic = {
     webPrompt: createWebPromptHandler({ ctx, toolTurns, liveMeaning, frameFor }),
     stageQQ: (input: any) => stageQQMessage({ ...input, takeMeaning, stage }),
@@ -269,13 +272,48 @@ function createArchivePreview({ ctx, trusted }: any) {
   };
 }
 
-function openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record }: any) {
+function openPrivateDiaryCycle({
+  ctx,
+  dataRoot,
+  world,
+  memory,
+  record,
+  trusted,
+  outputBudget,
+}: any) {
   const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
-    models: () => ctx.models.list('chat'), connection: (id: string) => ctx.models.connection(id),
-    chat: (input: any) => ctx.llm.chat({ ...input, privateTaskData: true, qxPromptChannel: 'diary' }),
+    models: () => ctx.models.list('chat'),
+    connection: (id: string) => ctx.models.connection(id),
+    chat: (input: any) => ctx.llm.chat({
+      ...input,
+      privateTaskData: true,
+      qxPromptChannel: 'diary',
+    }),
     events: () => world.recentEvents(),
+    activities: () => world.snapshot()?.activities ?? [],
+    transcripts: async ({ since, at }: any) => {
+      if (typeof ctx.memory?.readSession !== 'function') return [];
+      const session = await trusted();
+      if (!session) return [];
+      try {
+        const rows = await ctx.memory.readSession(session, 256, undefined, { life: true });
+        return rows.filter(
+          (row: any) =>
+            Number.isSafeInteger(Number(row.ts ?? row.at)) &&
+            Number(row.ts ?? row.at) >= since &&
+            Number(row.ts ?? row.at) <= at &&
+            ['user', 'assistant'].includes(row.role) &&
+            typeof row.text === 'string',
+        )
+          .map((row: any) => ({ role: row.role, text: row.text, at: Number(row.ts ?? row.at) }));
+      } catch {
+        ctx.logger?.warn('今天的聊天原话未能读取；本次日记只使用已整理的事实与生活记录。');
+        return [];
+      }
+    },
     memories: () => memory.records().filter((row: any) => String(row.batchId).startsWith('event-')),
     onSaved: (day: string) => record('diary', 'private-diary-' + day, 'diary'),
+    outputBudget,
     active: (manual: boolean) => {
       const state = world.state();
       return state === 'available' || (manual && state === 'quiet');
@@ -334,10 +372,25 @@ function startPrivateReview({ ctx, world, cycle, hip, reviewPending, onIdleCycle
   return { stop: async () => { clearInterval(timer); await reviewing; } };
 }
 
-function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge, qqRecall,
-  qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup }: any) {
+function createPrivateFacade({
+  semantic,
+  memory,
+  selection,
+  cycle,
+  selfKnowledge,
+  qqRecall,
+  qqShareAllowed,
+  recallRefsValid,
+  ownerRead,
+  context,
+  turnUserText,
+  registerWebLookup,
+  taskBudget,
+  startIdleCycle,
+}: any) {
   return {
     semantic,
+    taskBudget,
     registerWebLookup,
     sessionNotes: memory.sessionNotes,
     editSessionNote(session: string, archive: any[], version: any) {
@@ -360,32 +413,63 @@ function createPrivateFacade({ semantic, memory, selection, cycle, selfKnowledge
       return memory.contribute('world', { id, kind: 'owner-confirmed-completion' });
     },
     context,
+    startIdleCycle,
   };
 }
 
-/** Same authenticated local console owner across private web sessions.
- * No imported text, caller-selected scope or plugin/QQ traffic can select the store.
+/**
+ * 所有私密网页会话使用同一个经本机控制台认证的主人身份。
+ * 导入文本、调用方选择的范围或插件/QQ 流量都不能选择记忆存储。
  */
-export function mountPrivate(ctx: any, dataRoot: string, world: any, {
-  rankSessionNotes, onIdleCycle = () => {}, assetSummary, letterShelf, readLetter, notebookRead,
-  notebookSources, galleryList, galleryRead, galleryOriginal, selfModel,
-}: any = {}) {
-  const memory = openArbiter(dataRoot, owner);
-  ctx.effect(() => () => memory.close());
+export function mountPrivate(
+  ctx: any,
+  dataRoot: string,
+  world: any,
+  {
+    rankSessionNotes,
+    assetSummary,
+    letterShelf,
+    readLetter,
+    notebookRead,
+    notebookSources,
+    galleryList,
+    galleryRead,
+    galleryOriginal,
+    selfModel,
+    memory: openedMemory,
+  }: any = {},
+) {
+  const memory = openedMemory ?? openArbiter(dataRoot, owner);
+  if (!openedMemory) ctx.effect(() => () => memory.close());
   const selfKnowledge = selfModel ?? openSelfCognition({ memory, assets: assetSummary });
   const warn = (message: string) => ctx.logger?.warn(message);
   const record = (producer: string, id: string, kind: string) => {
-    try { memory.contribute(producer, { id, kind }); }
-    catch { warn('原记录已保留，但未能关联到私人记忆。'); }
+    try {
+      memory.contribute(producer, { id, kind });
+    } catch {
+      warn('原记录已保留，但未能关联到私人记忆。');
+    }
   };
   const trusted = createTrustedSession(ctx);
   const localArchivePreview = createArchivePreview({ ctx, trusted });
   const settings = openCloudMemory({
-    dir: join(dataRoot, 'qx-cloud-memory'), scope: owner,
+    dir: join(dataRoot, 'qx-cloud-memory'),
+    scope: owner,
     readRecords: () => memory.indexable({ audit: true }),
   });
   ctx.effect(() => () => settings.close());
-  const cycle = openPrivateDiaryCycle({ ctx, dataRoot, world, memory, record });
+  const continuityStore = openContinuityStore(dataRoot);
+  ctx.effect(() => () => continuityStore.close());
+  const taskBudget = (task: string): number | null => continuityStore.budgets.resolve(task);
+  const cycle = openPrivateDiaryCycle({
+    ctx,
+    dataRoot,
+    world,
+    memory,
+    record,
+    trusted,
+    outputBudget: () => taskBudget('diary'),
+  });
   const previews = new Map<string, any>();
   const selection = new Map<string, unknown>();
   const toolTurns = new Map<string, any>();
@@ -394,66 +478,184 @@ export function mountPrivate(ctx: any, dataRoot: string, world: any, {
   const turnSources = new Map<string, string>();
   const background = () => {
     if (!ctx.signal.aborted && settings.enabled(true) && settings.status({ verify: false }).due) {
-      void settings.sync({ signal: ctx.signal }).catch(() => warn('语义索引后台同步未完成。'));
+      void settings.sync({ signal: ctx.signal })
+        .catch(() => warn('语义索引后台同步未完成。'));
     }
   };
-  const changed = () => { selfKnowledge.invalidate(); selection.clear(); background(); };
+  const changed = () => {
+    selfKnowledge.invalidate();
+    selection.clear();
+    background();
+  };
   const ledger = bindOwnerLedger(memory, owner);
-  let readMeaningFn: any = async () => [];
-  const { hip, cachePolicy, reviewPending, modelIdentity, modelHistory } = mountContinuity(ctx, {
-    dataRoot, memory, world, cycle, trusted, changed,
-    readMeaning: (arg: any) => readMeaningFn(arg),
+  const continuity = openContinuity(ctx, {
+    dataRoot,
+    store: continuityStore,
+    memory,
+    world,
+    cycle,
+    trusted,
+    changed,
     onSemanticsApplied: ({ source, targets, args }: any) => {
       const enrichedTargets = enrichCommitmentTargets(targets, source, ledger.originalIds);
       syncCancelledCommitments(world, source, enrichedTargets, args, warn);
     },
   });
+  const { hip, cachePolicy, modelIdentity, modelHistory } = continuity;
   const recallLimit = () => {
     const limits = cachePolicy();
     return limits.revision === 0 ? 5 : limits.recallCount;
   };
   const { takeMeaning, readMeaning, refreshMeaningTool, semantic } = createSemanticBridge({
-    ctx, world, cycle, hip, toolTurns, liveMeaning, changed, warn, ledger,
+    ctx,
+    dataRoot,
+    world,
+    cycle,
+    hip,
+    toolTurns,
+    liveMeaning,
+    changed,
+    warn,
+    ledger,
   });
-  readMeaningFn = readMeaning;
+  const { reviewPending } = attachContinuityRoutes(continuity.env, { readMeaning, refreshMeaningTool });
   refreshMeaningTool();
   ctx.effect(() => ctx.memory.registerMeaning(semantic.webPrompt));
   const { stage, originalIds, pendingTargets } = ledger;
   const skills = openSkillLibrary(dataRoot);
   registerPrivateTools({
-    ctx, dataRoot, world, memory, settings, cycle, hip, selfKnowledge, recallLimit, pendingTargets, originalIds,
-    toolTurns, trusted, webSession, warn, letterPolicy, letterShelf, readLetter, notebookRead, galleryList,
-    galleryRead, galleryOriginal, modelIdentity, modelHistory,
+    ctx,
+    dataRoot,
+    world,
+    memory,
+    settings,
+    cycle,
+    hip,
+    selfKnowledge,
+    recallLimit,
+    pendingTargets,
+    originalIds,
+    toolTurns,
+    trusted,
+    webSession,
+    warn,
+    letterPolicy,
+    letterShelf,
+    readLetter,
+    notebookRead,
+    galleryList,
+    galleryRead,
+    galleryOriginal,
+    modelIdentity,
+    modelHistory,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
   const registerWebLookup = registerAgentTools({
-    ctx, dataRoot, memory, cycle, skills, trusted, webSession, lifePermission,
-    // Do not call selection.clear() mid-turn; keep the active continuation slot valid.
-    changed: () => { selfKnowledge.invalidate(); background(); },
+    ctx,
+    dataRoot,
+    memory,
+    cycle,
+    skills,
+    trusted,
+    webSession,
+    permits: async (required: string, signal?: AbortSignal) =>
+      lifePermissionAllows(await lifePermission(dataRoot, signal), required),
+    // 轮中加入工具时不清理 selection，保持正在使用的中断续写槽位有效。
+    changed: () => {
+      selfKnowledge.invalidate();
+      background();
+    },
     turnSourceId: (sessionId: string) =>
       liveMeaning.get(sessionId)?.source?.id ?? turnSources.get(sessionId) ?? null,
     turnUserText,
     biliReader: createBiliReader({ enabled: true, timeoutMs: 8000 }),
   });
-  wirePrivateEvents({ ctx, stage, toolTurns, liveMeaning, turnSources, takeMeaning, letterPolicy, warn });
-  const reviewLoop = startPrivateReview({
-    ctx, world, cycle, hip, reviewPending, onIdleCycle, background, warn,
+  wirePrivateEvents({
+    ctx,
+    stage,
+    toolTurns,
+    liveMeaning,
+    turnSources,
+    takeMeaning,
+    letterPolicy,
+    warn,
   });
+  function startIdleCycle(onIdleCycle: (snapshot: any) => void) {
+    const reviewLoop = startPrivateReview({
+      ctx,
+      world,
+      cycle,
+      hip,
+      reviewPending,
+      onIdleCycle,
+      background,
+      warn,
+    });
+    ctx.effect(() => () => reviewLoop.stop());
+  }
   ctx.effect(() => async () => {
-    const stopping = reviewLoop.stop();
-    previews.clear(); selection.clear(); toolTurns.clear(); liveMeaning.clear();
-    await stopping;
+    previews.clear();
+    selection.clear();
+    toolTurns.clear();
+    liveMeaning.clear();
   });
   registerPrivateApi({
-    ctx, dataRoot, memory, settings, cycle, previews, selection, toolTurns, trusted, changed,
-    background, refreshMeaningTool, localArchivePreview,
+    ctx,
+    dataRoot,
+    memory,
+    settings,
+    cycle,
+    previews,
+    selection,
+    toolTurns,
+    trusted,
+    changed,
+    budgets: continuityStore.budgets,
+    background,
+    refreshMeaningTool,
+    localArchivePreview,
   });
   const { qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context } = createPrivateContext({
-    ctx, dataRoot, world, memory, settings, rankSessionNotes, cycle, hip, selfKnowledge, selection,
-    toolTurns, recallLimit, pendingTargets, trusted, webSession, warn, letterPolicy, assetSummary, letterShelf,
-    readLetter, notebookRead, galleryList, galleryRead, galleryOriginal, modelIdentity,
+    ctx,
+    dataRoot,
+    world,
+    memory,
+    settings,
+    rankSessionNotes,
+    cycle,
+    hip,
+    selfKnowledge,
+    selection,
+    toolTurns,
+    recallLimit,
+    pendingTargets,
+    trusted,
+    webSession,
+    warn,
+    letterPolicy,
+    assetSummary,
+    letterShelf,
+    readLetter,
+    notebookRead,
+    galleryList,
+    galleryRead,
+    galleryOriginal,
+    modelIdentity,
   });
   return createPrivateFacade({
-    semantic, memory, selection, cycle, selfKnowledge, qqRecall, qqShareAllowed, recallRefsValid, ownerRead, context, turnUserText, registerWebLookup,
+    semantic,
+    memory,
+    selection,
+    cycle,
+    selfKnowledge,
+    qqRecall,
+    qqShareAllowed,
+    recallRefsValid,
+    ownerRead,
+    context,
+    turnUserText,
+    registerWebLookup,
+    taskBudget,
+    startIdleCycle,
   });
 }

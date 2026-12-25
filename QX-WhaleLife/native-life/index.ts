@@ -2,7 +2,7 @@
 import { databases } from './data-files.mjs';
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { mountLifeAssets } from "./assets-native.ts";
+import { openLifeAssets, mountLifeAssetRoutes } from "./assets-native.ts";
 import { isMoveDataRoot, readTrialBinding, signMoveTurn } from "./move/trial-gate.mjs";
 import { mountPrivate } from "./private-native.ts";
 import { mountQQConsole } from "./qq-native.ts";
@@ -22,6 +22,9 @@ import { applyAppointment, readAppointment } from "./chat-appointments.mjs";
 import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
 import { registerLifeApis, registerLifePages } from "./life-routes.ts";
+import { openArbiter } from "./continuity/arbiter.mjs";
+import { QX_OWNER as owner } from "./continuity/settings.mjs";
+import type { QxContext } from "./host-types.ts";
 
 
 function createLazyEvidenceLedger(evidencePath: string) {
@@ -55,7 +58,7 @@ function createLazyEvidenceLedger(evidencePath: string) {
   };
 }
 
-export function apply(ctx: any) {
+export function apply(ctx: QxContext) {
   const dataRoot = fileURLToPath(new URL("../../..", import.meta.url)).replace(/[\\/]$/u, "");
   const isolatedMove = isMoveDataRoot(dataRoot);
 
@@ -71,11 +74,11 @@ export function apply(ctx: any) {
   ctx.effect(() => () => world.close());
 
   let lastChatActionOutcome: string | null = null;
-  let schedulerFault = false;
   const scheduleWake = createLifeScheduler(world, {
-    onError: () => {
-      schedulerFault = true;
-    },
+    onError: (error: unknown) => ctx.logger.warn(
+      "生活调度失败，等待重试",
+      error instanceof Error ? error.message : String(error),
+    ),
   });
   ctx.effect(() => () => scheduleWake.close());
 
@@ -87,10 +90,6 @@ export function apply(ctx: any) {
   ctx.effect(() => () => tools.close());
 
   mountMovePage(ctx, { dataRoot, isolatedMove });
-
-  let semantic: any = null;
-  let normal: any = null;
-  let considerContact: (() => void) | undefined;
 
   if (isolatedMove) {
     ctx.sessions.registerContextProvider(async (input: any) => {
@@ -107,6 +106,21 @@ export function apply(ctx: any) {
         return null;
       }
     });
+    mountRegistry(ctx);
+    registerLifePages(ctx, isolatedMove);
+    registerLifeApis(ctx, {
+      review,
+      world,
+      ledger,
+      tools,
+      semantic: null,
+      normal: null,
+      isolatedMove,
+      scheduler: scheduleWake,
+      getWorldMeta: () => ({ lastChatActionOutcome }),
+      considerContact: undefined,
+    });
+    return;
   } else {
     const legacyIdeas = mountHome(ctx, {
       file: databases.home,
@@ -121,25 +135,17 @@ export function apply(ctx: any) {
       },
     });
 
-    semantic = mountSemantic(ctx, (scope: any) => {
-      const notes = normal.sessionNotes(scope.id).filter((row: any) => row.state === "approved");
+    const memory = openArbiter(dataRoot, owner);
+    ctx.effect(() => () => memory.close());
+    const semantic = mountSemantic(ctx, (scope: any) => {
+      const notes = memory.sessionNotes(scope.id).filter((row: any) => row.state === "approved");
       return { records: [...notes, ...ledger.snapshot(scope, [], { worldOnly: true }).records], grants: [] };
     });
 
-    const assets = mountLifeAssets(ctx, {
-      dataRoot,
-      world,
-      ownerMemory: () => normal?.memoryOverview(),
-      starReview: () => normal.starReview(),
-      onChanged: () => normal?.invalidateSelf?.(),
-      previousIdeas: (id: string) => (
-        (legacyIdeas.get({ kind: "private", ownerId: "native-owner", sessionId: id }, { limit: 4 }).items ?? [])
-          .filter((item: any) => item.status === "open" || item.status === "planned")
-          .map((item: any) => ({ title: item.title }))
-      ),
-    });
-
-    normal = mountPrivate(ctx, dataRoot, world, {
+    const assets = openLifeAssets({ dataRoot, world });
+    ctx.effect(() => () => assets.close());
+    const normal = mountPrivate(ctx, dataRoot, world, {
+      memory,
       rankSessionNotes: semantic.rankSessionNotes,
       assetSummary: assets.chatSummary,
       letterShelf: assets.letterShelf,
@@ -149,14 +155,29 @@ export function apply(ctx: any) {
       galleryList: assets.galleryList,
       galleryRead: assets.galleryRead,
       galleryOriginal: assets.galleryOriginal,
-      onIdleCycle: (snapshot: any) => {
-        assets.tick(snapshot);
-        considerContact?.();
-      },
+    });
+
+    mountLifeAssetRoutes(ctx, assets, {
+      ownerMemory: () => normal.memoryOverview(),
+      starReview: () => normal.starReview(),
+      onChanged: () => normal.invalidateSelf(),
+      previousIdeas: (id: string) => (
+        (legacyIdeas.get({ kind: "private", ownerId: "native-owner", sessionId: id }, { limit: 4 }).items ?? [])
+          .filter((item: any) => item.status === "open" || item.status === "planned")
+          .map((item: any) => ({ title: item.title }))
+      ),
     });
 
     const localSwitches = (id: string) => tools.switches({ kind: "private", id });
-    mountPlanner(ctx, world, localSwitches, (id) => assets.cottageSnapshot(id), normal.projectExperiences, normal.turnUserText);
+    mountPlanner(
+      ctx,
+      world,
+      localSwitches,
+      (id) => assets.cottageSnapshot(id),
+      normal.projectExperiences,
+      normal.turnUserText,
+      normal.taskBudget,
+    );
     mountNovelArt(ctx, dataRoot, localSwitches);
 
     const qq = mountQQConsole(ctx, dataRoot, {
@@ -168,7 +189,11 @@ export function apply(ctx: any) {
       semantic: normal.semantic,
       world,
     });
-    considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot);
+    const considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot, normal.taskBudget);
+    normal.startIdleCycle((snapshot: any) => {
+      assets.tick(snapshot);
+      considerContact();
+    });
 
     ctx.on("channel/message", async (row: any) => {
       if (ctx.signal.aborted) return;
@@ -198,19 +223,19 @@ export function apply(ctx: any) {
       const capabilities = mountCapabilities(ctx, { dataRoot, entries: [bookmarksCapability] });
       ctx.effect(() => () => capabilities.dispose());
     }
+    mountRegistry(ctx, normal.registerWebLookup);
+    registerLifePages(ctx, isolatedMove);
+    registerLifeApis(ctx, {
+      review,
+      world,
+      ledger,
+      tools,
+      semantic,
+      normal,
+      isolatedMove,
+      scheduler: scheduleWake,
+      getWorldMeta: () => ({ lastChatActionOutcome }),
+      considerContact,
+    });
   }
-
-  mountRegistry(ctx, normal?.registerWebLookup);
-  registerLifePages(ctx, isolatedMove);
-  registerLifeApis(ctx, {
-    review,
-    world,
-    ledger,
-    tools,
-    semantic,
-    normal,
-    isolatedMove,
-    getWorldMeta: () => ({ lastChatActionOutcome, schedulerFault }),
-    considerContact,
-  });
 }

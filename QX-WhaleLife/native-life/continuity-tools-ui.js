@@ -13,6 +13,23 @@ const HIPPOCAMPUS_GROUPS = {
   runs: '整理记录',
 };
 
+const SEMANTIC_FAILURE_MESSAGES = {
+  output_budget_exhausted: '模型的输出预算已全部用于思考，没有返回可用的理解结果。',
+  empty_reply: '模型没有返回可用的理解结果。',
+  invalid_json: '模型返回的内容不是可解析的结构化结果。',
+  schema_rejected: '模型返回的操作不符合记忆格式，未应用。',
+  unexpected_tool_call: '模型要求调用工具，而不是提交记忆判断。',
+  provider_stopped: '模型提前结束了本次理解。',
+  rate_limited: '模型服务正在限流。',
+  timeout: '模型请求超时。',
+  provider_error: '模型服务返回错误。',
+  request_rejected: '模型服务拒绝了本次理解请求。',
+  cancelled: '本次理解已取消。',
+  settlement_failed: '本次调用的费用未能确认。',
+  source_failed: '重新核对原话时读取失败，判断未应用。',
+  reply_too_long: '模型返回的内容超过可接受长度。',
+};
+
 const CACHE_NUMBER_FIELDS = [
   'contextTokens',
   'quoteChars',
@@ -318,9 +335,17 @@ async function readHippocampus(ctx) {
   renderHippocampusMemory(ctx, result.memory);
   const pending = result.semantic?.pending ?? 0;
   const conflicts = result.semantic?.conflict ?? 0;
-  ctx.$('qx-hip-queue').textContent = pending || conflicts
+  const latest = result.memory?.reviews?.[0];
+  let status = pending || conflicts
     ? '待理解 ' + pending + ' 条，另有 ' + conflicts + ' 条待核对。原话仍在原会话。'
     : '没有待理解的原话。';
+  if (latest?.failure) {
+    const detail = SEMANTIC_FAILURE_MESSAGES[latest.failure] ?? '模型结果未被采用，原话仍保留。';
+    status += ' 上次后台理解未完成：' + detail;
+  } else if (latest?.status === 'uncertain') {
+    status += ' 上次后台理解没有产生可应用的结果，原话仍保留。';
+  }
+  ctx.$('qx-hip-queue').textContent = status;
 }
 
 function renderHippocampusMemory(ctx, memory) {

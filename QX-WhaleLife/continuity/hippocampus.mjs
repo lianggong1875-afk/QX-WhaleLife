@@ -36,6 +36,7 @@ export function hipProgress(db,owner,at=Date.now()){
 
 // No connection created here. bindOwnerLedger enforces the owner partition,
 // enables atomic writes of chat evidence + corrections + dedupe receipts.
+/** @param {any} settingsDb @param {string} owner @param {{memory:any, now?:()=>number, readOnly?:boolean, onSemanticsApplied?:any}} [options] */
 export function openHippocampus(settingsDb,owner,{memory,now=Date.now,readOnly=false,onSemanticsApplied}={}){
   const {db,tx,read,semanticTargets,applySemantics,originalIds}=bindOwnerLedger(memory,owner);
   const path=d=>d.prepare('PRAGMA database_list').get().file;

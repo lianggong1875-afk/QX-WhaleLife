@@ -1,7 +1,7 @@
 // Locally driven Edge trial for the existing WB route. Synthetic dialogue and persona only.
 // LIVE mode is the only mode allowed to forward a chat generation. DRY never opens a WB request.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {startNativeChatHost} from './native-chat-host.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer,request as httpRequest} from 'node:http';
@@ -32,7 +32,6 @@ assert.ok(upstream&&edge);
 
 const release=JSON.parse(await readFile(join(project,'desktop-release.json'),'utf8'));
 const stock=JSON.parse(await readFile(join(upstream,'config.example.json'),'utf8'));
-const gitPath=Object.fromEntries(Object.entries(process.env).filter(([key])=>/^(PATH|SYSTEMROOT|WINDIR|PATHEXT|COMSPEC)$/iu.test(key)));
 const temp=await realpath(tmpdir());
 await mkdir(proof,{recursive:false});
 const stage=await mkdtemp(join(temp,'qx-chat-live-'));
@@ -266,27 +265,6 @@ async function seed(dir,arm){
   await writeFile(join(hostDir,'config','config.json'),JSON.stringify(config));
   await writeFile(join(hostDir,'memory','personas','qx.md'),'我是千星。和千夏自然地聊眼前的事。\n');
 }
-function bounded(promise,millis,label){return Promise.race([promise,delay(millis,undefined,{ref:false}).then(()=>{throw Error(label+' timed out');})]);}
-async function startHost(dir){
-  const env={...gitPath,HOME:dir,USERPROFILE:dir,APPDATA:dir,LOCALAPPDATA:dir,TEMP:dir,TMP:dir,TMPDIR:dir};
-  const child=spawn(process.execPath,[join(project,'native-runtime','start.mjs'),'--upstream',upstream,'--data',dir],{env,windowsHide:true,stdio:['pipe','pipe','pipe']});
-  const exit=once(child,'exit');void exit.catch(()=>{});child.stdin.on('error',()=>{});let tail='',settled=false;
-  child.stderr.setEncoding('utf8').on('data',chunk=>{tail=(tail+chunk).slice(-2200);});child.stdout.setEncoding('utf8').on('data',chunk=>{tail=(tail+chunk).slice(-2200);});
-  const ready=new Promise((resolveReady,rejectReady)=>{
-    let left='';child.stdout.on('data',chunk=>{left+=chunk;let i;while((i=left.indexOf('\n'))!==-1){const line=left.slice(0,i).trimEnd();left=left.slice(i+1);
-      if(!settled&&line.startsWith('QX-NATIVE-READY ')){settled=true;try{resolveReady(JSON.parse(line.slice(16)));}catch(e){rejectReady(e);}}}});
-    exit.then(()=>rejectReady(Error('native host exited before ready; tail='+tail.replace(/Bearer\s+\S+/giu,'Bearer [redacted]'))),rejectReady);
-  });
-  const stop=async()=>{if(child.exitCode!==null||child.signalCode!==null)return;child.stdin.end('stop\n');try{assert.equal((await bounded(exit,18000,'native host stop'))[0],0);}finally{if(child.exitCode===null&&child.signalCode===null){child.kill();await bounded(exit,2500,'isolated cleanup').catch(()=>{});}}};
-  try{
-    const {url}=await bounded(ready,30000,'native host ready');assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/u);
-    const login=await fetch(url+'/api/login',{method:'POST',headers:{Origin:url,'Content-Type':'application/json'},body:'{"password":""}'});
-    assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';',1)[0];
-    async function api(path,value){const r=await fetch(url+path,{headers:{Cookie:cookie,...(value&&{Origin:url,'Content-Type':'application/json'})},...(value&&{method:'POST',body:JSON.stringify(value)})});assert.equal(r.status,200,path);return r.json();}
-    const session=(await api('/api/session/current')).id;assert.match(session,/^web_[a-f0-9]{32}$/u);
-    return {url,cookie,session,root:dir,api,stop,getTail:()=>tail,history:async()=>((await api('/api/session?id='+session+'&limit=80')).items??[])};
-  }catch(error){await stop();throw error;}
-}
 const sendReady='document.querySelector("#chat-form")?.onsubmit && !document.querySelector("#send")?.disabled && document.querySelector("#send")?.textContent.includes("发送")';
 const quote=JSON.stringify;
 async function waitFor(fn,label,ms=14000){const end=Date.now()+ms;do{const v=await fn();if(v)return v;await delay(70);}while(Date.now()<end);throw Error(label+' did not arrive');}
@@ -386,7 +364,7 @@ async function runArm(arm){
   }finally{await host.stop();}
 }
 async function startHostWithSeed(dir,arm){
-  await seed(dir,arm);const host=await startHost(dir);currentHost=host;
+  await seed(dir,arm);const host=await startNativeChatHost(project,upstream,dir);currentHost=host;
   if(arm==='minimal')await host.api('/api/plugin',{id:'qx-life',action:'stop'});
   return host;
 }

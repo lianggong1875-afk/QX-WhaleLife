@@ -5,6 +5,8 @@
 | 主题 | 文档 | 何时读 |
 | --- | --- | --- |
 | 项目地图 | [PROJECT-MAP.md](PROJECT-MAP.md) | 查仓库分层、目录职责、运行时主链和“该改哪一层”。 |
+| 多 Agent 协作 | [AI-COLLABORATION.md](AI-COLLABORATION.md) | 并行分工、交接及按风险复核。 |
+| 编码规范 | [CODING-STANDARDS.md](CODING-STANDARDS.md) | 写代码、减法重构和评审。 |
 | 开发指南 | [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) | 第一次准备环境、改代码、跑定向测试与提 PR 前。 |
 | 构建指南 | [BUILDING.md](BUILDING.md) | 独立取宿主、跑检查/全量、构建桌面壳、排查构建失败时。 |
 | 版本与发布 | [VERSIONING.md](VERSIONING.md) | 判断版本号、分支/tag、发布清单与回退要求时。 |
@@ -18,5 +20,6 @@
 | 数据归属 | [DATA-OWNERSHIP.md](DATA-OWNERSHIP.md) | 确认一份数据在哪、谁写、谁读、如何撤回或重建。 |
 | 扩展方式 | [EXTENSION-GUIDE.md](EXTENSION-GUIDE.md) | 新增工具或能力，需要了解宿主契约和发货清单时。 |
 | 诊断口径 | [DIAGNOSTICS.md](DIAGNOSTICS.md) | 排查请求、召回、后台回执，避免把缺失当零或把注入当采用。 |
+| 模型预算 | [MODEL-BUDGET.md](MODEL-BUDGET.md) | 查真实调用预算、思考与正文计量、超时恢复、实测证据和修改边界。 |
 
 协作入口在仓库根的 [CONTRIBUTING.md](../../CONTRIBUTING.md)、[CHANGELOG.md](../../CHANGELOG.md) 与 [.github/](../../.github/pull_request_template.md)。维护类文档的关系：[DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) 说明为什么这样分层和什么不能做；[HOST-MAINTENANCE.md](HOST-MAINTENANCE.md) 说明具体怎么改配对宿主和回退；根目录 [MAINTENANCE.md](../MAINTENANCE.md) 管日常工程取舍，[TROUBLESHOOTING.md](../TROUBLESHOOTING.md) 管从一条回复定位问题。旧验收、旧手册与审计不在当前树单独存档；要复查时以对应 Git 提交为准。

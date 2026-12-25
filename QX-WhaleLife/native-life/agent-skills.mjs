@@ -143,7 +143,12 @@ export function openSkillLibrary(dataRoot) {
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync(tmp, payload, 'utf8');
     if (overwrite) {
-      renameSync(tmp, file);
+      try {
+        renameSync(tmp, file);
+      } catch (error) {
+        try { unlinkSync(tmp); } catch { /* best-effort cleanup */ }
+        throw error;
+      }
     } else {
       // Publish the complete file without replacing a skill created by another writer.
       try {

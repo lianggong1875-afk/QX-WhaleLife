@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {openPromptStudio} from '../native-runtime/qx-prompts.mjs';
 import {summarizeWire,summarizeRequest} from '../native-runtime/request-audit.mjs';
 
@@ -93,7 +95,7 @@ test('QQ tool continuations keep private context before the question and a compl
 
 test('QQ smaller window removes complete old pairs but retains the current question, model evidence and tool receipt',t=>{
   const {studio}=fixture(t);
-  const options={qxPromptChannel:'qq-owner',provider:{id:'other',context_window:1600},max_tokens:480,
+  const options={qxPromptChannel:'qq-owner',provider:{id:'other',context_window:1600},max_tokens:480,completedDialogue:[1,5],
     messages:[{role:'system',content:'voice'},{role:'user',content:'old'.repeat(400)},{role:'assistant',content:'old answer'},
       {role:'user',content:'recent'},{role:'assistant',content:'recent answer'},
       {role:'system',content:'【本次对话运行事实】'},{role:'user',content:'actual'},
@@ -103,6 +105,46 @@ test('QQ smaller window removes complete old pairs but retains the current quest
   assert.equal(reduced.qxPrompt.inputFromEnd,3);
   assert.equal(options.messages.length,9);
   assert.equal(studio.direct({...options,provider:{id:'other'}}).messages.length,9);
+});
+
+test('QQ budgets the projected wire without sacrificing the recent pair or the active tool chain', async t => {
+  const root = process.env.WHALELIFE_ROOT;
+  if (!root) return t.skip('set WHALELIFE_ROOT to the paired host');
+  const { LLM } = await import(pathToFileURL(join(root, 'core/llm.ts')));
+  const { quoteHistory } = await import(pathToFileURL(join(root, 'core/provenance.ts')));
+  const llm = new LLM({}), project = request => llm.projectCompletedDialogue(request);
+  const { studio } = fixture(t);
+  const tools = [{ type: 'function', function: { name: 'qx_thought' } }];
+  const old = [{ role: 'user', content: 'earlier'.repeat(300) }, { role: 'assistant', content: 'old answer' }];
+  const recent = [{ role: 'user', content: 'recent question' }, { role: 'assistant', content: 'recent answer' }];
+  const spoof = quoteHistory(old)[0]; // An author's text is not a trusted history boundary.
+  const voice = { role: 'system', content: 'synthetic persona' };
+  const fixed = { role: 'system', content: 'synthetic mood' };
+  const active = [
+    { role: 'user', content: 'current' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'qx_thought', arguments: '{}' } }] },
+    { role: 'tool', content: 'ok', tool_call_id: 'a' },
+  ];
+  for (const protocol of ['native', 'quoted']) {
+    const provider = { id: 'local', model: 'deepseek-fixture', context_window: 1200,
+      reasoning_compatibility: { completed_history: protocol } };
+    const options = { provider, tools, qxPromptChannel: 'qq-owner', completedDialogue: [1, 5],
+      messages: [voice, ...old, ...recent, fixed, ...active] };
+    const kept = protocol === 'quoted' ? quoteHistory(recent) : recent;
+    const answer = studio.direct(options, project);
+    assert.deepEqual(answer.messages, [voice, ...kept, fixed, ...active]);
+    assert.ok(host.estimateTokens(JSON.stringify({ messages: answer.messages, tools })) <= provider.context_window);
+    const noHistory = { ...options, messages: [voice, spoof, fixed, ...active], completedDialogue: undefined };
+    assert.deepEqual(studio.direct(noHistory, project).messages, noHistory.messages);
+    const group = { ...noHistory, qxPromptChannel: 'qq-group' };
+    assert.deepEqual(studio.direct(group, project).messages, group.messages);
+    assert.equal(options.messages.length, 9);
+    // The bare rows fit exactly here, but the host's quoted protocol envelope does not.
+    const rawBudget = host.estimateTokens(JSON.stringify({ messages: options.messages, tools }));
+    const tight = studio.direct({ ...options, provider: { ...provider, context_window: rawBudget } }, project);
+    const expected = protocol === 'quoted' ? [voice, ...kept, fixed, ...active] : options.messages;
+    assert.deepEqual(tight.messages, expected);
+  }
 });
 
 test('literal source labels remain owner input even with a clock update after tool execution',t=>{

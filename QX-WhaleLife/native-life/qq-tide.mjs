@@ -205,6 +205,7 @@ export function openTide(root, account, owner, clock = Date.now) {
       return '此刻的潮汐 ' + turn.current + '/100 · ' + turn.tier + '。' + mood +
         '只是当下的表达倾向，不替彼此决定意愿，也不必报出数值。' + style;
     },
+    get enabled() { return data.enabled; },
     get actions() { return data.actions; },
     set(option, value) {
       if (!Object.hasOwn(SET_OPS, option) || !SET_OPS[option](value)) throw Error('无效潮汐设置');
