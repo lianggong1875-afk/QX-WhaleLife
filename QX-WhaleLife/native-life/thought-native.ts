@@ -11,6 +11,8 @@ import { thoughtTool, webThoughtScope } from './thoughts.mjs';
 import { isOwnerChat } from './chat-appointments.mjs';
 import { lifePermission, lifePermissionAllows } from './migration/workspace-notes.mjs';
 
+const CONSIDER_ITEM_ACTIONS = new Set(['edit', 'keep', 'later', 'drop', 'covered']);
+
 export function mountThoughts(
   ctx: any,
   world: any,
@@ -267,13 +269,12 @@ export function mountThoughts(
         const [call] = result.toolCalls;
         if (result.toolCalls.length !== 1 || call.name !== thoughtTool.name) return;
         const op = JSON.parse(call.arguments);
-        const invalidAction = op?.action !== 'add' && (
-          !item ||
-          op.id !== item.id ||
-          op.action === 'merge' ||
-          op.action === 'list'
+        const allowed = op?.action === 'add' || (
+          Boolean(item) &&
+          op?.id === item.id &&
+          CONSIDER_ITEM_ACTIONS.has(op?.action)
         );
-        if (invalidAction) return;
+        if (!allowed) return;
         const source = { author: 'qx', origin: 'world', ref: 'world:' + (event ?? turn) };
         if (thoughts.change(scope, source, op).ok) outcome = 'decided';
         return;

@@ -1,40 +1,129 @@
+/** QQ 控制台页面与 HTTP API 路由；负责本机/手动连接、状态查询、模型切换与留存管理，不直接持有 OneBot 传输实现。 */
+import { readFile } from 'node:fs/promises';
 import { readJson } from './life-routes.ts';
-/** QQ console HTTP page and API routes for mountQQConsole. */
-import {readFile} from 'node:fs/promises';
-import {discoverQQ,selectedLocalQQ} from './qq-discovery.mjs';
-import {clearQQHistory,readSavedQQ,writeQQPicture} from './onebot.mjs';
-import {isPrivateWebId} from './continuity/settings.mjs';
-import {publicQQSettings,storedQQSettings} from './qq-settings.mjs';
+import { discoverQQ, selectedLocalQQ } from './qq-discovery.mjs';
+import { clearQQHistory, readSavedQQ, writeQQPicture } from './onebot.mjs';
+import { isPrivateWebId } from './continuity/settings.mjs';
+import { publicQQSettings, storedQQSettings } from './qq-settings.mjs';
 
-const base='/plugins/qx-life/';
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const base = '/plugins/qx-life/';
+const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+const GROUP_MODES = new Set(['mention', 'listen']);
 
-async function buildConnectSetup(ctx,root,v,session,state,chatModels,signal){
-  if(v.action!=='connect-local')return {setup:{...v,fixed:true,resilient:v.resilient===true},source:'manual'};
-  const selected=await selectedLocalQQ(root,v.choice);
-  if(session!==await ctx.sessions.current()||await ctx.sessions.currentPersona()!=='qx'||state.instance)
-    return {status:409,error:'连接或会话已切换，请刷新。'};
+function normalizeGroupList(rawGroups, { allowImplicitMode = false } = {}) {
+  if (!Array.isArray(rawGroups)) return { groups: [] };
+  const groups = [];
+  for (const entry of rawGroups) {
+    const row = typeof entry === 'string' ? { id: entry } : entry ?? {};
+    const mode = allowImplicitMode && (row.mode === undefined || row.mode === '') ? 'listen' : row.mode;
+    if (!GROUP_MODES.has(mode)) {
+      return { status: 400, error: '群聊模式仅支持只听（listen）或 @ 拟稿（mention）。' };
+    }
+    groups.push({ id: String(row.id ?? ''), mode });
+  }
+  return { groups };
+}
+
+async function buildConnectSetup(ctx, root, v, session, state, chatModels, signal) {
+  if (v.action !== 'connect-local') {
+    if (v.groups !== undefined) {
+      const checked = normalizeGroupList(v.groups);
+      if (checked.error) return checked;
+    }
+    return { setup: { ...v, fixed: true, resilient: v.resilient === true }, source: 'manual' };
+  }
+  const selected = await selectedLocalQQ(root, v.choice);
+  if (session !== await ctx.sessions.current() || await ctx.sessions.currentPersona() !== 'qx' || state.instance) {
+    return { status: 409, error: '连接或会话已切换，请刷新。' };
+  }
   signal.throwIfAborted();
-  if(!selected)return {status:400,error:'这个本机入口没有可用的独立令牌，或配置已变化。请重新查找，确认后再连。'};
-  const {id,url,account,accessToken}=selected;
-  if(!v.owner)return {status:400,error:'请填写主人 QQ 号，才能让主人私聊自动回复。'};
-  const available=chatModels(ctx),wanted=typeof v.model==='string'&&v.model?v.model:(state.saved?.model??available[0]?.id);
-  const model=available.find(m=>m.id===wanted);
-  if(!model)return {status:400,error:'还没有可用的聊天模型。请先在模型设置里启用一个，再回来连接。'};
-  const groups=Array.isArray(v.groups)?v.groups.map(g=>{
-    const row=typeof g==='string'?{id:g}:g??{};
-    return {id:String(row.id??''),mode:['mention','listen','reply'].includes(row.mode)?row.mode:'listen'};
-  }):[];
-  const setup={source:'local',localId:id,url,account,accessToken,mode:v.mode==='observe'?'observe':'reply',
-    owner:String(v.owner),groups,model:model.id,modelVersion:model.version,
-    calls:v.calls===undefined?(state.saved?.calls??null):v.calls,
-    transfer:'conversation',recall:v.recall!==false,keepHistory:v.keepHistory!==false,
-    publicVoice:v.publicVoice??'',fixed:true,resilient:true};
-  const check=async()=>{
-    const current=await selectedLocalQQ(root,id);
-    return current?.url===url&&current.account===account&&current.accessToken===accessToken;
+  if (!selected) {
+    return { status: 400, error: '这个本机入口没有可用的独立令牌，或配置已变化。请重新查找，确认后再连。' };
+  }
+  const { id, url, account, accessToken } = selected;
+  if (!v.owner) return { status: 400, error: '请填写主人 QQ 号，才能让主人私聊自动回复。' };
+  const available = chatModels(ctx);
+  const wanted = typeof v.model === 'string' && v.model ? v.model : (state.saved?.model ?? available[0]?.id);
+  const model = available.find((m) => m.id === wanted);
+  if (!model) return { status: 400, error: '还没有可用的聊天模型。请先在模型设置里启用一个，再回来连接。' };
+  const checkedGroups = normalizeGroupList(v.groups, { allowImplicitMode: true });
+  if (checkedGroups.error) return checkedGroups;
+  const setup = {
+    source: 'local',
+    localId: id,
+    url,
+    account,
+    accessToken,
+    mode: v.mode === 'observe' ? 'observe' : 'reply',
+    owner: String(v.owner),
+    groups: checkedGroups.groups,
+    model: model.id,
+    modelVersion: model.version,
+    calls: v.calls === undefined ? (state.saved?.calls ?? null) : v.calls,
+    transfer: 'conversation',
+    recall: v.recall !== false,
+    keepHistory: v.keepHistory !== false,
+    publicVoice: v.publicVoice ?? '',
+    fixed: true,
+    resilient: true,
   };
-  return {setup,check,source:'local'};
+  const check = async () => {
+    const current = await selectedLocalQQ(root, id);
+    return current?.url === url && current.account === account && current.accessToken === accessToken;
+  };
+  return { setup, check, source: 'local' };
+}
+
+async function connectQQ(
+  ctx,
+  { root, database, normal, state, stop, persist, openQQ, chatModels },
+  { v, session, signal },
+) {
+  if (state.instance || state.connecting) {
+    return { status: 409, error: '已有连接或正在建立连接，请刷新。' };
+  }
+  state.connecting = true;
+  try {
+    const built = await buildConnectSetup(ctx, root, v, session, state, chatModels, signal);
+    if (built.error) return built;
+    const { setup, check, source } = built;
+    signal.throwIfAborted();
+    if (state.instance || ctx.signal?.aborted) {
+      return { status: 409, error: '连接或会话已切换，请刷新。' };
+    }
+    const previous = {
+      saved: state.saved,
+      disconnected: state.disconnected,
+      lastRestoreError: state.lastRestoreError,
+    };
+    const instance = openQQ(ctx, database, normal, setup, (reason) => {
+      try {
+        void stop(reason).catch(() => { state.disconnected = 'storage-error'; });
+      } catch {
+        state.disconnected = 'storage-error';
+      }
+    }, check);
+    state.instance = instance;
+    try {
+      if (setup.owner && typeof normal.thoughts?.claimOwner === 'function') {
+        normal.thoughts.claimOwner(String(setup.owner));
+      }
+      state.disconnected = 'off';
+      state.saved = { ...storedQQSettings({ ...setup, source }), paused: false };
+      state.lastRestoreError = '';
+      await persist();
+      return { extra: { pictures: instance.pictures() } };
+    } catch (error) {
+      if (state.instance === instance) {
+        state.instance = undefined;
+        instance.close();
+      }
+      Object.assign(state, previous);
+      throw error;
+    }
+  } finally {
+    state.connecting = false;
+  }
 }
 
 export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,stop,persist,openQQ,chatModels}){
@@ -91,28 +180,14 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
           writeQQPicture(database,state.instance.pictureKey(v.liveRoom),v.image,false);
           extra={pictures:state.instance.pictures()};
         }else return send(409,{error:'这个会话已断开。'});
-      }else if((v.action==='connect'||v.action==='connect-local')&&!state.instance){
-        const built=await buildConnectSetup(ctx,root,v,session,state,chatModels,signal);
-        if(built.error)return send(built.status,{error:built.error});
-        const {setup,check,source}=built;
-        signal.throwIfAborted();
-        const previous={saved:state.saved,disconnected:state.disconnected,error:state.lastRestoreError};
-        const instance=openQQ(ctx,database,normal,setup,(reason)=>{
-          try{void stop(reason).catch(()=>{state.disconnected='storage-error';});}catch{state.disconnected='storage-error';}
-        },check);
-        state.instance=instance;
-        try{
-          if(setup.owner&&typeof normal.thoughts?.claimOwner==='function')normal.thoughts.claimOwner(String(setup.owner));
-          state.disconnected='off';
-          state.saved={...storedQQSettings({...setup,source}),paused:false};
-          state.lastRestoreError='';
-          await persist();
-          extra={pictures:instance.pictures()};
-        }catch(error){
-          if(state.instance===instance){state.instance=undefined;instance.close();}
-          Object.assign(state,previous);
-          throw error;
-        }
+      } else if (v.action === 'connect' || v.action === 'connect-local') {
+        const connected = await connectQQ(
+          ctx,
+          { root, database, normal, state, stop, persist, openQQ, chatModels },
+          { v, session, signal },
+        );
+        if (connected.error) return send(connected.status, { error: connected.error });
+        extra = connected.extra;
       }else if(v.action==='pause'&&state.instance){
         const previous=state.saved?.paused,updatedAt=state.saved?.updatedAt;
         state.instance.pause();

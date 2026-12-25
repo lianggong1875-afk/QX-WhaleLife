@@ -65,6 +65,21 @@ foreach (var invalid in new[] { operatorUrl.Replace(":3210", ":3211"), operatorU
     operatorUrl.Replace("8ee4", "8EE4"), artUrl })
     Expect(known.NovelOperatorTicket(invalid) is null);
 
+var novelScript = Path.Combine(Path.GetTempPath(), "qx-novel-smoke", "Invoke-NovelArt.ps1");
+var novelStart = NovelOperator.BuildStartInfo("pwsh.exe", novelScript, pickerId, "node.exe");
+Expect(!novelStart.UseShellExecute);
+Expect(!novelStart.CreateNoWindow);
+Expect(novelStart.WorkingDirectory == Path.GetDirectoryName(novelScript));
+Expect(novelStart.ArgumentList.SequenceEqual(new[] {
+    "-NoProfile", "-File", novelScript, "-DraftPipe", pickerId, "-NodePath", "node.exe"
+}));
+var novelWithRef = NovelOperator.BuildStartInfo("pwsh.exe", novelScript, pickerId, "node.exe", "ref.png");
+Expect(!novelWithRef.UseShellExecute);
+Expect(!novelWithRef.CreateNoWindow);
+Expect(novelWithRef.ArgumentList.SequenceEqual(new[] {
+    "-NoProfile", "-File", novelScript, "-DraftPipe", pickerId, "-NodePath", "node.exe", "-ReferenceFile", "ref.png"
+}));
+
 using var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();
 var live = new Gateway(Gateway.ParseOrigin($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}")!);

@@ -129,9 +129,15 @@ function save(root, target, op) {
 }
 
 const fileErrors = {
-  ENOENT: '这个位置没有找到文件或目录。', EEXIST: '这个名字已经存在，没有覆盖。',
-  ENOTDIR: '所选位置不是目录。', EISDIR: '请选择普通文件。', EACCES: '本机账户不能访问这个位置。',
-  EPERM: '本机没有允许这次文件操作。', ENOSPC: '磁盘空间不足，未能保存。',
+  ENOENT: '这个位置没有找到文件或目录。',
+  EEXIST: '这个名字已经存在，没有覆盖。',
+  ENOTDIR: '所选位置不是目录。',
+  EISDIR: '请选择普通文件。',
+  EACCES: '本机账户不能访问这个位置。',
+  EPERM: '本机没有允许这次文件操作。',
+  ENOSPC: '磁盘空间不足，未能保存。',
+  EBUSY: '文件正在被其他程序占用，请稍后再试。',
+  ENAMETOOLONG: '文件路径或名称过长，无法操作。',
 };
 
 export function personalFiles(dataRoot, op, mayWrite, externalRoot = null) {
