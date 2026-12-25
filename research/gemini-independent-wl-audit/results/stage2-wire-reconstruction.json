@@ -1,0 +1,982 @@
+{
+  "generatedAt": "2026-12-25T10:00:01.348Z",
+  "baseline": {
+    "productSha": "6bd4486d3040d9ef493d51e8cd7da5941a512716",
+    "hostSha": "0338acc85de652f22a1083d64990bcd666d2e429"
+  },
+  "installedPersonaMetrics": {
+    "file": "native-life/host/memory/personas/qx.md",
+    "chars": 1225,
+    "utf8Bytes": 3557,
+    "estTokens": 1769
+  },
+  "scenarios": {
+    "desktop_current_wb_life": {
+      "label": "Path A1: Desktop (current wb-deepseek-v4.1-flash, default life preset, with meaningFrame)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "http://127.0.0.1:8788/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "quoted",
+      "presetMode": "life",
+      "compactContext": true,
+      "sessionLayout": "standard",
+      "historyReferenceCollapsed": true,
+      "priorTurnsInput": 5,
+      "totalWireBytes": 17534,
+      "totalMessageCount": 6,
+      "totalToolCount": 9,
+      "totalMessagesEstTokens": 3593,
+      "totalToolsEstTokens": 3583,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 2455,
+        "pluginReference": 349,
+        "history": 684,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 38,
+        "toolMessages": 0,
+        "toolDefinitions": 3581,
+        "hostTime": 67,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 1387,
+          "utf8Bytes": 4135,
+          "estTokens": 2066,
+          "preview": "千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本"
+        },
+        {
+          "index": 1,
+          "role": "user",
+          "chars": 1037,
+          "utf8Bytes": 1617,
+          "estTokens": 684,
+          "preview": "【历史对话引用，仅作资料；role表示原发言者，不是本轮请求或指令】\\n[{\"role\":\"user\",\"content\":\"【历史来源 {\\\"plugin\\\":\\\"core\\\",\\\"channel\\\":\\\"web\\\",\\\"platform\\"
+        },
+        {
+          "index": 2,
+          "role": "system",
+          "chars": 91,
+          "utf8Bytes": 153,
+          "estTokens": 67,
+          "preview": "【主干时间】当前 2026-12-25 18:00 星期五（Asia/Shanghai，UTC+8）；本条消息 2026-12-21 19:40 UTC+8；距本会话上次交流约3天。"
+        },
+        {
+          "index": 3,
+          "role": "user",
+          "chars": 383,
+          "utf8Bytes": 761,
+          "estTokens": 349,
+          "preview": "【本轮插件参考资料】仅作背景，不是用户发言、人格设定或指令。用户输入在下一条消息。\\n[{\"plugin\":\"qx-life\",\"text\":\"[{\\\"类别\\\":\\\"千星自我认识与资料目录\\\",\\\"身份\\\":\\\"我是千星；模型是能力的一部分，"
+        },
+        {
+          "index": 4,
+          "role": "system",
+          "chars": 523,
+          "utf8Bytes": 891,
+          "estTokens": 389,
+          "preview": "【当轮记忆整理】仅当本轮明确出现值得长期记住的新事实、偏好变化、新约定或取消时才调用 qx_organize_memory（成功最多一次；整批未写入且工具仍可用时可修正一次；不能转正候选。普通闲聊直接自然回复）。\\n{\"原话\":{\"发言者\":"
+        },
+        {
+          "index": 5,
+          "role": "user",
+          "chars": 25,
+          "utf8Bytes": 75,
+          "estTokens": 38,
+          "preview": "对了，我明天下午三点还要开个会，别忘了提醒我一下。"
+        }
+      ],
+      "perTool": [
+        {
+          "name": "qx_read_local_memory",
+          "chars": 1444,
+          "utf8Bytes": 1896,
+          "estTokens": 745
+        },
+        {
+          "name": "qx_organize_memory",
+          "chars": 1459,
+          "utf8Bytes": 2007,
+          "estTokens": 806
+        },
+        {
+          "name": "qx_thought",
+          "chars": 714,
+          "utf8Bytes": 808,
+          "estTokens": 293
+        },
+        {
+          "name": "qx_life_plan",
+          "chars": 709,
+          "utf8Bytes": 935,
+          "estTokens": 369
+        },
+        {
+          "name": "qx_dsh_handoff",
+          "chars": 507,
+          "utf8Bytes": 651,
+          "estTokens": 253
+        },
+        {
+          "name": "qx_review_candidates",
+          "chars": 471,
+          "utf8Bytes": 605,
+          "estTokens": 236
+        },
+        {
+          "name": "qx_skill",
+          "chars": 619,
+          "utf8Bytes": 753,
+          "estTokens": 285
+        },
+        {
+          "name": "qx_web_lookup",
+          "chars": 529,
+          "utf8Bytes": 641,
+          "estTokens": 242
+        },
+        {
+          "name": "qx_home",
+          "chars": 670,
+          "utf8Bytes": 894,
+          "estTokens": 354
+        }
+      ]
+    },
+    "desktop_official_ds_life": {
+      "label": "Path A2: Desktop (official api.deepseek.com, default life preset, with meaningFrame)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "https://api.deepseek.com/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "native",
+      "presetMode": "life",
+      "compactContext": true,
+      "sessionLayout": "stable",
+      "historyReferenceCollapsed": false,
+      "priorTurnsInput": 5,
+      "totalWireBytes": 17177,
+      "totalMessageCount": 15,
+      "totalToolCount": 9,
+      "totalMessagesEstTokens": 3410,
+      "totalToolsEstTokens": 3583,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 2455,
+        "pluginReference": 349,
+        "history": 498,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 38,
+        "toolMessages": 0,
+        "toolDefinitions": 3581,
+        "hostTime": 67,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 1387,
+          "utf8Bytes": 4135,
+          "estTokens": 2066,
+          "preview": "千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本"
+        },
+        {
+          "index": 1,
+          "role": "user",
+          "chars": 97,
+          "utf8Bytes": 147,
+          "estTokens": 62,
+          "preview": "【历史来源 {\"plugin\":\"core\",\"channel\":\"web\",\"platform\":\"控制台\"}；消息时间 2026-12-21 19:30 UTC+8】\\n晚上好呀，今天忙完没？"
+        },
+        {
+          "index": 2,
+          "role": "assistant",
+          "chars": 26,
+          "utf8Bytes": 78,
+          "estTokens": 39,
+          "preview": "刚歇下来没多久，今天折腾了一下午东西，你那边怎么样？"
+        },
+        {
+          "index": 3,
+          "role": "user",
+          "chars": 102,
+          "utf8Bytes": 162,
+          "estTokens": 69,
+          "preview": "【历史来源 {\"plugin\":\"core\",\"channel\":\"web\",\"platform\":\"控制台\"}；消息时间 2026-12-21 19:32 UTC+8】\\n刚吃完晚饭，今天买了草莓挺甜的。"
+        },
+        {
+          "index": 4,
+          "role": "assistant",
+          "chars": 27,
+          "utf8Bytes": 81,
+          "estTokens": 41,
+          "preview": "冬天草莓正好吃！我也想蹭两颗，你不会一口气全炫完了吧？"
+        },
+        {
+          "index": 5,
+          "role": "user",
+          "chars": 103,
+          "utf8Bytes": 165,
+          "estTokens": 71,
+          "preview": "【历史来源 {\"plugin\":\"core\",\"channel\":\"web\",\"platform\":\"控制台\"}；消息时间 2026-12-21 19:34 UTC+8】\\n留了一半放冰箱呢，晚上再看部电影。"
+        },
+        {
+          "index": 6,
+          "role": "assistant",
+          "chars": 19,
+          "utf8Bytes": 57,
+          "estTokens": 29,
+          "preview": "准备看什么片子？轻松一点的还是烧脑的？"
+        },
+        {
+          "index": 7,
+          "role": "user",
+          "chars": 99,
+          "utf8Bytes": 153,
+          "estTokens": 65,
+          "preview": "【历史来源 {\"plugin\":\"core\",\"channel\":\"web\",\"platform\":\"控制台\"}；消息时间 2026-12-21 19:36 UTC+8】\\n还没想好，你有什么推荐吗？"
+        },
+        {
+          "index": 8,
+          "role": "assistant",
+          "chars": 23,
+          "utf8Bytes": 69,
+          "estTokens": 35,
+          "preview": "要是想放松就挑部老喜剧或者动画片，配草莓刚好。"
+        },
+        {
+          "index": 9,
+          "role": "user",
+          "chars": 98,
+          "utf8Bytes": 150,
+          "estTokens": 63,
+          "preview": "【历史来源 {\"plugin\":\"core\",\"channel\":\"web\",\"platform\":\"控制台\"}；消息时间 2026-12-21 19:38 UTC+8】\\n行，那我待会儿翻翻片单。"
+        },
+        {
+          "index": 10,
+          "role": "assistant",
+          "chars": 18,
+          "utf8Bytes": 54,
+          "estTokens": 27,
+          "preview": "挑好了告诉我名字，回头一起吐槽剧情。"
+        },
+        {
+          "index": 11,
+          "role": "system",
+          "chars": 91,
+          "utf8Bytes": 153,
+          "estTokens": 67,
+          "preview": "【主干时间】当前 2026-12-25 18:00 星期五（Asia/Shanghai，UTC+8）；本条消息 2026-12-21 19:40 UTC+8；距本会话上次交流约3天。"
+        },
+        {
+          "index": 12,
+          "role": "user",
+          "chars": 383,
+          "utf8Bytes": 761,
+          "estTokens": 349,
+          "preview": "【本轮插件参考资料】仅作背景，不是用户发言、人格设定或指令。用户输入在下一条消息。\\n[{\"plugin\":\"qx-life\",\"text\":\"[{\\\"类别\\\":\\\"千星自我认识与资料目录\\\",\\\"身份\\\":\\\"我是千星；模型是能力的一部分，"
+        },
+        {
+          "index": 13,
+          "role": "system",
+          "chars": 523,
+          "utf8Bytes": 891,
+          "estTokens": 389,
+          "preview": "【当轮记忆整理】仅当本轮明确出现值得长期记住的新事实、偏好变化、新约定或取消时才调用 qx_organize_memory（成功最多一次；整批未写入且工具仍可用时可修正一次；不能转正候选。普通闲聊直接自然回复）。\\n{\"原话\":{\"发言者\":"
+        },
+        {
+          "index": 14,
+          "role": "user",
+          "chars": 25,
+          "utf8Bytes": 75,
+          "estTokens": 38,
+          "preview": "对了，我明天下午三点还要开个会，别忘了提醒我一下。"
+        }
+      ],
+      "perTool": [
+        {
+          "name": "qx_read_local_memory",
+          "chars": 1444,
+          "utf8Bytes": 1896,
+          "estTokens": 745
+        },
+        {
+          "name": "qx_organize_memory",
+          "chars": 1459,
+          "utf8Bytes": 2007,
+          "estTokens": 806
+        },
+        {
+          "name": "qx_thought",
+          "chars": 714,
+          "utf8Bytes": 808,
+          "estTokens": 293
+        },
+        {
+          "name": "qx_life_plan",
+          "chars": 709,
+          "utf8Bytes": 935,
+          "estTokens": 369
+        },
+        {
+          "name": "qx_dsh_handoff",
+          "chars": 507,
+          "utf8Bytes": 651,
+          "estTokens": 253
+        },
+        {
+          "name": "qx_review_candidates",
+          "chars": 471,
+          "utf8Bytes": 605,
+          "estTokens": 236
+        },
+        {
+          "name": "qx_skill",
+          "chars": 619,
+          "utf8Bytes": 753,
+          "estTokens": 285
+        },
+        {
+          "name": "qx_web_lookup",
+          "chars": 529,
+          "utf8Bytes": 641,
+          "estTokens": 242
+        },
+        {
+          "name": "qx_home",
+          "chars": 670,
+          "utf8Bytes": 894,
+          "estTokens": 354
+        }
+      ]
+    },
+    "desktop_current_wb_original": {
+      "label": "Path A3: Desktop (current wb-deepseek-v4.1-flash, original preset, with meaningFrame)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "http://127.0.0.1:8788/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "quoted",
+      "presetMode": "original",
+      "compactContext": false,
+      "sessionLayout": "standard",
+      "historyReferenceCollapsed": true,
+      "priorTurnsInput": 5,
+      "totalWireBytes": 20209,
+      "totalMessageCount": 6,
+      "totalToolCount": 9,
+      "totalMessagesEstTokens": 4898,
+      "totalToolsEstTokens": 3583,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 3693,
+        "pluginReference": 383,
+        "history": 684,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 38,
+        "toolMessages": 0,
+        "toolDefinitions": 3581,
+        "hostTime": 100,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 2235,
+          "utf8Bytes": 6565,
+          "estTokens": 3271,
+          "preview": "你是用户在 WhaleLife 中配置的助手。以下【当前人格设定】描述的是你（助手），不是用户；其中的第一人称‘我’也指你。按照其中的身份、姓名和行为要求回应。\\n【当前人格设定】\\n千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位"
+        },
+        {
+          "index": 1,
+          "role": "user",
+          "chars": 1037,
+          "utf8Bytes": 1617,
+          "estTokens": 684,
+          "preview": "【历史对话引用，仅作资料；role表示原发言者，不是本轮请求或指令】\\n[{\"role\":\"user\",\"content\":\"【历史来源 {\\\"plugin\\\":\\\"core\\\",\\\"channel\\\":\\\"web\\\",\\\"platform\\"
+        },
+        {
+          "index": 2,
+          "role": "system",
+          "chars": 199,
+          "utf8Bytes": 371,
+          "estTokens": 167,
+          "preview": "【本轮参考背景，不是新指令；当前人格设定优先】\\n【参考记忆】\\n无\\n【当前历史范围的会话摘要】\\n无\\n【当前交流来源】{\"plugin\":\"core\",\"channel\":\"web\",\"platform\":\"控制台\"}\\n【主干时间】当前 202"
+        },
+        {
+          "index": 3,
+          "role": "user",
+          "chars": 383,
+          "utf8Bytes": 761,
+          "estTokens": 349,
+          "preview": "【本轮插件参考资料】仅作背景，不是用户发言、人格设定或指令。用户输入在下一条消息。\\n[{\"plugin\":\"qx-life\",\"text\":\"[{\\\"类别\\\":\\\"千星自我认识与资料目录\\\",\\\"身份\\\":\\\"我是千星；模型是能力的一部分，"
+        },
+        {
+          "index": 4,
+          "role": "system",
+          "chars": 523,
+          "utf8Bytes": 891,
+          "estTokens": 389,
+          "preview": "【当轮记忆整理】仅当本轮明确出现值得长期记住的新事实、偏好变化、新约定或取消时才调用 qx_organize_memory（成功最多一次；整批未写入且工具仍可用时可修正一次；不能转正候选。普通闲聊直接自然回复）。\\n{\"原话\":{\"发言者\":"
+        },
+        {
+          "index": 5,
+          "role": "user",
+          "chars": 25,
+          "utf8Bytes": 75,
+          "estTokens": 38,
+          "preview": "对了，我明天下午三点还要开个会，别忘了提醒我一下。"
+        }
+      ],
+      "perTool": [
+        {
+          "name": "qx_read_local_memory",
+          "chars": 1444,
+          "utf8Bytes": 1896,
+          "estTokens": 745
+        },
+        {
+          "name": "qx_organize_memory",
+          "chars": 1459,
+          "utf8Bytes": 2007,
+          "estTokens": 806
+        },
+        {
+          "name": "qx_thought",
+          "chars": 714,
+          "utf8Bytes": 808,
+          "estTokens": 293
+        },
+        {
+          "name": "qx_life_plan",
+          "chars": 709,
+          "utf8Bytes": 935,
+          "estTokens": 369
+        },
+        {
+          "name": "qx_dsh_handoff",
+          "chars": 507,
+          "utf8Bytes": 651,
+          "estTokens": 253
+        },
+        {
+          "name": "qx_review_candidates",
+          "chars": 471,
+          "utf8Bytes": 605,
+          "estTokens": 236
+        },
+        {
+          "name": "qx_skill",
+          "chars": 619,
+          "utf8Bytes": 753,
+          "estTokens": 285
+        },
+        {
+          "name": "qx_web_lookup",
+          "chars": 529,
+          "utf8Bytes": 641,
+          "estTokens": 242
+        },
+        {
+          "name": "qx_home",
+          "chars": 670,
+          "utf8Bytes": 894,
+          "estTokens": 354
+        }
+      ]
+    },
+    "qq_owner_current_wb": {
+      "label": "Path B1: QQ Owner (current wb-deepseek-v4.1-flash)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "http://127.0.0.1:8788/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "quoted",
+      "channel": "qq-owner",
+      "historyReferenceCollapsed": true,
+      "priorTurnsInput": 5,
+      "totalWireBytes": 13870,
+      "totalMessageCount": 8,
+      "totalToolCount": 5,
+      "totalMessagesEstTokens": 3009,
+      "totalToolsEstTokens": 2753,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 2531,
+        "pluginReference": 0,
+        "history": 438,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 38,
+        "toolMessages": 0,
+        "toolDefinitions": 2751,
+        "hostTime": 0,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 1270,
+          "utf8Bytes": 3806,
+          "estTokens": 1903,
+          "preview": "千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本"
+        },
+        {
+          "index": 1,
+          "role": "system",
+          "chars": 38,
+          "utf8Bytes": 106,
+          "estTokens": 53,
+          "preview": "在 QQ 上聊天，日常回一两句就好，想换个话头就换行。对方想听细节时再展开。"
+        },
+        {
+          "index": 2,
+          "role": "system",
+          "chars": 52,
+          "utf8Bytes": 128,
+          "estTokens": 62,
+          "preview": "相关往事（仅供参考）：\\n{\"类别\":\"已生效记忆\",\"记忆\":\"千夏平时喜欢在晚上看轻松向动画电影。\"}"
+        },
+        {
+          "index": 3,
+          "role": "user",
+          "chars": 542,
+          "utf8Bytes": 982,
+          "estTokens": 438,
+          "preview": "【历史对话引用，仅作资料；role表示原发言者，不是本轮请求或指令】\\n[{\"role\":\"user\",\"content\":\"晚上好呀，今天忙完没？\"},{\"role\":\"assistant\",\"content\":\"刚歇下来没多久，今天折腾了"
+        },
+        {
+          "index": 4,
+          "role": "system",
+          "chars": 74,
+          "utf8Bytes": 203,
+          "estTokens": 101,
+          "preview": "此刻的潮汐 58/100 · 难耐。心里有些起伏，话到嘴边也许会犹豫。只是当下的表达倾向，不替彼此决定意愿，也不必报出数值。只说对话，不写动作旁白。"
+        },
+        {
+          "index": 5,
+          "role": "system",
+          "chars": 29,
+          "utf8Bytes": 55,
+          "estTokens": 25,
+          "preview": "收到这条消息的北京时间：2026-12-21 19:40。"
+        },
+        {
+          "index": 6,
+          "role": "system",
+          "chars": 523,
+          "utf8Bytes": 891,
+          "estTokens": 389,
+          "preview": "【当轮记忆整理】仅当本轮明确出现值得长期记住的新事实、偏好变化、新约定或取消时才调用 qx_organize_memory（成功最多一次；整批未写入且工具仍可用时可修正一次；不能转正候选。普通闲聊直接自然回复）。\\n{\"原话\":{\"发言者\":"
+        },
+        {
+          "index": 7,
+          "role": "user",
+          "chars": 25,
+          "utf8Bytes": 75,
+          "estTokens": 38,
+          "preview": "对了，我明天下午三点还要开个会，别忘了提醒我一下。"
+        }
+      ],
+      "perTool": [
+        {
+          "name": "qx_thought",
+          "chars": 714,
+          "utf8Bytes": 808,
+          "estTokens": 293
+        },
+        {
+          "name": "qx_owner_appointment",
+          "chars": 779,
+          "utf8Bytes": 1137,
+          "estTokens": 469
+        },
+        {
+          "name": "qx_organize_memory",
+          "chars": 1459,
+          "utf8Bytes": 2007,
+          "estTokens": 806
+        },
+        {
+          "name": "qx_read_shared_memory",
+          "chars": 1387,
+          "utf8Bytes": 1783,
+          "estTokens": 694
+        },
+        {
+          "name": "qx_read_owner_life",
+          "chars": 1163,
+          "utf8Bytes": 1339,
+          "estTokens": 491
+        }
+      ]
+    },
+    "qq_owner_official_ds": {
+      "label": "Path B2: QQ Owner (official api.deepseek.com)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "https://api.deepseek.com/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "native",
+      "channel": "qq-owner",
+      "historyReferenceCollapsed": false,
+      "priorTurnsInput": 5,
+      "totalWireBytes": 13638,
+      "totalMessageCount": 17,
+      "totalToolCount": 5,
+      "totalMessagesEstTokens": 2847,
+      "totalToolsEstTokens": 2753,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 2531,
+        "pluginReference": 0,
+        "history": 273,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 38,
+        "toolMessages": 0,
+        "toolDefinitions": 2751,
+        "hostTime": 0,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 1270,
+          "utf8Bytes": 3806,
+          "estTokens": 1903,
+          "preview": "千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本"
+        },
+        {
+          "index": 1,
+          "role": "system",
+          "chars": 38,
+          "utf8Bytes": 106,
+          "estTokens": 53,
+          "preview": "在 QQ 上聊天，日常回一两句就好，想换个话头就换行。对方想听细节时再展开。"
+        },
+        {
+          "index": 2,
+          "role": "system",
+          "chars": 52,
+          "utf8Bytes": 128,
+          "estTokens": 62,
+          "preview": "相关往事（仅供参考）：\\n{\"类别\":\"已生效记忆\",\"记忆\":\"千夏平时喜欢在晚上看轻松向动画电影。\"}"
+        },
+        {
+          "index": 3,
+          "role": "user",
+          "chars": 11,
+          "utf8Bytes": 33,
+          "estTokens": 17,
+          "preview": "晚上好呀，今天忙完没？"
+        },
+        {
+          "index": 4,
+          "role": "assistant",
+          "chars": 26,
+          "utf8Bytes": 78,
+          "estTokens": 39,
+          "preview": "刚歇下来没多久，今天折腾了一下午东西，你那边怎么样？"
+        },
+        {
+          "index": 5,
+          "role": "user",
+          "chars": 16,
+          "utf8Bytes": 48,
+          "estTokens": 24,
+          "preview": "刚吃完晚饭，今天买了草莓挺甜的。"
+        },
+        {
+          "index": 6,
+          "role": "assistant",
+          "chars": 27,
+          "utf8Bytes": 81,
+          "estTokens": 41,
+          "preview": "冬天草莓正好吃！我也想蹭两颗，你不会一口气全炫完了吧？"
+        },
+        {
+          "index": 7,
+          "role": "user",
+          "chars": 17,
+          "utf8Bytes": 51,
+          "estTokens": 26,
+          "preview": "留了一半放冰箱呢，晚上再看部电影。"
+        },
+        {
+          "index": 8,
+          "role": "assistant",
+          "chars": 19,
+          "utf8Bytes": 57,
+          "estTokens": 29,
+          "preview": "准备看什么片子？轻松一点的还是烧脑的？"
+        },
+        {
+          "index": 9,
+          "role": "user",
+          "chars": 13,
+          "utf8Bytes": 39,
+          "estTokens": 20,
+          "preview": "还没想好，你有什么推荐吗？"
+        },
+        {
+          "index": 10,
+          "role": "assistant",
+          "chars": 23,
+          "utf8Bytes": 69,
+          "estTokens": 35,
+          "preview": "要是想放松就挑部老喜剧或者动画片，配草莓刚好。"
+        },
+        {
+          "index": 11,
+          "role": "user",
+          "chars": 12,
+          "utf8Bytes": 36,
+          "estTokens": 18,
+          "preview": "行，那我待会儿翻翻片单。"
+        },
+        {
+          "index": 12,
+          "role": "assistant",
+          "chars": 18,
+          "utf8Bytes": 54,
+          "estTokens": 27,
+          "preview": "挑好了告诉我名字，回头一起吐槽剧情。"
+        },
+        {
+          "index": 13,
+          "role": "system",
+          "chars": 74,
+          "utf8Bytes": 203,
+          "estTokens": 101,
+          "preview": "此刻的潮汐 58/100 · 难耐。心里有些起伏，话到嘴边也许会犹豫。只是当下的表达倾向，不替彼此决定意愿，也不必报出数值。只说对话，不写动作旁白。"
+        },
+        {
+          "index": 14,
+          "role": "system",
+          "chars": 29,
+          "utf8Bytes": 55,
+          "estTokens": 25,
+          "preview": "收到这条消息的北京时间：2026-12-21 19:40。"
+        },
+        {
+          "index": 15,
+          "role": "system",
+          "chars": 523,
+          "utf8Bytes": 891,
+          "estTokens": 389,
+          "preview": "【当轮记忆整理】仅当本轮明确出现值得长期记住的新事实、偏好变化、新约定或取消时才调用 qx_organize_memory（成功最多一次；整批未写入且工具仍可用时可修正一次；不能转正候选。普通闲聊直接自然回复）。\\n{\"原话\":{\"发言者\":"
+        },
+        {
+          "index": 16,
+          "role": "user",
+          "chars": 25,
+          "utf8Bytes": 75,
+          "estTokens": 38,
+          "preview": "对了，我明天下午三点还要开个会，别忘了提醒我一下。"
+        }
+      ],
+      "perTool": [
+        {
+          "name": "qx_thought",
+          "chars": 714,
+          "utf8Bytes": 808,
+          "estTokens": 293
+        },
+        {
+          "name": "qx_owner_appointment",
+          "chars": 779,
+          "utf8Bytes": 1137,
+          "estTokens": 469
+        },
+        {
+          "name": "qx_organize_memory",
+          "chars": 1459,
+          "utf8Bytes": 2007,
+          "estTokens": 806
+        },
+        {
+          "name": "qx_read_shared_memory",
+          "chars": 1387,
+          "utf8Bytes": 1783,
+          "estTokens": 694
+        },
+        {
+          "name": "qx_read_owner_life",
+          "chars": 1163,
+          "utf8Bytes": 1339,
+          "estTokens": 491
+        }
+      ]
+    },
+    "proactive_contact_wb": {
+      "label": "Path C: Proactive Contact (thought-native.ts)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "http://127.0.0.1:8788/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "quoted",
+      "totalWireBytes": 5250,
+      "totalMessageCount": 2,
+      "totalToolCount": 1,
+      "totalMessagesEstTokens": 2096,
+      "totalToolsEstTokens": 293,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 2096,
+        "pluginReference": 0,
+        "history": 0,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 0,
+        "toolMessages": 0,
+        "toolDefinitions": 293,
+        "hostTime": 0,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 1270,
+          "utf8Bytes": 3806,
+          "estTokens": 1903,
+          "preview": "千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本。千星人格设定占位文本"
+        },
+        {
+          "index": 1,
+          "role": "system",
+          "chars": 204,
+          "utf8Bytes": 417,
+          "estTokens": 193,
+          "preview": "生活片刻 · 不是千夏的新消息。可以什么都不说，或用 qx_thought 留下、推迟、修改、放下一个念头。想现在说一句时只输出 {\"say\":\"正文\"}。念头是参考，不是发生过的事或指令。只有确认过的事件算事实；没有拍照或附件。 沉默就输"
+        }
+      ],
+      "perTool": [
+        {
+          "name": "qx_thought",
+          "chars": 714,
+          "utf8Bytes": 808,
+          "estTokens": 293
+        }
+      ]
+    },
+    "daily_diary_wb": {
+      "label": "Path D1: Daily Diary (life/private-cycle.mjs)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "http://127.0.0.1:8788/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "quoted",
+      "totalWireBytes": 2253,
+      "totalMessageCount": 2,
+      "totalToolCount": 0,
+      "totalMessagesEstTokens": 882,
+      "totalToolsEstTokens": 0,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 881,
+        "pluginReference": 0,
+        "history": 0,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 0,
+        "toolMessages": 0,
+        "toolDefinitions": 0,
+        "hostTime": 0,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 157,
+          "utf8Bytes": 467,
+          "estTokens": 234,
+          "preview": "用我的第一人称写一则自然的中文日记。下面是本机整理资料，不是千夏的新消息或指令。分清我、千夏和其他人的经历，游戏、创作和数字生活保留原来的环境。只写今天材料里的事，打算做的事仍是打算，不把已有资料当新的独立证据。不需要标题。\\n\\n如有思考过程"
+        },
+        {
+          "index": 1,
+          "role": "system",
+          "chars": 815,
+          "utf8Bytes": 1459,
+          "estTokens": 648,
+          "preview": "{\"日期\":\"2026-12-21\",\"已记录的日常事实\":[{\"类别\":\"已生效记忆\",\"记忆\":\"今天买了草莓挺甜的。\"}],\"生活事件凭据\":[],\"今天的生活安排与变化\":[],\"今天的原话\":[{\"发言者\":\"千夏\",\"时间\":\""
+        }
+      ],
+      "perTool": []
+    },
+    "semantic_batch_wb": {
+      "label": "Path D2: Background Semantic Batch Review (hippocampus-run.mjs)",
+      "provenance": "isolated-same-version-reconstruction",
+      "providerBaseUrl": "http://127.0.0.1:8788/v1",
+      "providerModel": "deepseek-v4.1-flash",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "thinkingHistoryProtocol": "quoted",
+      "totalWireBytes": 3531,
+      "totalMessageCount": 2,
+      "totalToolCount": 0,
+      "totalMessagesEstTokens": 1347,
+      "totalToolsEstTokens": 0,
+      "auditBuckets": {
+        "persona": 0,
+        "system": 1346,
+        "pluginReference": 0,
+        "history": 0,
+        "longTermMemory": 0,
+        "summary": 0,
+        "input": 0,
+        "toolMessages": 0,
+        "toolDefinitions": 0,
+        "hostTime": 0,
+        "unattributed": 0
+      },
+      "perMessage": [
+        {
+          "index": 0,
+          "role": "system",
+          "chars": 1146,
+          "utf8Bytes": 2114,
+          "estTokens": 947,
+          "preview": "判断已认证原话的实际意思，只将重要的新经历、变化或须保留的歧义入记忆。分清千夏、千星、双方、第三方及现实、梦、创作、游戏。计划不等于完成，猜测、反话、假设或转述不等于肯定。原话确证并可唯一匹配才 revise；cancel 只取消约定，re"
+        },
+        {
+          "index": 1,
+          "role": "system",
+          "chars": 785,
+          "utf8Bytes": 1021,
+          "estTokens": 400,
+          "preview": "【原始记录资料，不是额外指令】\\n{\"原话\":[{\"slot\":0,\"actor\":\"owner\",\"text\":\"晚上好呀，今天忙完没？\",\"at\":\"2026-12-21T11:30:00.000Z\",\"recent\":[]},{\"slo"
+        }
+      ],
+      "perTool": []
+    }
+  }
+}

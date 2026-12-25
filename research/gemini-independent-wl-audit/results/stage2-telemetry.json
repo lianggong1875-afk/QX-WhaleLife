@@ -1,0 +1,625 @@
+{
+  "generatedAt": "2026-12-25T09:58:26.506Z",
+  "totals": {
+    "all": 83,
+    "desktop": 76,
+    "desktopRound1": 34,
+    "desktopToolContinuations": 42,
+    "memoryBackground": 7,
+    "failed": 3
+  },
+  "desktopWireStructure": {
+    "messageCountDist": {
+      "2": 1,
+      "3": 5,
+      "4": 5,
+      "5": 6,
+      "6": 22,
+      "7": 1,
+      "8": 8,
+      "9": 6,
+      "10": 5,
+      "11": 4,
+      "12": 3,
+      "14": 1,
+      "15": 1,
+      "16": 1,
+      "18": 1,
+      "19": 1,
+      "20": 1,
+      "22": 1,
+      "24": 1,
+      "26": 1,
+      "27": 1
+    },
+    "round1MessageCountDist": {
+      "2": 1,
+      "3": 5,
+      "4": 5,
+      "5": 4,
+      "6": 19
+    },
+    "toolCountDist": {
+      "2": 7,
+      "3": 3,
+      "4": 12,
+      "5": 29,
+      "7": 5,
+      "8": 19,
+      "9": 1
+    },
+    "round1ChangeKind": {
+      "replace": 19
+    },
+    "round1FirstChangedMsg": {
+      "1": 3,
+      "2": 16
+    },
+    "round1ToolsChanged": {
+      "false": 18,
+      "true": 1
+    },
+    "round1QxTailAffected": {
+      "false": 19
+    },
+    "allChangeKind": {
+      "replace": 24,
+      "append": 36,
+      "same": 1
+    },
+    "allFirstChangedMsg": {
+      "1": 5,
+      "2": 16,
+      "4": 4,
+      "5": 4,
+      "7": 13,
+      "9": 7,
+      "10": 1,
+      "11": 1,
+      "12": 1,
+      "13": 1,
+      "15": 1,
+      "16": 1,
+      "17": 1,
+      "19": 1,
+      "20": 1,
+      "23": 1,
+      "25": 1,
+      "null": 1
+    },
+    "prefixMatchRatioR1": {
+      "n": 19,
+      "min": 0.094,
+      "p50": 0.794,
+      "p90": 0.892,
+      "max": 0.919,
+      "mean": 0.744
+    },
+    "prefixMatchRatioAll": {
+      "n": 61,
+      "min": 0.035,
+      "p50": 0.845,
+      "p90": 0.953,
+      "max": 1,
+      "mean": 0.788
+    },
+    "cacheHitRatioDesktopR1": {
+      "n": 34,
+      "min": 0,
+      "p50": 0,
+      "p90": 0.47,
+      "max": 0.846,
+      "mean": 0.188
+    },
+    "cacheHitRatioDesktopToolCont": {
+      "n": 42,
+      "min": 0,
+      "p50": 0.844,
+      "p90": 0.969,
+      "max": 0.992,
+      "mean": 0.687
+    },
+    "cacheHitRatioMemory": {
+      "n": 4,
+      "min": 0,
+      "p50": 0,
+      "p90": 0,
+      "max": 0,
+      "mean": 0
+    },
+    "serializedBytesDesktop": {
+      "n": 76,
+      "min": 9322,
+      "p50": 30856,
+      "p90": 47442,
+      "max": 64596,
+      "mean": 30978.461
+    }
+  },
+  "contextBucketsAllDesktop": {
+    "system": {
+      "n": 58,
+      "min": 1891,
+      "p50": 2759,
+      "p90": 4103,
+      "max": 4149,
+      "mean": 3229.017
+    },
+    "toolDefinitions": {
+      "n": 58,
+      "min": 1298,
+      "p50": 2781,
+      "p90": 3174,
+      "max": 3581,
+      "mean": 2636.966
+    },
+    "pluginReference": {
+      "n": 58,
+      "min": 410,
+      "p50": 860,
+      "p90": 910,
+      "max": 925,
+      "mean": 761.621
+    },
+    "history": {
+      "n": 58,
+      "min": 0,
+      "p50": 6511,
+      "p90": 8386,
+      "max": 9511,
+      "mean": 5744.138
+    },
+    "toolMessages": {
+      "n": 58,
+      "min": 0,
+      "p50": 151,
+      "p90": 5638,
+      "max": 9985,
+      "mean": 2044.086
+    },
+    "input": {
+      "n": 58,
+      "min": 5,
+      "p50": 23,
+      "p90": 54,
+      "max": 1699,
+      "mean": 151.103
+    },
+    "hostTime": {
+      "n": 58,
+      "min": 67,
+      "p50": 100,
+      "p90": 219,
+      "max": 338,
+      "mean": 115.138
+    },
+    "longTermMemory": {
+      "n": 58,
+      "min": 0,
+      "p50": 0,
+      "p90": 0,
+      "max": 326,
+      "mean": 5.621
+    },
+    "summary": {
+      "n": 58,
+      "min": 0,
+      "p50": 0,
+      "p90": 0,
+      "max": 0,
+      "mean": 0
+    }
+  },
+  "contextBucketsByDatePhase": {
+    "beforeDec20": {
+      "n": 49,
+      "min": 1891,
+      "p50": 3911,
+      "p90": 4103,
+      "max": 4149,
+      "mean": 3328.429
+    },
+    "dec20AndAfter": {
+      "n": 9,
+      "min": 2672,
+      "p50": 2672,
+      "p90": 2721,
+      "max": 2739,
+      "mean": 2687.778
+    },
+    "toolDefsBeforeDec20": {
+      "n": 49,
+      "min": 1298,
+      "p50": 2781,
+      "p90": 2961,
+      "max": 2961,
+      "mean": 2530.02
+    },
+    "toolDefsDec20AndAfter": {
+      "n": 9,
+      "min": 3174,
+      "p50": 3174,
+      "p90": 3174,
+      "max": 3581,
+      "mean": 3219.222
+    },
+    "toolCountBeforeDec20": {
+      "2": 7,
+      "3": 3,
+      "4": 12,
+      "5": 29,
+      "7": 5,
+      "8": 11
+    },
+    "toolCountDec20AndAfter": {
+      "8": 8,
+      "9": 1
+    }
+  },
+  "diagnosticsEvidenceCheck": {
+    "rowsWithDiagnostics": 24,
+    "recallExecutedNonNull": 0,
+    "recallSemanticNonNull": 0,
+    "recallStageStates": {
+      "unknown": 24
+    },
+    "formationStageStates": {
+      "entered": 22,
+      "unknown": 2
+    },
+    "toolsRecordedInDiag": {
+      "qx_read_local_memory:completed": 22,
+      "inspect_execution:completed": 1,
+      "qx_organize_memory:completed": 3,
+      "qx_life_plan:completed": 5,
+      "qx_review_candidates:completed": 4,
+      "qx_skill:completed": 2,
+      "qx_web_lookup:completed": 3,
+      "qx_thought:completed": 1
+    }
+  },
+  "memoryBackgroundRuns": [
+    {
+      "id": 25,
+      "at": "2026-12-17T12:30:31.404Z",
+      "ok": true,
+      "prompt": 1336,
+      "comp": 565,
+      "reas": 545,
+      "totalMs": 7433
+    },
+    {
+      "id": 69,
+      "at": "2026-12-19T12:30:43.571Z",
+      "ok": false,
+      "prompt": 2675,
+      "comp": 1024,
+      "reas": 1024,
+      "totalMs": 6903
+    },
+    {
+      "id": 78,
+      "at": "2026-12-20T12:30:12.335Z",
+      "ok": false,
+      "prompt": 2675,
+      "comp": 1024,
+      "reas": 1024,
+      "totalMs": 6281
+    },
+    {
+      "id": 80,
+      "at": "2026-12-21T12:30:57.483Z",
+      "ok": true,
+      "prompt": 2789,
+      "comp": 5058,
+      "reas": 4625,
+      "totalMs": 28458
+    },
+    {
+      "id": 81,
+      "at": "2026-12-22T12:42:56.800Z",
+      "ok": true,
+      "prompt": 2812,
+      "comp": 2540,
+      "reas": 2267,
+      "totalMs": 14412
+    },
+    {
+      "id": 82,
+      "at": "2026-12-23T12:30:11.994Z",
+      "ok": true,
+      "prompt": 4721,
+      "comp": 1806,
+      "reas": 1716,
+      "totalMs": 30098
+    },
+    {
+      "id": 83,
+      "at": "2026-12-24T12:30:39.672Z",
+      "ok": false,
+      "prompt": 1723,
+      "comp": 16,
+      "reas": null,
+      "totalMs": 2442
+    }
+  ],
+  "hipRuns": [
+    {
+      "seq": 1,
+      "at": "2026-12-15T23:00:35.623Z",
+      "status": "ok",
+      "cycles": [
+        "daily"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 0,
+      "conflicts": 0,
+      "calls": 0
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-17T23:00:30.259Z",
+      "status": "ok",
+      "cycles": [
+        "daily"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 0,
+      "conflicts": 0,
+      "calls": 0
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-18T23:00:16.211Z",
+      "status": "ok",
+      "cycles": [
+        "daily"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 0,
+      "conflicts": 0,
+      "calls": 0
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-19T23:00:28.443Z",
+      "status": "ok",
+      "cycles": [
+        "daily"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 1,
+      "conflicts": 0,
+      "calls": 0
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-20T23:00:08.434Z",
+      "status": "ok",
+      "cycles": [
+        "daily"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 1,
+      "conflicts": 0,
+      "calls": 0
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-22T12:43:11.246Z",
+      "status": "ok",
+      "cycles": [
+        "daily",
+        "weekly"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 2,
+      "conflicts": 0,
+      "calls": 0
+    },
+    {
+      "seq": 7,
+      "at": "2026-12-25T06:51:55.947Z",
+      "status": "ok",
+      "cycles": [
+        "daily"
+      ],
+      "created": 0,
+      "updated": 0,
+      "archived": 0,
+      "reactivated": 0,
+      "activities": 0,
+      "diaries": 2,
+      "conflicts": 0,
+      "calls": 0
+    }
+  ],
+  "hipReviews": [
+    {
+      "at": "2026-12-17T12:30:31.365Z",
+      "status": "applied",
+      "stage": "adjudication",
+      "calls": 1,
+      "applied": 1,
+      "conflicts": 0,
+      "pending": 0,
+      "failure": null,
+      "sourceCount": 1
+    },
+    {
+      "at": "2026-12-19T12:30:43.518Z",
+      "status": "uncertain",
+      "stage": "model",
+      "calls": 1,
+      "applied": 0,
+      "conflicts": 0,
+      "pending": 12,
+      "failure": null,
+      "sourceCount": 6
+    },
+    {
+      "at": "2026-12-20T12:30:12.303Z",
+      "status": "uncertain",
+      "stage": "model",
+      "calls": 1,
+      "applied": 0,
+      "conflicts": 0,
+      "pending": 12,
+      "failure": null,
+      "sourceCount": 6
+    },
+    {
+      "at": "2026-12-21T12:30:57.454Z",
+      "status": "applied",
+      "stage": "adjudication",
+      "calls": 1,
+      "applied": 5,
+      "conflicts": 0,
+      "pending": 7,
+      "failure": null,
+      "sourceCount": 6
+    },
+    {
+      "at": "2026-12-22T12:42:56.727Z",
+      "status": "applied",
+      "stage": "adjudication",
+      "calls": 1,
+      "applied": 5,
+      "conflicts": 0,
+      "pending": 7,
+      "failure": null,
+      "sourceCount": 6
+    },
+    {
+      "at": "2026-12-23T12:30:11.935Z",
+      "status": "applied",
+      "stage": "adjudication",
+      "calls": 1,
+      "applied": 6,
+      "conflicts": 0,
+      "pending": 3,
+      "failure": null,
+      "sourceCount": 6
+    },
+    {
+      "at": "2026-12-24T12:30:39.629Z",
+      "status": "uncertain",
+      "stage": "model",
+      "calls": 1,
+      "applied": 0,
+      "conflicts": 0,
+      "pending": 3,
+      "failure": "empty_reply",
+      "sourceCount": 3
+    }
+  ],
+  "executionArchiveSummary": {
+    "sessionDirs": 3,
+    "fileCount": 34,
+    "events": {
+      "start": 34,
+      "context": 34,
+      "model_start": 77,
+      "model_result": 76,
+      "finish": 34,
+      "tool_start": 55,
+      "tool_result": 55,
+      "error": 3,
+      "memory_diary": 1
+    },
+    "byModel": {},
+    "byStatus": {},
+    "toolCounts": {
+      "unknown:tool_start": 55
+    },
+    "blockedReasons": {},
+    "errorCategories": {
+      "unknown": 3
+    },
+    "roundsPerExecution": {
+      "0": 34
+    },
+    "round1MessageCounts": {}
+  },
+  "hostLogSummary": {
+    "files": [
+      {
+        "file": "whalelife-2026-12-15.log",
+        "lines": 218
+      },
+      {
+        "file": "whalelife-2026-12-16.log",
+        "lines": 348
+      },
+      {
+        "file": "whalelife-2026-12-17.log",
+        "lines": 102
+      },
+      {
+        "file": "whalelife-2026-12-19.log",
+        "lines": 698
+      },
+      {
+        "file": "whalelife-2026-12-20.log",
+        "lines": 107
+      },
+      {
+        "file": "whalelife-2026-12-21.log",
+        "lines": 197
+      },
+      {
+        "file": "whalelife-2026-12-22.log",
+        "lines": 26
+      },
+      {
+        "file": "whalelife-2026-12-23.log",
+        "lines": 24
+      },
+      {
+        "file": "whalelife-2026-12-24.log",
+        "lines": 46
+      },
+      {
+        "file": "whalelife-2026-12-25.log",
+        "lines": 22
+      }
+    ],
+    "levelCounts": {
+      "INFO": 1748,
+      "ERROR": 28,
+      "WARN": 12
+    },
+    "warnErrorMessages": {
+      "ERROR: Web 请求失败": 20,
+      "ERROR: 工具调用失败": 1,
+      "ERROR: 插件失败": 4,
+      "ERROR: 聊天失败": 3,
+      "WARN: 本轮记忆工具读取失败，未返回资料。": 2,
+      "WARN: 本轮语义检索失败，仅使用本机资料。": 10
+    }
+  }
+}
