@@ -1,0 +1,4879 @@
+{
+  "generatedAt": "2026-12-25T09:51:55.424Z",
+  "qxSummary": {
+    "native-life": {
+      "files": 71,
+      "lines": 23885,
+      "bytes": 5418736
+    },
+    "continuity": {
+      "files": 65,
+      "lines": 13453,
+      "bytes": 769773
+    },
+    "room": {
+      "files": 23,
+      "lines": 7652,
+      "bytes": 864512
+    },
+    "assets": {
+      "files": 31,
+      "lines": 6184,
+      "bytes": 373654
+    },
+    "services": {
+      "files": 33,
+      "lines": 4110,
+      "bytes": 263308
+    },
+    "memory": {
+      "files": 23,
+      "lines": 3693,
+      "bytes": 224137
+    },
+    "installer": {
+      "files": 16,
+      "lines": 3614,
+      "bytes": 195854
+    },
+    "native-runtime": {
+      "files": 18,
+      "lines": 3487,
+      "bytes": 238662
+    },
+    "migration": {
+      "files": 22,
+      "lines": 3341,
+      "bytes": 203663
+    },
+    "starmap": {
+      "files": 10,
+      "lines": 3045,
+      "bytes": 131212
+    },
+    "tools": {
+      "files": 32,
+      "lines": 2857,
+      "bytes": 163156
+    },
+    "desktop": {
+      "files": 14,
+      "lines": 2080,
+      "bytes": 108004
+    },
+    "life": {
+      "files": 4,
+      "lines": 1797,
+      "bytes": 83953
+    },
+    "move": {
+      "files": 15,
+      "lines": 1301,
+      "bytes": 87129
+    },
+    "home": {
+      "files": 13,
+      "lines": 1097,
+      "bytes": 62736
+    },
+    "(root)": {
+      "files": 14,
+      "lines": 802,
+      "bytes": 68498
+    },
+    "runtime-tools": {
+      "files": 5,
+      "lines": 777,
+      "bytes": 48258
+    },
+    "planner": {
+      "files": 7,
+      "lines": 703,
+      "bytes": 38480
+    },
+    "registry": {
+      "files": 8,
+      "lines": 623,
+      "bytes": 37500
+    },
+    "capabilities": {
+      "files": 4,
+      "lines": 359,
+      "bytes": 17977
+    },
+    "diagnostics": {
+      "files": 2,
+      "lines": 327,
+      "bytes": 18986
+    },
+    "scripts": {
+      "files": 1,
+      "lines": 65,
+      "bytes": 3683
+    }
+  },
+  "qxTotal": {
+    "files": 431,
+    "lines": 85252
+  },
+  "hostSummary": {
+    "core": {
+      "files": 126,
+      "lines": 37517,
+      "bytes": 1888575
+    },
+    "market": {
+      "files": 79,
+      "lines": 7336,
+      "bytes": 7430931
+    },
+    "architecture": {
+      "files": 8,
+      "lines": 1785,
+      "bytes": 271614
+    },
+    "(root)": {
+      "files": 17,
+      "lines": 554,
+      "bytes": 77952
+    },
+    "tools": {
+      "files": 4,
+      "lines": 488,
+      "bytes": 26674
+    },
+    ".github": {
+      "files": 9,
+      "lines": 42,
+      "bytes": 34574
+    },
+    "plugins": {
+      "files": 1,
+      "lines": 13,
+      "bytes": 1836
+    }
+  },
+  "hostTotal": {
+    "files": 244,
+    "lines": 47735
+  },
+  "qxFiles": [
+    {
+      "rel": ".gitattributes",
+      "bytes": 347,
+      "lines": null
+    },
+    {
+      "rel": ".gitignore",
+      "bytes": 595,
+      "lines": null
+    },
+    {
+      "rel": "AGENTS.md",
+      "bytes": 812,
+      "lines": 10
+    },
+    {
+      "rel": "ARCHITECTURE-TARGET.md",
+      "bytes": 15565,
+      "lines": 96
+    },
+    {
+      "rel": "ARCHITECTURE.md",
+      "bytes": 7725,
+      "lines": 53
+    },
+    {
+      "rel": "assets/asset-format.mjs",
+      "bytes": 14021,
+      "lines": 229
+    },
+    {
+      "rel": "assets/gallery-browser.py",
+      "bytes": 14099,
+      "lines": null
+    },
+    {
+      "rel": "assets/gallery-media.mjs",
+      "bytes": 3081,
+      "lines": 67
+    },
+    {
+      "rel": "assets/gallery-meta.mjs",
+      "bytes": 6705,
+      "lines": 129
+    },
+    {
+      "rel": "assets/gallery.css",
+      "bytes": 4472,
+      "lines": 70
+    },
+    {
+      "rel": "assets/gallery.md",
+      "bytes": 6738,
+      "lines": 43
+    },
+    {
+      "rel": "assets/gallery.mjs",
+      "bytes": 12926,
+      "lines": 222
+    },
+    {
+      "rel": "assets/import-cli.mjs",
+      "bytes": 4618,
+      "lines": 79
+    },
+    {
+      "rel": "assets/independent-review.md",
+      "bytes": 10237,
+      "lines": 60
+    },
+    {
+      "rel": "assets/NOTEBOOK-RHYTHM.md",
+      "bytes": 8544,
+      "lines": 55
+    },
+    {
+      "rel": "assets/notebook.mjs",
+      "bytes": 15502,
+      "lines": 314
+    },
+    {
+      "rel": "assets/plugin-audit.md",
+      "bytes": 9972,
+      "lines": 41
+    },
+    {
+      "rel": "assets/portrait.mjs",
+      "bytes": 2592,
+      "lines": 44
+    },
+    {
+      "rel": "assets/private-store.mjs",
+      "bytes": 3684,
+      "lines": 84
+    },
+    {
+      "rel": "assets/rhythm.mjs",
+      "bytes": 16588,
+      "lines": 495
+    },
+    {
+      "rel": "assets/sqlite-snapshot.mjs",
+      "bytes": 11871,
+      "lines": 219
+    },
+    {
+      "rel": "assets/tests/gallery.test.mjs",
+      "bytes": 18008,
+      "lines": 308
+    },
+    {
+      "rel": "assets/tests/life-simulation.mjs",
+      "bytes": 6678,
+      "lines": 131
+    },
+    {
+      "rel": "assets/tests/notebook.test.mjs",
+      "bytes": 14980,
+      "lines": 273
+    },
+    {
+      "rel": "assets/tests/review-regressions.test.mjs",
+      "bytes": 6751,
+      "lines": 131
+    },
+    {
+      "rel": "assets/tests/rhythm.test.mjs",
+      "bytes": 10741,
+      "lines": 235
+    },
+    {
+      "rel": "assets/tests/vault-volume.mjs",
+      "bytes": 2738,
+      "lines": 59
+    },
+    {
+      "rel": "assets/tests/vault.test.mjs",
+      "bytes": 44030,
+      "lines": 785
+    },
+    {
+      "rel": "assets/tests/world-import.test.mjs",
+      "bytes": 27266,
+      "lines": 531
+    },
+    {
+      "rel": "assets/tests/world-upstream.mjs",
+      "bytes": 9114,
+      "lines": 160
+    },
+    {
+      "rel": "assets/VAULT.md",
+      "bytes": 9954,
+      "lines": 75
+    },
+    {
+      "rel": "assets/vault.mjs",
+      "bytes": 24350,
+      "lines": 522
+    },
+    {
+      "rel": "assets/wallpaper.mjs",
+      "bytes": 6521,
+      "lines": 126
+    },
+    {
+      "rel": "assets/WORLD-IMPORT.md",
+      "bytes": 13241,
+      "lines": 52
+    },
+    {
+      "rel": "assets/world-import.mjs",
+      "bytes": 18053,
+      "lines": 374
+    },
+    {
+      "rel": "assets/world-schema.mjs",
+      "bytes": 15579,
+      "lines": 271
+    },
+    {
+      "rel": "capabilities/bookmarks/bookmarks.test.mjs",
+      "bytes": 9296,
+      "lines": 166
+    },
+    {
+      "rel": "capabilities/bookmarks/index.mjs",
+      "bytes": 3329,
+      "lines": 72
+    },
+    {
+      "rel": "capabilities/bookmarks/store.mjs",
+      "bytes": 2681,
+      "lines": 62
+    },
+    {
+      "rel": "capabilities/catalog.mjs",
+      "bytes": 2671,
+      "lines": 59
+    },
+    {
+      "rel": "CHAT-CASES.json",
+      "bytes": 8643,
+      "lines": 373
+    },
+    {
+      "rel": "continuity/AIXI-REVIEW.md",
+      "bytes": 7764,
+      "lines": 41
+    },
+    {
+      "rel": "continuity/arbiter-ops.mjs",
+      "bytes": 14129,
+      "lines": 259
+    },
+    {
+      "rel": "continuity/arbiter-schema.mjs",
+      "bytes": 20188,
+      "lines": 313
+    },
+    {
+      "rel": "continuity/arbiter-semantic.mjs",
+      "bytes": 16724,
+      "lines": 297
+    },
+    {
+      "rel": "continuity/arbiter-views.mjs",
+      "bytes": 21553,
+      "lines": 442
+    },
+    {
+      "rel": "continuity/arbiter.md",
+      "bytes": 5773,
+      "lines": 32
+    },
+    {
+      "rel": "continuity/arbiter.mjs",
+      "bytes": 4971,
+      "lines": 88
+    },
+    {
+      "rel": "continuity/cache-dashboard-metrics.mjs",
+      "bytes": 11502,
+      "lines": 194
+    },
+    {
+      "rel": "continuity/cache-dashboard.mjs",
+      "bytes": 27615,
+      "lines": 570
+    },
+    {
+      "rel": "continuity/cache-probe.mjs",
+      "bytes": 11717,
+      "lines": 190
+    },
+    {
+      "rel": "continuity/cache-reconcile.mjs",
+      "bytes": 4078,
+      "lines": 128
+    },
+    {
+      "rel": "continuity/cache-transport.mjs",
+      "bytes": 7977,
+      "lines": 252
+    },
+    {
+      "rel": "continuity/cache.md",
+      "bytes": 24099,
+      "lines": 129
+    },
+    {
+      "rel": "continuity/cache.mjs",
+      "bytes": 14823,
+      "lines": 247
+    },
+    {
+      "rel": "continuity/daily-budget.mjs",
+      "bytes": 1811,
+      "lines": 33
+    },
+    {
+      "rel": "continuity/dialogue-model.mjs",
+      "bytes": 4929,
+      "lines": 93
+    },
+    {
+      "rel": "continuity/extract-cli.mjs",
+      "bytes": 3556,
+      "lines": 73
+    },
+    {
+      "rel": "continuity/extract-store.mjs",
+      "bytes": 11419,
+      "lines": 193
+    },
+    {
+      "rel": "continuity/extract.mjs",
+      "bytes": 25563,
+      "lines": 470
+    },
+    {
+      "rel": "continuity/handoff-host.mjs",
+      "bytes": 20235,
+      "lines": 341
+    },
+    {
+      "rel": "continuity/handoff.md",
+      "bytes": 8681,
+      "lines": 58
+    },
+    {
+      "rel": "continuity/handoff.mjs",
+      "bytes": 30027,
+      "lines": 466
+    },
+    {
+      "rel": "continuity/hippocampus-model.mjs",
+      "bytes": 17359,
+      "lines": 263
+    },
+    {
+      "rel": "continuity/hippocampus-query.mjs",
+      "bytes": 17743,
+      "lines": 360
+    },
+    {
+      "rel": "continuity/hippocampus-run.mjs",
+      "bytes": 13107,
+      "lines": 379
+    },
+    {
+      "rel": "continuity/hippocampus.mjs",
+      "bytes": 4900,
+      "lines": 75
+    },
+    {
+      "rel": "continuity/host-proof.json",
+      "bytes": 12073,
+      "lines": 503
+    },
+    {
+      "rel": "continuity/inheritance-cli.mjs",
+      "bytes": 1440,
+      "lines": 23
+    },
+    {
+      "rel": "continuity/inheritance.mjs",
+      "bytes": 17927,
+      "lines": 493
+    },
+    {
+      "rel": "continuity/lean.mjs",
+      "bytes": 1950,
+      "lines": 42
+    },
+    {
+      "rel": "continuity/model-budgets.mjs",
+      "bytes": 4254,
+      "lines": 110
+    },
+    {
+      "rel": "continuity/native-bridge-local.mjs",
+      "bytes": 14274,
+      "lines": 265
+    },
+    {
+      "rel": "continuity/native-bridge-session.mjs",
+      "bytes": 7752,
+      "lines": 144
+    },
+    {
+      "rel": "continuity/native-bridge-turns.mjs",
+      "bytes": 8301,
+      "lines": 130
+    },
+    {
+      "rel": "continuity/native-bridge.mjs",
+      "bytes": 10583,
+      "lines": 169
+    },
+    {
+      "rel": "continuity/probe-races.mjs",
+      "bytes": 8616,
+      "lines": 166
+    },
+    {
+      "rel": "continuity/probe-upstream.mjs",
+      "bytes": 16509,
+      "lines": 254
+    },
+    {
+      "rel": "continuity/quote-index.mjs",
+      "bytes": 9430,
+      "lines": 197
+    },
+    {
+      "rel": "continuity/quote.md",
+      "bytes": 5423,
+      "lines": 24
+    },
+    {
+      "rel": "continuity/quote.mjs",
+      "bytes": 11843,
+      "lines": 198
+    },
+    {
+      "rel": "continuity/samples.mjs",
+      "bytes": 7917,
+      "lines": 144
+    },
+    {
+      "rel": "continuity/semantic-memory.mjs",
+      "bytes": 11131,
+      "lines": 179
+    },
+    {
+      "rel": "continuity/settings.mjs",
+      "bytes": 3771,
+      "lines": 69
+    },
+    {
+      "rel": "continuity/stress-history.mjs",
+      "bytes": 3705,
+      "lines": 61
+    },
+    {
+      "rel": "continuity/tests/arbiter.test.mjs",
+      "bytes": 36912,
+      "lines": 654
+    },
+    {
+      "rel": "continuity/tests/cache-dashboard.test.mjs",
+      "bytes": 23831,
+      "lines": 394
+    },
+    {
+      "rel": "continuity/tests/cache.test.mjs",
+      "bytes": 20046,
+      "lines": 359
+    },
+    {
+      "rel": "continuity/tests/chat-documents.test.mjs",
+      "bytes": 2804,
+      "lines": 41
+    },
+    {
+      "rel": "continuity/tests/daily-budget.test.mjs",
+      "bytes": 1893,
+      "lines": 31
+    },
+    {
+      "rel": "continuity/tests/dialogue-model.test.mjs",
+      "bytes": 3605,
+      "lines": 57
+    },
+    {
+      "rel": "continuity/tests/extract.test.mjs",
+      "bytes": 17862,
+      "lines": 263
+    },
+    {
+      "rel": "continuity/tests/handoff-native.probe.mjs",
+      "bytes": 20195,
+      "lines": 318
+    },
+    {
+      "rel": "continuity/tests/handoff.test.mjs",
+      "bytes": 16691,
+      "lines": 261
+    },
+    {
+      "rel": "continuity/tests/hippocampus.test.mjs",
+      "bytes": 37307,
+      "lines": 693
+    },
+    {
+      "rel": "continuity/tests/lean.test.mjs",
+      "bytes": 1720,
+      "lines": 21
+    },
+    {
+      "rel": "continuity/tests/model-budgets.test.mjs",
+      "bytes": 3024,
+      "lines": 66
+    },
+    {
+      "rel": "continuity/tests/quote.test.mjs",
+      "bytes": 21292,
+      "lines": 332
+    },
+    {
+      "rel": "continuity/tests/review-gate.test.mjs",
+      "bytes": 3668,
+      "lines": 85
+    },
+    {
+      "rel": "continuity/tests/samples.test.mjs",
+      "bytes": 5576,
+      "lines": 108
+    },
+    {
+      "rel": "continuity/tests/semantic-fixture.mjs",
+      "bytes": 1902,
+      "lines": 34
+    },
+    {
+      "rel": "continuity/tests/settings.test.mjs",
+      "bytes": 2764,
+      "lines": 56
+    },
+    {
+      "rel": "continuity/tests/world-home.test.mjs",
+      "bytes": 4503,
+      "lines": 61
+    },
+    {
+      "rel": "continuity/turn-scope.mjs",
+      "bytes": 15121,
+      "lines": 321
+    },
+    {
+      "rel": "continuity/UPSTREAM-AUDIT.md",
+      "bytes": 14751,
+      "lines": 62
+    },
+    {
+      "rel": "continuity/world-home.mjs",
+      "bytes": 5164,
+      "lines": 79
+    },
+    {
+      "rel": "desktop-release.json",
+      "bytes": 297,
+      "lines": 9
+    },
+    {
+      "rel": "desktop/.gitignore",
+      "bytes": 38,
+      "lines": null
+    },
+    {
+      "rel": "desktop/BackgroundWindow.xaml",
+      "bytes": 3657,
+      "lines": null
+    },
+    {
+      "rel": "desktop/BackgroundWindow.xaml.cs",
+      "bytes": 4403,
+      "lines": 111
+    },
+    {
+      "rel": "desktop/DesktopInstall.cs",
+      "bytes": 16080,
+      "lines": 377
+    },
+    {
+      "rel": "desktop/DesktopTray.cs",
+      "bytes": 1237,
+      "lines": 39
+    },
+    {
+      "rel": "desktop/Gateway.cs",
+      "bytes": 11106,
+      "lines": 191
+    },
+    {
+      "rel": "desktop/LifecycleLog.cs",
+      "bytes": 3660,
+      "lines": 73
+    },
+    {
+      "rel": "desktop/MainWindow.cs",
+      "bytes": 28186,
+      "lines": 613
+    },
+    {
+      "rel": "desktop/NovelOperator.cs",
+      "bytes": 3088,
+      "lines": 60
+    },
+    {
+      "rel": "desktop/Program.cs",
+      "bytes": 7092,
+      "lines": 144
+    },
+    {
+      "rel": "desktop/QX.WhaleLife.Desktop.csproj",
+      "bytes": 764,
+      "lines": 20
+    },
+    {
+      "rel": "desktop/README.md",
+      "bytes": 7347,
+      "lines": 56
+    },
+    {
+      "rel": "desktop/tests/GatewaySmoke.csproj",
+      "bytes": 549,
+      "lines": 15
+    },
+    {
+      "rel": "desktop/tests/Smoke.cs",
+      "bytes": 20797,
+      "lines": 381
+    },
+    {
+      "rel": "diagnostics/memory-evidence.mjs",
+      "bytes": 12554,
+      "lines": 225
+    },
+    {
+      "rel": "diagnostics/memory-evidence.test.mjs",
+      "bytes": 6432,
+      "lines": 102
+    },
+    {
+      "rel": "home/browser-fixture.mjs",
+      "bytes": 1022,
+      "lines": 23
+    },
+    {
+      "rel": "home/browser-native-fixture.mjs",
+      "bytes": 1817,
+      "lines": 38
+    },
+    {
+      "rel": "home/browser-test.py",
+      "bytes": 6980,
+      "lines": null
+    },
+    {
+      "rel": "home/home.css",
+      "bytes": 3586,
+      "lines": 39
+    },
+    {
+      "rel": "home/home.html",
+      "bytes": 356,
+      "lines": 6
+    },
+    {
+      "rel": "home/home.js",
+      "bytes": 9924,
+      "lines": 296
+    },
+    {
+      "rel": "home/home.test.mjs",
+      "bytes": 7724,
+      "lines": 128
+    },
+    {
+      "rel": "home/ledger.mjs",
+      "bytes": 7883,
+      "lines": 136
+    },
+    {
+      "rel": "home/mount.mjs",
+      "bytes": 2982,
+      "lines": 90
+    },
+    {
+      "rel": "home/native-api.mjs",
+      "bytes": 3103,
+      "lines": 54
+    },
+    {
+      "rel": "home/personal-files.mjs",
+      "bytes": 10427,
+      "lines": 204
+    },
+    {
+      "rel": "home/personal-files.test.mjs",
+      "bytes": 4484,
+      "lines": 74
+    },
+    {
+      "rel": "home/README.md",
+      "bytes": 2448,
+      "lines": 9
+    },
+    {
+      "rel": "installer/Common.ps1",
+      "bytes": 16725,
+      "lines": 387
+    },
+    {
+      "rel": "installer/host-preparation.test.mjs",
+      "bytes": 3384,
+      "lines": 76
+    },
+    {
+      "rel": "installer/Install-QX.ps1",
+      "bytes": 11926,
+      "lines": 291
+    },
+    {
+      "rel": "installer/Invoke-QX-Acceptance.ps1",
+      "bytes": 29756,
+      "lines": 423
+    },
+    {
+      "rel": "installer/prepare-host.mjs",
+      "bytes": 2752,
+      "lines": 54
+    },
+    {
+      "rel": "installer/Prepare-QXCandidate.ps1",
+      "bytes": 2518,
+      "lines": 54
+    },
+    {
+      "rel": "installer/ProfileBackup.ps1",
+      "bytes": 31477,
+      "lines": 685
+    },
+    {
+      "rel": "installer/QianXing.cmd",
+      "bytes": 108,
+      "lines": null
+    },
+    {
+      "rel": "installer/QianXing.ps1",
+      "bytes": 9056,
+      "lines": 155
+    },
+    {
+      "rel": "installer/README.md",
+      "bytes": 17176,
+      "lines": 111
+    },
+    {
+      "rel": "installer/Recovery.ps1",
+      "bytes": 28229,
+      "lines": 632
+    },
+    {
+      "rel": "installer/restore-reviewed-notes.mjs",
+      "bytes": 5029,
+      "lines": 110
+    },
+    {
+      "rel": "installer/Start-QX.ps1",
+      "bytes": 930,
+      "lines": 21
+    },
+    {
+      "rel": "installer/Stop-QX.ps1",
+      "bytes": 887,
+      "lines": 21
+    },
+    {
+      "rel": "installer/Test-QX-TrayLifecycle.ps1",
+      "bytes": 12216,
+      "lines": 234
+    },
+    {
+      "rel": "installer/Test-UpdateRecovery.ps1",
+      "bytes": 23685,
+      "lines": 360
+    },
+    {
+      "rel": "INTERFACES.md",
+      "bytes": 6102,
+      "lines": 38
+    },
+    {
+      "rel": "life/private-cycle.mjs",
+      "bytes": 31565,
+      "lines": 891
+    },
+    {
+      "rel": "life/private-cycle.test.mjs",
+      "bytes": 38392,
+      "lines": 644
+    },
+    {
+      "rel": "life/public-lookup.mjs",
+      "bytes": 3879,
+      "lines": 74
+    },
+    {
+      "rel": "life/public-lookup.test.mjs",
+      "bytes": 10117,
+      "lines": 188
+    },
+    {
+      "rel": "MAINTENANCE.md",
+      "bytes": 7755,
+      "lines": 77
+    },
+    {
+      "rel": "memory/AUTO-RECALL.md",
+      "bytes": 3312,
+      "lines": 32
+    },
+    {
+      "rel": "memory/auto-recall.mjs",
+      "bytes": 12165,
+      "lines": 278
+    },
+    {
+      "rel": "memory/auto-recall.test.mjs",
+      "bytes": 10610,
+      "lines": 183
+    },
+    {
+      "rel": "memory/cloud-format.mjs",
+      "bytes": 11099,
+      "lines": 196
+    },
+    {
+      "rel": "memory/cloud.mjs",
+      "bytes": 28355,
+      "lines": 570
+    },
+    {
+      "rel": "memory/cloud.test.mjs",
+      "bytes": 19305,
+      "lines": 336
+    },
+    {
+      "rel": "memory/core/memory.test.mjs",
+      "bytes": 8830,
+      "lines": 148
+    },
+    {
+      "rel": "memory/core/README.md",
+      "bytes": 3476,
+      "lines": 21
+    },
+    {
+      "rel": "memory/core/select.mjs",
+      "bytes": 9405,
+      "lines": 151
+    },
+    {
+      "rel": "memory/core/store.mjs",
+      "bytes": 9545,
+      "lines": 152
+    },
+    {
+      "rel": "memory/hybrid/hybrid.mjs",
+      "bytes": 12438,
+      "lines": 209
+    },
+    {
+      "rel": "memory/hybrid/hybrid.test.mjs",
+      "bytes": 13389,
+      "lines": 207
+    },
+    {
+      "rel": "memory/hybrid/index.mjs",
+      "bytes": 8679,
+      "lines": 148
+    },
+    {
+      "rel": "memory/hybrid/providers.mjs",
+      "bytes": 7831,
+      "lines": 133
+    },
+    {
+      "rel": "memory/hybrid/README.md",
+      "bytes": 5525,
+      "lines": 49
+    },
+    {
+      "rel": "memory/index-health.test.mjs",
+      "bytes": 7980,
+      "lines": 160
+    },
+    {
+      "rel": "memory/lifecycle/benchmark.mjs",
+      "bytes": 4431,
+      "lines": 69
+    },
+    {
+      "rel": "memory/lifecycle/fixtures.mjs",
+      "bytes": 3498,
+      "lines": 45
+    },
+    {
+      "rel": "memory/lifecycle/lifecycle.mjs",
+      "bytes": 8551,
+      "lines": 158
+    },
+    {
+      "rel": "memory/lifecycle/lifecycle.test.mjs",
+      "bytes": 9525,
+      "lines": 139
+    },
+    {
+      "rel": "memory/lifecycle/README.md",
+      "bytes": 3833,
+      "lines": 31
+    },
+    {
+      "rel": "memory/lifecycle/store.mjs",
+      "bytes": 14024,
+      "lines": 219
+    },
+    {
+      "rel": "memory/README.md",
+      "bytes": 8331,
+      "lines": 59
+    },
+    {
+      "rel": "migration/dry-run.mjs",
+      "bytes": 11288,
+      "lines": 204
+    },
+    {
+      "rel": "migration/dry-run.test.mjs",
+      "bytes": 8585,
+      "lines": 170
+    },
+    {
+      "rel": "migration/fixtures/minimal/life.json",
+      "bytes": 336,
+      "lines": 13
+    },
+    {
+      "rel": "migration/fixtures/minimal/life/wakes.jsonl",
+      "bytes": 237,
+      "lines": null
+    },
+    {
+      "rel": "migration/format.mjs",
+      "bytes": 19046,
+      "lines": 267
+    },
+    {
+      "rel": "migration/index.mjs",
+      "bytes": 24508,
+      "lines": 512
+    },
+    {
+      "rel": "migration/index.test.mjs",
+      "bytes": 19619,
+      "lines": 329
+    },
+    {
+      "rel": "migration/letter-access.mjs",
+      "bytes": 18059,
+      "lines": 301
+    },
+    {
+      "rel": "migration/README.md",
+      "bytes": 3323,
+      "lines": 23
+    },
+    {
+      "rel": "migration/recall.mjs",
+      "bytes": 18044,
+      "lines": 308
+    },
+    {
+      "rel": "migration/REVIEW.md",
+      "bytes": 7189,
+      "lines": 35
+    },
+    {
+      "rel": "migration/WHALELIFE-IMPORT.md",
+      "bytes": 3538,
+      "lines": 23
+    },
+    {
+      "rel": "migration/whalelife-import.mjs",
+      "bytes": 4839,
+      "lines": 84
+    },
+    {
+      "rel": "migration/whalelife-import.test.mjs",
+      "bytes": 7819,
+      "lines": 136
+    },
+    {
+      "rel": "migration/windows/inventory.mjs",
+      "bytes": 12206,
+      "lines": 230
+    },
+    {
+      "rel": "migration/windows/inventory.test.mjs",
+      "bytes": 6031,
+      "lines": 99
+    },
+    {
+      "rel": "migration/windows/Invoke-QX-Inventory.ps1",
+      "bytes": 697,
+      "lines": 18
+    },
+    {
+      "rel": "migration/windows/README.md",
+      "bytes": 3588,
+      "lines": 28
+    },
+    {
+      "rel": "migration/windows/sources.example.json",
+      "bytes": 378,
+      "lines": 19
+    },
+    {
+      "rel": "migration/WORKSPACE-NOTES.md",
+      "bytes": 2917,
+      "lines": 17
+    },
+    {
+      "rel": "migration/workspace-notes.mjs",
+      "bytes": 14422,
+      "lines": 274
+    },
+    {
+      "rel": "migration/workspace-notes.test.mjs",
+      "bytes": 16994,
+      "lines": 251
+    },
+    {
+      "rel": "move/cli.mjs",
+      "bytes": 5718,
+      "lines": 83
+    },
+    {
+      "rel": "move/demo-synthetic.mjs",
+      "bytes": 2544,
+      "lines": 37
+    },
+    {
+      "rel": "move/format.mjs",
+      "bytes": 9986,
+      "lines": 168
+    },
+    {
+      "rel": "move/Invoke-QX-Move.ps1",
+      "bytes": 1159,
+      "lines": 24
+    },
+    {
+      "rel": "move/ledger.mjs",
+      "bytes": 22382,
+      "lines": 368
+    },
+    {
+      "rel": "move/ledger.test.mjs",
+      "bytes": 14949,
+      "lines": 212
+    },
+    {
+      "rel": "move/README.md",
+      "bytes": 5845,
+      "lines": 34
+    },
+    {
+      "rel": "move/reference.mjs",
+      "bytes": 4941,
+      "lines": 72
+    },
+    {
+      "rel": "move/reference.test.mjs",
+      "bytes": 2275,
+      "lines": 36
+    },
+    {
+      "rel": "move/synthetic-authority.json",
+      "bytes": 271,
+      "lines": 14
+    },
+    {
+      "rel": "move/synthetic.jsonl",
+      "bytes": 1211,
+      "lines": null
+    },
+    {
+      "rel": "move/trial-gate.mjs",
+      "bytes": 8313,
+      "lines": 132
+    },
+    {
+      "rel": "move/trial-gate.test.mjs",
+      "bytes": 3444,
+      "lines": 52
+    },
+    {
+      "rel": "move/trial-transport.mjs",
+      "bytes": 1952,
+      "lines": 32
+    },
+    {
+      "rel": "move/trial-transport.test.mjs",
+      "bytes": 2139,
+      "lines": 37
+    },
+    {
+      "rel": "native-life/agent-skills.mjs",
+      "bytes": 7611,
+      "lines": 188
+    },
+    {
+      "rel": "native-life/agent-tools.mjs",
+      "bytes": 16561,
+      "lines": 346
+    },
+    {
+      "rel": "native-life/assets-dom.js",
+      "bytes": 1532,
+      "lines": 51
+    },
+    {
+      "rel": "native-life/assets-native.ts",
+      "bytes": 15227,
+      "lines": 256
+    },
+    {
+      "rel": "native-life/assets.css",
+      "bytes": 12133,
+      "lines": 178
+    },
+    {
+      "rel": "native-life/assets.html",
+      "bytes": 18776,
+      "lines": 237
+    },
+    {
+      "rel": "native-life/assets.js",
+      "bytes": 24747,
+      "lines": 709
+    },
+    {
+      "rel": "native-life/chat-appointments.mjs",
+      "bytes": 31029,
+      "lines": 615
+    },
+    {
+      "rel": "native-life/chat-appointments.test.mjs",
+      "bytes": 22095,
+      "lines": 347
+    },
+    {
+      "rel": "native-life/connections.ts",
+      "bytes": 16096,
+      "lines": 244
+    },
+    {
+      "rel": "native-life/continuity-native.ts",
+      "bytes": 20023,
+      "lines": 386
+    },
+    {
+      "rel": "native-life/continuity-refresh.test.mjs",
+      "bytes": 1777,
+      "lines": 36
+    },
+    {
+      "rel": "native-life/continuity-tools-ui.js",
+      "bytes": 25936,
+      "lines": 673
+    },
+    {
+      "rel": "native-life/continuity-ui.js",
+      "bytes": 7970,
+      "lines": 227
+    },
+    {
+      "rel": "native-life/cottage-persona.png",
+      "bytes": 1139092,
+      "lines": null
+    },
+    {
+      "rel": "native-life/cottage-poses.png",
+      "bytes": 1929889,
+      "lines": null
+    },
+    {
+      "rel": "native-life/cottage-ui.js",
+      "bytes": 15105,
+      "lines": 396
+    },
+    {
+      "rel": "native-life/cottage-walk.png",
+      "bytes": 1214298,
+      "lines": null
+    },
+    {
+      "rel": "native-life/data-files.mjs",
+      "bytes": 750,
+      "lines": 19
+    },
+    {
+      "rel": "native-life/dispatch-ui.js",
+      "bytes": 13194,
+      "lines": 325
+    },
+    {
+      "rel": "native-life/gallery-ui.js",
+      "bytes": 33706,
+      "lines": 1020
+    },
+    {
+      "rel": "native-life/host-types.ts",
+      "bytes": 766,
+      "lines": 17
+    },
+    {
+      "rel": "native-life/index.ts",
+      "bytes": 9599,
+      "lines": 242
+    },
+    {
+      "rel": "native-life/initiative.mjs",
+      "bytes": 7125,
+      "lines": 135
+    },
+    {
+      "rel": "native-life/LICENSE-drop-by.txt",
+      "bytes": 1089,
+      "lines": null
+    },
+    {
+      "rel": "native-life/life-page-ui.js",
+      "bytes": 1349,
+      "lines": 44
+    },
+    {
+      "rel": "native-life/life-routes.ts",
+      "bytes": 12964,
+      "lines": 215
+    },
+    {
+      "rel": "native-life/life.css",
+      "bytes": 27335,
+      "lines": 341
+    },
+    {
+      "rel": "native-life/life.html",
+      "bytes": 73771,
+      "lines": 840
+    },
+    {
+      "rel": "native-life/life.js",
+      "bytes": 31048,
+      "lines": 779
+    },
+    {
+      "rel": "native-life/migration/legacy-qq-import.mjs",
+      "bytes": 43405,
+      "lines": 500
+    },
+    {
+      "rel": "native-life/migration/legacy-qq-import.test.mjs",
+      "bytes": 14573,
+      "lines": 178
+    },
+    {
+      "rel": "native-life/migration/README.md",
+      "bytes": 6389,
+      "lines": 70
+    },
+    {
+      "rel": "native-life/move-native.ts",
+      "bytes": 2429,
+      "lines": 41
+    },
+    {
+      "rel": "native-life/notebook-ui.js",
+      "bytes": 11427,
+      "lines": 313
+    },
+    {
+      "rel": "native-life/novel-native.ts",
+      "bytes": 3865,
+      "lines": 56
+    },
+    {
+      "rel": "native-life/novel-ui.js",
+      "bytes": 13570,
+      "lines": 376
+    },
+    {
+      "rel": "native-life/onebot-store.mjs",
+      "bytes": 13423,
+      "lines": 245
+    },
+    {
+      "rel": "native-life/onebot.mjs",
+      "bytes": 27386,
+      "lines": 709
+    },
+    {
+      "rel": "native-life/onebot.test.mjs",
+      "bytes": 27680,
+      "lines": 517
+    },
+    {
+      "rel": "native-life/personal-files-ui.js",
+      "bytes": 6405,
+      "lines": 149
+    },
+    {
+      "rel": "native-life/planner-native.ts",
+      "bytes": 17394,
+      "lines": 453
+    },
+    {
+      "rel": "native-life/plugin.yaml",
+      "bytes": 170,
+      "lines": null
+    },
+    {
+      "rel": "native-life/portrait-ui.js",
+      "bytes": 5899,
+      "lines": 114
+    },
+    {
+      "rel": "native-life/private-api.mjs",
+      "bytes": 15057,
+      "lines": 402
+    },
+    {
+      "rel": "native-life/private-context.mjs",
+      "bytes": 29098,
+      "lines": 637
+    },
+    {
+      "rel": "native-life/private-native.ts",
+      "bytes": 25357,
+      "lines": 662
+    },
+    {
+      "rel": "native-life/private-tools.mjs",
+      "bytes": 28893,
+      "lines": 633
+    },
+    {
+      "rel": "native-life/private-ui.js",
+      "bytes": 49183,
+      "lines": 1206
+    },
+    {
+      "rel": "native-life/qq-api.mjs",
+      "bytes": 10024,
+      "lines": 166
+    },
+    {
+      "rel": "native-life/qq-console-lifecycle.test.mjs",
+      "bytes": 5910,
+      "lines": 124
+    },
+    {
+      "rel": "native-life/qq-discovery.mjs",
+      "bytes": 3631,
+      "lines": 67
+    },
+    {
+      "rel": "native-life/qq-native.ts",
+      "bytes": 21207,
+      "lines": 435
+    },
+    {
+      "rel": "native-life/qq-settings.mjs",
+      "bytes": 2984,
+      "lines": 65
+    },
+    {
+      "rel": "native-life/qq-tide.mjs",
+      "bytes": 11517,
+      "lines": 227
+    },
+    {
+      "rel": "native-life/qq-turn.mjs",
+      "bytes": 29908,
+      "lines": 642
+    },
+    {
+      "rel": "native-life/qq.css",
+      "bytes": 15792,
+      "lines": 203
+    },
+    {
+      "rel": "native-life/qq.html",
+      "bytes": 15619,
+      "lines": 196
+    },
+    {
+      "rel": "native-life/qq.js",
+      "bytes": 41682,
+      "lines": 1154
+    },
+    {
+      "rel": "native-life/registry-native.ts",
+      "bytes": 4875,
+      "lines": 130
+    },
+    {
+      "rel": "native-life/registry-ui.js",
+      "bytes": 19716,
+      "lines": 427
+    },
+    {
+      "rel": "native-life/scheduler.test.mjs",
+      "bytes": 23141,
+      "lines": 575
+    },
+    {
+      "rel": "native-life/self-cognition.mjs",
+      "bytes": 4090,
+      "lines": 85
+    },
+    {
+      "rel": "native-life/semantic-native.ts",
+      "bytes": 9721,
+      "lines": 279
+    },
+    {
+      "rel": "native-life/studio-ui.js",
+      "bytes": 18450,
+      "lines": 505
+    },
+    {
+      "rel": "native-life/thought-native.ts",
+      "bytes": 12651,
+      "lines": 321
+    },
+    {
+      "rel": "native-life/thought-ui.js",
+      "bytes": 6686,
+      "lines": 113
+    },
+    {
+      "rel": "native-life/thoughts.mjs",
+      "bytes": 15107,
+      "lines": 235
+    },
+    {
+      "rel": "native-life/wallpaper-ui.js",
+      "bytes": 19432,
+      "lines": 680
+    },
+    {
+      "rel": "native-life/world.mjs",
+      "bytes": 36909,
+      "lines": 813
+    },
+    {
+      "rel": "native-life/world.test.mjs",
+      "bytes": 15488,
+      "lines": 316
+    },
+    {
+      "rel": "native-runtime/crlf-deploy.test.mjs",
+      "bytes": 7847,
+      "lines": 128
+    },
+    {
+      "rel": "native-runtime/host-release.mjs",
+      "bytes": 849,
+      "lines": 12
+    },
+    {
+      "rel": "native-runtime/host-release.test.mjs",
+      "bytes": 846,
+      "lines": 18
+    },
+    {
+      "rel": "native-runtime/plugin-deploy.mjs",
+      "bytes": 5938,
+      "lines": 152
+    },
+    {
+      "rel": "native-runtime/plugin-deploy.test.mjs",
+      "bytes": 11907,
+      "lines": 199
+    },
+    {
+      "rel": "native-runtime/preflight-plugin.mjs",
+      "bytes": 1383,
+      "lines": 24
+    },
+    {
+      "rel": "native-runtime/previous-program.mjs",
+      "bytes": 3626,
+      "lines": 69
+    },
+    {
+      "rel": "native-runtime/previous-program.test.mjs",
+      "bytes": 4139,
+      "lines": 79
+    },
+    {
+      "rel": "native-runtime/program-integrity.mjs",
+      "bytes": 5910,
+      "lines": 188
+    },
+    {
+      "rel": "native-runtime/qx-chat-documents.mjs",
+      "bytes": 3277,
+      "lines": 56
+    },
+    {
+      "rel": "native-runtime/qx-prompts.mjs",
+      "bytes": 16033,
+      "lines": 286
+    },
+    {
+      "rel": "native-runtime/QX-SHELL.md",
+      "bytes": 1909,
+      "lines": 15
+    },
+    {
+      "rel": "native-runtime/README.md",
+      "bytes": 6661,
+      "lines": 53
+    },
+    {
+      "rel": "native-runtime/request-audit.mjs",
+      "bytes": 13499,
+      "lines": 243
+    },
+    {
+      "rel": "native-runtime/request-audit.test.mjs",
+      "bytes": 6227,
+      "lines": 123
+    },
+    {
+      "rel": "native-runtime/start.mjs",
+      "bytes": 24019,
+      "lines": 422
+    },
+    {
+      "rel": "native-runtime/test-native.py",
+      "bytes": 37517,
+      "lines": null
+    },
+    {
+      "rel": "native-runtime/tests/native-runtime.test.mjs",
+      "bytes": 87075,
+      "lines": 1420
+    },
+    {
+      "rel": "package.json",
+      "bytes": 695,
+      "lines": 18
+    },
+    {
+      "rel": "planner/alarm-timer.mjs",
+      "bytes": 1360,
+      "lines": 33
+    },
+    {
+      "rel": "planner/index.mjs",
+      "bytes": 15442,
+      "lines": 282
+    },
+    {
+      "rel": "planner/planner.test.mjs",
+      "bytes": 10101,
+      "lines": 216
+    },
+    {
+      "rel": "planner/README.md",
+      "bytes": 4275,
+      "lines": 20
+    },
+    {
+      "rel": "planner/scheduler.mjs",
+      "bytes": 3116,
+      "lines": 71
+    },
+    {
+      "rel": "planner/scheduler.test.mjs",
+      "bytes": 2759,
+      "lines": 81
+    },
+    {
+      "rel": "planner/UPSTREAM-MIT.txt",
+      "bytes": 1427,
+      "lines": null
+    },
+    {
+      "rel": "QQ-TRIAL.md",
+      "bytes": 12397,
+      "lines": 65
+    },
+    {
+      "rel": "README.md",
+      "bytes": 1656,
+      "lines": 16
+    },
+    {
+      "rel": "registry/example.json",
+      "bytes": 755,
+      "lines": 17
+    },
+    {
+      "rel": "registry/native-registry.test.mjs",
+      "bytes": 5230,
+      "lines": 84
+    },
+    {
+      "rel": "registry/package.mjs",
+      "bytes": 1090,
+      "lines": 21
+    },
+    {
+      "rel": "registry/README.md",
+      "bytes": 5496,
+      "lines": 38
+    },
+    {
+      "rel": "registry/registry-cli.mjs",
+      "bytes": 1761,
+      "lines": 26
+    },
+    {
+      "rel": "registry/registry.test.mjs",
+      "bytes": 5955,
+      "lines": 88
+    },
+    {
+      "rel": "registry/sdk.mjs",
+      "bytes": 3797,
+      "lines": 55
+    },
+    {
+      "rel": "registry/store.mjs",
+      "bytes": 13416,
+      "lines": 294
+    },
+    {
+      "rel": "room/bundle-integrity.json",
+      "bytes": 161,
+      "lines": 6
+    },
+    {
+      "rel": "room/LICENSE-THREE.txt",
+      "bytes": 1081,
+      "lines": null
+    },
+    {
+      "rel": "room/LICENSE-WORLD-ROOM.txt",
+      "bytes": 1060,
+      "lines": null
+    },
+    {
+      "rel": "room/manifest.json",
+      "bytes": 138,
+      "lines": 6
+    },
+    {
+      "rel": "room/README.md",
+      "bytes": 4595,
+      "lines": 39
+    },
+    {
+      "rel": "room/rebuild.mjs",
+      "bytes": 2672,
+      "lines": 35
+    },
+    {
+      "rel": "room/render-test.py",
+      "bytes": 7023,
+      "lines": null
+    },
+    {
+      "rel": "room/room.bundle.js",
+      "bytes": 685428,
+      "lines": 4294
+    },
+    {
+      "rel": "room/room.css",
+      "bytes": 4337,
+      "lines": 46
+    },
+    {
+      "rel": "room/room.html",
+      "bytes": 2986,
+      "lines": 52
+    },
+    {
+      "rel": "room/room.test.mjs",
+      "bytes": 2502,
+      "lines": 45
+    },
+    {
+      "rel": "room/src/qx-sprite.mjs",
+      "bytes": 7008,
+      "lines": 137
+    },
+    {
+      "rel": "room/src/room.mjs",
+      "bytes": 22787,
+      "lines": 682
+    },
+    {
+      "rel": "room/src/upstream/kit.js",
+      "bytes": 15056,
+      "lines": 309
+    },
+    {
+      "rel": "room/src/upstream/land.js",
+      "bytes": 8410,
+      "lines": 175
+    },
+    {
+      "rel": "room/src/upstream/outdoor.js",
+      "bytes": 8617,
+      "lines": 165
+    },
+    {
+      "rel": "room/src/upstream/places.js",
+      "bytes": 7094,
+      "lines": 98
+    },
+    {
+      "rel": "room/src/upstream/props.js",
+      "bytes": 11940,
+      "lines": 261
+    },
+    {
+      "rel": "room/src/upstream/room.js",
+      "bytes": 34056,
+      "lines": 582
+    },
+    {
+      "rel": "room/src/upstream/routine.js",
+      "bytes": 7850,
+      "lines": 140
+    },
+    {
+      "rel": "room/src/upstream/stage.js",
+      "bytes": 11680,
+      "lines": 249
+    },
+    {
+      "rel": "room/src/upstream/state.js",
+      "bytes": 6239,
+      "lines": 105
+    },
+    {
+      "rel": "room/src/upstream/world.js",
+      "bytes": 11792,
+      "lines": 226
+    },
+    {
+      "rel": "runtime-tools/index.mjs",
+      "bytes": 20014,
+      "lines": 369
+    },
+    {
+      "rel": "runtime-tools/memewiki.mjs",
+      "bytes": 5826,
+      "lines": 97
+    },
+    {
+      "rel": "runtime-tools/memewiki.test.mjs",
+      "bytes": 5309,
+      "lines": 94
+    },
+    {
+      "rel": "runtime-tools/README.md",
+      "bytes": 7316,
+      "lines": 50
+    },
+    {
+      "rel": "runtime-tools/tools.test.mjs",
+      "bytes": 9793,
+      "lines": 167
+    },
+    {
+      "rel": "scripts/Deploy-QQProduction.ps1",
+      "bytes": 3683,
+      "lines": 65
+    },
+    {
+      "rel": "services/dsh-adapter/cordis.patch.yml",
+      "bytes": 118,
+      "lines": null
+    },
+    {
+      "rel": "services/dsh-adapter/index.mjs",
+      "bytes": 11163,
+      "lines": 177
+    },
+    {
+      "rel": "services/dsh-adapter/package.json",
+      "bytes": 582,
+      "lines": 13
+    },
+    {
+      "rel": "services/dsh-adapter/README.md",
+      "bytes": 6427,
+      "lines": 40
+    },
+    {
+      "rel": "services/dsh-adapter/runner-client.mjs",
+      "bytes": 5502,
+      "lines": 72
+    },
+    {
+      "rel": "services/novel/gallery-export.mjs",
+      "bytes": 2613,
+      "lines": 44
+    },
+    {
+      "rel": "services/novel/Import-NovelAIToken.ps1",
+      "bytes": 668,
+      "lines": 16
+    },
+    {
+      "rel": "services/novel/Invoke-NovelArt.ps1",
+      "bytes": 13297,
+      "lines": 227
+    },
+    {
+      "rel": "services/novel/novel-art.mjs",
+      "bytes": 13067,
+      "lines": 222
+    },
+    {
+      "rel": "services/novel/novel-art.test.mjs",
+      "bytes": 41118,
+      "lines": 691
+    },
+    {
+      "rel": "services/novel/novel-library.mjs",
+      "bytes": 12623,
+      "lines": 199
+    },
+    {
+      "rel": "services/novel/novel-library.test.mjs",
+      "bytes": 3722,
+      "lines": 52
+    },
+    {
+      "rel": "services/novel/novel-operator.mjs",
+      "bytes": 3937,
+      "lines": 65
+    },
+    {
+      "rel": "services/novel/novel-protocol.mjs",
+      "bytes": 11501,
+      "lines": 187
+    },
+    {
+      "rel": "services/novel/NOVELAI.md",
+      "bytes": 13102,
+      "lines": 77
+    },
+    {
+      "rel": "services/novel/NovelTokenVault.ps1",
+      "bytes": 4478,
+      "lines": 100
+    },
+    {
+      "rel": "services/novel/voice.test.mjs",
+      "bytes": 2603,
+      "lines": 43
+    },
+    {
+      "rel": "services/tasks/bili-public.test.mjs",
+      "bytes": 2832,
+      "lines": 47
+    },
+    {
+      "rel": "services/tasks/bili.mjs",
+      "bytes": 6705,
+      "lines": 182
+    },
+    {
+      "rel": "services/tasks/direct-progress.test.mjs",
+      "bytes": 16676,
+      "lines": 257
+    },
+    {
+      "rel": "services/tasks/dsh-adapter.test.mjs",
+      "bytes": 7226,
+      "lines": 131
+    },
+    {
+      "rel": "services/tasks/fake-runner.mjs",
+      "bytes": 1175,
+      "lines": 18
+    },
+    {
+      "rel": "services/tasks/OWNER-CONTROLS.md",
+      "bytes": 2269,
+      "lines": 18
+    },
+    {
+      "rel": "services/tasks/README.md",
+      "bytes": 5673,
+      "lines": 41
+    },
+    {
+      "rel": "services/tasks/runner-cli.mjs",
+      "bytes": 1130,
+      "lines": 21
+    },
+    {
+      "rel": "services/tasks/runner-http.mjs",
+      "bytes": 6530,
+      "lines": 116
+    },
+    {
+      "rel": "services/tasks/services.test.mjs",
+      "bytes": 7685,
+      "lines": 125
+    },
+    {
+      "rel": "services/tasks/task-exchange-owner.test.mjs",
+      "bytes": 15879,
+      "lines": 282
+    },
+    {
+      "rel": "services/tasks/task-exchange.mjs",
+      "bytes": 18468,
+      "lines": 362
+    },
+    {
+      "rel": "services/verify-dsh-agent.mjs",
+      "bytes": 6289,
+      "lines": 127
+    },
+    {
+      "rel": "services/verify-dsh.mjs",
+      "bytes": 4435,
+      "lines": 78
+    },
+    {
+      "rel": "services/verify-plugin-ui.py",
+      "bytes": 9253,
+      "lines": null
+    },
+    {
+      "rel": "services/voice.mjs",
+      "bytes": 4562,
+      "lines": 80
+    },
+    {
+      "rel": "starmap/background.js",
+      "bytes": 2500,
+      "lines": 55
+    },
+    {
+      "rel": "starmap/background.test.mjs",
+      "bytes": 1992,
+      "lines": 51
+    },
+    {
+      "rel": "starmap/LICENSE.txt",
+      "bytes": 1081,
+      "lines": null
+    },
+    {
+      "rel": "starmap/memory-graph.js",
+      "bytes": 7563,
+      "lines": 170
+    },
+    {
+      "rel": "starmap/memory-pages.js",
+      "bytes": 2158,
+      "lines": 52
+    },
+    {
+      "rel": "starmap/README.md",
+      "bytes": 2158,
+      "lines": 12
+    },
+    {
+      "rel": "starmap/routes.ts",
+      "bytes": 12355,
+      "lines": 219
+    },
+    {
+      "rel": "starmap/starmap.css",
+      "bytes": 13954,
+      "lines": 162
+    },
+    {
+      "rel": "starmap/starmap.html",
+      "bytes": 4043,
+      "lines": 74
+    },
+    {
+      "rel": "starmap/starmap.js",
+      "bytes": 83408,
+      "lines": 2250
+    },
+    {
+      "rel": "STATUS.md",
+      "bytes": 3235,
+      "lines": 20
+    },
+    {
+      "rel": "tools/arch-audit-evidence.mjs",
+      "bytes": 5615,
+      "lines": 113
+    },
+    {
+      "rel": "tools/arch-audit-evidence.test.mjs",
+      "bytes": 4348,
+      "lines": 81
+    },
+    {
+      "rel": "tools/arch-audit-git.mjs",
+      "bytes": 7670,
+      "lines": 151
+    },
+    {
+      "rel": "tools/arch-audit-git.test.mjs",
+      "bytes": 7524,
+      "lines": 108
+    },
+    {
+      "rel": "tools/arch-audit-hygiene.mjs",
+      "bytes": 4644,
+      "lines": 77
+    },
+    {
+      "rel": "tools/arch-audit-hygiene.test.mjs",
+      "bytes": 3847,
+      "lines": 65
+    },
+    {
+      "rel": "tools/arch-audit-report.mjs",
+      "bytes": 11161,
+      "lines": 169
+    },
+    {
+      "rel": "tools/arch-audit-structure.mjs",
+      "bytes": 13066,
+      "lines": 222
+    },
+    {
+      "rel": "tools/arch-audit-structure.test.mjs",
+      "bytes": 7180,
+      "lines": 111
+    },
+    {
+      "rel": "tools/arch-audit.mjs",
+      "bytes": 4967,
+      "lines": 90
+    },
+    {
+      "rel": "tools/arch-audit.test.mjs",
+      "bytes": 4724,
+      "lines": 81
+    },
+    {
+      "rel": "tools/archive-legacy-stores.mjs",
+      "bytes": 6818,
+      "lines": 232
+    },
+    {
+      "rel": "tools/check-docs.mjs",
+      "bytes": 3229,
+      "lines": 73
+    },
+    {
+      "rel": "tools/context-audit/cli.mjs",
+      "bytes": 2589,
+      "lines": 57
+    },
+    {
+      "rel": "tools/context-audit/context-audit.test.mjs",
+      "bytes": 8346,
+      "lines": 128
+    },
+    {
+      "rel": "tools/context-audit/index.mjs",
+      "bytes": 9258,
+      "lines": 137
+    },
+    {
+      "rel": "tools/context-audit/README.md",
+      "bytes": 3030,
+      "lines": 20
+    },
+    {
+      "rel": "tools/host-anchors.mjs",
+      "bytes": 3239,
+      "lines": 64
+    },
+    {
+      "rel": "tools/host-anchors.test.mjs",
+      "bytes": 2775,
+      "lines": 52
+    },
+    {
+      "rel": "tools/import-skills.mjs",
+      "bytes": 3221,
+      "lines": 78
+    },
+    {
+      "rel": "tools/language-audit/audit.mjs",
+      "bytes": 7002,
+      "lines": 128
+    },
+    {
+      "rel": "tools/language-audit/audit.test.mjs",
+      "bytes": 5198,
+      "lines": 87
+    },
+    {
+      "rel": "tools/language-audit/cli.mjs",
+      "bytes": 1837,
+      "lines": 43
+    },
+    {
+      "rel": "tools/language-audit/fixtures.mjs",
+      "bytes": 1719,
+      "lines": 21
+    },
+    {
+      "rel": "tools/language-audit/host-receipt.mjs",
+      "bytes": 1917,
+      "lines": 26
+    },
+    {
+      "rel": "tools/language-audit/README.md",
+      "bytes": 5256,
+      "lines": 35
+    },
+    {
+      "rel": "tools/resources.mjs",
+      "bytes": 3543,
+      "lines": 70
+    },
+    {
+      "rel": "tools/Review-QXWorkspace.ps1",
+      "bytes": 8010,
+      "lines": 139
+    },
+    {
+      "rel": "tools/test-discovery.test.mjs",
+      "bytes": 1621,
+      "lines": 28
+    },
+    {
+      "rel": "tools/typecheck.mjs",
+      "bytes": 3549,
+      "lines": 83
+    },
+    {
+      "rel": "tools/typecheck.test.mjs",
+      "bytes": 1132,
+      "lines": 26
+    },
+    {
+      "rel": "tools/workspace-review.test.mjs",
+      "bytes": 5121,
+      "lines": 62
+    },
+    {
+      "rel": "TROUBLESHOOTING.md",
+      "bytes": 2674,
+      "lines": 27
+    }
+  ],
+  "hostFiles": [
+    {
+      "rel": ".dockerignore",
+      "bytes": 346,
+      "lines": null
+    },
+    {
+      "rel": ".gitattributes",
+      "bytes": 250,
+      "lines": null
+    },
+    {
+      "rel": ".github/cliff.toml",
+      "bytes": 1829,
+      "lines": null
+    },
+    {
+      "rel": ".github/ISSUE_TEMPLATE/review-plugin-icon.yml",
+      "bytes": 1091,
+      "lines": null
+    },
+    {
+      "rel": ".github/ISSUE_TEMPLATE/review-plugin-update.yml",
+      "bytes": 2395,
+      "lines": null
+    },
+    {
+      "rel": ".github/ISSUE_TEMPLATE/submit-plugin.yml",
+      "bytes": 2454,
+      "lines": null
+    },
+    {
+      "rel": ".github/pull_request_template.md",
+      "bytes": 1569,
+      "lines": 42
+    },
+    {
+      "rel": ".github/workflows/ci.yml",
+      "bytes": 6487,
+      "lines": null
+    },
+    {
+      "rel": ".github/workflows/docker.yml",
+      "bytes": 2112,
+      "lines": null
+    },
+    {
+      "rel": ".github/workflows/release.yml",
+      "bytes": 6600,
+      "lines": null
+    },
+    {
+      "rel": ".github/workflows/review.yml",
+      "bytes": 10037,
+      "lines": null
+    },
+    {
+      "rel": ".gitignore",
+      "bytes": 655,
+      "lines": null
+    },
+    {
+      "rel": "AGENTS.md",
+      "bytes": 8096,
+      "lines": 53
+    },
+    {
+      "rel": "architecture/assets/conversation-continuity.svg",
+      "bytes": 5159,
+      "lines": null
+    },
+    {
+      "rel": "architecture/CHANNELS.md",
+      "bytes": 28844,
+      "lines": 271
+    },
+    {
+      "rel": "architecture/DIAGNOSTICS.md",
+      "bytes": 6569,
+      "lines": 91
+    },
+    {
+      "rel": "architecture/MEMORY.md",
+      "bytes": 44022,
+      "lines": 287
+    },
+    {
+      "rel": "architecture/PLUGINS.md",
+      "bytes": 82857,
+      "lines": 551
+    },
+    {
+      "rel": "architecture/RELEASING.md",
+      "bytes": 15398,
+      "lines": 96
+    },
+    {
+      "rel": "architecture/STATUS.md",
+      "bytes": 77844,
+      "lines": 393
+    },
+    {
+      "rel": "architecture/USAGE.md",
+      "bytes": 10921,
+      "lines": 96
+    },
+    {
+      "rel": "config.example.json",
+      "bytes": 871,
+      "lines": 39
+    },
+    {
+      "rel": "core/cache-advice.ts",
+      "bytes": 12475,
+      "lines": 222
+    },
+    {
+      "rel": "core/cache-diagnostics.ts",
+      "bytes": 6195,
+      "lines": 116
+    },
+    {
+      "rel": "core/cache-probe.ts",
+      "bytes": 19613,
+      "lines": 288
+    },
+    {
+      "rel": "core/channel-errors.ts",
+      "bytes": 6165,
+      "lines": 101
+    },
+    {
+      "rel": "core/channel-history.ts",
+      "bytes": 3436,
+      "lines": 63
+    },
+    {
+      "rel": "core/channel-images.ts",
+      "bytes": 6016,
+      "lines": 128
+    },
+    {
+      "rel": "core/channel-inspection.ts",
+      "bytes": 858,
+      "lines": 21
+    },
+    {
+      "rel": "core/channels.ts",
+      "bytes": 50901,
+      "lines": 882
+    },
+    {
+      "rel": "core/claude-compat.ts",
+      "bytes": 1242,
+      "lines": 27
+    },
+    {
+      "rel": "core/claude-native.ts",
+      "bytes": 23174,
+      "lines": 590
+    },
+    {
+      "rel": "core/cognition.ts",
+      "bytes": 5714,
+      "lines": 123
+    },
+    {
+      "rel": "core/community-install-receipts.ts",
+      "bytes": 8281,
+      "lines": 134
+    },
+    {
+      "rel": "core/community-packages.ts",
+      "bytes": 12840,
+      "lines": 210
+    },
+    {
+      "rel": "core/community-reviews.ts",
+      "bytes": 9904,
+      "lines": 171
+    },
+    {
+      "rel": "core/console-access.ts",
+      "bytes": 11369,
+      "lines": 237
+    },
+    {
+      "rel": "core/console-browser.ts",
+      "bytes": 3413,
+      "lines": 77
+    },
+    {
+      "rel": "core/console-startup.ts",
+      "bytes": 3204,
+      "lines": 71
+    },
+    {
+      "rel": "core/context-calibration.ts",
+      "bytes": 3920,
+      "lines": 79
+    },
+    {
+      "rel": "core/context-material.ts",
+      "bytes": 16043,
+      "lines": 275
+    },
+    {
+      "rel": "core/context.ts",
+      "bytes": 2360,
+      "lines": 41
+    },
+    {
+      "rel": "core/diagnostics.ts",
+      "bytes": 25866,
+      "lines": 501
+    },
+    {
+      "rel": "core/dialogue-model.ts",
+      "bytes": 5478,
+      "lines": 96
+    },
+    {
+      "rel": "core/execution-archive.ts",
+      "bytes": 12244,
+      "lines": 216
+    },
+    {
+      "rel": "core/glm-compat.ts",
+      "bytes": 4894,
+      "lines": 93
+    },
+    {
+      "rel": "core/host-child.ts",
+      "bytes": 4513,
+      "lines": 87
+    },
+    {
+      "rel": "core/host-launcher-bridge.ts",
+      "bytes": 4068,
+      "lines": 88
+    },
+    {
+      "rel": "core/host-launcher-check.ts",
+      "bytes": 2577,
+      "lines": 47
+    },
+    {
+      "rel": "core/host-launcher-migration.ts",
+      "bytes": 13179,
+      "lines": 245
+    },
+    {
+      "rel": "core/host-release.ts",
+      "bytes": 12498,
+      "lines": 224
+    },
+    {
+      "rel": "core/host-supervisor.ts",
+      "bytes": 23622,
+      "lines": 434
+    },
+    {
+      "rel": "core/host-update-backup.ts",
+      "bytes": 14678,
+      "lines": 295
+    },
+    {
+      "rel": "core/host-updates.ts",
+      "bytes": 5767,
+      "lines": 115
+    },
+    {
+      "rel": "core/index.ts",
+      "bytes": 12374,
+      "lines": 265
+    },
+    {
+      "rel": "core/inference-performance.ts",
+      "bytes": 3969,
+      "lines": 79
+    },
+    {
+      "rel": "core/instance-directory.ts",
+      "bytes": 3057,
+      "lines": 62
+    },
+    {
+      "rel": "core/llm.ts",
+      "bytes": 15042,
+      "lines": 311
+    },
+    {
+      "rel": "core/log-output.ts",
+      "bytes": 1749,
+      "lines": 48
+    },
+    {
+      "rel": "core/logger.ts",
+      "bytes": 10099,
+      "lines": 240
+    },
+    {
+      "rel": "core/memory-admin.ts",
+      "bytes": 61627,
+      "lines": 1489
+    },
+    {
+      "rel": "core/memory-budget.ts",
+      "bytes": 509,
+      "lines": 11
+    },
+    {
+      "rel": "core/memory-diary-state.ts",
+      "bytes": 5859,
+      "lines": 111
+    },
+    {
+      "rel": "core/memory-diary.ts",
+      "bytes": 22757,
+      "lines": 321
+    },
+    {
+      "rel": "core/memory-engine.ts",
+      "bytes": 73165,
+      "lines": 1517
+    },
+    {
+      "rel": "core/memory-lifecycle.ts",
+      "bytes": 17734,
+      "lines": 269
+    },
+    {
+      "rel": "core/memory-tools.ts",
+      "bytes": 3375,
+      "lines": 86
+    },
+    {
+      "rel": "core/memory.ts",
+      "bytes": 39567,
+      "lines": 921
+    },
+    {
+      "rel": "core/model-compatibility-probe.ts",
+      "bytes": 12367,
+      "lines": 172
+    },
+    {
+      "rel": "core/model-config.ts",
+      "bytes": 58081,
+      "lines": 1364
+    },
+    {
+      "rel": "core/model-connection.ts",
+      "bytes": 1437,
+      "lines": 44
+    },
+    {
+      "rel": "core/model-context.ts",
+      "bytes": 4272,
+      "lines": 103
+    },
+    {
+      "rel": "core/model-http.ts",
+      "bytes": 20607,
+      "lines": 392
+    },
+    {
+      "rel": "core/model-response-error.ts",
+      "bytes": 1540,
+      "lines": 29
+    },
+    {
+      "rel": "core/model-usage.ts",
+      "bytes": 7999,
+      "lines": 146
+    },
+    {
+      "rel": "core/network-proxy.ts",
+      "bytes": 8516,
+      "lines": 175
+    },
+    {
+      "rel": "core/official-package-composition.ts",
+      "bytes": 8362,
+      "lines": 165
+    },
+    {
+      "rel": "core/official-package-download.ts",
+      "bytes": 7149,
+      "lines": 167
+    },
+    {
+      "rel": "core/official-package-files.ts",
+      "bytes": 34590,
+      "lines": 634
+    },
+    {
+      "rel": "core/official-plugins.ts",
+      "bytes": 56951,
+      "lines": 854
+    },
+    {
+      "rel": "core/official-update-registry.ts",
+      "bytes": 10276,
+      "lines": 162
+    },
+    {
+      "rel": "core/optional-services.ts",
+      "bytes": 7694,
+      "lines": 157
+    },
+    {
+      "rel": "core/package-host-range.ts",
+      "bytes": 1847,
+      "lines": 42
+    },
+    {
+      "rel": "core/package-update-journal.ts",
+      "bytes": 8320,
+      "lines": 141
+    },
+    {
+      "rel": "core/permission.ts",
+      "bytes": 691,
+      "lines": 26
+    },
+    {
+      "rel": "core/persona-config.ts",
+      "bytes": 828,
+      "lines": 30
+    },
+    {
+      "rel": "core/persona.ts",
+      "bytes": 3166,
+      "lines": 54
+    },
+    {
+      "rel": "core/plugin-api.ts",
+      "bytes": 22478,
+      "lines": 427
+    },
+    {
+      "rel": "core/plugin-compatibility.ts",
+      "bytes": 3131,
+      "lines": 60
+    },
+    {
+      "rel": "core/plugin-events.ts",
+      "bytes": 1855,
+      "lines": 36
+    },
+    {
+      "rel": "core/plugin-http-bridge.ts",
+      "bytes": 12651,
+      "lines": 252
+    },
+    {
+      "rel": "core/plugin-process-relay.ts",
+      "bytes": 1274,
+      "lines": 19
+    },
+    {
+      "rel": "core/plugin-process.ts",
+      "bytes": 7320,
+      "lines": 125
+    },
+    {
+      "rel": "core/plugin-removal-files.ts",
+      "bytes": 11194,
+      "lines": 186
+    },
+    {
+      "rel": "core/plugin-removal-recovery.ts",
+      "bytes": 8343,
+      "lines": 134
+    },
+    {
+      "rel": "core/plugin-replacement-recovery.ts",
+      "bytes": 10678,
+      "lines": 172
+    },
+    {
+      "rel": "core/plugin-rpc.ts",
+      "bytes": 31369,
+      "lines": 544
+    },
+    {
+      "rel": "core/plugin-services.ts",
+      "bytes": 6077,
+      "lines": 92
+    },
+    {
+      "rel": "core/plugin-state.ts",
+      "bytes": 1883,
+      "lines": 44
+    },
+    {
+      "rel": "core/plugin-updates.ts",
+      "bytes": 10856,
+      "lines": 187
+    },
+    {
+      "rel": "core/plugin-web.ts",
+      "bytes": 3970,
+      "lines": 60
+    },
+    {
+      "rel": "core/plugin-worker.ts",
+      "bytes": 9921,
+      "lines": 173
+    },
+    {
+      "rel": "core/process-lifecycle.ts",
+      "bytes": 3525,
+      "lines": 96
+    },
+    {
+      "rel": "core/provenance.ts",
+      "bytes": 7025,
+      "lines": 118
+    },
+    {
+      "rel": "core/qx-bridge.ts",
+      "bytes": 6278,
+      "lines": 114
+    },
+    {
+      "rel": "core/reasoning-compatibility.ts",
+      "bytes": 6841,
+      "lines": 125
+    },
+    {
+      "rel": "core/reasoning-language.ts",
+      "bytes": 984,
+      "lines": 19
+    },
+    {
+      "rel": "core/runtime.ts",
+      "bytes": 26485,
+      "lines": 589
+    },
+    {
+      "rel": "core/sender-profile.ts",
+      "bytes": 1148,
+      "lines": 23
+    },
+    {
+      "rel": "core/session-background.ts",
+      "bytes": 4696,
+      "lines": 73
+    },
+    {
+      "rel": "core/session-context-provider.ts",
+      "bytes": 5279,
+      "lines": 119
+    },
+    {
+      "rel": "core/session-context.ts",
+      "bytes": 6529,
+      "lines": 124
+    },
+    {
+      "rel": "core/session-isolation.ts",
+      "bytes": 1404,
+      "lines": 24
+    },
+    {
+      "rel": "core/session-queue.ts",
+      "bytes": 4699,
+      "lines": 109
+    },
+    {
+      "rel": "core/session-task.ts",
+      "bytes": 3320,
+      "lines": 55
+    },
+    {
+      "rel": "core/session.ts",
+      "bytes": 85933,
+      "lines": 1390
+    },
+    {
+      "rel": "core/storage-errors.ts",
+      "bytes": 3194,
+      "lines": 76
+    },
+    {
+      "rel": "core/time.ts",
+      "bytes": 5389,
+      "lines": 81
+    },
+    {
+      "rel": "core/tool-content.ts",
+      "bytes": 4142,
+      "lines": 64
+    },
+    {
+      "rel": "core/tool-order.ts",
+      "bytes": 2637,
+      "lines": 66
+    },
+    {
+      "rel": "core/tool-protocol-stream.ts",
+      "bytes": 2746,
+      "lines": 75
+    },
+    {
+      "rel": "core/tool-protocol-text.ts",
+      "bytes": 10402,
+      "lines": 207
+    },
+    {
+      "rel": "core/tool-retention.ts",
+      "bytes": 1588,
+      "lines": 34
+    },
+    {
+      "rel": "core/tools.ts",
+      "bytes": 11659,
+      "lines": 218
+    },
+    {
+      "rel": "core/turn-input.ts",
+      "bytes": 8301,
+      "lines": 191
+    },
+    {
+      "rel": "core/ui/api.js",
+      "bytes": 2976,
+      "lines": 83
+    },
+    {
+      "rel": "core/ui/app.js",
+      "bytes": 204817,
+      "lines": 3631
+    },
+    {
+      "rel": "core/ui/chat-controls.js",
+      "bytes": 7484,
+      "lines": 142
+    },
+    {
+      "rel": "core/ui/community-icons.js",
+      "bytes": 2815,
+      "lines": 62
+    },
+    {
+      "rel": "core/ui/console-access.js",
+      "bytes": 12115,
+      "lines": 246
+    },
+    {
+      "rel": "core/ui/context.js",
+      "bytes": 19564,
+      "lines": 220
+    },
+    {
+      "rel": "core/ui/extensions.js",
+      "bytes": 12988,
+      "lines": 151
+    },
+    {
+      "rel": "core/ui/host-updates.js",
+      "bytes": 17969,
+      "lines": 369
+    },
+    {
+      "rel": "core/ui/icons.js",
+      "bytes": 3661,
+      "lines": 52
+    },
+    {
+      "rel": "core/ui/index.html",
+      "bytes": 4764,
+      "lines": 118
+    },
+    {
+      "rel": "core/ui/memory.js",
+      "bytes": 47460,
+      "lines": 770
+    },
+    {
+      "rel": "core/ui/models.css",
+      "bytes": 17379,
+      "lines": 935
+    },
+    {
+      "rel": "core/ui/models.js",
+      "bytes": 74970,
+      "lines": 1315
+    },
+    {
+      "rel": "core/ui/network-settings.js",
+      "bytes": 7321,
+      "lines": 175
+    },
+    {
+      "rel": "core/ui/official-plugins.js",
+      "bytes": 19559,
+      "lines": 358
+    },
+    {
+      "rel": "core/ui/personas.js",
+      "bytes": 8449,
+      "lines": 176
+    },
+    {
+      "rel": "core/ui/plugin-store.js",
+      "bytes": 22229,
+      "lines": 359
+    },
+    {
+      "rel": "core/ui/plugin-updates.js",
+      "bytes": 7769,
+      "lines": 179
+    },
+    {
+      "rel": "core/ui/rich.js",
+      "bytes": 10277,
+      "lines": 281
+    },
+    {
+      "rel": "core/ui/styles.css",
+      "bytes": 83076,
+      "lines": 3046
+    },
+    {
+      "rel": "core/ui/views.js",
+      "bytes": 25098,
+      "lines": 384
+    },
+    {
+      "rel": "core/web-errors.ts",
+      "bytes": 414,
+      "lines": 13
+    },
+    {
+      "rel": "core/web.ts",
+      "bytes": 56134,
+      "lines": 1067
+    },
+    {
+      "rel": "docker-compose.yml",
+      "bytes": 646,
+      "lines": null
+    },
+    {
+      "rel": "Dockerfile",
+      "bytes": 1589,
+      "lines": null
+    },
+    {
+      "rel": "LICENSE",
+      "bytes": 34020,
+      "lines": null
+    },
+    {
+      "rel": "LICENSE-ADDITIONAL",
+      "bytes": 2793,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/catalog-validation.js",
+      "bytes": 3834,
+      "lines": 77
+    },
+    {
+      "rel": "market/assets/catalog.js",
+      "bytes": 53166,
+      "lines": 1268
+    },
+    {
+      "rel": "market/assets/community-icons/2ba5235be49897bb0388402d7256128ae59cc85439d7d079b98440928ee825bb.png",
+      "bytes": 30001,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/community-icons/6dc36ebfe8c54214047cf6dc4e2d7c99fee5961f78395025be57c192b55b24d2.png",
+      "bytes": 31540,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/community-icons/814c5d80fa5d690d9bc38c16c9e88d7410741cde5e7895abec3164ec7e710300.png",
+      "bytes": 32543,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/community-icons/ce7e687810df0c35b0ad3f56cb9a145718e5758e209feac14a8d406421ad1d01.png",
+      "bytes": 35638,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/community-icons/ce9c00a8750a790c39428fc3141d79afbb4da5796ab288d00ec1aa266b91937b.png",
+      "bytes": 30966,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/community-icons/ebef7b0ef164a777148083ba0e9364edd8c3ad6dff3d7792d745571a6ece1a9a.png",
+      "bytes": 30226,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/community-icons/fad2750603b795d191b3a5dcdfd01b42f49f129b777aee8d18e385e9fccd28ac.png",
+      "bytes": 21465,
+      "lines": null
+    },
+    {
+      "rel": "market/assets/market.css",
+      "bytes": 8924,
+      "lines": 129
+    },
+    {
+      "rel": "market/assets/market.js",
+      "bytes": 4803,
+      "lines": 110
+    },
+    {
+      "rel": "market/assets/symbols.js",
+      "bytes": 3029,
+      "lines": 13
+    },
+    {
+      "rel": "market/assets/whale.svg",
+      "bytes": 594,
+      "lines": null
+    },
+    {
+      "rel": "market/catalog.json",
+      "bytes": 52912,
+      "lines": 1263
+    },
+    {
+      "rel": "market/community-packages.md",
+      "bytes": 13020,
+      "lines": 100
+    },
+    {
+      "rel": "market/index.html",
+      "bytes": 5233,
+      "lines": 87
+    },
+    {
+      "rel": "market/inventories/.gitattributes",
+      "bytes": 90,
+      "lines": null
+    },
+    {
+      "rel": "market/inventories/0740df6fae19276fe3e72e930875c9c1e73a5eb9bc47489f05a8becc33677d8a.json",
+      "bytes": 18688,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/0a27e3a9f7d122d7cba8b265476df22efa5b43014d4cd62696587eedc7f88776.json",
+      "bytes": 1952,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/0e051f006f9d9d462cc880fc6b43dcb673f0136f202bde62a2c6df1a5a204ac0.json",
+      "bytes": 3258,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/10fb246eae2c4d13b813209de0d50f5a7a1276a757b29810311781c4fda57f2a.json",
+      "bytes": 53359,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/116efa8aba248804d774e9131e24aa6b82b383d7fe7ba054b00a22f0899acfb5.json",
+      "bytes": 3258,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/11b3310e021d56f6da92ef581cedd672e5799461228a2cce82536b826cb2a76d.json",
+      "bytes": 53476,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/136c1315ac2342c8825b02dfba8ca6d9cdf345b66b6ba1b31d55974d6712c461.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/13d381cdba20de1ef5e6fdefc4c5179f38d589b49373610e87ac23a8e1f0a4ac.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/1683af1014b629d27d23b87cc1e61cc94a9b7c227037fb3aa9a2c8b8a53aadd6.json",
+      "bytes": 185588,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/193667593772d5b41b3a3278c3a51ba6a8d906e8798f429d850372952affdfdd.json",
+      "bytes": 4692,
+      "lines": 161
+    },
+    {
+      "rel": "market/inventories/24bb337c3058eb98de93b0f6fb972334403d49edd12cfd10b7f28766409bacfe.json",
+      "bytes": 53359,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/275529ab86d923f30753d4bb0258b80aba369593741292d886c7191571f763ba.json",
+      "bytes": 53476,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/27cf9fd6cf23488d57e872d0701f7099d768447945cc1702a10de5c5c3cf070e.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/282b495b72fe2f5e9aae1dd92241bf68348a9d1fbc6e74a084c4411772634041.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/28dbd7c1ea95f30cf8221c5ea52835b0ada222e53de63b3119f7ee49f63951b3.json",
+      "bytes": 1838,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/2c54ea817813f91374dbcad21d26f62bfb6f048c1fc9752fe6e38903283c4448.json",
+      "bytes": 53652,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/32d8f320245c2e5b0cb721ae691ed88363b542aa822669a009970205e9c81ec3.json",
+      "bytes": 185588,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/41483a75c6960a629be605421d6f514c05da98f2d898506bff043207db071b11.json",
+      "bytes": 4028,
+      "lines": 141
+    },
+    {
+      "rel": "market/inventories/430bbec3ec9086b7705d0f2eb3cdc4665140aaff3649dd9f8d14bcc12792e8da.json",
+      "bytes": 4692,
+      "lines": 161
+    },
+    {
+      "rel": "market/inventories/44075f2b87c9933a85015d570729d096c1d873833bd7b59159219902cdb08f5c.json",
+      "bytes": 53131,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/47b005bb542242e822734b45f89b2951d058df3bf42ce7992a3de2ecaed403f3.json",
+      "bytes": 46188,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/4970aac488bfa457524615d9566460e6153922f7c901230e7803044149ad8920.json",
+      "bytes": 3723,
+      "lines": 131
+    },
+    {
+      "rel": "market/inventories/513538cbd179a8d816c443c40fa35c2a8168d87a5e1362df3ca777f0f828a489.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/51da0edc0a070c1aecd1a64a92a97d71018e6eca4f347a467d06bd75a68b4fe1.json",
+      "bytes": 18311,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/5a749261946548c2ec6385d921bbd822b29ea59940ec0013acf0be315f933ae5.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/60cc3ae39c2b48e787b8aa9dda9f1d1ace8b9dcd538bb09a7efbf3357c2fb356.json",
+      "bytes": 53476,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/6714be2dc65fa8b18943c1218c38eef68b6863b83b693e7ee110c65bb28f0553.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/74665eee8295540d02987dcdce797bf2f974236842e32e986e1b035ac3357f92.json",
+      "bytes": 3723,
+      "lines": 131
+    },
+    {
+      "rel": "market/inventories/7f497faaf8884b824bb47f4e317c6c0dd16ea29211becfea8131185c31276e01.json",
+      "bytes": 4692,
+      "lines": 161
+    },
+    {
+      "rel": "market/inventories/8c161995d56496515e9c3765f9336c6f298af51206b12f4f59c48824bc450f6b.json",
+      "bytes": 1838,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/93a6a6fb6a75563f73f425b39b116594eea54e3526443b4174e566adf6f4427f.json",
+      "bytes": 53476,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/94d0322527f65826c371f48d8eacdcd453c61583d24edcc0e329908c79807d54.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/960b1d4aab0a49ae743ed91ce57d6914924fce21b9f39a8e5a12f217a668f443.json",
+      "bytes": 46189,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/97bb6b1f41d63bec7551bc9336231936d0c6d5094a5fbe606307a49962d62836.json",
+      "bytes": 46188,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/a54aeca89bc78c2d990b40619187254eab3bf312519284043b9a02c44c0525fa.json",
+      "bytes": 443202,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/a6defcf85ef6bdd0879ad2ae13616dbeb7c2e79e9ee3cb6979ab61f152d541f8.json",
+      "bytes": 3879,
+      "lines": 136
+    },
+    {
+      "rel": "market/inventories/b00605eccb1ba64247bf15b7aadafb36ee4c652cf2434518072738117a56a369.json",
+      "bytes": 3723,
+      "lines": 131
+    },
+    {
+      "rel": "market/inventories/b196868635b6c7c92ad4ea6f131ae030f891bef69591e2102d74bc64e8939e3c.json",
+      "bytes": 443202,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/b5630356a7af99fe9b887ef86b886ae9f1d07c15abaf46885e50028f519836b5.json",
+      "bytes": 185588,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/be234f1fa50703057944015cff81132a28abee948856443dc0073d077cd58f52.json",
+      "bytes": 3723,
+      "lines": 131
+    },
+    {
+      "rel": "market/inventories/c28e9f9097cb69da1ae8a00969cf932cf01adf250af5d51682e3222b503b20e9.json",
+      "bytes": 45714,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/c76a16af2d52b3962e5b92250c8b91a0831dafad52d0b4a6403d8f40616f9d23.json",
+      "bytes": 18310,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/ccecf9d46e2bda66e30bfa503b3ed0895d715d9120ca8307e1a352f55f9020b0.json",
+      "bytes": 45714,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/cfc4f3208c155a05f4d5e1b034d0e056f55a753b348960474281bb5ef8af66e0.json",
+      "bytes": 2522,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/d5c117bcbd2269b429da7e4dfa602983223b0f908c290dc89fb9a877db9da10d.json",
+      "bytes": 53652,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/d61b7b2720275b5d637ad0c83f55a2d2d1c668c0cc1885311cf2c3a5395473ef.json",
+      "bytes": 46188,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/d9fd920494a970765b7fd26cbf04bd6e460b85f4db8a2cf69f35a06c601bd642.json",
+      "bytes": 4692,
+      "lines": 161
+    },
+    {
+      "rel": "market/inventories/e043ec63535a6f688a360239963e05d6d389d285ce766d9a30c844321f91915d.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/e948cff416d68e1bae953feee2264b23127c5a59479ff0c7092338738ea7e9c1.json",
+      "bytes": 185588,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/ea084291af40bf8c78d0061a482aaf979fbc066e0f1b410b1e5c6dfa3f3c6c84.json",
+      "bytes": 3148,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/ece2d2e50793b7b2f7afa6984033c8632aa61cfc22685abbced88c0f976dba50.json",
+      "bytes": 440927,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/f246e5e07fece4fc98e0596bbd93d577f24eb33c8fc61a661acce78373269eca.json",
+      "bytes": 2522,
+      "lines": 2
+    },
+    {
+      "rel": "market/inventories/fa2043510f03a6bb8660c52d6d619d893203340df52f9bbaf2bb0a6ca7377f16.json",
+      "bytes": 4692,
+      "lines": 161
+    },
+    {
+      "rel": "market/official-builds.md",
+      "bytes": 26671,
+      "lines": 196
+    },
+    {
+      "rel": "market/official-releases.json",
+      "bytes": 65466,
+      "lines": 1540
+    },
+    {
+      "rel": "market/README.md",
+      "bytes": 17345,
+      "lines": 76
+    },
+    {
+      "rel": "market/tools/cache-official.mjs",
+      "bytes": 6121,
+      "lines": 118
+    },
+    {
+      "rel": "market/tools/check-official.mjs",
+      "bytes": 12314,
+      "lines": 204
+    },
+    {
+      "rel": "market/tools/generate-catalog.mjs",
+      "bytes": 6611,
+      "lines": 87
+    },
+    {
+      "rel": "market/tools/review-community-icon.mjs",
+      "bytes": 8437,
+      "lines": 153
+    },
+    {
+      "rel": "market/tools/verify-installed.mjs",
+      "bytes": 8966,
+      "lines": 156
+    },
+    {
+      "rel": "market/tools/vision-without-decoders.mjs",
+      "bytes": 3848,
+      "lines": 69
+    },
+    {
+      "rel": "NOTICE.md",
+      "bytes": 477,
+      "lines": 11
+    },
+    {
+      "rel": "package-lock.json",
+      "bytes": 3911,
+      "lines": 122
+    },
+    {
+      "rel": "package.json",
+      "bytes": 1930,
+      "lines": 29
+    },
+    {
+      "rel": "plugins/AGENTS.md",
+      "bytes": 1836,
+      "lines": 13
+    },
+    {
+      "rel": "README.en.md",
+      "bytes": 11206,
+      "lines": 140
+    },
+    {
+      "rel": "README.md",
+      "bytes": 9631,
+      "lines": 127
+    },
+    {
+      "rel": "start.bat",
+      "bytes": 547,
+      "lines": null
+    },
+    {
+      "rel": "THIRD_PARTY_NOTICES.md",
+      "bytes": 593,
+      "lines": 14
+    },
+    {
+      "rel": "tools/build-community-package.mjs",
+      "bytes": 8200,
+      "lines": 157
+    },
+    {
+      "rel": "tools/build-host-release.mjs",
+      "bytes": 9629,
+      "lines": 166
+    },
+    {
+      "rel": "tools/trial-community-package.mjs",
+      "bytes": 3405,
+      "lines": 62
+    },
+    {
+      "rel": "tools/trial-official-update.mjs",
+      "bytes": 5440,
+      "lines": 103
+    },
+    {
+      "rel": "tsconfig.json",
+      "bytes": 391,
+      "lines": 19
+    }
+  ],
+  "redactedConfigs": {
+    "hostConfig": {
+      "web": {
+        "host": "127.0.0.1",
+        "port": 0,
+        "open_browser_on_start": false,
+        "lan_enabled": false,
+        "password": "<REDACTED len=0>"
+      },
+      "log": {
+        "level": "info",
+        "keep_days": 14,
+        "max_web_lines": 1000
+      },
+      "diagnostics": {
+        "enabled": false,
+        "directory": ""
+      },
+      "providers": [
+        {
+          "id": "wb-local",
+          "name": "WB 本地反代",
+          "protocol": "openai-compatible",
+          "base_url": "http://127.0.0.1:8788/v1",
+          "enabled": true,
+          "api_key": "<REDACTED len=36>",
+          "timeout_seconds": 120,
+          "proxy_url": ""
+        },
+        {
+          "id": "siliconflow",
+          "name": "硅基流动 SiliconFlow",
+          "protocol": "openai-compatible",
+          "base_url": "https://api.siliconflow.cn/v1",
+          "enabled": true,
+          "api_key": "<REDACTED len=51>",
+          "timeout_seconds": 120,
+          "proxy_url": ""
+        }
+      ],
+      "models": [
+        {
+          "id": "wb-deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash（WB 本地反代）",
+          "provider": "wb-local",
+          "model": "deepseek-v4.1-flash",
+          "type": "chat",
+          "enabled": true,
+          "parameters": {
+            "reasoning_effort": "low"
+          },
+          "dimensions": null,
+          "context_window": 1000000,
+          "reasoning_language": "zh"
+        },
+        {
+          "id": "wb-bge-m3",
+          "name": "bge-m3（WB 本地反代）",
+          "provider": "wb-local",
+          "model": "bge-m3",
+          "type": "embedding",
+          "enabled": true,
+          "parameters": {},
+          "dimensions": 1024,
+          "context_window": null
+        },
+        {
+          "id": "sf-qwen3-embedding-8b",
+          "name": "Qwen3 Embedding 8B（硅基流动）",
+          "provider": "siliconflow",
+          "model": "Qwen/Qwen3-Embedding-8B",
+          "type": "embedding",
+          "enabled": true,
+          "parameters": {},
+          "dimensions": 4096,
+          "context_window": null
+        },
+        {
+          "id": "sf-qwen3-reranker-8b",
+          "name": "Qwen3 Reranker 8B（硅基流动）",
+          "provider": "siliconflow",
+          "model": "Qwen/Qwen3-Reranker-8B",
+          "type": "rerank",
+          "enabled": true,
+          "parameters": {},
+          "dimensions": null,
+          "context_window": null
+        },
+        {
+          "id": "model_9a067a9139bf",
+          "name": "glm-5.3",
+          "provider": "wb-local",
+          "model": "glm-5.3",
+          "type": "chat",
+          "enabled": true,
+          "parameters": {},
+          "dimensions": null,
+          "context_window": null
+        },
+        {
+          "id": "model_7ba5ca72296f",
+          "name": "glm-5.3-flash",
+          "provider": "wb-local",
+          "model": "glm-5.3-flash",
+          "type": "chat",
+          "enabled": true,
+          "parameters": {},
+          "dimensions": null,
+          "context_window": null
+        },
+        {
+          "id": "model_4a210df64d9d",
+          "name": "glm-5.4",
+          "provider": "wb-local",
+          "model": "glm-5.4",
+          "type": "chat",
+          "enabled": true,
+          "parameters": {},
+          "dimensions": null,
+          "context_window": null
+        }
+      ],
+      "model_bindings": {
+        "chat": "wb-deepseek-v4.1-flash",
+        "embedding": "sf-qwen3-embedding-8b",
+        "rerank": "sf-qwen3-reranker-8b",
+        "image": null,
+        "stt": null,
+        "tts": null
+      },
+      "personas": {
+        "qx": {
+          "name": "千星",
+          "file": "memory/personas/qx.md",
+          "model": "wb-deepseek-v4.1-flash",
+          "permission": "ask"
+        }
+      },
+      "channels": {
+        "web": {
+          "persona": "qx",
+          "permission": "ask"
+        }
+      },
+      "memory": {
+        "root": "memory",
+        "history_enabled": true,
+        "diary_enabled": false,
+        "compression_trigger_percent": 80,
+        "compression_target_percent": 50,
+        "facts_max_lines": 100,
+        "history_scope": "session"
+      },
+      "channel_reasoning_visible": true,
+      "timezone": "Asia/Shanghai"
+    },
+    "toolOrder": [
+      "edit_facts",
+      "inspect_execution",
+      "recall_memory",
+      "remember_fact",
+      "qx_read_local_memory",
+      "qx_organize_memory",
+      "qx_thought",
+      "qx_life_plan",
+      "qx_dsh_handoff",
+      "qx_review_candidates",
+      "qx_skill",
+      "qx_web_lookup",
+      "qx_home"
+    ],
+    "qqSettings": {
+      "version": 1,
+      "enabled": true,
+      "paused": false,
+      "source": "local",
+      "localId": "bd74dfe3e8933f6e789058ee7e495f22c92c7e19d4fdfb8e7307d2567254354b",
+      "url": "ws://127.0.0.1:3303/",
+      "account": "<REDACTED_NUM len=10>",
+      "accessToken": "<REDACTED len=0>",
+      "owner": "<REDACTED len=9>",
+      "groups": [],
+      "mode": "reply",
+      "model": "wb-deepseek-v4.1-flash",
+      "calls": null,
+      "transfer": "conversation",
+      "recall": true,
+      "keepHistory": true,
+      "publicVoice": "",
+      "updatedAt": 1797612534051
+    },
+    "workspaceNotes": {
+      "directory": "D:\\0QX-WhaleLife-Trial\\qx-workspace\\记忆",
+      "files": [
+        "04-称呼用户时，我叫他千夏.md",
+        "05-千夏的OC角色星歌.md",
+        "06-千夏的写作史.md",
+        "14-写东西时，我避开这几类句式.md",
+        "15-我的样子是从经历里长出来的.md"
+      ]
+    }
+  },
+  "hostMemoryFiles": [
+    {
+      "name": "facts.md",
+      "isDir": false,
+      "bytes": 8,
+      "mtime": "2026-12-15T08:17:52.171Z"
+    },
+    {
+      "name": "index.json",
+      "isDir": false,
+      "bytes": 1842,
+      "mtime": "2026-12-25T06:50:55.218Z"
+    },
+    {
+      "name": "personas",
+      "isDir": true,
+      "bytes": 0,
+      "mtime": "2026-12-17T12:11:08.884Z"
+    },
+    {
+      "name": "sessions",
+      "isDir": true,
+      "bytes": 0,
+      "mtime": "2026-12-19T11:27:54.846Z"
+    },
+    {
+      "name": "summaries",
+      "isDir": true,
+      "bytes": 0,
+      "mtime": "2026-12-15T08:17:52.169Z"
+    }
+  ],
+  "hostLogsFiles": [
+    {
+      "name": "executions",
+      "isDir": true,
+      "bytes": 0,
+      "mtime": "2026-12-19T11:27:55.765Z"
+    },
+    {
+      "name": "whalelife-2026-12-15.log",
+      "isDir": false,
+      "bytes": 24504,
+      "mtime": "2026-12-15T14:34:59.693Z"
+    },
+    {
+      "name": "whalelife-2026-12-16.log",
+      "isDir": false,
+      "bytes": 42829,
+      "mtime": "2026-12-16T15:17:10.861Z"
+    },
+    {
+      "name": "whalelife-2026-12-17.log",
+      "isDir": false,
+      "bytes": 13449,
+      "mtime": "2026-12-17T12:30:38.849Z"
+    },
+    {
+      "name": "whalelife-2026-12-19.log",
+      "isDir": false,
+      "bytes": 88578,
+      "mtime": "2026-12-19T12:30:50.482Z"
+    },
+    {
+      "name": "whalelife-2026-12-20.log",
+      "isDir": false,
+      "bytes": 19733,
+      "mtime": "2026-12-20T14:11:27.592Z"
+    },
+    {
+      "name": "whalelife-2026-12-21.log",
+      "isDir": false,
+      "bytes": 39517,
+      "mtime": "2026-12-21T12:31:25.940Z"
+    },
+    {
+      "name": "whalelife-2026-12-22.log",
+      "isDir": false,
+      "bytes": 2633,
+      "mtime": "2026-12-22T13:45:46.836Z"
+    },
+    {
+      "name": "whalelife-2026-12-23.log",
+      "isDir": false,
+      "bytes": 2068,
+      "mtime": "2026-12-23T12:30:42.091Z"
+    },
+    {
+      "name": "whalelife-2026-12-24.log",
+      "isDir": false,
+      "bytes": 3484,
+      "mtime": "2026-12-24T12:30:42.114Z"
+    },
+    {
+      "name": "whalelife-2026-12-25.log",
+      "isDir": false,
+      "bytes": 1421,
+      "mtime": "2026-12-25T06:50:55.910Z"
+    }
+  ],
+  "sqliteSchemas": [
+    {
+      "rel": "host/qx-evidence-v06.sqlite",
+      "bytes": 28672,
+      "mtime": "2026-12-21T10:30:26.461Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "memory_scope",
+          "tbl_name": "memory_record",
+          "sql": "CREATE INDEX memory_scope ON memory_record(persona,kind,scopeId,project)"
+        },
+        {
+          "type": "table",
+          "name": "memory_changes",
+          "tbl_name": "memory_changes",
+          "count": 0,
+          "sql": "CREATE TABLE memory_changes(\n        seq INTEGER PRIMARY KEY,record TEXT NOT NULL REFERENCES memory_record(id), action TEXT NOT NULL,\n        at INTEGER NOT NULL,rev INTEGER NOT NULL,source TEXT\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "memory_evidence",
+          "tbl_name": "memory_evidence",
+          "count": 0,
+          "sql": "CREATE TABLE memory_evidence(\n        id TEXT PRIMARY KEY,record TEXT NOT NULL REFERENCES memory_record(id),type TEXT NOT NULL,seenAt INTEGER NOT NULL\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "memory_record",
+          "tbl_name": "memory_record",
+          "count": 0,
+          "sql": "CREATE TABLE memory_record(\n        id TEXT PRIMARY KEY,kind TEXT NOT NULL,persona TEXT NOT NULL,scopeId TEXT NOT NULL,project TEXT NOT NULL,\n        text TEXT NOT NULL, canonicalKey TEXT NOT NULL,tier TEXT NOT NULL,classification TEXT NOT NULL,\n        occurredAt INTEGER NOT NULL,effectiveAt INTEGER NOT NULL,expiresAt INTEGER,updatedAt INTEGER NOT NULL,\n        importance INTEGER NOT NULL,trust REAL NOT NULL,lastConfirmedAt INTEGER,\n        state TEXT NOT NULL CHECK(state IN ('approved','candidate','forgotten')),\n        derivedFrom TEXT NOT NULL,supersededBy TEXT,rev INTEGER NOT NULL\n      ) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-home-v10.sqlite",
+      "bytes": 32768,
+      "mtime": "2026-12-15T14:05:23.932Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "home_active",
+          "tbl_name": "home_item",
+          "sql": "CREATE UNIQUE INDEX home_active ON home_item(owner,lane,key) WHERE status IN ('open','planned')"
+        },
+        {
+          "type": "table",
+          "name": "home_item",
+          "tbl_name": "home_item",
+          "count": 0,
+          "sql": "CREATE TABLE home_item (\n      owner TEXT NOT NULL, lane TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, key TEXT NOT NULL,\n      kind TEXT NOT NULL CHECK(kind IN ('interest','wish','todo')),\n      status TEXT NOT NULL CHECK(status IN ('open','planned','completed','archived')),\n      rev INTEGER NOT NULL, updatedAt INTEGER NOT NULL, plannedAt INTEGER,\n      PRIMARY KEY(owner,lane,id)\n    )"
+        },
+        {
+          "type": "table",
+          "name": "home_receipt",
+          "tbl_name": "home_receipt",
+          "count": 0,
+          "sql": "CREATE TABLE home_receipt (\n      owner TEXT NOT NULL, lane TEXT NOT NULL, item TEXT NOT NULL, id TEXT NOT NULL,\n      description TEXT NOT NULL, reportedAt INTEGER NOT NULL,\n      evidence TEXT NOT NULL CHECK(evidence='owner_reported'),\n      PRIMARY KEY(owner,lane,item), FOREIGN KEY(owner,lane,item) REFERENCES home_item(owner,lane,id)\n    )"
+        },
+        {
+          "type": "table",
+          "name": "home_state",
+          "tbl_name": "home_state",
+          "count": 0,
+          "sql": "CREATE TABLE home_state (\n      owner TEXT NOT NULL, lane TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),\n      version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,lane)\n    )"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-life.sqlite",
+      "bytes": 12288,
+      "mtime": "2026-12-15T08:17:52.420Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "life_world",
+          "tbl_name": "life_world",
+          "count": 0,
+          "sql": "CREATE TABLE life_world (\n        partition TEXT PRIMARY KEY, revision INTEGER NOT NULL, status TEXT\n      ) STRICT, WITHOUT ROWID"
+        },
+        {
+          "type": "table",
+          "name": "life_world_plan",
+          "tbl_name": "life_world_plan",
+          "count": 0,
+          "sql": "CREATE TABLE life_world_plan (\n        partition TEXT NOT NULL REFERENCES life_world(partition),\n        id TEXT NOT NULL, time TEXT NOT NULL, label TEXT NOT NULL,\n        PRIMARY KEY (partition, id)\n      ) STRICT, WITHOUT ROWID"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-planner-models-v07.sqlite",
+      "bytes": 20480,
+      "mtime": "2026-12-15T23:33:27.352Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "qx_planner_binding",
+          "tbl_name": "qx_planner_binding",
+          "count": 0,
+          "sql": "CREATE TABLE qx_planner_binding(scope TEXT PRIMARY KEY, model TEXT NOT NULL, digest TEXT NOT NULL, automatic INTEGER NOT NULL CHECK (automatic IN (0,1))) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_public_bili_grant",
+          "tbl_name": "qx_public_bili_grant",
+          "count": 1,
+          "sql": "CREATE TABLE qx_public_bili_grant (\n      owner TEXT PRIMARY KEY,\n      enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),\n      dailyLimit INTEGER NOT NULL CHECK(dailyLimit BETWEEN 1 AND 200),\n      used INTEGER NOT NULL CHECK(used >= 0),\n      usageDay INTEGER NOT NULL,\n      revision INTEGER NOT NULL CHECK(revision >= 0)\n    ) STRICT\n  "
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-planner-v07.sqlite",
+      "bytes": 40960,
+      "mtime": "2026-12-19T08:24:08.419Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "planner_day",
+          "tbl_name": "planner_receipt",
+          "sql": "CREATE INDEX planner_day ON planner_receipt(day_key)"
+        },
+        {
+          "type": "index",
+          "name": "planner_month",
+          "tbl_name": "planner_receipt",
+          "sql": "CREATE INDEX planner_month ON planner_receipt(month_key)"
+        },
+        {
+          "type": "index",
+          "name": "planner_status",
+          "tbl_name": "planner_receipt",
+          "sql": "CREATE INDEX planner_status ON planner_receipt(status,lease_until)"
+        },
+        {
+          "type": "table",
+          "name": "planner_clock",
+          "tbl_name": "planner_clock",
+          "count": 0,
+          "sql": "CREATE TABLE planner_clock(singleton INTEGER PRIMARY KEY CHECK(singleton=1), max_at INTEGER NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "planner_config",
+          "tbl_name": "planner_config",
+          "count": 0,
+          "sql": "CREATE TABLE planner_config(scope TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN(0,1)),rev INTEGER NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "planner_receipt",
+          "tbl_name": "planner_receipt",
+          "count": 0,
+          "sql": "CREATE TABLE planner_receipt (\n        id TEXT PRIMARY KEY, scope TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN('plan','diary')), window_key TEXT NOT NULL,\n        status TEXT NOT NULL CHECK(status IN('pending','uncertain','discarded','invalid','proposed','accepted','rejected')),\n        proposal TEXT, revision INTEGER NOT NULL CHECK(revision>0),\n        created_at INTEGER NOT NULL, lease_until INTEGER NOT NULL, day_key TEXT NOT NULL, month_key TEXT NOT NULL,\n        config_rev INTEGER NOT NULL, UNIQUE(scope,kind,window_key)\n      ) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-registry-v10.sqlite",
+      "bytes": 57344,
+      "mtime": "2026-12-20T16:57:28.989Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "disabled_builtin",
+          "tbl_name": "disabled_builtin",
+          "count": 0,
+          "sql": "CREATE TABLE disabled_builtin(id TEXT PRIMARY KEY) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "event",
+          "tbl_name": "event",
+          "count": 0,
+          "sql": "CREATE TABLE event(seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,type TEXT NOT NULL,source TEXT NOT NULL,scope TEXT NOT NULL,at INTEGER NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "manifest_archive",
+          "tbl_name": "manifest_archive",
+          "count": 0,
+          "sql": "CREATE TABLE manifest_archive(id TEXT NOT NULL,rev INTEGER NOT NULL,version TEXT NOT NULL,manifest TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(id,rev)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "module",
+          "tbl_name": "module",
+          "count": 0,
+          "sql": "CREATE TABLE module(id TEXT PRIMARY KEY,state TEXT NOT NULL,version TEXT NOT NULL,rev INTEGER NOT NULL,manifest TEXT NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "permission",
+          "tbl_name": "permission",
+          "count": 0,
+          "sql": "CREATE TABLE permission(scope TEXT NOT NULL,module TEXT NOT NULL,capability TEXT NOT NULL,rev INTEGER NOT NULL,PRIMARY KEY(scope,module,capability)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "receipt",
+          "tbl_name": "receipt",
+          "count": 0,
+          "sql": "CREATE TABLE receipt(id TEXT PRIMARY KEY,scope TEXT NOT NULL,k TEXT NOT NULL,sig TEXT NOT NULL,module TEXT NOT NULL,capability TEXT NOT NULL,version TEXT NOT NULL,created INTEGER NOT NULL,status TEXT NOT NULL,result TEXT,cost INTEGER NOT NULL,UNIQUE(scope,k)) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-reviewed-memory.sqlite",
+      "bytes": 24576,
+      "mtime": "2026-12-15T08:17:52.446Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "qx05_active_content",
+          "tbl_name": "qx05_approved_memory",
+          "sql": "CREATE UNIQUE INDEX qx05_active_content ON qx05_approved_memory\n      (persona,kind,scopeId,project,canonicalKey) WHERE state IN ('candidate','approved')"
+        },
+        {
+          "type": "table",
+          "name": "qx05_approved_memory",
+          "tbl_name": "qx05_approved_memory",
+          "count": 0,
+          "sql": "CREATE TABLE qx05_approved_memory(\n      persona TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('identity','relationship','private','group','engineering','task')),\n      scopeId TEXT NOT NULL, project TEXT NOT NULL, id TEXT NOT NULL,\n      text TEXT NOT NULL, origin TEXT NOT NULL, canonicalKey TEXT NOT NULL,\n      importance INTEGER NOT NULL CHECK(importance BETWEEN 1 AND 5),\n      updatedAt INTEGER NOT NULL, expiresAt INTEGER,\n      state TEXT NOT NULL CHECK(state IN ('candidate','approved','rejected','forgotten')),\n      rev INTEGER NOT NULL,\n      PRIMARY KEY(persona,kind,scopeId,project,id)\n    ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx05_memory_bindings",
+          "tbl_name": "qx05_memory_bindings",
+          "count": 0,
+          "sql": "CREATE TABLE qx05_memory_bindings(\n      persona TEXT NOT NULL, relationshipId TEXT NOT NULL, partitionId TEXT NOT NULL,\n      approved INTEGER NOT NULL CHECK (approved IN (0,1)), rev INTEGER NOT NULL, updatedAt INTEGER NOT NULL,\n      PRIMARY KEY(persona, relationshipId, partitionId)\n    ) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-semantic-preferences-v07.sqlite",
+      "bytes": 12288,
+      "mtime": "2026-12-15T14:03:55.998Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "qx_semantic_v07",
+          "tbl_name": "qx_semantic_v07",
+          "count": 1,
+          "sql": "CREATE TABLE qx_semantic_v07(scope TEXT PRIMARY KEY,embed TEXT NOT NULL,rerank TEXT,embed_hash TEXT NOT NULL,rerank_hash TEXT,ambient INTEGER NOT NULL CHECK(ambient IN(0,1))) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-specialties-v06.sqlite",
+      "bytes": 12288,
+      "mtime": "2026-12-15T10:30:25.801Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "qx06_tools",
+          "tbl_name": "qx06_tools",
+          "count": 0,
+          "sql": "CREATE TABLE qx06_tools (\n      scope TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL,\n      payload TEXT NOT NULL, asset BLOB, ts INTEGER NOT NULL,\n      PRIMARY KEY(scope,type,id)\n    ) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-task-exchange-v07.sqlite",
+      "bytes": 16384,
+      "mtime": "2026-12-16T09:48:22.375Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "qx07_exchange",
+          "tbl_name": "qx07_exchange",
+          "count": 0,
+          "sql": "CREATE TABLE qx07_exchange (tenant TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,brief TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('queued','claimed','succeeded','failed','uncertain','cancelled')),worker TEXT, claim_id TEXT, result TEXT, archive_ref TEXT, created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(tenant,id), UNIQUE(tenant,claim_id)) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-vectors-v07.sqlite",
+      "bytes": 12288,
+      "mtime": "2026-12-21T10:30:26.453Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "qx_vector",
+          "tbl_name": "qx_vector",
+          "count": 0,
+          "sql": "CREATE TABLE qx_vector (\n        partition TEXT NOT NULL, record_id TEXT NOT NULL, source_revision INTEGER NOT NULL,\n        source_digest TEXT NOT NULL, provider_key TEXT NOT NULL, dims INTEGER NOT NULL,\n        vector BLOB NOT NULL,\n        PRIMARY KEY(partition,record_id,provider_key)\n      ) STRICT, WITHOUT ROWID"
+        },
+        {
+          "type": "table",
+          "name": "qx_vector_tombstone",
+          "tbl_name": "qx_vector_tombstone",
+          "count": 0,
+          "sql": "CREATE TABLE qx_vector_tombstone (\n        partition TEXT NOT NULL, record_id TEXT NOT NULL, source_revision INTEGER NOT NULL,\n        PRIMARY KEY(partition,record_id)\n      ) STRICT, WITHOUT ROWID"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "host/qx-world-v06.sqlite",
+      "bytes": 86016,
+      "mtime": "2026-12-21T11:56:43.046Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "life6_activity_due",
+          "tbl_name": "life6_activity",
+          "sql": "CREATE INDEX life6_activity_due ON life6_activity(state,due_at,id)"
+        },
+        {
+          "type": "index",
+          "name": "life6_event_day",
+          "tbl_name": "life6_event",
+          "sql": "CREATE INDEX life6_event_day ON life6_event(local_date,at,id)"
+        },
+        {
+          "type": "index",
+          "name": "life6_origin_ref",
+          "tbl_name": "life6_origin",
+          "sql": "CREATE INDEX life6_origin_ref ON life6_origin(origin_ref)"
+        },
+        {
+          "type": "index",
+          "name": "life6_thought_current",
+          "tbl_name": "life6_thought",
+          "sql": "CREATE INDEX life6_thought_current ON life6_thought(scope,status,updated)"
+        },
+        {
+          "type": "table",
+          "name": "life6_activity",
+          "tbl_name": "life6_activity",
+          "count": 1,
+          "sql": "CREATE TABLE life6_activity (\n        id TEXT PRIMARY KEY, title TEXT NOT NULL, due_at INTEGER NOT NULL,\n        kind TEXT NOT NULL CHECK(kind IN('plan','appointment')),\n        source TEXT NOT NULL CHECK(source IN('owner','local-policy')),\n        state TEXT NOT NULL CHECK(state IN('scheduled','due','missed','cancelled','completed')),\n        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_command",
+          "tbl_name": "life6_command",
+          "count": 0,
+          "sql": "CREATE TABLE life6_command (\n        id TEXT PRIMARY KEY, signature TEXT NOT NULL, activity_id TEXT REFERENCES life6_activity(id)\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_contact",
+          "tbl_name": "life6_contact",
+          "count": 3,
+          "sql": "CREATE TABLE life6_contact(scope TEXT PRIMARY KEY, state TEXT NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_diary",
+          "tbl_name": "life6_diary",
+          "count": 1,
+          "sql": "CREATE TABLE life6_diary (\n        local_date TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL, receipt_ids TEXT NOT NULL,\n        state TEXT NOT NULL CHECK(state IN('active','withdrawn'))\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_event",
+          "tbl_name": "life6_event",
+          "count": 3,
+          "sql": "CREATE TABLE life6_event (\n        id TEXT PRIMARY KEY, activity_id TEXT REFERENCES life6_activity(id),\n        type TEXT NOT NULL, class TEXT NOT NULL CHECK(class IN('plan','observed','owner-reported','hypothetical','external')),\n        source TEXT NOT NULL, at INTEGER NOT NULL, local_date TEXT NOT NULL\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_origin",
+          "tbl_name": "life6_origin",
+          "count": 0,
+          "sql": "CREATE TABLE life6_origin (\n      activity_id TEXT PRIMARY KEY, origin_ref TEXT NOT NULL\n    ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_policy",
+          "tbl_name": "life6_policy",
+          "count": 1,
+          "sql": "CREATE TABLE life6_policy (\n        singleton INTEGER PRIMARY KEY CHECK(singleton=1), paused INTEGER NOT NULL CHECK(paused IN(0,1)),\n        quiet_start TEXT NOT NULL, quiet_end TEXT NOT NULL, zone TEXT NOT NULL, rev INTEGER NOT NULL\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_thought",
+          "tbl_name": "life6_thought",
+          "count": 0,
+          "sql": "CREATE TABLE life6_thought (id TEXT PRIMARY KEY,scope TEXT NOT NULL,author TEXT NOT NULL,origin TEXT NOT NULL,refs TEXT NOT NULL,body TEXT NOT NULL,visibility TEXT NOT NULL,whenKey TEXT,afterAt INTEGER NOT NULL,expiresAt INTEGER,status TEXT NOT NULL,progress TEXT NOT NULL,updated INTEGER NOT NULL,rev INTEGER NOT NULL,created INTEGER NOT NULL,attempt TEXT,attemptAt INTEGER) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "life6_tick",
+          "tbl_name": "life6_tick",
+          "count": 1,
+          "sql": "CREATE TABLE life6_tick (\n        singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_at INTEGER NOT NULL\n      ) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "qx-assets.sqlite",
+      "bytes": 469467136,
+      "mtime": "2026-12-18T16:54:25.121Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "ax_references",
+          "tbl_name": "ax_entry",
+          "sql": "CREATE INDEX ax_references ON ax_entry(owner,hash)"
+        },
+        {
+          "type": "index",
+          "name": "ax_versions",
+          "tbl_name": "ax_entry",
+          "sql": "CREATE INDEX ax_versions ON ax_entry(owner,id,batchId)"
+        },
+        {
+          "type": "index",
+          "name": "qx_notebook_page",
+          "tbl_name": "qx_notebook_entry",
+          "sql": "CREATE INDEX qx_notebook_page ON qx_notebook_entry(owner,kind,updated_at DESC,id)"
+        },
+        {
+          "type": "index",
+          "name": "qx_notebook_source",
+          "tbl_name": "qx_notebook_entry",
+          "sql": "CREATE UNIQUE INDEX qx_notebook_source ON qx_notebook_entry(owner,kind,vault_id,vault_batch) WHERE vault_id IS NOT NULL"
+        },
+        {
+          "type": "table",
+          "name": "ax_batch",
+          "tbl_name": "ax_batch",
+          "count": 8,
+          "sql": "CREATE TABLE ax_batch(\n    owner TEXT, batchId TEXT, sourceId TEXT NOT NULL, createdAt INTEGER NOT NULL, touched INTEGER NOT NULL,\n    state TEXT NOT NULL, digest TEXT, seq INTEGER, count INTEGER DEFAULT 0, bytes INTEGER DEFAULT 0,\n    skipped INTEGER DEFAULT 0, selection TEXT, report TEXT, PRIMARY KEY(owner,batchId), UNIQUE(owner,seq)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "ax_entry",
+          "tbl_name": "ax_entry",
+          "count": 453,
+          "sql": "CREATE TABLE ax_entry(\n    owner TEXT, batchId TEXT, id TEXT, name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL,\n    hash TEXT NOT NULL, size INTEGER NOT NULL, warning TEXT NOT NULL, prior TEXT, PRIMARY KEY(owner,batchId,id),\n    FOREIGN KEY(owner,hash) REFERENCES ax_object, FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "ax_object",
+          "tbl_name": "ax_object",
+          "count": 410,
+          "sql": "CREATE TABLE ax_object(\n    owner TEXT, hash TEXT, size INTEGER NOT NULL, PRIMARY KEY(owner,hash)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "ax_part",
+          "tbl_name": "ax_part",
+          "count": 682,
+          "sql": "CREATE TABLE ax_part(\n    owner TEXT, hash TEXT, part INTEGER, body BLOB NOT NULL, PRIMARY KEY(owner,hash,part),\n    FOREIGN KEY(owner,hash) REFERENCES ax_object ON DELETE CASCADE\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "ax_rejected",
+          "tbl_name": "ax_rejected",
+          "count": 0,
+          "sql": "CREATE TABLE ax_rejected(\n    owner TEXT, batchId TEXT, ref TEXT,\n    PRIMARY KEY(owner,batchId,ref), FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "ax_skip",
+          "tbl_name": "ax_skip",
+          "count": 0,
+          "sql": "CREATE TABLE ax_skip(\n    owner TEXT, batchId TEXT, reason TEXT, num INTEGER NOT NULL,\n    PRIMARY KEY(owner,batchId,reason), FOREIGN KEY(owner,batchId) REFERENCES ax_batch ON DELETE CASCADE\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_asset_gallery",
+          "tbl_name": "qx_asset_gallery",
+          "count": 0,
+          "sql": "CREATE TABLE qx_asset_gallery(\n    owner TEXT NOT NULL, digest TEXT NOT NULL, revision INTEGER NOT NULL,\n    edits TEXT NOT NULL, PRIMARY KEY(owner,digest)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_asset_origin_label",
+          "tbl_name": "qx_asset_origin_label",
+          "count": 0,
+          "sql": "CREATE TABLE qx_asset_origin_label(owner TEXT NOT NULL,sourceId TEXT NOT NULL,label TEXT NOT NULL,PRIMARY KEY(owner,sourceId)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cottage_delta",
+          "tbl_name": "qx_cottage_delta",
+          "count": 1,
+          "sql": "CREATE TABLE qx_cottage_delta(\n    owner TEXT NOT NULL, world TEXT NOT NULL, base TEXT NOT NULL, n INTEGER NOT NULL,\n    changed INTEGER NOT NULL, diff TEXT NOT NULL,\n    PRIMARY KEY(owner,world,base)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cottage_event",
+          "tbl_name": "qx_cottage_event",
+          "count": 2,
+          "sql": "CREATE TABLE qx_cottage_event(\n    owner TEXT NOT NULL, world TEXT NOT NULL, base TEXT NOT NULL, n INTEGER NOT NULL,\n    at INTEGER NOT NULL, title TEXT NOT NULL,\n    PRIMARY KEY(owner,world,base,n)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cottage_local",
+          "tbl_name": "qx_cottage_local",
+          "count": 0,
+          "sql": "CREATE TABLE qx_cottage_local(\n    owner TEXT PRIMARY KEY, seed INTEGER NOT NULL, created INTEGER NOT NULL\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_gallery_portrait",
+          "tbl_name": "qx_gallery_portrait",
+          "count": 1,
+          "sql": "CREATE TABLE qx_gallery_portrait(owner TEXT PRIMARY KEY, revision INTEGER NOT NULL, ref TEXT, digest TEXT, batchId TEXT, zoom INTEGER, x INTEGER, y INTEGER) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_notebook_entry",
+          "tbl_name": "qx_notebook_entry",
+          "count": 10,
+          "sql": "CREATE TABLE qx_notebook_entry(\n    owner TEXT NOT NULL,id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('thought','wish','letter','diary')),\n    title TEXT NOT NULL,body TEXT NOT NULL,source TEXT NOT NULL,status TEXT NOT NULL,\n    created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,revision INTEGER NOT NULL CHECK(revision>=1),\n    vault_id TEXT,vault_hash TEXT,vault_batch TEXT,\n    PRIMARY KEY(owner,id),\n    CHECK((vault_id IS NULL AND vault_hash IS NULL AND vault_batch IS NULL AND status!='reference') OR\n          (vault_id IS NOT NULL AND vault_hash IS NOT NULL AND vault_batch IS NOT NULL AND status='reference' AND body='' AND title=''))\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_rhythm_interest",
+          "tbl_name": "qx_rhythm_interest",
+          "count": 0,
+          "sql": "CREATE TABLE qx_rhythm_interest(\n    owner TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,updated INTEGER NOT NULL,suggested INTEGER,\n    finished INTEGER NOT NULL DEFAULT 0,unanswered INTEGER NOT NULL DEFAULT 0,\n    PRIMARY KEY(owner,id)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_rhythm_receipt",
+          "tbl_name": "qx_rhythm_receipt",
+          "count": 1,
+          "sql": "CREATE TABLE qx_rhythm_receipt(\n    owner TEXT NOT NULL,rev INTEGER NOT NULL,event TEXT NOT NULL,at INTEGER NOT NULL,title TEXT NOT NULL,\n    note TEXT NOT NULL,evidence TEXT NOT NULL,activity_id TEXT,\n    PRIMARY KEY(owner,rev)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_rhythm_state",
+          "tbl_name": "qx_rhythm_state",
+          "count": 1,
+          "sql": "CREATE TABLE qx_rhythm_state(\n    owner TEXT PRIMARY KEY,rev INTEGER NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN(0,1)),\n    daily_at TEXT NOT NULL,last_day TEXT NOT NULL,updated_at INTEGER NOT NULL,rest_until INTEGER NOT NULL,\n    last_chat TEXT NOT NULL,last_activity TEXT NOT NULL,activity TEXT CHECK(activity IS NULL OR json_valid(activity))\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_wallpaper_images",
+          "tbl_name": "qx_wallpaper_images",
+          "count": 0,
+          "sql": "CREATE TABLE qx_wallpaper_images(\n      owner TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,\n      width INTEGER NOT NULL,height INTEGER NOT NULL,created INTEGER NOT NULL,data BLOB NOT NULL,\n      PRIMARY KEY(owner,id)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_wallpaper_prefs",
+          "tbl_name": "qx_wallpaper_prefs",
+          "count": 0,
+          "sql": "CREATE TABLE qx_wallpaper_prefs(\n      owner TEXT PRIMARY KEY,active TEXT,fit TEXT NOT NULL,shade TEXT NOT NULL) STRICT\n  "
+        },
+        {
+          "type": "table",
+          "name": "qx_wish_reply",
+          "tbl_name": "qx_wish_reply",
+          "count": 0,
+          "sql": "CREATE TABLE qx_wish_reply(\n    owner TEXT NOT NULL,entry TEXT NOT NULL,rev INTEGER NOT NULL,note TEXT NOT NULL,at INTEGER NOT NULL,\n    PRIMARY KEY(owner,entry,rev)\n  ) STRICT"
+        },
+        {
+          "type": "trigger",
+          "name": "qx_notebook_unlink",
+          "tbl_name": "ax_entry",
+          "sql": "CREATE TRIGGER qx_notebook_unlink AFTER DELETE ON ax_entry\n      BEGIN\n        DELETE FROM qx_notebook_entry WHERE owner=OLD.owner AND vault_batch=OLD.batchId AND vault_id=OLD.id;\n      END"
+        },
+        {
+          "type": "view",
+          "name": "ax_active",
+          "tbl_name": "ax_active",
+          "sql": "CREATE VIEW ax_active AS\n    SELECT e.*,b.sourceId,b.seq FROM ax_entry e JOIN ax_batch b USING(owner,batchId)\n    WHERE b.state='committed' AND NOT EXISTS(\n      SELECT 1 FROM ax_entry t JOIN ax_batch u USING(owner,batchId)\n      WHERE t.owner=e.owner AND t.id=e.id AND u.state='committed' AND u.seq>b.seq\n    )"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "qx-cloud-memory/qx-semantic.sqlite",
+      "bytes": 1212416,
+      "mtime": "2026-12-25T09:21:57.064Z",
+      "tables": [
+        {
+          "type": "table",
+          "name": "attempts",
+          "tbl_name": "attempts",
+          "count": 7,
+          "sql": "CREATE TABLE attempts (\n        scope TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL,\n        PRIMARY KEY(scope,day)\n      ) STRICT, WITHOUT ROWID"
+        },
+        {
+          "type": "table",
+          "name": "settings",
+          "tbl_name": "settings",
+          "count": 1,
+          "sql": "CREATE TABLE settings (\n        scope TEXT PRIMARY KEY, generation TEXT NOT NULL, cfg TEXT NOT NULL, secret BLOB NOT NULL,\n        synced INTEGER, lastError TEXT\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "vector_sources",
+          "tbl_name": "vector_sources",
+          "count": 68,
+          "sql": "CREATE TABLE vector_sources (\n        scope TEXT NOT NULL, source TEXT NOT NULL, part INTEGER NOT NULL,\n        version INTEGER NOT NULL, locator TEXT NOT NULL, fingerprint TEXT NOT NULL,\n        PRIMARY KEY(scope,source,part)\n      ) STRICT, WITHOUT ROWID"
+        },
+        {
+          "type": "table",
+          "name": "vectors",
+          "tbl_name": "vectors",
+          "count": 68,
+          "sql": "CREATE TABLE vectors (\n        scope TEXT NOT NULL, fingerprint TEXT NOT NULL, data BLOB,\n        pendingSince INTEGER, ticket TEXT,\n        PRIMARY KEY(scope,fingerprint)\n      ) STRICT, WITHOUT ROWID"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "qx-memory.sqlite",
+      "bytes": 958464,
+      "mtime": "2026-12-25T06:51:55.958Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "qx_cache_day",
+          "tbl_name": "qx_cache_reservations",
+          "sql": "CREATE INDEX qx_cache_day ON qx_cache_reservations(owner,day)"
+        },
+        {
+          "type": "index",
+          "name": "qx_cache_order",
+          "tbl_name": "qx_cache_metrics",
+          "sql": "CREATE INDEX qx_cache_order ON qx_cache_metrics(owner,stamp DESC,id DESC)"
+        },
+        {
+          "type": "index",
+          "name": "qx_cache_previous",
+          "tbl_name": "qx_cache_metrics",
+          "sql": "CREATE INDEX qx_cache_previous ON qx_cache_metrics(owner,session,id DESC)"
+        },
+        {
+          "type": "index",
+          "name": "qx_example_daily",
+          "tbl_name": "qx_expression_usage",
+          "sql": "CREATE INDEX qx_example_daily ON qx_expression_usage(owner,day)"
+        },
+        {
+          "type": "index",
+          "name": "qx_handoffs_scope",
+          "tbl_name": "qx_handoffs",
+          "sql": "CREATE INDEX qx_handoffs_scope ON qx_handoffs(scope,session,createdAt DESC)"
+        },
+        {
+          "type": "index",
+          "name": "qx_hip_reverse",
+          "tbl_name": "qx_hip_links",
+          "sql": "CREATE INDEX qx_hip_reverse ON qx_hip_links(owner,b)"
+        },
+        {
+          "type": "index",
+          "name": "qx_hip_run_scope",
+          "tbl_name": "qx_hip_runs",
+          "sql": "CREATE INDEX qx_hip_run_scope ON qx_hip_runs(owner,seq)"
+        },
+        {
+          "type": "index",
+          "name": "qx_hip_sources",
+          "tbl_name": "qx_hip_receipts",
+          "sql": "CREATE INDEX qx_hip_sources ON qx_hip_receipts(owner,memoryId)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_active_created",
+          "tbl_name": "qx_memories",
+          "sql": "CREATE INDEX qx_memory_active_created ON qx_memories(owner,status,createdAt DESC,line,id)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_batch",
+          "tbl_name": "qx_memories",
+          "sql": "CREATE INDEX qx_memory_batch ON qx_memories(owner,batchId)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_created",
+          "tbl_name": "qx_memories",
+          "sql": "CREATE INDEX qx_memory_created ON qx_memories(owner,createdAt DESC,line,id)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_external",
+          "tbl_name": "qx_memories",
+          "sql": "CREATE INDEX qx_memory_external ON qx_memories(owner,externalId)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_lookup",
+          "tbl_name": "qx_memories",
+          "sql": "CREATE INDEX qx_memory_lookup ON qx_memories(owner,status,kind)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_revision",
+          "tbl_name": "qx_memory_changes",
+          "sql": "CREATE INDEX qx_memory_revision ON qx_memory_changes(owner,id,seq)"
+        },
+        {
+          "type": "index",
+          "name": "qx_memory_successor",
+          "tbl_name": "qx_memory_changes",
+          "sql": "CREATE INDEX qx_memory_successor ON qx_memory_changes(owner,successor)"
+        },
+        {
+          "type": "index",
+          "name": "qx_private_diary_failures_day",
+          "tbl_name": "qx_private_diary_failures",
+          "sql": "CREATE INDEX qx_private_diary_failures_day\n        ON qx_private_diary_failures(day, seq)"
+        },
+        {
+          "type": "index",
+          "name": "qx_semantic_queue",
+          "tbl_name": "qx_semantic_receipts",
+          "sql": "CREATE INDEX qx_semantic_queue ON qx_semantic_receipts(owner,state,channel,observedAt)"
+        },
+        {
+          "type": "index",
+          "name": "qx_semantic_sources",
+          "tbl_name": "qx_semantic_claims",
+          "sql": "CREATE INDEX qx_semantic_sources ON qx_semantic_claims(owner,source)"
+        },
+        {
+          "type": "index",
+          "name": "qx_speech_archive",
+          "tbl_name": "qx_dialogue_rows",
+          "sql": "CREATE UNIQUE INDEX qx_speech_archive ON qx_dialogue_rows(owner,sourceId,session,ordinal)"
+        },
+        {
+          "type": "index",
+          "name": "qx_speech_recent",
+          "tbl_name": "qx_dialogue_rows",
+          "sql": "CREATE INDEX qx_speech_recent ON qx_dialogue_rows(owner,session,ordinal) WHERE eligible=1"
+        },
+        {
+          "type": "table",
+          "name": "qx_batches",
+          "tbl_name": "qx_batches",
+          "count": 18,
+          "sql": "CREATE TABLE qx_batches(\n    owner TEXT NOT NULL, batchId TEXT NOT NULL, reviewDigest TEXT NOT NULL,\n    origin TEXT NOT NULL, createdAt INTEGER NOT NULL, withdrawnAt INTEGER,\n    total INTEGER NOT NULL, inserted INTEGER NOT NULL, PRIMARY KEY(owner,batchId)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cache_alias",
+          "tbl_name": "qx_cache_alias",
+          "count": 7,
+          "sql": "CREATE TABLE qx_cache_alias(\n      owner TEXT NOT NULL, kind TEXT NOT NULL, tag TEXT NOT NULL, alias INTEGER NOT NULL,\n      PRIMARY KEY(owner,kind,tag), UNIQUE(owner,kind,alias)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cache_config",
+          "tbl_name": "qx_cache_config",
+          "count": 1,
+          "sql": "CREATE TABLE qx_cache_config(\n    owner TEXT PRIMARY KEY, key BLOB NOT NULL, revision INTEGER NOT NULL, policy TEXT NOT NULL,\n      evicted INTEGER, alias_seq INTEGER NOT NULL DEFAULT 0, writes INTEGER NOT NULL DEFAULT 0) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cache_metrics",
+          "tbl_name": "qx_cache_metrics",
+          "count": 83,
+          "sql": "CREATE TABLE qx_cache_metrics(\n      id INTEGER PRIMARY KEY, owner TEXT NOT NULL, stamp INTEGER NOT NULL, session INTEGER NOT NULL,\n      activity TEXT NOT NULL, turn TEXT NOT NULL, round INTEGER NOT NULL, model INTEGER, plugins INTEGER,\n      data TEXT NOT NULL, turn_ms REAL, turn_ok INTEGER,\n      UNIQUE(owner,turn,round)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_cache_reservations",
+          "tbl_name": "qx_cache_reservations",
+          "count": 7,
+          "sql": "CREATE TABLE qx_cache_reservations(\n      owner TEXT NOT NULL, ticket TEXT NOT NULL, day INTEGER NOT NULL, stamp INTEGER NOT NULL, scope TEXT NOT NULL, currency TEXT NOT NULL,\n      max_calls INTEGER NOT NULL, max_nanos INTEGER NOT NULL, held INTEGER NOT NULL, settled INTEGER NOT NULL,\n      PRIMARY KEY(owner,ticket)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_continuity_full_first",
+          "tbl_name": "qx_continuity_full_first",
+          "count": 0,
+          "sql": "CREATE TABLE qx_continuity_full_first(\n        session TEXT PRIMARY KEY\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_continuity_policy",
+          "tbl_name": "qx_continuity_policy",
+          "count": 1,
+          "sql": "CREATE TABLE qx_continuity_policy(\n        owner TEXT PRIMARY KEY, revision INTEGER NOT NULL,\n        mode TEXT NOT NULL CHECK(mode IN ('native','third','first','quotes','guarded')),\n        samples INTEGER NOT NULL CHECK(samples IN (0,1)),\n        cache INTEGER NOT NULL CHECK(cache IN (0,1)),\n        lean INTEGER NOT NULL CHECK(lean IN (0,1))\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_dialogue_batches",
+          "tbl_name": "qx_dialogue_batches",
+          "count": 3,
+          "sql": "CREATE TABLE qx_dialogue_batches(\n  owner TEXT NOT NULL, sourceId TEXT NOT NULL, source TEXT NOT NULL, withdrawn INTEGER NOT NULL DEFAULT 0,\n  PRIMARY KEY(owner,sourceId)\n) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_dialogue_hidden",
+          "tbl_name": "qx_dialogue_hidden",
+          "count": 0,
+          "sql": "CREATE TABLE qx_dialogue_hidden(\n  owner TEXT NOT NULL, source TEXT NOT NULL, session TEXT NOT NULL, rowId TEXT NOT NULL, part INTEGER NOT NULL,\n  PRIMARY KEY(owner,source,session,rowId,part)\n) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_dialogue_rows",
+          "tbl_name": "qx_dialogue_rows",
+          "count": 113,
+          "sql": "CREATE TABLE qx_dialogue_rows(\n  seq INTEGER PRIMARY KEY, owner TEXT NOT NULL, id TEXT NOT NULL,\n  sourceId TEXT NOT NULL, session TEXT NOT NULL, kind TEXT NOT NULL, eligible INTEGER NOT NULL,\n  ordinal INTEGER NOT NULL, happened INTEGER, fingerprint TEXT NOT NULL, entry TEXT NOT NULL,\n  UNIQUE(owner,id), FOREIGN KEY(owner,sourceId) REFERENCES qx_dialogue_batches(owner,sourceId)\n) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_expression",
+          "tbl_name": "qx_expression",
+          "count": 0,
+          "sql": "CREATE TABLE qx_expression(\n     owner TEXT NOT NULL, id TEXT NOT NULL, sourceIds TEXT NOT NULL, scene TEXT NOT NULL,\n     preference TEXT NOT NULL CHECK(preference IN ('like','dislike')), weight REAL NOT NULL,\n     expiresAt INTEGER, selectedAt INTEGER NOT NULL, revokedAt INTEGER,\n     PRIMARY KEY(owner,id)\n   ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_expression_usage",
+          "tbl_name": "qx_expression_usage",
+          "count": 0,
+          "sql": "CREATE TABLE qx_expression_usage(\n     owner TEXT NOT NULL,id TEXT NOT NULL,day INTEGER NOT NULL,at INTEGER NOT NULL,\n     PRIMARY KEY(owner,id,day)\n   ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_fact_times",
+          "tbl_name": "qx_fact_times",
+          "count": 16,
+          "sql": "CREATE TABLE qx_fact_times(\n    owner TEXT NOT NULL,id TEXT NOT NULL,sentAt INTEGER,eventAt TEXT,eventPrecision TEXT,\n    validFrom INTEGER,validTo INTEGER,recordedAt INTEGER NOT NULL,importedAt INTEGER,\n    lastMentionedAt INTEGER,lastConfirmedAt INTEGER,PRIMARY KEY(owner,id),\n    FOREIGN KEY(owner,id) REFERENCES qx_memories(owner,id)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_handoffs",
+          "tbl_name": "qx_handoffs",
+          "count": 1,
+          "sql": "CREATE TABLE qx_handoffs (scope TEXT NOT NULL, id TEXT NOT NULL, session TEXT NOT NULL, mode TEXT NOT NULL, refs TEXT NOT NULL, createdAt INTEGER NOT NULL, revokedAt INTEGER, PRIMARY KEY(scope,id)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_archive",
+          "tbl_name": "qx_hip_archive",
+          "count": 0,
+          "sql": "CREATE TABLE qx_hip_archive(owner TEXT NOT NULL,id TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(owner,id),FOREIGN KEY(owner,id) REFERENCES qx_memories(owner,id)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_links",
+          "tbl_name": "qx_hip_links",
+          "count": 0,
+          "sql": "CREATE TABLE qx_hip_links(owner TEXT NOT NULL,a TEXT NOT NULL,b TEXT NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(owner,a,b,kind)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_policy",
+          "tbl_name": "qx_hip_policy",
+          "count": 0,
+          "sql": "CREATE TABLE qx_hip_policy(owner TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_receipts",
+          "tbl_name": "qx_hip_receipts",
+          "count": 3,
+          "sql": "CREATE TABLE qx_hip_receipts(owner TEXT NOT NULL,id TEXT NOT NULL,signature TEXT NOT NULL,at INTEGER NOT NULL,observedAt INTEGER,kind TEXT NOT NULL,memoryId TEXT,lineId TEXT,PRIMARY KEY(owner,id),FOREIGN KEY(owner,memoryId) REFERENCES qx_memories(owner,id)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_review",
+          "tbl_name": "qx_hip_review",
+          "count": 7,
+          "sql": "CREATE TABLE qx_hip_review(owner TEXT NOT NULL,signature TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(owner,signature)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_runs",
+          "tbl_name": "qx_hip_runs",
+          "count": 7,
+          "sql": "CREATE TABLE qx_hip_runs(seq INTEGER PRIMARY KEY,owner TEXT NOT NULL,at INTEGER NOT NULL,body TEXT NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_schedule",
+          "tbl_name": "qx_hip_schedule",
+          "count": 3,
+          "sql": "CREATE TABLE qx_hip_schedule(owner TEXT NOT NULL,cycle TEXT NOT NULL,stamp INTEGER NOT NULL,signature TEXT NOT NULL,PRIMARY KEY(owner,cycle)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_signals",
+          "tbl_name": "qx_hip_signals",
+          "count": 0,
+          "sql": "CREATE TABLE qx_hip_signals(owner TEXT NOT NULL,id TEXT NOT NULL,at INTEGER NOT NULL,kind TEXT NOT NULL,ref TEXT NOT NULL,confirmedAt INTEGER,PRIMARY KEY(owner,id),FOREIGN KEY(owner,id) REFERENCES qx_memories(owner,id)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_hip_versions",
+          "tbl_name": "qx_hip_versions",
+          "count": 0,
+          "sql": "CREATE TABLE qx_hip_versions(owner TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,at INTEGER NOT NULL,body TEXT NOT NULL,refs TEXT NOT NULL,topic TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,PRIMARY KEY(owner,id,version)) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_letter_selection",
+          "tbl_name": "qx_letter_selection",
+          "count": 0,
+          "sql": "CREATE TABLE qx_letter_selection(\n    session TEXT NOT NULL, message TEXT NOT NULL, pins TEXT NOT NULL, PRIMARY KEY(session,message)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_memories",
+          "tbl_name": "qx_memories",
+          "count": 97,
+          "sql": "CREATE TABLE qx_memories(\n    owner TEXT NOT NULL, id TEXT NOT NULL, batchId TEXT NOT NULL,\n    externalId TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,\n    source TEXT NOT NULL, sourceId TEXT NOT NULL, file TEXT NOT NULL, line INTEGER NOT NULL,\n    evidence TEXT NOT NULL, observedAt INTEGER, expiresAt INTEGER,\n    originalObservedAt TEXT, originalExpiresAt TEXT,\n    status TEXT NOT NULL CHECK(status IN('current','superseded','candidate','expired','rejected')),\n    originalStatus TEXT NOT NULL, supersedes TEXT NOT NULL, createdAt INTEGER NOT NULL,\n    PRIMARY KEY(owner,id), FOREIGN KEY(owner,batchId) REFERENCES qx_batches(owner,batchId)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_memory_changes",
+          "tbl_name": "qx_memory_changes",
+          "count": 118,
+          "sql": "CREATE TABLE qx_memory_changes(\n    seq INTEGER PRIMARY KEY, owner TEXT NOT NULL, id TEXT NOT NULL, action TEXT NOT NULL,\n    at INTEGER NOT NULL, successor TEXT, FOREIGN KEY(owner,id) REFERENCES qx_memories(owner,id)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_model_budget_policy",
+          "tbl_name": "qx_model_budget_policy",
+          "count": 1,
+          "sql": "CREATE TABLE qx_model_budget_policy(\n      id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL\n    ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_model_budget_tasks",
+          "tbl_name": "qx_model_budget_tasks",
+          "count": 0,
+          "sql": "CREATE TABLE qx_model_budget_tasks(\n      task TEXT PRIMARY KEY, output_tokens INTEGER NOT NULL\n    ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_private_diary",
+          "tbl_name": "qx_private_diary",
+          "count": 4,
+          "sql": "CREATE TABLE qx_private_diary(\n      day TEXT PRIMARY KEY, state TEXT NOT NULL, body TEXT, attempted_at INTEGER NOT NULL\n    ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_private_diary_failures",
+          "tbl_name": "qx_private_diary_failures",
+          "count": 0,
+          "sql": "CREATE TABLE qx_private_diary_failures(\n        seq INTEGER PRIMARY KEY AUTOINCREMENT,\n        day TEXT NOT NULL,\n        attempted_at INTEGER NOT NULL,\n        automatic INTEGER NOT NULL,\n        code TEXT NOT NULL,\n        retryable INTEGER NOT NULL,\n        model TEXT,\n        max_tokens INTEGER,\n        finish_reason TEXT,\n        status INTEGER,\n        completion_tokens INTEGER,\n        reasoning_tokens INTEGER,\n        visible_chars INTEGER NOT NULL\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_private_diary_leases",
+          "tbl_name": "qx_private_diary_leases",
+          "count": 0,
+          "sql": "CREATE TABLE qx_private_diary_leases(\n        day TEXT PRIMARY KEY,\n        owner TEXT NOT NULL,\n        process_id INTEGER NOT NULL,\n        process_started TEXT NOT NULL,\n        started_at INTEGER NOT NULL,\n        manual INTEGER NOT NULL\n      ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_private_options",
+          "tbl_name": "qx_private_options",
+          "count": 1,
+          "sql": "CREATE TABLE qx_private_options (\n     id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, auto INTEGER NOT NULL, paused INTEGER NOT NULL,\n     model TEXT, model_pin TEXT, daily_at TEXT NOT NULL, revision INTEGER NOT NULL\n    ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_prompt_settings",
+          "tbl_name": "qx_prompt_settings",
+          "count": 0,
+          "sql": "CREATE TABLE qx_prompt_settings(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT NOT NULL) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_rulings",
+          "tbl_name": "qx_rulings",
+          "count": 31,
+          "sql": "CREATE TABLE qx_rulings(\n    seq INTEGER PRIMARY KEY REFERENCES qx_memory_changes(seq),\n    actor TEXT NOT NULL, reason TEXT NOT NULL, ref TEXT\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_semantic_claims",
+          "tbl_name": "qx_semantic_claims",
+          "count": 16,
+          "sql": "CREATE TABLE qx_semantic_claims(\n    owner TEXT NOT NULL,id TEXT NOT NULL,source TEXT NOT NULL,body TEXT NOT NULL,\n    PRIMARY KEY(owner,id), FOREIGN KEY(owner,id) REFERENCES qx_memories(owner,id)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_semantic_receipts",
+          "tbl_name": "qx_semantic_receipts",
+          "count": 59,
+          "sql": "CREATE TABLE qx_semantic_receipts(\n    owner TEXT NOT NULL,id TEXT NOT NULL,channel TEXT NOT NULL,scope TEXT NOT NULL,\n    nativeId TEXT NOT NULL,signature TEXT NOT NULL,lineId TEXT NOT NULL,\n    observedAt INTEGER NOT NULL,state TEXT NOT NULL,\n    PRIMARY KEY(owner,id), UNIQUE(owner,channel,scope,nativeId)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_source_links",
+          "tbl_name": "qx_source_links",
+          "count": 17,
+          "sql": "CREATE TABLE qx_source_links(\n    owner TEXT NOT NULL, receipt TEXT NOT NULL, producer TEXT NOT NULL, signature TEXT NOT NULL,\n    memoryId TEXT, registeredAt INTEGER NOT NULL,\n    PRIMARY KEY(owner,receipt), FOREIGN KEY(owner,memoryId) REFERENCES qx_memories(owner,id)\n  ) STRICT"
+        },
+        {
+          "type": "table",
+          "name": "qx_withdrawn_diary",
+          "tbl_name": "qx_withdrawn_diary",
+          "count": 0,
+          "sql": "CREATE TABLE qx_withdrawn_diary(day TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT"
+        }
+      ],
+      "error": null
+    },
+    {
+      "rel": "qx-qq-receipts.sqlite",
+      "bytes": 147456,
+      "mtime": "2026-12-21T11:56:50.376Z",
+      "tables": [
+        {
+          "type": "index",
+          "name": "qq_body_room",
+          "tbl_name": "qq_bodies",
+          "sql": "CREATE INDEX qq_body_room ON qq_bodies(binding,account,kind,peer)"
+        },
+        {
+          "type": "table",
+          "name": "qq_bodies",
+          "tbl_name": "qq_bodies",
+          "count": 35,
+          "sql": "CREATE TABLE qq_bodies (binding TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL,at INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, answer TEXT, revision TEXT, replyTo TEXT, media TEXT, display TEXT,PRIMARY KEY(account,kind,peer,id), FOREIGN KEY(account,kind,peer,id) REFERENCES qq_receipts(account,kind,peer,id))"
+        },
+        {
+          "type": "table",
+          "name": "qq_receipts",
+          "tbl_name": "qq_receipts",
+          "count": 39,
+          "sql": "CREATE TABLE qq_receipts (\n    account TEXT NOT NULL, kind TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL,\n    status TEXT NOT NULL, receipt TEXT, updated INTEGER NOT NULL,\n    PRIMARY KEY(account,kind,peer,id)\n  )"
+        }
+      ],
+      "error": null
+    }
+  ]
+}
