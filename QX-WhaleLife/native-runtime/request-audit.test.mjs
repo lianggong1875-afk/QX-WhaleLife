@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {installRequestAudit,summarizeRequest} from "./request-audit.mjs";
+import {applyDefaultChatLowEffort} from "./qx-prompts.mjs";
 test("audit counts scoped material without retaining any request bodies or credentials",async()=>{
   const captured=[],calls=[];
   const host={async chat(...args){calls.push(args);return {text:"ok"};}};
@@ -119,4 +120,42 @@ test('audit inspection failure leaves the provider request and reply untouched',
   assert.equal(await (await host.chat({ provider: { model: 'fixture' }, messages: [] })).text(), 'ok');
   assert.equal(calls, 1);
   assert.deepEqual(warnings.mock.calls.map(call => call.arguments), [['[request-audit] wire measurement failed']]);
+});
+
+test('applyDefaultChatLowEffort defaults unset DeepSeek/GLM-5 chat requests to low while respecting explicit settings', () => {
+  const dsChat = applyDefaultChatLowEffort({
+    qxPrompt: { channel: 'desktop' },
+    privateTaskData: true,
+    provider: { model: 'deepseek-flash', base_url: 'https://api.deepseek.com/v1', parameters: {} },
+    messages: [],
+  });
+  assert.equal(dsChat.provider.parameters.reasoning_effort, 'low');
+
+  const qqChat = applyDefaultChatLowEffort({
+    privateTaskData: true,
+    qxPromptChannel: 'qq-owner',
+    provider: { model: 'deepseek-v4.1-flash', parameters: {} },
+    messages: [],
+  });
+  assert.equal(qqChat.provider.parameters.reasoning_effort, 'low');
+
+  const explicitHigh = applyDefaultChatLowEffort({
+    provider: { model: 'deepseek-flash', parameters: { reasoning_effort: 'high' } },
+    messages: [],
+  });
+  assert.equal(explicitHigh.provider.parameters.reasoning_effort, 'high');
+
+  const thinkingOff = applyDefaultChatLowEffort({
+    provider: { model: 'deepseek-flash', parameters: { thinking: { type: 'disabled' } } },
+    messages: [],
+  });
+  assert.equal(thinkingOff.provider.parameters.reasoning_effort, undefined);
+
+  const bgTask = applyDefaultChatLowEffort({
+    privateTaskData: true,
+    qxPromptChannel: 'diary',
+    provider: { model: 'deepseek-flash', parameters: {} },
+    messages: [],
+  });
+  assert.equal(bgTask.provider.parameters.reasoning_effort, undefined);
 });

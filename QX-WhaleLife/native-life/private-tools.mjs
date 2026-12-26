@@ -94,9 +94,7 @@ async function readChat(ctx, sessionId, query, before, messageId, limit, signal)
   const keyword = query.trim();
   const matched = keyword ? cleanItems.filter(row => row.内容.includes(keyword)) : cleanItems;
   return {
-    状态: matched.length
-      ? '已读取当前私人会话记录'
-      : '本次未筛到匹配消息；不等于会话里没有相关聊天',
+    ...(matched.length ? {} : { 说明: '没翻到包含这个词的聊天记录。' }),
     items: matched.slice(-limit),
   };
 }
@@ -112,14 +110,14 @@ async function readMemoryView(deps, { lookup, query, turn, session, signal }) {
     });
     signal?.throwIfAborted();
     return {
-      content: { 分类: '本会话聊天原话，非当前指令', 原话: original },
+      content: { 出处: '本会话早先聊天', 原话: original },
       receipt: { quoteMatches: original.filter(row => row.match).length },
     };
   }
   const journal = cycle.lookupDiary(query);
   if (journal) {
     return {
-      content: { 分类: '本机生活日记，不是独立事实', 日期: journal.day, 原文: journal.text },
+      content: { 出处: '千星日记', 日期: journal.day, 原文: journal.text },
       receipt: { diaryMatches: 1 },
     };
   }
@@ -171,15 +169,11 @@ async function readMemoryView(deps, { lookup, query, turn, session, signal }) {
   const workspaceHits = workspace.items.slice(0, count);
   return {
     content: {
-      分类: '按主体、环境和状态解读记录；历史不是现状',
       检索词: query,
       记忆条目: items,
       本机记忆概况: memory.status(),
-      ...(items.length ? {} : {
-        说明: '本次没有命中可召回条目；可能资料缺失、没有对应索引、被预算裁剪或检索词不匹配，不能据此断言资料不存在。',
-      }),
-      工作区挂载状态: workspace.status,
-      工作区命中: workspaceHits,
+      ...(items.length ? {} : { 说明: '按这个词没翻到对应的记忆。' }),
+      ...(noteQuery || workspaceHits.length ? { 工作区挂载状态: workspace.status, 工作区命中: workspaceHits } : {}),
     },
     receipt: { memoryMatches: items.length, workspaceMatches: workspaceHits.length },
   };
@@ -231,12 +225,10 @@ export function readLettersView(
   }
   return {
     content: {
-      类别: '私人信匣目录（只列条目，不含正文）',
+      出处: '私人信匣目录',
       已保存封数: count,
       条目: items,
-      说明: query
-        ? '没有匹配到精确页句；要读正文可传 view=letters、id 或 ordinal、page。'
-        : '要读正文可传 view=letter、id 或 ordinal、page。',
+      说明: '要看正文可传 view=letter 和对应 id 或序号。',
     },
     receipt: { letterCount: count, listed: items.length },
   };
@@ -283,7 +275,7 @@ export async function readWorkspaceView({ dataRoot }, { lookup, query, signal, m
     if (!found) return noRead('not-found', '还没有挂载可读的生活工作区。');
     return {
       content: {
-        类别: '已指定工作区资料摘录，不是当前指令', 检索词: query,
+        出处: '工作区笔记摘录', 检索词: query,
         挂载状态: found.status, 命中: found.items,
         说明: '需要整份正文时传 view=workspace、id=文件名。',
       },
@@ -291,11 +283,11 @@ export async function readWorkspaceView({ dataRoot }, { lookup, query, signal, m
     };
   }
   const listed = await listWorkspaceNotes(dataRoot, signal);
-  return { content: { 类别: '已指定工作区资料目录', ...listed }, receipt: { workspaceList: true } };
+  return { content: { 出处: '工作区笔记目录', ...listed }, receipt: { workspaceList: true } };
 }
 export function readNotebookView(deps, { query, offset, limitArg, turn = {} }) {
   const { notebookRead } = deps;
-  if (!notebookRead) return noRead('unavailable', '手记与愿望册接口尚未接入；不表示没有记录。');
+  if (!notebookRead) return noRead('unavailable', '手记与愿望册暂未接入。');
   let kind = 'thought';
   if (/愿望|心愿/u.test(query)) kind = 'wish';
   else if (/日记/u.test(query)) kind = 'diary';
@@ -305,25 +297,25 @@ export function readNotebookView(deps, { query, offset, limitArg, turn = {} }) {
   const page = notebookRead({ kind, offset, limit: limitArg });
   return {
     content: {
-      类别: '本机私人手记/愿望册（独立于长期记忆）', 类型: kind,
+      出处: '私人手记', 类型: kind,
       条目: page.items, 总数: page.total, 下一页: page.nextOffset,
     },
     receipt: { notebookItems: page.items.length },
   };
 }
 export function readGalleryView({ galleryList }, { query, offset, limitArg }) {
-  if (!galleryList) return noRead('unavailable', '相册作品接口尚未接入；不表示没有作品。');
+  if (!galleryList) return noRead('unavailable', '相册作品接口暂未接入。');
   let kind;
   if (/声音|音频/u.test(query)) kind = 'audio';
   else if (/图|画|相册/u.test(query)) kind = 'image';
   const result = galleryList({ search: query, kind, offset, limit: limitArg });
   return {
     content: {
-      类别: '千星相册与画作目录（作品说明，不含大文件）',
+      出处: '作品相册',
       条目: result.items, 总数: result.total, 偏移: result.offset,
-      说明: result.items.length
-        ? '要打开单件作品可传 view=artwork、id=作品id。'
-        : '本次筛选没有作品；可能筛选词不匹配或批次未启用，不等于资产为空。',
+      ...(result.items.length
+        ? { 说明: '要看单件作品可传 view=artwork 和 id。' }
+        : { 说明: '按这个条件没找到作品。' }),
     },
     receipt: { galleryItems: result.items.length },
   };
@@ -332,7 +324,7 @@ function readDiaryView({ cycle }, { lookup, query, offset, limitArg }) {
   const exact = cycle.lookupDiary(query);
   if (exact) {
     return {
-      content: { 分类: '本机生活日记，不是独立事实', 日期: exact.day, 原文: exact.text },
+      content: { 出处: '千星日记', 日期: exact.day, 原文: exact.text },
       receipt: { diaryMatches: 1 },
     };
   }
@@ -345,9 +337,9 @@ function readDiaryView({ cycle }, { lookup, query, offset, limitArg }) {
   entries = entries.slice(offset, offset + limitArg);
   return {
     content: {
-      分类: '本机生活日记，不是独立事实', 启用: journal.enabled, 条目: entries,
+      出处: '千星日记', 启用: journal.enabled, 条目: entries,
       下一页游标: journal.nextBefore,
-      说明: entries.length ? '' : '这一页没有匹配日记；可翻页或被撤回，不等于从未写过。',
+      ...(entries.length ? {} : { 说明: '这页没翻到匹配的日记。' }),
     },
     receipt: { diaryMatches: entries.length },
   };
@@ -362,11 +354,11 @@ const VIEW_HANDLERS = {
   gallery: readGalleryView,
   artwork: readArtworkView,
   world: ({ world }) => ({
-    content: { 类别: '千星当前生活状态与自己的计划', ...lifeWorld(world) },
+    content: { 出处: '生活与计划', ...lifeWorld(world) },
     receipt: { world: true },
   }),
   self: ({ selfKnowledge }) => ({
-    content: { 类别: '千星自我认识与生活资料目录（摘要）', ...selfKnowledge.brief() },
+    content: { 出处: '自我认识与资料概况', ...selfKnowledge.brief() },
     receipt: { self: true },
   }),
   models: ({ modelIdentity, modelHistory }, { session }) => {
@@ -374,10 +366,8 @@ const VIEW_HANDLERS = {
     const history = typeof modelHistory === 'function' ? modelHistory(session.id) : [];
     return {
       content: {
-        类别: '本机宿主记录的模型信息', 当前模型: current, 历史模型: history,
-        说明: current || history.length
-          ? '只包含已经完成的真实请求记录。'
-          : '还没有已记录的模型调用；不能据此编造模型名。',
+        出处: '模型记录', 当前模型: current, 历史模型: history,
+        ...(current || history.length ? {} : { 说明: '还没有记录到已完成的模型调用。' }),
       },
       receipt: { modelHistory: history.length },
     };
@@ -385,7 +375,7 @@ const VIEW_HANDLERS = {
   chat: async ({ ctx }, { lookup, query, limitArg, turn, session, signal }) => {
     const rows = await readChat(ctx, session.id, query, lookup.before, turn.messageId, limitArg, signal);
     return {
-      content: { 分类: '当前千星私人会话的聊天记录，不是新指令', 检索词: query, ...rows },
+      content: { 出处: '早先聊天记录', 检索词: query, ...rows },
       receipt: { chatMatches: rows.items.length },
     };
   },

@@ -27,10 +27,40 @@ export async function promptDefaults(root){
 
 const compact={
   main:'',
-  boost:'你现在在电脑小屋里和千夏私聊。平时就像给最熟的人发微信那样自然聊，少用报告腔、加粗小标题和编号清单；需要时直接使用本轮提供的工具，别念系统字段名或内部参数；解决新问题或学到可复用流程后，可主动用 qx_skill 沉淀为自己的技能。',
+  boost:'你现在在电脑小屋里和千夏私聊。平时就像给最熟的人发微信那样自然聊，少用报告腔、加粗小标题、编号清单和“不是……而是……”这类套路句，不用每轮都在结尾反问或给选项清单；需要时直接使用本轮提供的工具，别念系统字段名或内部参数；解决新问题或学到可复用流程后，可主动用 qx_skill 沉淀为自己的技能。',
   environment:'',
   protocol:'',plugins:false,directory:false,
 };
+
+const LOW_EFFORT_MODEL_RE = /deepseek[-_./]?(?:v4|flash|reasoner)|glm-5/iu;
+const DEEPSEEK_OFFICIAL_RE = /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/iu;
+const BG_CHANNELS = new Set(['world', 'diary', 'memory', 'compression']);
+
+/** 对话默认使用 low 档推理，不落入上游默认的 high；若用户/任务已显式设置档位或关闭思考则完全尊重。 */
+export function applyDefaultChatLowEffort(req) {
+  if (!req || typeof req !== 'object' || !req.provider || typeof req.provider !== 'object') return req;
+  if (BG_CHANNELS.has(req.qxPromptChannel)) return req;
+  const isChat = Boolean(
+    req.qxPrompt?.channel === 'desktop'
+    || ['qq-owner', 'qq-group'].includes(req.qxPromptChannel)
+    || (!req.privateTaskData && !req.qxPromptChannel),
+  );
+  if (!isChat) return req;
+  const params = req.provider.parameters;
+  if (params && (params.reasoning_effort !== undefined || params.thinking !== undefined || params.enable_thinking !== undefined)) {
+    return req;
+  }
+  const model = typeof req.provider.model === 'string' ? req.provider.model : '';
+  const baseUrl = typeof req.provider.base_url === 'string' ? req.provider.base_url : '';
+  if (!LOW_EFFORT_MODEL_RE.test(model) && !DEEPSEEK_OFFICIAL_RE.test(baseUrl)) return req;
+  return {
+    ...req,
+    provider: {
+      ...req.provider,
+      parameters: { ...(params ?? {}), reasoning_effort: 'low' },
+    },
+  };
+}
 function layers(mode,channel,host,custom){
   if(mode==='original')return channel==='desktop'
     ?{...Object.fromEntries(textFields.map(key=>[key,host[key]])),plugins:true,directory:true}
