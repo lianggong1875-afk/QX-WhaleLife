@@ -22,11 +22,11 @@ async function deployPlugin(dir) {
   const deployed = await deployManagedLife(hostDir, projectRoot, 'p0-fixes-test');
   await deployed.commit();
   const pluginRoot = join(hostDir, 'plugins', 'qx-life');
-  const [{ createQQTurnRunner }, { createPrivateContext }] = await Promise.all([
+  const [{ createQQTurnRunner, createQQContactTarget }, { createPrivateContext }] = await Promise.all([
     import(pathToFileURL(join(pluginRoot, 'qq-turn.mjs')).href),
     import(pathToFileURL(join(pluginRoot, 'private-context.mjs')).href),
   ]);
-  return { createQQTurnRunner, createPrivateContext };
+  return { createQQTurnRunner, createPrivateContext, createQQContactTarget };
 }
 
 function makeTemp(prefix) {
@@ -200,10 +200,10 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
   assert.ok(!t5Assistants.includes('收到，第1轮回复。'));
 });
 
-test('editing 1 punctuation mark in qx.md preserves both legacy and new QQ replay history', async t => {
+test('QQ reads matching legacy history and preserves new replies and proactive messages across persona edits', async t => {
   const dir = makeTemp('qx-p0-punct-');
   cleanupTemp(t, dir);
-  const { createQQTurnRunner } = await deployPlugin(dir);
+  const { createQQTurnRunner, createQQContactTarget } = await deployPlugin(dir);
   const personaPath = join(dir, 'qx.md');
   const v1 = '我是千星。住在海边。';
   writeFileSync(personaPath, v1, 'utf8');
@@ -245,11 +245,25 @@ test('editing 1 punctuation mark in qx.md preserves both legacy and new QQ repla
   row1.status = 'sent'; row1.answer = out1.text; row1.context = out1.context;
   assert.ok(sent[0].some(m => m.role === 'assistant' && m.content === '旧版本的回复'), 'legacy row replays seamlessly on upgrade');
 
-  // Change 1 punctuation mark in qx.md -> new turn MUST still replay n1!
+  const target = createQQContactTarget({
+    ownerScope: 'owner:10001', s: { approved: 'm1' }, control: new AbortController(),
+    currentModel: () => ({ version: 'm1', provider: {} }),
+    lifeStamp: v => 'life:' + v,
+    client: { ownerTarget: () => ({
+      send(turn, answer, context, submit) {
+        assert.ok(submit());
+        room.rows.push({ id: 'life:' + turn, status: 'sent', answer, context });
+      },
+    }) },
+  });
+  await target.deliver('hello', '刚看见一颗流星。', () => true);
+  room.rows.push({ id: 'life:other', status: 'sent', answer: '其他范围', context: 'life:other' });
   writeFileSync(personaPath, '我是千星！住在海边。', 'utf8');
   const row2 = { id: 'n2', sender: '10001', text: '改标点后的问题', status: 'pending', answer: '', context: '', recalled: false };
   room.rows.push(row2);
   await runner.runTurn({ kind: 'private', peer: '10001', sender: '10001', message: 'n2', text: row2.text, at: Date.now() });
+  assert.ok(sent[1].some(m => m.role === 'assistant' && m.content === '刚看见一颗流星。'));
+  assert.ok(!sent[1].some(m => m.content === '其他范围'));
   assert.ok(sent[1].some(m => m.role === 'user' && m.content === '改标点前的问题'));
   assert.ok(sent[1].some(m => m.role === 'assistant' && m.content === '好的。'), 'editing 1 punctuation mark in qx.md must not wipe QQ history');
 });

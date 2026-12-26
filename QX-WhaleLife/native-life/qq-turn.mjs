@@ -12,6 +12,7 @@ import { estimatedReferenceTokens } from './memory/core/select.mjs';
 import { commitQQAppointment, resolveQQAppointment, ownerAppointmentTool } from './chat-appointments.mjs';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const stableVoiceId = digest(['qx', 'stable']);
 const memoryMessage = (texts) => ({ role: 'system', content: '相关往事（仅供参考）：\n' + texts.join('\n') });
 
 // Keep recent QQ dialogue within a bounded token budget instead of an arbitrary 3-turn cap.
@@ -166,7 +167,6 @@ function storeDialogueContext(scope, replay, refs = [], receipt, calendar) {
 function privateHistory(voice, limit, receiver, env, shareAllowed) {
   const { normal, rooms, owner, s, crossModel, pictureKey, shared, lifeStamp } = env;
   const room = rooms.get('private:' + owner);
-  const stableVoiceId = digest(['qx', 'stable']);
   const legacyVoiceId = digest(['qx', voice]);
   const voiceIds = stableVoiceId === legacyVoiceId ? [stableVoiceId] : [stableVoiceId, legacyVoiceId];
   const sameOf = id => digest(['qq-direct-dialogue-v2', s.approved, id]);
@@ -637,6 +637,34 @@ async function runTurn(msg, env) {
     context: receipt(result, recall?.refs),
     recallCurrent: evidence?.length ? recall.stillActive : undefined,
   });
+}
+
+export function createQQContactTarget(rt) {
+  if (!rt.ownerScope || !rt.currentModel()) return null;
+  const version = rt.s.approved;
+  const unchanged = () => { const model = rt.currentModel(); return model?.version === version ? model?.provider : null; };
+  const target = rt.client.ownerTarget();
+  if (!target) return null;
+  let reserved = false;
+  return {
+    scope: rt.ownerScope, audience: rt.audience, connection: rt.connection, verify: target.verify,
+    signal: rt.control.signal,
+    unavailable: () => {
+      if (!target.available()) return 'busy';
+      if (rt.s.paused) return 'paused';
+      if (!reserved && !rt.hasBudget()) return 'limit';
+      if (!unchanged()) return 'changed';
+      return null;
+    },
+    reserve() {
+      const provider = target.available() && rt.hasBudget() && !rt.s.paused ? unchanged() : null;
+      if (provider) { if (rt.s.remaining !== null) rt.s.remaining--; reserved = true; }
+      return provider;
+    },
+    deliver(turn, text, submit) {
+      return target.send(turn, text, rt.lifeStamp(stableVoiceId), () => unchanged() && submit());
+    },
+  };
 }
 
 export function createQQTurnRunner(env) {

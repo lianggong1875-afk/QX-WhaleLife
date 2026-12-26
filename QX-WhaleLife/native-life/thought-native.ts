@@ -173,7 +173,6 @@ export function mountThoughts(
       async deliver(
         turn: string,
         text: string,
-        _voice: string,
         submit: () => boolean,
       ) {
         if (!await verify() || !submit()) return 'changed';
@@ -289,7 +288,6 @@ export function mountThoughts(
       outcome = await target.deliver(
         turn,
         text,
-        voice,
         () => submitted = !signal.aborted && contact.submit(offer, stopped()),
       );
     } catch {
