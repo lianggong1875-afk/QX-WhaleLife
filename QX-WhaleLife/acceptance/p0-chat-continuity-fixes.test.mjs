@@ -79,7 +79,7 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
     ctx: { memory: { readSession: async () => [] } },
     dataRoot: dir,
     memory,
-    hip: { recall: () => [], currentConfig: () => ({ enabled: true }) },
+    hip: { recall: () => memory.records(), currentConfig: () => ({ enabled: true }) },
     settings: {},
     cycle: { recallPaused: () => false },
     world: null,
@@ -102,25 +102,28 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
   const room = { key: 'private:10001', rows: [] };
   const rooms = new Map([['private:10001', room]]);
   const sentRequests = [];
+  let revision;
   const runner = createQQTurnRunner({
     ctx: {
       llm: {
         async chat(req) {
           sentRequests.push(req.messages);
+          if (req.messages.at(-1).content === revision?.source.text) {
+            return { text: '', toolCalls: [
+              { id: 'change', name: 'qx_organize_memory', arguments: JSON.stringify(revision.input) },
+              { id: 'read', name: 'qx_thought', arguments: '{"action":"list"}' },
+            ] };
+          }
           return { text: '收到，第' + sentRequests.length + '轮回复。' };
         },
       },
       logger: { warn() {}, info() {} },
     },
     normal: {
+      thoughts: { read: () => ({ items: [] }) },
       async qqRecall(text) {
-        if (!text.includes('口吻')) return { texts: [], items: [], refs: [], stillActive: () => true };
-        return {
-          texts: [prefV1.text],
-          items: [prefV1],
-          refs: [{ id: prefV1.id, version: prefV1.version, status: 'current', sourceEvicted: null }],
-          stillActive: () => true,
-        };
+        if (text.includes('口吻') || text === revision?.source.text) return privateCtx.qqRecall(text, {}, {}, true);
+        return null;
       },
       async qqShareAllowed() { return true; },
       recallRefsValid: privateCtx.recallRefsValid,
@@ -137,6 +140,7 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
       qqFrame: ({ text }) => ({
         prompt: { role: 'system', content: '【当轮记忆整理】' + text },
         tool: { name: 'qx_organize_memory', parameters: { type: 'object', properties: {} } },
+        apply: input => ledger.applySemantics(revision.source, [prefV1], input),
         refs: [{ id: prefV1.id, version: prefV1.version, status: 'current', sourceEvicted: null }],
       }),
     },
@@ -171,6 +175,10 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
   assert.equal(JSON.parse(out2.context).refs, undefined, 'ordinary turn must not snowball prior refs or semantic targets');
   assert.equal(JSON.parse(out3.context).refs, undefined, 'ordinary turn must not snowball prior refs or semantic targets');
 
+  const active = await privateCtx.qqRecall('口吻', {}, {}, true);
+  assert.deepEqual(active.refs.map(ref => ref.id), [prefV1.id]);
+  assert.equal(active.stillActive(), true);
+
   // Normally revise prefV1 mid-chat -> Turn 1..3 assistant replies MUST all stay replayable!
   clock += 60_000;
   const src2 = {
@@ -178,25 +186,37 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
     actor: 'owner', at: clock, text: '其实轻松随意一点更好', signature: digest('其实轻松随意一点更好'),
   };
   ledger.stage(src2);
-  const revised = ledger.applySemantics(src2, [prefV1], {
+  revision = { source: src2, input: {
     operations: [{
       action: 'revise', target: 0, kind: 'preference', text: '主人希望聊天轻松随意、不端着。',
       quote: '其实轻松随意一点更好', subject: 'owner', world: 'real', certainty: 'stated', persistence: 'lasting',
     }],
-  });
-  assert.equal(revised.status, 'applied');
+  } };
+  const correction = await sendTurn('m2', src2.text);
+  const evidence = req => req.filter(m => m.role === 'system' && m.content.startsWith('相关往事')).map(m => m.content).join('');
+  assert.match(evidence(sentRequests.at(-2)), /自然克制/);
+  assert.doesNotMatch(evidence(sentRequests.at(-1)), /自然克制/);
+  assert.match(evidence(sentRequests.at(-1)), /轻松随意/);
+  assert.ok(correction.recallCurrent());
   assert.equal(privateCtx.recallRefsValid([{ id: prefV1.id, version: prefV1.version, status: 'current', sourceEvicted: null }]), true);
+
+  assert.equal(active.stillActive(), false, 'history can replay but the old preference is stale in a live request');
+  const fresh = await privateCtx.qqRecall('口吻', {}, {}, true);
+  assert.equal(fresh.stillActive(), true);
+  assert.deepEqual(fresh.refs.map(ref => ref.id), [memory.records().find(r => r.text.includes('轻松随意')).id]);
 
   await sendTurn('t4', '那继续聊吧');
   const t4Assistants = sentRequests.at(-1).filter(m => m.role === 'assistant').map(m => m.content);
-  assert.equal(t4Assistants.length, 3, 'normal mid-chat revision must not blank any earlier QQ assistant replies');
+  assert.equal(t4Assistants.length, 4, 'normal mid-chat revision must not blank any earlier QQ assistant replies');
 
-  // Explicit source retraction of the successor must still fail-closed on Turn 1, while keeping Turn 2..4!
+  // Withdrawing the correction hides both dependent answers, but leaves the three unrelated replies.
   ledger.retract('qq', 'room-1', 'm2');
+  assert.equal(fresh.stillActive(), false);
   assert.equal(privateCtx.recallRefsValid([{ id: prefV1.id, version: prefV1.version, status: 'current', sourceEvicted: null }]), false);
   await sendTurn('t5', '撤回后再聊');
   const t5Assistants = sentRequests.at(-1).filter(m => m.role === 'assistant').map(m => m.content);
-  assert.equal(t5Assistants.length, 3, 'retracting prefV1 hides only Turn 1 while preserving Turn 2, 3, 4');
+  assert.equal(t5Assistants.length, 3);
+  assert.ok(!t5Assistants.includes(correction.text));
   assert.ok(!t5Assistants.includes('收到，第1轮回复。'));
 });
 
