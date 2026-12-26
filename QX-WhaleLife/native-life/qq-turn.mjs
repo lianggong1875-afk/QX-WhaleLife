@@ -12,6 +12,7 @@ import { estimatedReferenceTokens } from './memory/core/select.mjs';
 import { commitQQAppointment, resolveQQAppointment, ownerAppointmentTool } from './chat-appointments.mjs';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const stableVoiceId = digest(['qx', 'stable']);
 const memoryMessage = (texts) => ({ role: 'system', content: '相关往事（仅供参考）：\n' + texts.join('\n') });
 
 // Keep recent QQ dialogue within a bounded token budget instead of an arbitrary 3-turn cap.
@@ -163,10 +164,9 @@ function storeDialogueContext(scope, replay, refs = [], receipt, calendar) {
   return JSON.stringify({ v: 3, scope, replay, ...(refs.length ? { refs } : {}), receipt, calendar });
 }
 
-function privateHistory(voice, limit, receiver, env, shareAllowed) {
+function privateHistory(voice, limit, receiver, env, shareAllowed, upgrades) {
   const { normal, rooms, owner, s, crossModel, pictureKey, shared, lifeStamp } = env;
   const room = rooms.get('private:' + owner);
-  const stableVoiceId = digest(['qx', 'stable']);
   const legacyVoiceId = digest(['qx', voice]);
   const voiceIds = stableVoiceId === legacyVoiceId ? [stableVoiceId] : [stableVoiceId, legacyVoiceId];
   const sameOf = id => digest(['qq-direct-dialogue-v2', s.approved, id]);
@@ -177,7 +177,8 @@ function privateHistory(voice, limit, receiver, env, shareAllowed) {
   const closed = suffixOf(stableVoiceId, false);
   const scope = crossModel ? same + (shared ? open : closed) : same;
   if (!limit) return { scope, entries: [], receipts: [] };
-  const validLifeStamps = new Set(voiceIds.map(id => lifeStamp(id)));
+  const currentLife = lifeStamp(stableVoiceId);
+  const oldLife = lifeStamp(legacyVoiceId);
   const sameModel = new Set(voiceIds.flatMap(id => [sameOf(id), legacyOf(id, true), legacyOf(id, false)]));
   const validTails = new Set(voiceIds.flatMap(id => [suffixOf(id, true), suffixOf(id, false)]));
   const closedTails = new Set(voiceIds.map(id => suffixOf(id, false)));
@@ -186,12 +187,16 @@ function privateHistory(voice, limit, receiver, env, shareAllowed) {
     sameOf(id) + suffixOf(id, false),
     legacyOf(id, false) + suffixOf(id, false),
   ]));
+  // Only migrate an exact match for this model, room and sharing mode.
+  const oldScope = sameOf(legacyVoiceId) + (crossModel ? suffixOf(legacyVoiceId, shared) : '');
   const candidates = [], receipts = [];
   for (const row of room.rows) {
     if (row.status !== 'sent' || row.recalled || !row.context) continue;
     if (row.id.startsWith('life:')) {
       const answer = qqVisibleText(row.answer ?? '');
-      if (answer && validLifeStamps.has(row.context)) candidates.push({ ...row, answer });
+      if (row.context !== currentLife && row.context !== oldLife) continue;
+      if (row.context !== currentLife) upgrades?.push({ row, next: currentLife });
+      if (answer) candidates.push({ ...row, answer });
       continue;
     }
     const saved = parseSavedContext(row.context);
@@ -203,6 +208,9 @@ function privateHistory(voice, limit, receiver, env, shareAllowed) {
     // into material that a subsequent model may inherit.
     if (crossModel && !tail) continue;
     if (!sameModel.has(stem) && !(crossModel && receiver && saved.receipt?.receiver === receiver)) continue;
+    if (upgrades && (saved.v === 2 || saved.v === 3) && oldScope !== scope && saved.scope === oldScope) {
+      upgrades.push({ row, next: JSON.stringify({ ...saved, scope }) });
+    }
     if (saved.receipt) receipts.push(saved.receipt);
     // V1/V2 did not track all private tool sources. With no proof of
     // a plain answer, keep the owner's words but not the old assistant text.
@@ -532,7 +540,15 @@ async function runTurn(msg, env) {
     ? provider.context_window
     : 8192;
   const historyBudget = Math.max(1200, Math.min(12000, Math.floor(contextWindow * 0.4)));
-  const history = ownerChat ? privateHistory(voice, historyBudget, selected.receiver, env, shareAllowed) : null;
+  const upgrades = [];
+  const history = ownerChat ? privateHistory(voice, historyBudget, selected.receiver, env, shareAllowed, upgrades) : null;
+  if (upgrades.length && env.upgradeContexts) {
+    try {
+      for (const { row, next } of env.upgradeContexts(owner, upgrades)) row.context = next;
+    } catch {
+      ctx.logger.warn('旧 QQ 会话标识更新失败，本轮仍使用原记录。');
+    }
+  }
   const canAppointment = ownerChat && !!normal.world;
   // Only a delivered question on the preceding trusted owner turn can carry a pending choice.
   const previous = room.rows.slice(0, room.rows.indexOf(row)).findLast(turn => !turn.id.startsWith('life:'));
@@ -647,6 +663,34 @@ async function runTurn(msg, env) {
     context: receipt(result, recall?.refs),
     recallCurrent: evidence?.length ? recall.stillActive : undefined,
   });
+}
+
+export function createQQContactTarget(rt) {
+  if (!rt.ownerScope || !rt.currentModel()) return null;
+  const version = rt.s.approved;
+  const unchanged = () => { const model = rt.currentModel(); return model?.version === version ? model?.provider : null; };
+  const target = rt.client.ownerTarget();
+  if (!target) return null;
+  let reserved = false;
+  return {
+    scope: rt.ownerScope, audience: rt.audience, connection: rt.connection, verify: target.verify,
+    signal: rt.control.signal,
+    unavailable: () => {
+      if (!target.available()) return 'busy';
+      if (rt.s.paused) return 'paused';
+      if (!reserved && !rt.hasBudget()) return 'limit';
+      if (!unchanged()) return 'changed';
+      return null;
+    },
+    reserve() {
+      const provider = target.available() && rt.hasBudget() && !rt.s.paused ? unchanged() : null;
+      if (provider) { if (rt.s.remaining !== null) rt.s.remaining--; reserved = true; }
+      return provider;
+    },
+    deliver(turn, text, submit) {
+      return target.send(turn, text, rt.lifeStamp(stableVoiceId), () => unchanged() && submit());
+    },
+  };
 }
 
 export function createQQTurnRunner(env) {

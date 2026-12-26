@@ -331,6 +331,18 @@ test('QQ splits paragraphs, preserves emoji and links, and bounds burst size', (
   assert.equal(chunks.join(''), long);
 });
 
+test('QQ keeps closing punctuation with the sentence and avoids peeling off a short opener', () => {
+  const quote = '我在巷口看到一只猫，冲我歪了歪脑袋，像是在问我“就这？”';
+  const rest = '，我又摸出一根小鱼干' + '它才满意'.repeat(11);
+  const bubbles = qqBubbles(quote + rest);
+  assert.equal(bubbles.join(''), quote + rest);
+  assert.ok(bubbles[0].endsWith('？”，'));
+  const opener = '对了，差点忘记和你讲了。';
+  const first = '花盆里的种子终于发芽了。'.repeat(3);
+  const last = '明天拍给你看。'.repeat(6);
+  assert.deepEqual(qqBubbles(opener + '\n' + first + last), [opener + '\n' + first, last]);
+});
+
 const multiBubbleReply = ['今天开花了。'.repeat(7), '我还想跟你说。'.repeat(6), '明天接着画。'.repeat(7)];
 const ownerMessage = (message_id) => msg({ message_id, message_type: 'private', group_id: undefined,
   message: [{ type: 'text', data: { text: '后来呢' } }] });
