@@ -208,7 +208,7 @@ function privateHistory(voice, limit, receiver, env, shareAllowed, upgrades) {
     // into material that a subsequent model may inherit.
     if (crossModel && !tail) continue;
     if (!sameModel.has(stem) && !(crossModel && receiver && saved.receipt?.receiver === receiver)) continue;
-    if (upgrades && saved.v === 3 && oldScope !== scope && saved.scope === oldScope) {
+    if (upgrades && (saved.v === 2 || saved.v === 3) && oldScope !== scope && saved.scope === oldScope) {
       upgrades.push({ row, next: JSON.stringify({ ...saved, scope }) });
     }
     if (saved.receipt) receipts.push(saved.receipt);
