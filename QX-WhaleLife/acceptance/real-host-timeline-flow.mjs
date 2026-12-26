@@ -67,13 +67,13 @@ const providerServer = createServer(async (req, res) => {
     }
     const toolOut = parseToolResult(latest.content);
     if (!letterEventId && toolOut.条目) {
-      const letter = toolOut.条目.find((x) => x.分类 === '信件');
+      const letter = toolOut.条目.find((x) => x.属于 === '信');
       letterEventId = letter?.id ?? null;
       assert.ok(letterEventId, 'Expected letter event in earliest timeline');
       res.end(toolFrame('qx_life_timeline', { action: 'read', id: letterEventId }));
       return;
     }
-    assert.ok(String(toolOut.原文内容).includes('窗台的蓝铃花'), 'Expected real letter body, got: ' + JSON.stringify(toolOut));
+    assert.ok(String(toolOut.正文).includes('窗台的蓝铃花'), 'Expected real letter body, got: ' + JSON.stringify(toolOut));
     res.end(answerFrame('我查了时间线，最早的记录是 2026-12-01 的日记；2026-12-03 写给未来自己的信也在，里面提到窗台的蓝铃花。'));
     return;
   }
@@ -94,7 +94,7 @@ const providerServer = createServer(async (req, res) => {
       return;
     }
     const toolOut = parseToolResult(latest.content);
-    addedEventId = toolOut.事件?.id ?? null;
+    addedEventId = toolOut.记录?.id ?? null;
     assert.ok(addedEventId, 'Expected added event id');
     res.end(answerFrame('记好啦，已经把小番茄发芽的事写进时间线并收藏为重要时刻。'));
     return;

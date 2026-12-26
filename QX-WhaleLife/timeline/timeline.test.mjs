@@ -365,28 +365,31 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
     });
     assert.equal(registeredTool.name, 'qx_life_timeline');
 
-    // 1. Earliest record (sort=asc)
+    // 1. Earliest record (sort=asc) — verify natural low-form-jargon output
     const earliest = await registeredTool.run({ action: 'list', sort: 'asc', limit: 5 }, session);
-    assert.equal(earliest.content.条目[0].日期, '2026-12-02');
-    assert.equal(earliest.content.条目[0].分类, '创作');
-    // Verify zero raw null or English enum leakage
+    assert.equal(earliest.content.条目[0].时间, '2026-12-02');
+    assert.equal(earliest.content.条目[0].属于, '作品');
+    // Verify zero raw null, English enum, or bureaucratic database-form jargon leakage
     const serialized = JSON.stringify(earliest.content);
     assert.equal(serialized.includes(':null'), false);
     assert.equal(serialized.includes('"milestone"'), false);
+    assert.equal(serialized.includes('归属主体'), false);
+    assert.equal(serialized.includes('时间精度'), false);
+    assert.equal(serialized.includes('"场景"'), false);
 
     // 2. Read full letter content
-    const letterItem = earliest.content.条目.find((item) => item.分类 === '信件');
+    const letterItem = earliest.content.条目.find((item) => item.属于 === '信');
     const letterRead = await registeredTool.run({ action: 'read', id: letterItem.id }, session);
-    assert.ok(letterRead.content.原文内容.includes('这是信件正文里的秘密约定'));
+    assert.ok(letterRead.content.正文.includes('这是信件正文里的秘密约定'));
 
     // 3. Honors letterAccess.hold & refuseAll
     toolTurns.set(sessionId, { letterAccess: { hold: new Set([linked.item.id]) } });
     const heldRead = await registeredTool.run({ action: 'read', id: letterItem.id }, session);
-    assert.equal(heldRead.content.状态, '未执行');
+    assert.ok(heldRead.content.未执行);
 
     toolTurns.set(sessionId, { refuseAll: true });
     const refusedList = await registeredTool.run({ action: 'list' }, session);
-    assert.equal(refusedList.content.状态, '未执行');
+    assert.ok(refusedList.content.未执行);
     toolTurns.clear();
 
     // 4. Autonomous add, mark, and revise
@@ -398,8 +401,8 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
       world: 'virtual',
       subject: 'persona',
     }, session);
-    assert.equal(added.content.状态, '已记入时间线');
-    const newId = added.content.事件.id;
+    assert.equal(added.content.记下了, true);
+    const newId = added.content.记录.id;
 
     const marked = await registeredTool.run({
       action: 'mark',
@@ -408,9 +411,8 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
       importance: 'milestone',
       note: '期待它长大结果！',
     }, session);
-    assert.equal(marked.content.事件.已标记重要收藏, true);
-    assert.equal(marked.content.事件.重要性, '里程碑');
-    assert.equal(marked.content.事件.个人感想, '期待它长大结果！');
+    assert.equal(marked.content.记录.标记, '珍藏、大日子');
+    assert.equal(marked.content.记录.感想, '期待它长大结果！');
 
     const revised = await registeredTool.run({
       action: 'revise',
@@ -418,14 +420,14 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
       text: '小番茄已经长出嫩芽了。',
       reason: '更新番茄近况',
     }, session);
-    assert.equal(revised.content.状态, '已修订并保留历史版本');
+    assert.equal(revised.content.改好了, true);
 
     // 5. Read-only workspace permission blocks writes while allowing reads
     writeFileSync(join(env.dir, 'qx-workspace-notes.json'), JSON.stringify({ permission: 'read-only' }), 'utf8');
     const blockedAdd = await registeredTool.run({ action: 'add', text: '不应写入' }, session);
-    assert.equal(blockedAdd.content.状态, '未执行');
+    assert.ok(blockedAdd.content.未执行);
     const allowedRead = await registeredTool.run({ action: 'search', query: '番茄' }, session);
-    assert.ok(allowedRead.content.总计 >= 1);
+    assert.ok(allowedRead.content.共找到 >= 1);
 
     // 6. Future autobiography slice
     const slice = timeline.autobiographySlice({ from: '2026-12-01', to: '2026-12-31' });
