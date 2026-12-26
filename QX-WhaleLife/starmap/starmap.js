@@ -157,6 +157,17 @@ function build(data, restoreRef) {
   S.thinkTarget = 0;
   S.thought = '';
   selected = restoreRef ? nodes.find(node => node.data.ref === restoreRef) || null : null;
+  if (!selected && location.hash.startsWith('#focus=')) {
+    const focusToken = decodeURIComponent(location.hash.slice('#focus='.length)).trim();
+    if (focusToken) {
+      selected = nodes.find(node =>
+        node.data.ref === focusToken
+        || node.data.id === focusToken
+        || (node.data.title && node.data.title.includes(focusToken))
+        || (node.data.text && node.data.text.includes(focusToken)),
+      ) || null;
+    }
+  }
   if (selected && !isCurrent(selected.shell)) focusLevel(selected);
   renderPanel();
 }
@@ -534,6 +545,7 @@ function renderPanel() {
       '<p class="dim">' + esc(d.date || d.id || '') + (n !== core ? ' · 星图邻点 ' + rel.length + ' 个' : ' · ' + esc(d.role || '')) + '</p>' +
       (bodyOf(n) ? '<p>' + esc(bodyOf(n)) + '</p>' : '') +
       (d.ref ? '<button type="button" class="read-node" id="readNode">读原文</button><pre class="node-source" id="nodeSource" hidden></pre>' : '') +
+      (n !== core ? '<a class="read-node" href="../timeline/timeline.html?' + (d.date ? 'date=' + encodeURIComponent(d.date) + '&' : '') + 'q=' + encodeURIComponent(trunc(titleOf(n), 28)) + '">在时间线查看 ↗</a>' : '') +
       (d.traits ? '<ul class="traits">' + d.traits.map(function (t) { return '<li><b>' + esc(t[0]) + '</b><span>' + esc(t[1]) + '</span></li>'; }).join('') + '</ul>' : '') +
       (rel.length ? '<div class="rel"><h3>星图邻点（布局连线）</h3><ul>' + rel.map(function (o) { return '<li><button data-id="' + esc(o.id) + '" style="--c:' + o.color + '"><i></i>' + esc(trunc(titleOf(o), 22)) + '</button></li>'; }).join('') + '</ul></div>' : '');
   }

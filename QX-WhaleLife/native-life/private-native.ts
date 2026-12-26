@@ -21,6 +21,9 @@ import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
 import { qqCancelledCommitment, qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
 import { readQQMeaningSources } from './onebot-store.mjs';
+import { openTimelineService } from './timeline/service.mjs';
+import { registerTimelineTool } from './timeline/tool.mjs';
+import { mountTimelineRoutes } from './timeline/routes.ts';
 
 function isCommitmentTarget(item: any): boolean {
   if (!item || typeof item !== 'object') return false;
@@ -451,6 +454,7 @@ export function mountPrivate(
     galleryOriginal,
     selfModel,
     memory: openedMemory,
+    assets,
   }: any = {},
 ) {
   const memory = openedMemory ?? openArbiter(dataRoot, owner);
@@ -498,9 +502,20 @@ export function mountPrivate(
   };
   const changed = () => {
     selfKnowledge.invalidate();
+    timeline.invalidate();
     selection.clear();
     background();
   };
+  const timeline = openTimelineService({
+    memory,
+    owner,
+    assets,
+    world,
+    cycle,
+    dataRoot,
+    onChanged: changed,
+  });
+  mountTimelineRoutes(ctx, { trusted, timeline, cycle });
   const ledger = bindOwnerLedger(memory, owner);
   const continuity = openContinuity(ctx, {
     dataRoot,
@@ -562,6 +577,17 @@ export function mountPrivate(
     galleryOriginal,
     modelIdentity,
     modelHistory,
+  });
+  registerTimelineTool({
+    ctx,
+    dataRoot,
+    timeline,
+    cycle,
+    toolTurns,
+    trusted,
+    webSession,
+    letterPolicy,
+    warn,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
   const registerWebLookup = registerAgentTools({

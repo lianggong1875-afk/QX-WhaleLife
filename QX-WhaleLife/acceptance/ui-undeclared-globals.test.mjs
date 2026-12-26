@@ -11,6 +11,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const UI_FILES = [
   ...managedProgramFiles.filter(file => !file.includes('/') && file.endsWith('.js')).map(file => 'native-life/' + file),
   ...managedProgramFiles.filter(file => file.startsWith('starmap/') && file.endsWith('.js')),
+  ...managedProgramFiles.filter(file => file.startsWith('timeline/') && file.endsWith('.js')),
   'home/home.js',
 ];
 
