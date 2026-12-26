@@ -202,7 +202,8 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
 
 test('QQ reads matching legacy history and preserves new replies and proactive messages across persona edits', async t => {
   const dir = makeTemp('qx-p0-punct-');
-  cleanupTemp(t, dir);
+  let db;
+  cleanupTemp(t, dir, () => db?.close());
   const { createQQTurnRunner, createQQContactTarget } = await deployPlugin(dir);
   const personaPath = join(dir, 'qx.md');
   const v1 = '我是千星。住在海边。';
@@ -226,11 +227,21 @@ test('QQ reads matching legacy history and preserves new replies and proactive m
       context: JSON.stringify({ v: 3, scope: legacyScope, replay: true, receipt: { id: 'm1', receiver: 'rec-1' } }),
     }],
   };
+  const path = join(dir, 'qq.sqlite');
+  const cfg = { url: 'ws://127.0.0.1:3001', account: '90001' };
+  db = new DatabaseSync(path);
+  db.exec('CREATE TABLE qq_receipts(account,kind,peer,id,status,receipt,updated, PRIMARY KEY(account,kind,peer,id))');
+  const ledger = openBodyLedger(db, cfg);
+  const seed = { kind: 'private', peer: '10001', message: 'legacy-1', sender: '10001', text: room.rows[0].text, display: {} };
+  db.exec("INSERT INTO qq_receipts VALUES('90001','private','10001','legacy-1','sent','r1',0)");
+  ledger.add(seed, 0);
+  ledger.update(seed, { text: room.rows[0].answer, context: room.rows[0].context });
   const sent = [];
   const runner = createQQTurnRunner({
     ctx: { llm: { async chat(req) { sent.push(req.messages); return { text: '好的。' }; } }, logger: { warn() {}, info() {} } },
     normal: { async qqRecall() { return { texts: [], items: [], refs: [], stillActive: () => true }; }, async qqShareAllowed() { return true; }, recallRefsValid: () => true },
     rooms: new Map([['private:10001', room]]),
+    upgradeContexts: ledger.upgradeContexts,
     roomOf: () => room,
     pictureKey: k => k,
     owner: '10001', ownerScope: 'owner:10001', shared: true, crossModel: true, publicVoice: '', organize: null,
@@ -245,6 +256,17 @@ test('QQ reads matching legacy history and preserves new replies and proactive m
   row1.status = 'sent'; row1.answer = out1.text; row1.context = out1.context;
   assert.ok(sent[0].some(m => m.role === 'assistant' && m.content === '旧版本的回复'), 'legacy row replays seamlessly on upgrade');
 
+  const stale = { id: 'legacy-1', context: 'obsolete' };
+  assert.deepEqual(ledger.upgradeContexts('10001', [{ row: stale, next: 'invalid' }]), []);
+  assert.deepEqual(ledger.upgradeContexts('10002', [{ row: room.rows[0], next: 'invalid' }]), []);
+  db.close();
+  db = new DatabaseSync(path);
+  const [restored] = openBodyLedger(db, cfg).read('private', '10001');
+  assert.equal(restored.context, room.rows[0].context);
+  assert.deepEqual(JSON.parse(restored.context), {
+    v: 3, scope: JSON.parse(row1.context).scope, replay: true, receipt: { id: 'm1', receiver: 'rec-1' },
+  });
+  room.rows[0] = restored;
   const target = createQQContactTarget({
     ownerScope: 'owner:10001', s: { approved: 'm1' }, control: new AbortController(),
     currentModel: () => ({ version: 'm1', provider: {} }),
@@ -262,6 +284,7 @@ test('QQ reads matching legacy history and preserves new replies and proactive m
   const row2 = { id: 'n2', sender: '10001', text: '改标点后的问题', status: 'pending', answer: '', context: '', recalled: false };
   room.rows.push(row2);
   await runner.runTurn({ kind: 'private', peer: '10001', sender: '10001', message: 'n2', text: row2.text, at: Date.now() });
+  assert.ok(sent[1].some(m => m.role === 'assistant' && m.content === '旧版本的回复'));
   assert.ok(sent[1].some(m => m.role === 'assistant' && m.content === '刚看见一颗流星。'));
   assert.ok(!sent[1].some(m => m.content === '其他范围'));
   assert.ok(sent[1].some(m => m.role === 'user' && m.content === '改标点前的问题'));

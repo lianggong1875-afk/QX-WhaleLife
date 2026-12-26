@@ -253,6 +253,7 @@ function openQQ(ctx: any, database: string, normal: any, v: any, onRevoked: (inf
     receiver, rooms, onRevoked, beforeReconnect });
   const { privateHistory, runTurn } = createQQTurnRunner({
     ctx, normal, rooms, roomOf: rt.roomOf, pictureKey: rt.pictureKey, owner, ownerScope: rt.ownerScope,
+    upgradeContexts: (peer: string, updates: unknown[]) => rt.client.upgradeContexts(peer, updates),
     shared: rt.shared, crossModel, publicVoice: rt.publicVoice, organize: rt.organize, control: rt.control,
     lifeStamp: rt.lifeStamp, currentModel: rt.currentModel, hasBudget: rt.hasBudget, canSpend: rt.canSpend, s: rt.s,
   });

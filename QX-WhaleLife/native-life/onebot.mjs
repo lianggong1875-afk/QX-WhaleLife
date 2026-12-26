@@ -664,6 +664,9 @@ export function mountQQ({
   }
 
   return {
+    upgradeContexts(peer, upgrades) {
+      return atomic(db, () => history.upgradeContexts(peer, upgrades));
+    },
     ownerTarget() { return createOwnerTarget(rt, WebSocket, timeout, context); },
     freeze() { rt.paused = true; },
     resume() { rt.paused = false; },
