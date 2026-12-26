@@ -575,6 +575,15 @@ async function runTurn(msg, env) {
     // A memory can be withdrawn while a tool round is running. Re-project
     // only the marked assistant messages that are about to be sent again.
     const wire = input.filter(message => !earlierRefs.has(message) || normal.recallRefsValid(earlierRefs.get(message)));
+    const toolsFinished = input.at(-1)?.role === 'tool' && !callTools.length;
+    if (toolsFinished) {
+      wire.push({
+        role: 'system',
+        content: retry
+          ? '本轮工具已结束。根据已有结果直接回复对方。查不到的部分如实说，不再发起调用。'
+          : '刚才没有可发送的正文。请只用普通聊天文字回复，不输出工具标记。没有更多查询结果。',
+      });
+    }
     const historyOnWire = earlier.filter(message => wire.includes(message));
     lastHistoryRefs = mergeRefs(...historyOnWire.map(message => earlierRefs.get(message)));
     const start = wire.indexOf(historyOnWire[0]);
@@ -593,10 +602,11 @@ async function runTurn(msg, env) {
     const text = qqVisibleText(result.text ?? '');
     const completed = !result.finish_reason || result.finish_reason === 'stop';
     const emptyReply = completed && !result.toolCalls?.length && !visibleText({ text });
-    const unexpectedCall = input.at(-1)?.role === 'tool' && !callTools.length &&
+    const unexpectedCall = toolsFinished &&
       result.toolCalls?.length && result.finish_reason !== 'length';
     if (retry && (emptyReply || unexpectedCall) && same() && hasBudget()) {
       const replyOnly = input.filter(message => message !== semantic?.prompt);
+      if (toolsFinished) return ask(replyOnly, [], false);
       const userTurn = replyOnly.findLastIndex(message => message.role === 'user');
       replyOnly.splice(userTurn, 0, {
         role: 'system',
