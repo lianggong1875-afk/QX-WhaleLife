@@ -8,7 +8,7 @@ import { selectedLocalQQ } from './qq-discovery.mjs';
 import { mountQQ, parseQQConfig, qqSavedRoomKey, readQQPictures, QQ_HISTORY_LIMIT } from './onebot.mjs';
 import { modelSelection, dialogueModel } from './continuity/dialogue-model.mjs';
 import { loadQQSettings, saveQQSettings } from './qq-settings.mjs';
-import { createQQTurnRunner } from './qq-turn.mjs';
+import { createQQContactTarget, createQQTurnRunner } from './qq-turn.mjs';
 import { registerQQConsoleRoutes } from './qq-api.mjs';
 import { commitQQAppointment, readQQAppointment } from './chat-appointments.mjs';
 
@@ -175,34 +175,6 @@ function qqRoomEvent(rt: any, msg: any, status: string, at?: number) {
   room.revision++;
 }
 
-function createQQContactTarget(rt: any) {
-  if (!rt.ownerScope || !rt.currentModel()) return null;
-  const version = rt.s.approved;
-  const unchanged = () => { const model = rt.currentModel(); return model?.version === version ? model?.provider : null; };
-  const target = rt.client.ownerTarget();
-  if (!target) return null;
-  let reserved = false;
-  return {
-    scope: rt.ownerScope, audience: rt.audience, connection: rt.connection, verify: target.verify,
-    signal: rt.control.signal,
-    unavailable: () => {
-      if (!target.available()) return 'busy';
-      if (rt.s.paused) return 'paused';
-      if (!reserved && !rt.hasBudget()) return 'limit';
-      if (!unchanged()) return 'changed';
-      return null;
-    },
-    reserve() {
-      const provider = target.available() && rt.hasBudget() && !rt.s.paused ? unchanged() : null;
-      if (provider) { if (rt.s.remaining !== null) rt.s.remaining--; reserved = true; }
-      return provider;
-    },
-    deliver(turn: string, text: string, voice: string, submit: () => boolean) {
-      return target.send(turn, text, rt.lifeStamp(digest(['qx', voice])), () => unchanged() && submit());
-    },
-  };
-}
-
 function switchQQModel(rt: any, id: string, version: string) {
   if (!rt.owner || !rt.crossModel || !rt.currentModel()) return false;
   const model = selectedModel(rt.ctx, id);
@@ -281,6 +253,7 @@ function openQQ(ctx: any, database: string, normal: any, v: any, onRevoked: (inf
     receiver, rooms, onRevoked, beforeReconnect });
   const { privateHistory, runTurn } = createQQTurnRunner({
     ctx, normal, rooms, roomOf: rt.roomOf, pictureKey: rt.pictureKey, owner, ownerScope: rt.ownerScope,
+    upgradeContexts: (peer: string, updates: unknown[]) => rt.client.upgradeContexts(peer, updates),
     shared: rt.shared, crossModel, publicVoice: rt.publicVoice, organize: rt.organize, control: rt.control,
     lifeStamp: rt.lifeStamp, currentModel: rt.currentModel, hasBudget: rt.hasBudget, canSpend: rt.canSpend, s: rt.s,
   });

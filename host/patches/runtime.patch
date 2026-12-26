@@ -69,6 +69,27 @@ index 7e913c1..1ce1b41 100644
          const reply = options.diagnostics?.enabled ? await options.diagnostics.run({ purpose: "cache_probe" }, run) : await run();
          const details = modelUsageDetails(reply.usage, target);
          Object.assign(sample, details.cache, { input_tokens: count(reply.usage?.prompt_tokens), output_tokens: count(reply.usage?.completion_tokens),
+diff --git a/core/channel-errors.ts b/core/channel-errors.ts
+index 75fe79e..8b5c7ec 100644
+--- a/core/channel-errors.ts
++++ b/core/channel-errors.ts
+@@ -3,7 +3,7 @@
+  * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
+  */
+ import { diagnosticSnapshot } from "./execution-archive.ts";
+-import { EmptyModelResponseError } from "./model-response-error.ts";
++import { EmptyModelResponseError, incompleteToolMessage } from "./model-response-error.ts";
+ 
+ // These are complete host-authored messages, never prefixes followed by an
+ // arbitrary exception body. Channel receipts are durable conversation data.
+@@ -23,6 +23,7 @@ const hostMessages = new Set([
+   "模型返回空响应",
+   "模型服务返回了无效的流式数据",
+   "模型流意外中断",
++  incompleteToolMessage,
+   "渠道辅助识图失败，未生成本轮回复",
+   "模型返回了原始图片数据，已停止本轮",
+   "工具返回了原始图片数据，已停止本轮",
 diff --git a/core/channels.ts b/core/channels.ts
 index 8e6ac32..3d6e1e9 100644
 --- a/core/channels.ts
@@ -1432,14 +1453,15 @@ index 5a2e3d5..40415ff 100644
  // Check every ancestor before crossing it. readdir also detects case aliases on case-insensitive volumes.
  export async function directoryAt(root: string, relative: string, create = false, made?: Set<string>) {
 diff --git a/core/llm.ts b/core/llm.ts
-index 85cbd6e..45f8eaf 100644
+index 85cbd6e..91dcfa6 100644
 --- a/core/llm.ts
 +++ b/core/llm.ts
-@@ -4,26 +4,44 @@
+@@ -4,26 +4,45 @@
   */
  import type { Logger } from "./logger.ts";
  import type { ModelTool } from "./plugin-api.ts";
 +import { InferenceMeter } from "./inference-performance.ts";
++import { finishLabel, type ToolStreamGuard } from "./model-response-error.ts";
  import type { RegisteredToolOrder } from "./tool-order.ts";
  import {
    isOfficialGemini,
@@ -1488,7 +1510,7 @@ index 85cbd6e..45f8eaf 100644
  }
  function orderedRequestTools(tools: ModelTool[], registeredOrder?: RegisteredToolOrder) {
    // Provider-specific tool shapes may depend on their original order.
-@@ -49,6 +67,7 @@ function geminiToolIndex(delta: any, calls: any[]) {
+@@ -49,6 +68,7 @@ function geminiToolIndex(delta: any, calls: any[]) {
    if (calls.length === 1 && !delta.function?.name) return 0;
    throw Error("Gemini 工具响应分片缺少可关联的调用 ID 或序号");
  }
@@ -1496,10 +1518,11 @@ index 85cbd6e..45f8eaf 100644
  export class LLM {
    logger: Logger;
    providers: any[];
-@@ -63,6 +82,16 @@ export class LLM {
+@@ -63,7 +83,17 @@ export class LLM {
      this.providers = providers;
      this.resolver = resolver;
    }
+-  async chat(opts: any, registeredOrder?: RegisteredToolOrder) {
 +  projectCompletedDialogue(opts: any) {
 +    if (!opts.completedDialogue) return opts;
 +    const { completedDialogue: [start, end], ...request } = opts;
@@ -1510,10 +1533,11 @@ index 85cbd6e..45f8eaf 100644
 +    }
 +    return request;
 +  }
-   async chat(opts: any, registeredOrder?: RegisteredToolOrder) {
++  async chat(opts: any, registeredOrder?: RegisteredToolOrder, toolStream?: ToolStreamGuard) {
      opts = {
        ...opts,
-@@ -92,28 +121,69 @@ export class LLM {
+       provider:
+@@ -92,28 +122,69 @@ export class LLM {
      if ((opts.provider.protocol ?? "openai-compatible") !== "openai-compatible")
        throw Error("此模型协议由插件调用，不能用于主干对话");
      const parameters = validateModelParameters(opts.provider.parameters);
@@ -1597,7 +1621,7 @@ index 85cbd6e..45f8eaf 100644
            let buffer = "",
              text = "",
              finishReason: string | undefined,
-@@ -122,23 +192,17 @@ export class LLM {
+@@ -122,23 +193,18 @@ export class LLM {
            const calls: any[] = [];
            const gemini = isOfficialGemini(opts.provider);
            const decoder = new TextDecoder();
@@ -1628,10 +1652,33 @@ index 85cbd6e..45f8eaf 100644
 +          const handle = (obj: any) => {
 +            recordReportedModel(obj?.model);
 +            meter?.observe(obj);
++            toolStream?.observe(obj, done, native);
              const observed = obj?.choices?.[0]?.delta;
              const observedReasoning = readReasoningDelta(observed, compatibility);
              trace?.emit("response.chunk", { phase: "sse", raw: obj,
-@@ -187,6 +251,31 @@ export class LLM {
+@@ -157,8 +223,7 @@ export class LLM {
+             if (typeof choice?.finish_reason === "string") {
+               trace?.finish({ finish_reason: choice.finish_reason });
+               // Only log known protocol labels; an arbitrary value may contain private text.
+-              finishReason = ["stop", "length", "content_filter", "tool_calls", "insufficient_system_resource", "aborted"]
+-                .includes(choice.finish_reason) ? choice.finish_reason : "unknown";
++              finishReason = finishLabel(choice.finish_reason);
+             }
+             const delta = choice?.delta;
+             if (opts.onProtocolDelta && delta && typeof delta === "object")
+@@ -173,6 +238,11 @@ export class LLM {
+             }
+             for (const c of delta?.tool_calls ?? []) {
+               const index = gemini ? geminiToolIndex(c, calls) : c.index;
++              if (toolStream && (!Number.isSafeInteger(index) || index < 0 || index >= 0xffffffff ||
++                  (c.id && calls[index]?.id && calls[index].id !== c.id))) {
++                toolStream.invalidate();
++                continue;
++              }
+               const item = (calls[index] ??= {
+                 id: "",
+                 name: "",
+@@ -187,6 +257,31 @@ export class LLM {
              }
              trace?.finish({ text, tool_calls: calls.filter(Boolean) });
            };
@@ -1663,7 +1710,7 @@ index 85cbd6e..45f8eaf 100644
            for await (const bytes of response.body) {
              buffer += decoder.decode(bytes, { stream: true });
              let pos;
-@@ -198,23 +287,28 @@ export class LLM {
+@@ -198,23 +293,30 @@ export class LLM {
            buffer += decoder.decode();
            if (buffer.trim()) consume(buffer.trim());
            if (!done) throw Error("模型流意外中断");
@@ -1677,12 +1724,16 @@ index 85cbd6e..45f8eaf 100644
              ...(finishReason === undefined ? {} : { finish_reason: finishReason }),
            });
            if (usage !== undefined) trace?.emit("request.usage", { usage, mode: "snapshot", stage: "final" });
-           const protocolReasoning = reasoning.value(Boolean(opts.tools?.length && calls.some(Boolean)));
+-          const protocolReasoning = reasoning.value(Boolean(opts.tools?.length && calls.some(Boolean)));
+-          trace?.finish({ text, tool_calls: calls.filter(Boolean),
++          const toolCalls = calls.filter(Boolean);
++          if (toolCalls.length !== calls.length) toolStream?.invalidate();
++          const protocolReasoning = reasoning.value(Boolean(opts.tools?.length && toolCalls.length));
 +          const assistantBlocks = claudeStream?.assistantBlocks();
-           trace?.finish({ text, tool_calls: calls.filter(Boolean),
++          trace?.finish({ text, tool_calls: toolCalls,
              ...(protocolReasoning === undefined ? {} : { reasoning_content: protocolReasoning }) });
 -          return { text, toolCalls: calls.filter(Boolean), usage,
-+          return { text, toolCalls: calls.filter(Boolean), usage, ...(qxReported && { reported_model: qxReported }),
++          return { text, toolCalls, usage, ...(qxReported && { reported_model: qxReported }),
 +            ...(metrics && { performance: metrics }),
              ...(finishReason === undefined ? {} : { finish_reason: finishReason }),
 -            ...(protocolReasoning === undefined ? {} : { reasoning_content: protocolReasoning }) };
@@ -3453,6 +3504,86 @@ index d61ff94..5bfe8b9 100644
      } catch (error) {
        checkAbort();
        throw error;
+diff --git a/core/model-response-error.ts b/core/model-response-error.ts
+index 39623e8..0085bff 100644
+--- a/core/model-response-error.ts
++++ b/core/model-response-error.ts
+@@ -2,6 +2,75 @@
+  * SPDX-License-Identifier: AGPL-3.0-only
+  * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
+  */
++/** Keep provider-controlled text out of the execution archive and channel receipts. */
++export function finishLabel(value: unknown): string {
++  switch (value) {
++    case "stop": case "tool_calls": case "length": case "content_filter":
++    case "insufficient_system_resource": case "aborted": return value;
++    case undefined: case null: return "missing";
++    default: return "unknown";
++  }
++}
++
++type Call = { id: string; name: string; arguments: string };
++type Completion = { reason: string; args: unknown[] | null; legacyTrailer?: boolean };
++
++/** Per request, scoped to host tool dispatch. Direct plugin LLM calls keep their own policy. */
++export class ToolStreamGuard {
++  private failure?: string;
++  private trailer?: boolean;
++  private finished = false;
++  private malformed = false;
++  private sawTools = false;
++
++  observe(frame: any, afterDone: boolean, native: boolean) {
++    const choices = frame?.choices;
++    // Native Claude releases its buffered tools at message_stop, after stop_reason.
++    const hasTools = !!choices?.[0]?.delta?.tool_calls?.length;
++    this.sawTools ||= hasTools;
++    if ((afterDone && this.sawTools) || (!native && this.finished && hasTools))
++      this.malformed = true;
++    // The compatibility trailer is separate from the last call, immediately before
++    // [DONE]. Some servers omit choices entirely on their final usage snapshot.
++    const usage = frame?.usage;
++    this.trailer = (Array.isArray(choices) && choices.length === 0) ||
++      (choices === undefined && Number.isSafeInteger(usage?.completion_tokens) && usage.completion_tokens >= 0);
++    const reason = finishLabel(choices?.[0]?.finish_reason);
++    if (reason !== "missing") this.finished = true;
++    if (reason !== "missing" && reason !== "tool_calls" && reason !== "stop")
++      this.failure ??= reason; // A later stop must not erase a truncation or refusal.
++  }
++
++  invalidate() { this.malformed = true; }
++
++  inspect(reply: { finish_reason?: string; toolCalls: Call[] }): Completion {
++    const reason = this.failure ?? finishLabel(reply.finish_reason);
++    const calls = reply.toolCalls;
++    if (!calls.length) return { reason, args: reason === "tool_calls" || this.malformed ? null : [] };
++    // Validate the entire batch before the first tool, including a generic stop.
++    // Non-streaming, already assembled replies have no SSE trailer to check.
++    const compatible = reason === "tool_calls" || reason === "stop" || (reason === "missing" && this.trailer !== false);
++    if (!compatible || this.malformed) return { reason, args: null };
++    const ids = new Set<string>();
++    const args: unknown[] = [];
++    for (const call of calls) {
++      if (typeof call.id !== "string" || !call.id.trim() || ids.has(call.id) ||
++          typeof call.name !== "string" || !call.name.trim() || typeof call.arguments !== "string")
++        return { reason, args: null };
++      ids.add(call.id);
++      try {
++        const value = JSON.parse(call.arguments);
++        if (reason === "missing" && (!value || typeof value !== "object" || Array.isArray(value)))
++          return { reason, args: null };
++        args.push(value);
++      } catch { return { reason, args: null }; }
++    }
++    return { reason, args, legacyTrailer: reason === "missing" && this.trailer === true };
++  }
++}
++
++export const incompleteToolMessage = "模型返回的工具调用不完整或结束状态异常，未执行本批工具。可在执行档案中查看结束原因和先前操作的回执。";
++
+ const reasons = {
+   output_limit: "模型达到本次输出或上下文上限，未生成正文；请检查输出上限和上下文容量",
+   content_filtered: "模型服务过滤了本次回复，未返回正文",
 diff --git a/core/model-usage.ts b/core/model-usage.ts
 index 42f54cb..b8e3065 100644
 --- a/core/model-usage.ts
@@ -4594,7 +4725,7 @@ index c0fdfdb..22790e6 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..0bd3442 100644
+index f520e96..25d51f0 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,35 +3,42 @@
@@ -4614,7 +4745,8 @@ index f520e96..0bd3442 100644
  import { glmToolProvider } from "./glm-compat.ts";
 +import { usesNativeClaude } from "./claude-native.ts";
  import { reasoningLanguageMessages } from "./reasoning-language.ts";
- import { EmptyModelResponseError } from "./model-response-error.ts";
+-import { EmptyModelResponseError } from "./model-response-error.ts";
++import { EmptyModelResponseError, incompleteToolMessage, ToolStreamGuard } from "./model-response-error.ts";
  import { requestsProtocolExample, ToolProtocolStream } from "./tool-protocol-stream.ts";
  import { promptText, toolContentMessage, TOOL_CONTENT_LIMITS } from "./tool-content.ts";
  import { channelImageParts, containsAttachedImageBytes, isUnsupportedChannelImage, safeChannelDescription, withPrivateChannelImages } from "./channel-images.ts";
@@ -5454,7 +5586,7 @@ index f520e96..0bd3442 100644
            literalExample ||= requestsProtocolExample(message.text);
            const row = inputRow(message);
            // 接收时就落过盘的，这里不再写一遍；排队中的轮次还没挂 persister，由这里补
-@@ -752,55 +1093,63 @@ export class Sessions {
+@@ -752,55 +1093,64 @@ export class Sessions {
        for (let round = 0; ; round++) {
          turn.round = round + 1;
          const activeTools = toolsAfterWriteRejection ?? toolList;
@@ -5510,6 +5642,7 @@ index f520e96..0bd3442 100644
 +        void execution?.write("model_start", { round: turn.round, plan: requestPlan });
          const stream = activeTools.length && !literalExample ? new ToolProtocolStream(onChunk) : undefined;
          const showReasoning = !transient && !turn.transient && !isolated && !channelPictures.length;
++        const toolStream = new ToolStreamGuard();
          let reply;
 +        const plainReplyRecovery = forcePlainReply;
 +        forcePlainReply = false;
@@ -5532,7 +5665,8 @@ index f520e96..0bd3442 100644
              }),
              ...(channelPictures.length && { privateChannelImages: true }),
              ...((task || reference) && { privateTaskData: true }),
-           }, this.services.toolOrder);
+-          }, this.services.toolOrder);
++          }, this.services.toolOrder, toolStream);
 +          for (const note of qxRoundNotes) qxSentNotes.add(note);
            frame.markSent(requestTime);
          } catch (error) {
@@ -5544,7 +5678,7 @@ index f520e96..0bd3442 100644
              await execution?.write("channel_image_fallback", { round: turn.round, messages: channelPictures.length });
              continue;
            }
-@@ -823,11 +1172,26 @@ export class Sessions {
+@@ -823,13 +1173,36 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
@@ -5554,9 +5688,11 @@ index f520e96..0bd3442 100644
 +          reply={...reply,toolCalls:[],...(reply.text?.trim()?{}:{reasoning_content:undefined})};
          if (reply.toolCalls.length) stream?.flushUnclassified();
 +        metrics = performanceSnapshot(reply.performance);
++        const completion = toolStream.inspect(reply);
          await execution?.write("model_result", { round: turn.round, elapsed_ms: Date.now() - modelStarted,
 -          usage: reply.usage, tool_calls: reply.toolCalls.length, final_reply: !reply.toolCalls.length });
-+          usage: logUsage(reply.usage), tool_calls: reply.toolCalls.length, final_reply: !reply.toolCalls.length,
++          finish_reason: completion.reason, ...(completion.legacyTrailer && { tool_completion: "legacy_trailer" }),
++          usage: logUsage(reply.usage), tool_calls: reply.toolCalls.length, final_reply: !reply.toolCalls.length && completion.args !== null,
 +          ...(metrics && { performance: metrics }) });
 +        qxReported = reply.reported_model ?? null;
          measured = requestUsage(reply.usage, p.provider, limit.tokens);
@@ -5571,8 +5707,16 @@ index f520e96..0bd3442 100644
 +        }
          if (engine) await engine.usage(id, "chat", reply.usage);
          requestSignal.throwIfAborted();
++        const toolArgs = completion.args;
++        if (!toolArgs) {
++          await execution?.write("blocked", { round: turn.round, finish_reason: completion.reason,
++            reason: reply.toolCalls.length ? "incomplete_tool_response" : "missing_tool_calls" });
++          throw Error(incompleteToolMessage);
++        }
          if (!reply.toolCalls.length) {
-@@ -839,9 +1203,20 @@ export class Sessions {
+           // Seal synchronously after the last await. Unsent candidates never enter history.
+           if (input && !input.tryFinish()) {
+@@ -839,9 +1212,20 @@ export class Sessions {
              continue;
            }
            final = reply.text;
@@ -5594,7 +5738,7 @@ index f520e96..0bd3442 100644
            if (stream) {
              final = stream.finish(reply.text, offeredNames);
              if (final !== reply.text) {
-@@ -853,13 +1228,20 @@ export class Sessions {
+@@ -853,13 +1237,20 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
@@ -5618,15 +5762,17 @@ index f520e96..0bd3442 100644
            tool_calls: reply.toolCalls.map((c: any) => ({
              id: c.id,
              type: "function",
-@@ -873,6 +1255,7 @@ export class Sessions {
+@@ -873,7 +1264,8 @@ export class Sessions {
              tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
          const attachments = [];
          let superseded = false;
+-        for (const call of reply.toolCalls) {
 +        let qxMeaningChanged=false;
-         for (const call of reply.toolCalls) {
++        for (const [index, call] of reply.toolCalls.entries()) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-@@ -892,16 +1275,33 @@ export class Sessions {
+           const toolOrigin = tools.entries?.get(call.name)?.origin;
+@@ -892,16 +1284,33 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -5647,7 +5793,7 @@ index f520e96..0bd3442 100644
 -              turn,
 -            );
 +            const runTool = async () => {
-+              const args = JSON.parse(call.arguments);
++              const args = toolArgs[index];
 +              const entry = tools.entries?.get(call.name);
 +              const report = p.id === "qx" && route?.channel === "web" && route.account === "local" && route.peer === id &&
 +                route.origin?.plugin === "core" && route.origin.channel === "web" && !route.sender && !route.senderProfile &&
@@ -5667,7 +5813,7 @@ index f520e96..0bd3442 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -917,6 +1317,23 @@ export class Sessions {
+@@ -917,6 +1326,23 @@ export class Sessions {
              // Keep the original scoped tools, including any plugin's completion action.
              toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
@@ -5691,7 +5837,7 @@ index f520e96..0bd3442 100644
            }
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
-@@ -947,11 +1364,17 @@ export class Sessions {
+@@ -947,11 +1373,17 @@ export class Sessions {
            messages.push({
              role: "tool",
              tool_call_id: call.id,
@@ -5710,7 +5856,7 @@ index f520e96..0bd3442 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -963,23 +1386,34 @@ export class Sessions {
+@@ -963,23 +1395,34 @@ export class Sessions {
          }
        }
        if (!final) throw new EmptyModelResponseError(undefined);

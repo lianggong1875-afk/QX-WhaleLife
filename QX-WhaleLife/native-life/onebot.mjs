@@ -329,6 +329,22 @@ const qqBubbleUnits = new RegExp(
 );
 const characters = new Intl.Segmenter('zh', { granularity: 'grapheme' });
 
+function bubbleBreak(units, start, size) {
+  const target = start + size;
+  const end = Math.min(target + 16, units.length - 12);
+  // Keep a short lead-in with its sentence. Prefer a paragraph break near the midpoint.
+  const min = start + Math.ceil(size / 2);
+  for (const marks of ['\r\n', '。！？!?…', '，、；,; ']) {
+    let best;
+    for (let i = min; i < end; i++) {
+      if (!marks.includes(units[i])) continue;
+      if (best === undefined || Math.abs(i + 1 - target) < Math.abs(best - target)) best = i + 1;
+    }
+    if (best !== undefined) return best;
+  }
+  return target;
+}
+
 // 气泡只影响发送。归档、去重和记忆仍按原始回合处理。
 export function qqBubbles(text) {
   if (text.length <= 72) return [text];
@@ -342,14 +358,11 @@ export function qqBubbles(text) {
   while (bubbles.length < 5 && units.length - start > 72) {
     const remaining = units.length - start;
     const size = Math.ceil(remaining / Math.min(6 - bubbles.length, Math.ceil(remaining / 72)));
-    const end = Math.min(start + size + 16, units.length - 12);
-    const window = units.slice(start, end);
-    let cut = window.findLastIndex(c => c === '\n' || c === '\r\n');
-    if (cut < 10) cut = window.findLastIndex(c => '。！？!?…'.includes(c));
-    if (cut < 10) cut = window.findLastIndex(c => '，、；,; '.includes(c));
-    const length = cut < 10 ? size : cut + 1;
-    start += length;
-    bubbles.push(window.slice(0, length).join('').trim());
+    let cut = bubbleBreak(units, start, size);
+    const tail = Math.min(cut + 4, units.length);
+    while (cut < tail && '，。、！？；：!?…」』”）】》'.includes(units[cut])) cut++;
+    bubbles.push(units.slice(start, cut).join('').trim());
+    start = cut;
   }
   bubbles.push(units.slice(start).join('').trim());
   return bubbles.filter(Boolean);
@@ -664,6 +677,9 @@ export function mountQQ({
   }
 
   return {
+    upgradeContexts(peer, upgrades) {
+      return atomic(db, () => history.upgradeContexts(peer, upgrades));
+    },
     ownerTarget() { return createOwnerTarget(rt, WebSocket, timeout, context); },
     freeze() { rt.paused = true; },
     resume() { rt.paused = false; },

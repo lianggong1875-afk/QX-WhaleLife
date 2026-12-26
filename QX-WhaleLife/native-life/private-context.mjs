@@ -375,15 +375,17 @@ const recallOwner = (memory, hip, query, options) => hip.recall(query, options).
   const row = resolveRecallSource(memory, item);
   return row && row.status === item.status && row.text === item.text ? [row] : [];
 });
-function recallRefsValid(memory, refs) {
+function matchesRecallVersion(memory, ref) {
+  const fresh = resolveRecallSource(memory, ref);
+  return fresh?.version === ref.version && fresh?.status === ref.status &&
+    (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null);
+}
+
+function replayableHistory(memory, refs) {
   if (!Array.isArray(refs) || !refs.length) return true;
   return refs.every(ref => {
     if (!ref || typeof ref.id !== 'string' || typeof ref.status !== 'string') return false;
-    const fresh = resolveRecallSource(memory, ref);
-    if (fresh?.version === ref.version && fresh?.status === ref.status &&
-        (fresh?.sourceEvicted ?? null) === (ref.sourceEvicted ?? null)) {
-      return true;
-    }
+    if (matchesRecallVersion(memory, ref)) return true;
     // Normal semantic/owner revision supersedes a current fact with a live successor;
     // keep earlier dialogue replayable unless the fact was withdrawn, deleted, or evicted.
     if (ref.status !== 'current') return false;
@@ -451,7 +453,7 @@ async function qqRecallOwner(deps, query, criteria, turn, explicit = false, sign
     texts: items.map(item => JSON.stringify(item)),
     items,
     refs,
-    stillActive: () => !cycle.recallPaused() && recallRefsValid(memory, refs),
+    stillActive: () => !cycle.recallPaused() && refs.every(ref => matchesRecallVersion(memory, ref)),
   };
 }
 function normalizeOwnerReadInput(input) {
@@ -684,7 +686,7 @@ export function createPrivateContext(deps) {
     qqRecall: (query, criteria, turn, explicit, signal) =>
       qqRecallOwner(deps, query, criteria, turn, explicit, signal),
     qqShareAllowed: () => qqShareAllowed(deps),
-    recallRefsValid: refs => !deps.cycle.recallPaused() && recallRefsValid(deps.memory, refs),
+    recallRefsValid: refs => !deps.cycle.recallPaused() && replayableHistory(deps.memory, refs),
     ownerRead: (input, signal, turn) => ownerReadLife(deps, input, signal, turn),
     context: input => buildPrivateContext(deps, input),
   };

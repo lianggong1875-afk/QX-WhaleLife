@@ -229,6 +229,14 @@ export function openBodyLedger(db, config) {
       if (result) answer.run(display, result.text, result.context ?? null, ...scope);
       else displayOnly.run(display, ...scope);
     },
+    upgradeContexts(peer, upgrades) {
+      const update = db.prepare("UPDATE qq_bodies SET revision=? WHERE " + room + " AND id=? AND revision=?");
+      const changed = [];
+      for (const item of upgrades) {
+        if (update.run(item.next, ...prefix, "private", peer, item.row.id, item.row.context).changes) changed.push(item);
+      }
+      return changed;
+    },
     read: (kind, peer) => read(...prefix, kind, peer),
   };
 }

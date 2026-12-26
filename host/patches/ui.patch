@@ -1,5 +1,5 @@
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..65cee53 100644
+index 6a3f55c..5b4fdaa 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -1845,7 +1845,7 @@ index 6a3f55c..65cee53 100644
        // 只有拉到顶（start 0）才敢说「前面没有更早的了」，这时已加载的轮序就是全会话轮序。
        // 中间那几页只攒了个半截数，不能拿去显示成绝对轮号，宁可继续标「已加载」。（勘 2026-11-26 修）
        this.railPrefix = page.start === 0 ? 0 : undefined;
-@@ -2022,13 +3296,93 @@ class ConsoleApp {
+@@ -2022,13 +3296,96 @@ class ConsoleApp {
      if (nearBottom) box.scrollTop = box.scrollHeight;
      this.syncRail();
    }
@@ -1883,7 +1883,10 @@ index 6a3f55c..65cee53 100644
 +  }
 +  reconcileNudges(session, rows) {
 +    if (!this.nudges?.length) return;
-+    const ids = new Set(rows.filter(row => row.role === "user" && isNudgeRow(row)).map(row => row.external_message_id));
++    // 旧记录可能没有会话字段，明确属于其他会话的同 ID 行不能确认送达。
++    const ids = new Set(rows.filter(row =>
++      (row.session == null || row.session === session) && row.role === "user" && isNudgeRow(row)
++    ).map(row => row.external_message_id));
 +    const remaining = this.nudges.filter(item => item.session !== session || !ids.has(item.messageId));
 +    if (remaining.length === this.nudges.length) return;
 +    this.nudges = remaining;
@@ -1941,7 +1944,7 @@ index 6a3f55c..65cee53 100644
      if (!list.length) {
        bar.hidden = true;
        bar.innerHTML = "";
-@@ -2036,13 +3390,14 @@ class ConsoleApp {
+@@ -2036,13 +3393,14 @@ class ConsoleApp {
      }
      bar.hidden = false;
      bar.innerHTML =
@@ -1961,7 +1964,7 @@ index 6a3f55c..65cee53 100644
          )
          .join("");
      if (bar.dataset.bound) return;
-@@ -2051,21 +3406,19 @@ class ConsoleApp {
+@@ -2051,21 +3409,19 @@ class ConsoleApp {
        const resend = event.target.closest("[data-nudge-resend]");
        const drop = event.target.closest("[data-nudge-drop]");
        if (!resend && !drop) return;
@@ -1994,9 +1997,11 @@ index 6a3f55c..65cee53 100644
      });
    }
    filteredLogs() {
-@@ -2131,9 +3484,13 @@ function messageRows(rows, positions) {
+@@ -2130,10 +3486,15 @@ function messageRows(rows, positions) {
+       const conflictingChannels = originChannel != null && channel != null && originChannel !== channel;
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
++        session: row.session,
          role: row.role,
 +        qxRewind: row.role==="user" && row.persona_id==="qx" && row.channel==="web" && row.account==="local" && row.origin?.channel==="web" && typeof row.id==="string" && !String(row.external_message_id||"").startsWith("nudge_"),
          text: row.text,

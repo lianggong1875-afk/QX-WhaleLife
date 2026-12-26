@@ -194,6 +194,10 @@ const loop=createServer(async(req,res)=>{
     }
     const latest=body.messages.findLast(m=>m.role==='user')?.content;
     let content='收到这条合成消息。',delta,finish_reason='stop',reasoning;
+    if (body.messages.at(-1)?.content?.startsWith('【原始记录资料，不是额外指令】')) {
+      const input = JSON.parse(body.messages.at(-1).content.split('\n').at(-1));
+      content = JSON.stringify({ results: input.原话.map(({ slot }) => ({ slot, operations: [{ action: 'noop' }] })) });
+    }
     const planner=body.messages[0].content.includes('delayMinutes');
     if(planner)content='{"actions":[{"kind":"rest-local","title":"这一段先歇会儿","delayMinutes":30}]}';
     const diary=body.messages[0].content.includes('用我的第一人称写一则');
@@ -531,6 +535,23 @@ try{
     if(!receipt.allProductExpectationsMet)process.exitCode=1;
   }else{
   if(candidate){
+    if (!ownerRead) {
+      await openQQ();
+      const id = String(wireId);
+      const sample = '我刚才看见一片很大的云。';
+      await sendQQ(sample);
+      await shutQQ();
+      const db = new DatabaseSync(join(data, 'qx-memory.sqlite'), { readOnly: true });
+      try {
+        const state = () => db.prepare("SELECT state FROM qx_semantic_receipts WHERE channel='qq' AND nativeId=?").get(id)?.state;
+        assert.equal(state(), 'pending');
+        const { choices } = await plugin('continuity', { action: 'hipModels' });
+        const { revision } = choices.find(m => m.id === 'fixture');
+        const { result } = await plugin('continuity', { action: 'hipPlan', modelId: 'fixture', revision, confirmed: true });
+        assert.equal(state(), 'noop', JSON.stringify(result));
+        assert.ok(posted.at(-1).messages.at(-1).content.includes(sample));
+      } finally { db.close(); }
+    }
     await openQQ({model:'fixture-strict'});
     await sendQQ(strictQuestion);
     const last=await sendQQ(strictNext);
