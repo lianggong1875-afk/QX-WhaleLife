@@ -56,6 +56,7 @@ export const managedProgramFiles=Object.freeze([
   'timeline/project-assets.mjs',
   'timeline/project-world.mjs',
   'timeline/projection.mjs',
+  'timeline/reader.mjs',
   'timeline/service.mjs',
   'timeline/tool.mjs',
   'timeline/routes.ts',

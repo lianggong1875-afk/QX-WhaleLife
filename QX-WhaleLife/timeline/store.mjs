@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { bindOwnerLedger } from '../continuity/arbiter.mjs';
 import { digest, folded, normalize } from '../migration/format.mjs';
 import { UNSAFE_TEXT_RE as unsafe } from '../memory/core/select.mjs';
+import { sqliteDataStamp } from './reader.mjs';
 import { parseExplicitTime } from './time.mjs';
 
 export const IMPORTANCE_LEVELS = Object.freeze(['milestone', 'important', 'normal', 'raw']);
@@ -284,11 +285,7 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
   }
 
   function dataStamp() {
-    return read(() => {
-      const ver = db.prepare('PRAGMA data_version').get().data_version;
-      const chg = db.prepare('SELECT total_changes() AS n').get().n;
-      return `${ver}:${chg}`;
-    });
+    return read(() => sqliteDataStamp(db));
   }
 
   return Object.freeze({

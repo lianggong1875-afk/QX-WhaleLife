@@ -1,6 +1,6 @@
 /** 统一人生时间线投影编排器：分层投影生活主线与按需原始记录层，完成跨源去重与叠加标记合并。 */
 import { folded } from '../migration/format.mjs';
-import { EMPTY_RELATED, ONE_DAY, TIMELINE_CATEGORIES } from './event.mjs';
+import { EMPTY_RELATED, TIMELINE_CATEGORIES } from './event.mjs';
 import { projectVaultAssets } from './project-assets.mjs';
 import {
   projectDesktopDialogue,
@@ -114,12 +114,4 @@ export function projectRawTimeline({
   return deduplicateAndApplyMarks(raw, marks, { markEarliest: false });
 }
 
-/** 完整时间线投影（兼容全量直调入口）。 */
-export function projectTimeline(options) {
-  const life = projectLifeTimeline(options);
-  const raw = projectRawTimeline(options);
-  if (!raw.length) return life;
-  return deduplicateAndApplyMarks([...life, ...raw], options.marks, { markEarliest: false });
-}
-
-export { ONE_DAY, TIMELINE_CATEGORIES };
+export { TIMELINE_CATEGORIES };

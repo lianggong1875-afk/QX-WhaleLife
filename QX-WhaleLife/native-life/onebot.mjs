@@ -5,12 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   numeric, actionId, qqDisplayName, parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
-  readQQPictures, writeQQPicture, readSavedQQ, readQQMeaningSources, openBodyLedger, clearQQHistory,
+  readQQPictures, writeQQPicture, readSavedQQ, openBodyLedger, clearQQHistory,
 } from "./onebot-store.mjs";
 
 export {
   parseQQConfig, messageEvent, QQ_HISTORY_LIMIT, qqSavedRoomKey,
-  readQQPictures, writeQQPicture, readSavedQQ, readQQMeaningSources, clearQQHistory,
+  readQQPictures, writeQQPicture, readSavedQQ, clearQQHistory,
 };
 
 const BYTES = 256 * 1024;
@@ -440,18 +440,22 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     stat(msg, status === "actions_only" || status === "no_visible_reply" ? status : "not_sent");
     return;
   }
-  if (!isLiveSocket(ws) || rt.paused) {
+  const abortIfUnavailable = () => {
+    if (isLiveSocket(ws) && !rt.paused) return false;
     msg.display.reason = rt.paused ? 'paused' : 'transport_unavailable';
     stat(msg, rt.paused ? "observed" : "not_sent");
-    return;
-  }
+    return true;
+  };
+  const abortIfTurnChanged = () => {
+    if (!beforeDeliver || beforeDeliver(msg, replyValue)) return false;
+    msg.display.reason = 'turn_changed';
+    stat(msg, "not_sent");
+    return true;
+  };
+  if (abortIfUnavailable()) return;
   msg.display.prepared = Date.now();
   if (groupDrafts && msg.kind === "group") {
-    if (beforeDeliver && !beforeDeliver(msg, replyValue)) {
-      msg.display.reason = 'turn_changed';
-      stat(msg, "not_sent");
-      return;
-    }
+    if (abortIfTurnChanged()) return;
     stat(msg, "draft", null, replyValue);
     return;
   }
@@ -469,16 +473,7 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
     stat(msg, "not_sent");
     return;
   }
-  if (!isLiveSocket(ws) || rt.paused) {
-    msg.display.reason = rt.paused ? 'paused' : 'transport_unavailable';
-    stat(msg, rt.paused ? "observed" : "not_sent");
-    return;
-  }
-  if (beforeDeliver && !beforeDeliver(msg, replyValue)) {
-    msg.display.reason = 'turn_changed';
-    stat(msg, "not_sent");
-    return;
-  }
+  if (abortIfUnavailable() || abortIfTurnChanged()) return;
   if (!replyValue.text.trim()) {
     stat(msg, "noted");
     return;

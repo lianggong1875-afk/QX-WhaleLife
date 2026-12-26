@@ -52,17 +52,13 @@ function resolveMemoryTime(row, factTime) {
   return parseExplicitTime(null);
 }
 
-export function projectMemories(memoryDb, owner, nowMs) {
-  const events = [];
+function loadMemorySideTables(memoryDb, owner) {
   const tables = new Set(
     memoryDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name),
   );
-  const hasFactTimes = tables.has('qx_fact_times');
-  const hasClaims = tables.has('qx_semantic_claims') && tables.has('qx_semantic_receipts');
-  const hasRulings = tables.has('qx_rulings');
 
   let factTimes = null;
-  if (hasFactTimes) {
+  if (tables.has('qx_fact_times')) {
     const ftRows = memoryDb.prepare('SELECT id, eventAt, eventPrecision, importedAt FROM qx_fact_times WHERE owner=?').all(owner);
     if (ftRows.length) {
       factTimes = new Map();
@@ -71,7 +67,7 @@ export function projectMemories(memoryDb, owner, nowMs) {
   }
 
   let claims = null;
-  if (hasClaims) {
+  if (tables.has('qx_semantic_claims') && tables.has('qx_semantic_receipts')) {
     const claimRows = memoryDb.prepare(`
       SELECT c.id, c.body, r.state
       FROM qx_semantic_claims c
@@ -86,7 +82,7 @@ export function projectMemories(memoryDb, owner, nowMs) {
 
   // Only load non-trivial change rows (revisions, superseding, expiry, rulings) instead of 100k plain 'created' rows.
   let latestChanges = null;
-  const changeRows = hasRulings
+  const changeRows = tables.has('qx_rulings')
     ? memoryDb.prepare(`
       SELECT c.id, c.seq, c.action, c.at, c.successor, r.reason
       FROM qx_memory_changes c
@@ -105,102 +101,89 @@ export function projectMemories(memoryDb, owner, nowMs) {
     for (const chg of changeRows) latestChanges.set(chg.id, chg);
   }
 
-  const rows = memoryDb.prepare(`
-    SELECT m.id, m.kind, m.text, m.source, m.observedAt, m.expiresAt, m.originalObservedAt, m.status, m.createdAt,
-           b.origin
-    FROM qx_memories m
-    JOIN qx_batches b USING(owner, batchId)
-    WHERE m.owner = ? AND b.withdrawnAt IS NULL AND m.status <> 'rejected'
-  `).all(owner);
+  return { factTimes, claims, latestChanges };
+}
 
-  for (const row of rows) {
-    const claimRow = claims?.get(row.id) ?? null;
-    if (claimRow?.state === 'withdrawn') continue;
+function resolveMemoryStatus(row, latestChange, nowMs) {
+  if (row.status === 'superseded') return 'superseded';
+  if (row.status === 'candidate') return 'candidate';
+  if (isSafeMs(row.expiresAt) && row.expiresAt <= nowMs) return 'expired';
+  if (row.kind === 'commitment' && latestChange?.action === 'superseded') return 'superseded';
+  return 'active';
+}
 
-    let claim = null;
-    if (claimRow?.body) {
-      try { claim = JSON.parse(claimRow.body); } catch { claim = null; }
+function buildMemoryEvent(row, { claim, factTime, latestChange, nowMs }) {
+  const time = resolveMemoryTime(row, factTime);
+  const hasHistory = Boolean(latestChange) || row.status === 'superseded';
+  const status = resolveMemoryStatus(row, latestChange, nowMs);
+
+  const recordedMs = row.createdAt;
+  const createdIso = toBeijingIso(recordedMs);
+  const importedAt = row.origin === 'import'
+    ? createdIso
+    : (factTime?.importedAt ? toBeijingIso(factTime.importedAt) : null);
+  const updatedAt = latestChange?.at && latestChange.at !== recordedMs
+    ? toBeijingIso(latestChange.at)
+    : createdIso;
+  const effectiveAt = row.observedAt === recordedMs
+    ? createdIso
+    : (row.observedAt === time.occurredMs && time.precision === 'instant'
+      ? time.occurredAt
+      : toBeijingIso(row.observedAt));
+  const expiredAt = status === 'superseded' && latestChange?.at
+    ? updatedAt
+    : (row.expiresAt != null ? toBeijingIso(row.expiresAt) : null);
+
+  const category = status === 'superseded' && latestChange?.successor
+    ? 'growth'
+    : memoryCategory(row, claim);
+  const hasSuccessor = Boolean(latestChange?.successor);
+  const hasEvidence = Array.isArray(claim?.evidenceIds) && claim.evidenceIds.length > 0;
+  const related = hasSuccessor || hasEvidence
+    ? {
+      memories: hasSuccessor ? [row.id, latestChange.successor] : [row.id],
+      ...(hasEvidence ? { messages: [...claim.evidenceIds] } : {}),
     }
+    : EMPTY_RELATED;
 
-    const factTime = factTimes?.get(row.id) ?? null;
-    const time = resolveMemoryTime(row, factTime);
-    const latestChange = latestChanges?.get(row.id) ?? null;
-    const hasHistory = Boolean(latestChange) || row.status === 'superseded';
+  const textLen = row.text.length;
+  return makeBaseEvent({
+    id: `mem:${row.id}`,
+    type: `memory.${row.kind}`,
+    category,
+    title: textLen <= 72 ? row.text.trim() : trimText(row.text, 72),
+    summary: textLen > 72 ? trimText(row.text, 200) : '',
+    occurredAt: time.occurredAt,
+    occurredMs: time.occurredMs,
+    recordedAt: createdIso,
+    recordedMs,
+    importedAt,
+    updatedAt,
+    effectiveAt,
+    expiredAt,
+    precision: time.precision,
+    dayKey: time.dayKey,
+    timeLabel: time.timeLabel,
+    source: {
+      kind: 'memory',
+      id: row.id,
+      label: row.source || (row.origin === 'import' ? '旧家继承记忆' : '千星记忆'),
+      origin: row.origin,
+      memoryKind: row.kind,
+    },
+    originEra: row.origin === 'import' ? 'dsh' : 'whalelife',
+    related,
+    status,
+    importance: memoryImportance(row, hasHistory),
+    subject: claim?.subject ?? (row.kind === 'identity' ? 'persona' : 'joint'),
+    world: claim?.world ?? 'real',
+    certainty: claim?.certainty ?? (status === 'candidate' ? 'uncertain' : 'stated'),
+    scope: 'private',
+    hasHistory,
+  });
+}
 
-    let status = 'active';
-    if (row.status === 'superseded') status = 'superseded';
-    else if (row.status === 'candidate') status = 'candidate';
-    else if (isSafeMs(row.expiresAt) && row.expiresAt <= nowMs) status = 'expired';
-    else if (row.kind === 'commitment' && latestChange?.action === 'superseded') status = 'superseded';
-
-    const recordedMs = row.createdAt;
-    const createdIso = toBeijingIso(recordedMs);
-    const importedAt = row.origin === 'import'
-      ? createdIso
-      : (factTime?.importedAt ? toBeijingIso(factTime.importedAt) : null);
-    const updatedAt = latestChange?.at && latestChange.at !== recordedMs
-      ? toBeijingIso(latestChange.at)
-      : createdIso;
-    const effectiveAt = row.observedAt === recordedMs
-      ? createdIso
-      : (row.observedAt === time.occurredMs && time.precision === 'instant'
-        ? time.occurredAt
-        : toBeijingIso(row.observedAt));
-    const expiredAt = status === 'superseded' && latestChange?.at
-      ? updatedAt
-      : (row.expiresAt != null ? toBeijingIso(row.expiresAt) : null);
-    const originEra = row.origin === 'import' ? 'dsh' : 'whalelife';
-
-    const category = status === 'superseded' && latestChange?.successor
-      ? 'growth'
-      : memoryCategory(row, claim);
-
-    const hasSuccessor = Boolean(latestChange?.successor);
-    const hasEvidence = Array.isArray(claim?.evidenceIds) && claim.evidenceIds.length > 0;
-    const related = hasSuccessor || hasEvidence
-      ? {
-        ...(hasSuccessor ? { memories: [row.id, latestChange.successor] } : { memories: [row.id] }),
-        ...(hasEvidence ? { messages: [...claim.evidenceIds] } : {}),
-      }
-      : EMPTY_RELATED;
-
-    const textLen = row.text.length;
-    events.push(makeBaseEvent({
-      id: `mem:${row.id}`,
-      type: `memory.${row.kind}`,
-      category,
-      title: textLen <= 72 ? row.text.trim() : trimText(row.text, 72),
-      summary: textLen > 72 ? trimText(row.text, 200) : '',
-      occurredAt: time.occurredAt,
-      occurredMs: time.occurredMs,
-      recordedAt: createdIso,
-      recordedMs,
-      importedAt,
-      updatedAt,
-      effectiveAt,
-      expiredAt,
-      precision: time.precision,
-      dayKey: time.dayKey,
-      timeLabel: time.timeLabel,
-      source: {
-        kind: 'memory',
-        id: row.id,
-        label: row.source || (row.origin === 'import' ? '旧家继承记忆' : '千星记忆'),
-        origin: row.origin,
-        memoryKind: row.kind,
-      },
-      originEra,
-      related,
-      status,
-      importance: memoryImportance(row, hasHistory),
-      subject: claim?.subject ?? (row.kind === 'identity' ? 'persona' : 'joint'),
-      world: claim?.world ?? 'real',
-      certainty: claim?.certainty ?? (status === 'candidate' ? 'uncertain' : 'stated'),
-      scope: 'private',
-      hasHistory,
-    }));
-  }
-
+function projectImportBatches(memoryDb, owner, events) {
   const importBatches = memoryDb.prepare(`
     SELECT batchId, origin, createdAt, inserted
     FROM qx_batches
@@ -231,7 +214,36 @@ export function projectMemories(memoryDb, owner, nowMs) {
       certainty: 'stated',
     }));
   }
+}
 
+export function projectMemories(memoryDb, owner, nowMs) {
+  const events = [];
+  const { factTimes, claims, latestChanges } = loadMemorySideTables(memoryDb, owner);
+
+  const rows = memoryDb.prepare(`
+    SELECT m.id, m.kind, m.text, m.source, m.observedAt, m.expiresAt, m.originalObservedAt, m.status, m.createdAt,
+           b.origin
+    FROM qx_memories m
+    JOIN qx_batches b USING(owner, batchId)
+    WHERE m.owner = ? AND b.withdrawnAt IS NULL AND m.status <> 'rejected'
+  `).all(owner);
+
+  for (const row of rows) {
+    const claimRow = claims?.get(row.id) ?? null;
+    if (claimRow?.state === 'withdrawn') continue;
+    let claim = null;
+    if (claimRow?.body) {
+      try { claim = JSON.parse(claimRow.body); } catch { claim = null; }
+    }
+    events.push(buildMemoryEvent(row, {
+      claim,
+      factTime: factTimes?.get(row.id) ?? null,
+      latestChange: latestChanges?.get(row.id) ?? null,
+      nowMs,
+    }));
+  }
+
+  projectImportBatches(memoryDb, owner, events);
   return events;
 }
 

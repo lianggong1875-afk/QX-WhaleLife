@@ -121,6 +121,154 @@ const timelineDescription =
   '查最早或“第一次”用 list/search 配 sort=asc；要看信或日记细节用 read 读正文，别靠标题猜。' +
   '回话时像平常聊天一样自然说起，不要把工具字段名或分类、现实/虚拟、收藏等后台标签原样念出来。';
 
+function handleListOrSearch(timeline, action, args) {
+  const res = timeline.list({
+    mode: args.mode ?? 'life',
+    query: args.query ?? '',
+    date: args.date ?? '',
+    from: args.from ?? '',
+    to: args.to ?? '',
+    category: args.category ?? '',
+    sort: args.sort ?? 'desc',
+    includeHistory: args.includeHistory === true,
+    subject: args.subject ?? '',
+    world: args.world ?? '',
+    offset: args.offset ?? 0,
+    limit: Math.min(20, args.limit ?? 12),
+  });
+  const cal = timeline.calendar({ mode: args.mode ?? 'life', includeHistory: args.includeHistory === true });
+  const content = {
+    共找到: res.total,
+    时间跨度: cal.earliestDay && cal.latestDay ? `${cal.earliestDay} 到 ${cal.latestDay}` : '还没有带日期的记录',
+    条目: res.items.map(formatEventForModel),
+  };
+  if (cal.unknownCount > 0) content.未写日期条数 = cal.unknownCount;
+  if (res.hasMore) content.还有更多 = true;
+  if (!res.items.length) content.说明 = '这个条件下面没翻到记录。';
+  return { content, receipt: { action, count: res.items.length, total: res.total } };
+}
+
+async function handleRead({ timeline, cycle, letterPolicy, turn, session, args }) {
+  if (typeof args.id !== 'string' || !args.id.trim()) {
+    return noExec('invalid-id', '需要指定要打开的事件 id。');
+  }
+  let letterAccess = turn?.letterAccess ?? null;
+  if (!letterAccess && letterPolicy) {
+    try { letterAccess = await letterPolicy.access(session.id); } catch { letterAccess = null; }
+  }
+  const detail = timeline.read(args.id.trim(), {
+    letterAccess,
+    recallPaused: Boolean(turn?.paused || cycle?.recallPaused?.()),
+  });
+  if (!detail) return noExec('not-found', '找不到这条记录，可能已经撤回。');
+  if (detail.restricted) return noExec('restricted', detail.restricted);
+  const content = { 记录: formatEventForModel(detail.event) };
+  if (detail.body) content.正文 = detail.body;
+  if (detail.history?.changes?.length > 1) {
+    content.改写经过 = detail.history.changes.map((c) => ({
+      时间: c.at ? c.at.slice(0, 16).replace('T', ' ') : '未知',
+      说明: c.reason || c.action,
+    }));
+  }
+  if (detail.history?.predecessors?.length) {
+    content.早先的说法 = detail.history.predecessors.map((p) => p.text).filter(Boolean);
+  }
+  if (detail.chatContext?.length) {
+    content.当时对话 = detail.chatContext.map((m) => ({
+      谁: m.speaker,
+      时间: m.at ? m.at.slice(0, 16).replace('T', ' ') : '',
+      话: m.text,
+      ...(m.answer ? { 回复: m.answer } : {}),
+    }));
+  }
+  if (detail.related?.sameDay?.length) {
+    content.那天的其他事 = detail.related.sameDay.slice(0, 5).map(formatEventForModel);
+  }
+  return { content, receipt: { action: 'read', id: detail.event.id } };
+}
+
+function handleRelated(timeline, args) {
+  const anchor = (typeof args.id === 'string' && args.id.trim())
+    || (typeof args.date === 'string' && args.date.trim());
+  if (!anchor) return noExec('invalid-anchor', '需要事件 id 或日期（YYYY-MM-DD）才能找相关旧事。');
+  const rel = timeline.related(anchor, { limit: Math.min(20, args.limit ?? 10) });
+  return {
+    content: {
+      ...(rel.anchor ? { 这条记录: formatEventForModel(rel.anchor) } : {}),
+      那天: rel.dayKey === 'unknown' ? '时间还没记清' : rel.dayKey,
+      同日其他事: rel.sameDay.map(formatEventForModel),
+      相关联: rel.linked.map(formatEventForModel),
+    },
+    receipt: { action: 'related', sameDay: rel.sameDay.length, linked: rel.linked.length },
+  };
+}
+
+function handleMark(timeline, args) {
+  if (typeof args.id !== 'string' || !args.id.trim()) {
+    return noExec('invalid-id', '需要指定要标记的事件 id。');
+  }
+  const saved = timeline.mark({
+    eventId: args.id.trim(),
+    pinned: args.pinned,
+    importance: args.importance,
+    note: args.note,
+    actor: 'persona',
+  });
+  return {
+    content: {
+      改好了: true,
+      记录: saved.event ? formatEventForModel(saved.event) : { id: args.id.trim() },
+    },
+    receipt: { action: 'mark', id: args.id.trim() },
+  };
+}
+
+function handleAdd(timeline, args) {
+  if (typeof args.text !== 'string' || !args.text.trim()) {
+    return noExec('invalid-text', '补记经历需要写清楚发生了什么（text）。');
+  }
+  const saved = timeline.add({
+    title: args.title,
+    text: args.text,
+    kind: args.kind ?? 'event',
+    occurredAt: args.occurredAt ?? null,
+    subject: args.subject ?? 'persona',
+    world: args.world ?? 'real',
+    certainty: args.certainty ?? 'stated',
+    importance: args.importance || null,
+    pinned: args.pinned === true,
+    note: args.note ?? null,
+    actor: 'persona',
+  });
+  return {
+    content: {
+      记下了: saved.inserted,
+      ...(saved.inserted ? {} : { 说明: '这条之前已经记过了' }),
+      记录: saved.event ? formatEventForModel(saved.event) : { id: saved.eventId },
+    },
+    receipt: { action: 'add', id: saved.eventId, inserted: saved.inserted },
+  };
+}
+
+function handleRevise(timeline, args) {
+  if (typeof args.id !== 'string' || !args.id.trim() || typeof args.text !== 'string' || !args.text.trim()) {
+    return noExec('invalid-revise', '改写旧认识需要提供原记录 id 和新内容 text。');
+  }
+  const saved = timeline.revise({
+    eventId: args.id.trim(),
+    text: args.text,
+    reason: args.reason || '千星更新了之前的看法',
+  });
+  return {
+    content: {
+      改好了: true,
+      原记录id: saved.previousEventId,
+      新记录: saved.event ? formatEventForModel(saved.event) : { id: saved.eventId },
+    },
+    receipt: { action: 'revise', id: saved.eventId },
+  };
+}
+
 export function registerTimelineTool({
   ctx,
   dataRoot,
@@ -145,7 +293,7 @@ export function registerTimelineTool({
         }
         signal?.throwIfAborted();
         const action = args?.action;
-        const isWrite = ['mark', 'add', 'revise'].includes(action);
+        const isWrite = action === 'mark' || action === 'add' || action === 'revise';
         const requiredPerm = isWrite ? 'workspace' : 'read-only';
         if (!lifePermissionAllows(await lifePermission(dataRoot, signal), requiredPerm)) {
           return noExec('permission-denied', isWrite ? '现在是只读模式，没改时间线。' : '当前权限不足。');
@@ -159,163 +307,12 @@ export function registerTimelineTool({
           return noExec('owner-opt-out', '这一轮千夏不想翻旧事，只在这一轮生效。');
         }
 
-        if (action === 'list' || action === 'search') {
-          const res = timeline.list({
-            mode: args.mode ?? 'life',
-            query: args.query ?? '',
-            date: args.date ?? '',
-            from: args.from ?? '',
-            to: args.to ?? '',
-            category: args.category ?? '',
-            sort: args.sort ?? 'desc',
-            includeHistory: args.includeHistory === true,
-            subject: args.subject ?? '',
-            world: args.world ?? '',
-            offset: args.offset ?? 0,
-            limit: Math.min(20, args.limit ?? 12),
-          });
-          const cal = timeline.calendar({ mode: args.mode ?? 'life', includeHistory: args.includeHistory === true });
-          const content = {
-            共找到: res.total,
-            时间跨度: cal.earliestDay && cal.latestDay ? `${cal.earliestDay} 到 ${cal.latestDay}` : '还没有带日期的记录',
-            条目: res.items.map(formatEventForModel),
-          };
-          if (cal.unknownCount > 0) content.未写日期条数 = cal.unknownCount;
-          if (res.hasMore) content.还有更多 = true;
-          if (!res.items.length) content.说明 = '这个条件下面没翻到记录。';
-          return {
-            content,
-            receipt: { action, count: res.items.length, total: res.total },
-          };
-        }
-
-        if (action === 'read') {
-          if (typeof args.id !== 'string' || !args.id.trim()) {
-            return noExec('invalid-id', '需要指定要打开的事件 id。');
-          }
-          let letterAccess = turn?.letterAccess ?? null;
-          if (!letterAccess && letterPolicy) {
-            try { letterAccess = await letterPolicy.access(session.id); } catch { letterAccess = null; }
-          }
-          const detail = timeline.read(args.id.trim(), {
-            letterAccess,
-            recallPaused: Boolean(turn?.paused || cycle?.recallPaused?.()),
-          });
-          if (!detail) return noExec('not-found', '找不到这条记录，可能已经撤回。');
-          if (detail.restricted) return noExec('restricted', detail.restricted);
-          const content = {
-            记录: formatEventForModel(detail.event),
-          };
-          if (detail.body && detail.body.trim() && detail.body.trim() !== detail.event.title.trim()) {
-            content.正文 = detail.body;
-          } else if (detail.body) {
-            content.正文 = detail.body;
-          }
-          if (detail.history?.changes?.length > 1) {
-            content.改写经过 = detail.history.changes.map((c) => ({
-              时间: c.at ? c.at.slice(0, 16).replace('T', ' ') : '未知',
-              说明: c.reason || c.action,
-            }));
-          }
-          if (detail.history?.predecessors?.length) {
-            content.早先的说法 = detail.history.predecessors.map((p) => p.text).filter(Boolean);
-          }
-          if (detail.chatContext?.length) {
-            content.当时对话 = detail.chatContext.map((m) => ({
-              谁: m.speaker,
-              时间: m.at ? m.at.slice(0, 16).replace('T', ' ') : '',
-              话: m.text,
-              ...(m.answer ? { 回复: m.answer } : {}),
-            }));
-          }
-          if (detail.related?.sameDay?.length) {
-            content.那天的其他事 = detail.related.sameDay.slice(0, 5).map(formatEventForModel);
-          }
-          return { content, receipt: { action, id: detail.event.id } };
-        }
-
-        if (action === 'related') {
-          const anchor = (typeof args.id === 'string' && args.id.trim())
-            || (typeof args.date === 'string' && args.date.trim());
-          if (!anchor) return noExec('invalid-anchor', '需要事件 id 或日期（YYYY-MM-DD）才能找相关旧事。');
-          const rel = timeline.related(anchor, { limit: Math.min(20, args.limit ?? 10) });
-          return {
-            content: {
-              ...(rel.anchor ? { 这条记录: formatEventForModel(rel.anchor) } : {}),
-              那天: rel.dayKey === 'unknown' ? '时间还没记清' : rel.dayKey,
-              同日其他事: rel.sameDay.map(formatEventForModel),
-              相关联: rel.linked.map(formatEventForModel),
-            },
-            receipt: { action, sameDay: rel.sameDay.length, linked: rel.linked.length },
-          };
-        }
-
-        if (action === 'mark') {
-          if (typeof args.id !== 'string' || !args.id.trim()) {
-            return noExec('invalid-id', '需要指定要标记的事件 id。');
-          }
-          const saved = timeline.mark({
-            eventId: args.id.trim(),
-            pinned: args.pinned,
-            importance: args.importance,
-            note: args.note,
-            actor: 'persona',
-          });
-          return {
-            content: {
-              改好了: true,
-              记录: saved.event ? formatEventForModel(saved.event) : { id: args.id.trim() },
-            },
-            receipt: { action, id: args.id.trim() },
-          };
-        }
-
-        if (action === 'add') {
-          if (typeof args.text !== 'string' || !args.text.trim()) {
-            return noExec('invalid-text', '补记经历需要写清楚发生了什么（text）。');
-          }
-          const saved = timeline.add({
-            title: args.title,
-            text: args.text,
-            kind: args.kind ?? 'event',
-            occurredAt: args.occurredAt ?? null,
-            subject: args.subject ?? 'persona',
-            world: args.world ?? 'real',
-            certainty: args.certainty ?? 'stated',
-            importance: args.importance || null,
-            pinned: args.pinned === true,
-            note: args.note ?? null,
-            actor: 'persona',
-          });
-          return {
-            content: {
-              记下了: saved.inserted,
-              ...(saved.inserted ? {} : { 说明: '这条之前已经记过了' }),
-              记录: saved.event ? formatEventForModel(saved.event) : { id: saved.eventId },
-            },
-            receipt: { action, id: saved.eventId, inserted: saved.inserted },
-          };
-        }
-
-        if (action === 'revise') {
-          if (typeof args.id !== 'string' || !args.id.trim() || typeof args.text !== 'string' || !args.text.trim()) {
-            return noExec('invalid-revise', '改写旧认识需要提供原记录 id 和新内容 text。');
-          }
-          const saved = timeline.revise({
-            eventId: args.id.trim(),
-            text: args.text,
-            reason: args.reason || '千星更新了之前的看法',
-          });
-          return {
-            content: {
-              改好了: true,
-              原记录id: saved.previousEventId,
-              新记录: saved.event ? formatEventForModel(saved.event) : { id: saved.eventId },
-            },
-            receipt: { action, id: saved.eventId },
-          };
-        }
-
+        if (action === 'list' || action === 'search') return handleListOrSearch(timeline, action, args);
+        if (action === 'read') return await handleRead({ timeline, cycle, letterPolicy, turn, session, args });
+        if (action === 'related') return handleRelated(timeline, args);
+        if (action === 'mark') return handleMark(timeline, args);
+        if (action === 'add') return handleAdd(timeline, args);
+        if (action === 'revise') return handleRevise(timeline, args);
         return noExec('invalid-action', '不支持这个操作。');
       } catch (error) {
         if (signal?.aborted || error?.name === 'AbortError') {

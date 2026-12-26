@@ -1,8 +1,6 @@
 /** 时间线时间语义解析、北京时间格式化、文本/路径日期恢复与确定性排序辅助模块；不访问数据库或文件系统。 */
 import { beijing, utcMs, validDay } from '../assets/world-schema.mjs';
 
-export const DAY_MS = 86_400_000;
-
 const ISO_DAY_RE = /^(\d{4}-\d{2}-\d{2})$/u;
 const ISO_MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/u;
 const ISO_RANGE_RE = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/u;
@@ -17,7 +15,7 @@ const weekdayFmt = new Intl.DateTimeFormat('zh-CN', {
   weekday: 'long',
 });
 
-export function isValidMonth(value) {
+function isValidMonth(value) {
   return typeof value === 'string' && ISO_MONTH_RE.test(value);
 }
 
@@ -36,21 +34,13 @@ export function toBeijingIso(ms) {
   return beijing(ms);
 }
 
-export function toBeijingDay(ms) {
-  return isSafeMs(ms) ? beijing(ms).slice(0, 10) : null;
-}
-
-export function toBeijingClock(ms) {
-  return isSafeMs(ms) ? beijing(ms).slice(11, 16) : null;
-}
-
-export function beijingDayStartMs(day) {
+function beijingDayStartMs(day) {
   if (!validDay(day)) return null;
   const ms = Date.parse(`${day}T00:00:00+08:00`);
   return Number.isSafeInteger(ms) ? ms : null;
 }
 
-export function beijingMonthStartMs(month) {
+function beijingMonthStartMs(month) {
   if (!isValidMonth(month)) return null;
   const ms = Date.parse(`${month}-01T00:00:00+08:00`);
   return Number.isSafeInteger(ms) ? ms : null;
