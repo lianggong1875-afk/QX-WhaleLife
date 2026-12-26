@@ -85,7 +85,7 @@ async function runBenchmark() {
       });
     } finally {
       memory.close();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
     }
   }
   console.log(JSON.stringify(results, null, 2));

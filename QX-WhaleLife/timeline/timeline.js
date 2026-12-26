@@ -3,6 +3,7 @@ import { createTimelineModals } from './timeline-modal.js';
 
 const STORAGE_KEY = 'qx-life-timeline-state';
 const PAGE_SIZE = 40;
+const MAX_REP_ARTWORKS = 3;
 
 const CATEGORIES = [
   ['', '全部经历'],
@@ -70,7 +71,7 @@ const state = {
 };
 
 let loadSeq = 0;
-let thumbObserver = null;
+const thumbObservers = [];
 let thumbController = null;
 const blobUrls = [];
 const thumbCache = new Map();
@@ -163,8 +164,7 @@ async function api(action, payload = {}) {
 function releaseThumbnails() {
   thumbController?.abort();
   thumbController = new AbortController();
-  thumbObserver?.disconnect();
-  thumbObserver = null;
+  while (thumbObservers.length) thumbObservers.pop().disconnect();
   while (blobUrls.length) URL.revokeObjectURL(blobUrls.pop());
 }
 
@@ -237,17 +237,18 @@ function observeThumbnails(targets) {
     }
   }
 
-  thumbObserver = new IntersectionObserver((entries) => {
+  const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (entry.isIntersecting && pending.has(entry.target)) {
-        thumbObserver.unobserve(entry.target);
+        observer.unobserve(entry.target);
         queue.push(entry.target);
       }
     }
     void pump();
   }, { rootMargin: '120px' });
 
-  for (const [box] of targets) thumbObserver.observe(box);
+  thumbObservers.push(observer);
+  for (const [box] of targets) observer.observe(box);
 }
 
 function renderCategories() {
@@ -458,6 +459,83 @@ function buildEventItem(ev, thumbTargets) {
   return li;
 }
 
+function artworkRank(ev) {
+  let score = 0;
+  if (ev.pinned) score += 4;
+  if (ev.importance === 'milestone') score += 3;
+  else if (ev.importance === 'important') score += 2;
+  return score;
+}
+
+function buildArtTile(ev, thumbTargets) {
+  const tile = el('button', '', 'tl-art-tile');
+  tile.type = 'button';
+  tile.dataset.eventId = ev.id;
+  const thumb = el('span', '', 'tl-thumb tl-art-tile-thumb');
+  thumb.append(el('span', '加载中…', 'tl-thumb-placeholder'));
+  thumbTargets.push([thumb, ev.media]);
+  const cap = el('span', ev.title.replace(/^画作：/u, ''), 'tl-art-tile-cap');
+  tile.append(thumb, cap);
+  if (ev.pinned || ev.importance === 'important' || ev.importance === 'milestone') {
+    tile.dataset.featured = 'true';
+  }
+  tile.onclick = () => void openDetail(ev.id);
+  return tile;
+}
+
+function buildArtworkCluster(artworks, thumbTargets) {
+  const ranked = artworks
+    .map((ev, idx) => ({ ev, idx, rank: artworkRank(ev) }))
+    .sort((a, b) => b.rank - a.rank || a.idx - b.idx);
+  const reps = ranked.slice(0, MAX_REP_ARTWORKS).map((x) => x.ev);
+  const repIds = new Set(reps.map((x) => x.id));
+  const rest = artworks.filter((ev) => !repIds.has(ev.id));
+
+  const li = el('li', '', 'tl-event tl-art-cluster');
+  li.dataset.category = 'creation';
+  li.dataset.world = 'creative';
+  if (reps.some((ev) => ev.pinned || ev.importance === 'important' || ev.importance === 'milestone')) {
+    li.dataset.importance = 'important';
+  }
+
+  const top = el('div', '', 'tl-event-top');
+  top.append(
+    el('span', '画作合集', 'tl-event-time'),
+    el('span', `当日共 ${artworks.length} 幅画作（展示 ${reps.length} 幅代表作）`, 'tl-art-cluster-title'),
+  );
+  li.append(top);
+
+  const strip = el('div', '', 'tl-art-strip');
+  for (const ev of reps) strip.append(buildArtTile(ev, thumbTargets));
+  li.append(strip);
+
+  const extraStrip = el('div', '', 'tl-art-strip tl-art-strip-extra');
+  extraStrip.hidden = true;
+  let extraRendered = false;
+  li.append(extraStrip);
+
+  const actions = el('div', '', 'tl-event-actions');
+  const toggleBtn = el('button', `展开其余 ${rest.length} 幅 ▾`, 'tl-link-btn');
+  toggleBtn.type = 'button';
+  toggleBtn.onclick = () => {
+    const opening = extraStrip.hidden;
+    if (opening && !extraRendered) {
+      extraRendered = true;
+      const moreTargets = [];
+      for (const ev of rest) extraStrip.append(buildArtTile(ev, moreTargets));
+      observeThumbnails(moreTargets);
+    }
+    extraStrip.hidden = !opening;
+    toggleBtn.textContent = opening ? '收起其余画作 ▴' : `展开其余 ${rest.length} 幅 ▾`;
+  };
+  const galleryLink = el('a', '去相册看全部 ↗', 'tl-link-btn');
+  galleryLink.href = '../assets.html#gallery';
+  galleryLink.onclick = () => saveUiState();
+  actions.append(toggleBtn, galleryLink);
+  li.append(actions);
+  return li;
+}
+
 function renderStream() {
   releaseThumbnails();
   const container = $('tl-stream');
@@ -488,6 +566,7 @@ function renderStream() {
     g.items.push(ev);
   }
 
+  const allowCluster = !state.query && state.category !== 'creation' && !state.onlyPinned;
   const thumbTargets = [];
   for (const group of grouped) {
     const section = el('section', '', 'tl-day-group');
@@ -506,7 +585,19 @@ function renderStream() {
 
     const list = el('ol', '', 'tl-day-events');
     list.hidden = collapsed;
-    for (const ev of group.items) list.append(buildEventItem(ev, thumbTargets));
+    const artworks = allowCluster ? group.items.filter((ev) => ev.media?.kind === 'image') : [];
+    const shouldCluster = artworks.length > MAX_REP_ARTWORKS;
+    let clusterInserted = false;
+    for (const ev of group.items) {
+      if (shouldCluster && ev.media?.kind === 'image') {
+        if (!clusterInserted) {
+          clusterInserted = true;
+          list.append(buildArtworkCluster(artworks, thumbTargets));
+        }
+        continue;
+      }
+      list.append(buildEventItem(ev, thumbTargets));
+    }
 
     toggle.onclick = () => {
       const nextCollapsed = !list.hidden;

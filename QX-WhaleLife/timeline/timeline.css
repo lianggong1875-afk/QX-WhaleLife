@@ -540,6 +540,59 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display: block;
 }
 
+.tl-art-cluster-title {
+  font-size: .95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tl-art-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: .55rem;
+  margin-top: .45rem;
+}
+
+.tl-art-strip-extra {
+  margin-top: .55rem;
+  padding-top: .55rem;
+  border-top: 1px dashed var(--line);
+}
+
+.tl-art-tile {
+  display: flex;
+  flex-direction: column;
+  gap: .28rem;
+  padding: .28rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--page);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tl-art-tile:hover {
+  border-color: var(--accent);
+}
+
+.tl-art-tile[data-featured="true"] {
+  border-color: var(--warm-line);
+}
+
+.tl-art-tile-thumb {
+  width: 100%;
+  height: 86px;
+  margin: 0;
+}
+
+.tl-art-tile-cap {
+  font-size: .78rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tl-event-actions {
   display: flex;
   flex-wrap: wrap;
