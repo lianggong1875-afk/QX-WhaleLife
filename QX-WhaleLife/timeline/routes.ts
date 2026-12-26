@@ -34,7 +34,7 @@ const ALLOWED_ACTIONS: Record<string, string[]> = {
   ],
   read: ['id'],
   related: ['id', 'date', 'limit'],
-  mark: ['eventId', 'pinned', 'importance', 'note'],
+  mark: ['eventId', 'pinned', 'importance', 'note', 'expectedUpdatedAt'],
   add: ['title', 'text', 'kind', 'occurredAt', 'subject', 'world', 'certainty', 'importance', 'pinned', 'note'],
   revise: ['eventId', 'text', 'reason', 'expectedVersion'],
 };
@@ -84,6 +84,7 @@ export function mountTimelineRoutes(ctx: any, { trusted, timeline, cycle }: any)
   const staticFiles: [string, string][] = [
     ['timeline.html', 'text/html'],
     ['timeline.css', 'text/css'],
+    ['timeline-modal.js', 'text/javascript'],
     ['timeline.js', 'text/javascript'],
   ];
 

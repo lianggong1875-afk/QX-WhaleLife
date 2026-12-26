@@ -435,3 +435,90 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
     await env.cleanup();
   }
 });
+
+test('mark optimistic concurrency rejects stale edits and pinning raw events promotes them into life view', async () => {
+  const env = makeTempEnv();
+  let tick = env.fixedNow;
+  const steppingNow = () => (tick += 1000);
+  try {
+    const timeline = openTimelineService({
+      memory: env.memory,
+      owner: QX_OWNER,
+      assets: env.assets,
+      world: env.world,
+      cycle: env.cycle,
+      dataRoot: env.dir,
+      now: steppingNow,
+    });
+    const added = timeline.add({ text: '并发标记测试事件', occurredAt: '2026-12-20', actor: 'owner' });
+
+    // Initial mark with expectedUpdatedAt=null succeeds
+    const m1 = timeline.mark({
+      eventId: added.eventId,
+      pinned: true,
+      note: '第一版感想',
+      actor: 'owner',
+      expectedUpdatedAt: null,
+    });
+    assert.equal(m1.event.pinned, true);
+    assert.equal(m1.event.markUpdatedAt, m1.mark.updatedAt);
+
+    // Stale concurrent update with null expectedUpdatedAt rejects with 409 mark_conflict
+    assert.throws(
+      () => timeline.mark({
+        eventId: added.eventId,
+        note: '过期覆写',
+        actor: 'owner',
+        expectedUpdatedAt: null,
+      }),
+      (err) => err.statusCode === 409 && err.code === 'mark_conflict',
+    );
+
+    // Fresh update with current markUpdatedAt succeeds
+    const m2 = timeline.mark({
+      eventId: added.eventId,
+      note: '第二版感想',
+      actor: 'owner',
+      expectedUpdatedAt: m1.mark.updatedAt,
+    });
+    assert.equal(m2.event.note, '第二版感想');
+    assert.ok(m2.mark.updatedAt > m1.mark.updatedAt);
+
+    // Desktop dialogue raw layer uses real extract-store schema & honors qx_dialogue_hidden
+    const { bindOwnerLedger } = await import('../continuity/arbiter.mjs');
+    const { openDialogue } = await import('../continuity/extract-store.mjs');
+    const { db: memDb } = bindOwnerLedger(env.memory, QX_OWNER);
+    openDialogue(memDb, QX_OWNER, (rows) => rows);
+    const dlgTs = Date.parse('2026-12-25T20:00:00+08:00');
+    memDb.prepare("INSERT INTO qx_dialogue_batches(owner,sourceId,source,withdrawn) VALUES(?,?,?,0)")
+      .run(QX_OWNER, 'sess-raw-1', 'whalelife');
+    memDb.prepare(
+      'INSERT INTO qx_dialogue_rows(owner,id,sourceId,session,kind,eligible,ordinal,happened,fingerprint,entry) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    ).run(
+      QX_OWNER, 'dlg-visible-1', 'sess-raw-1', 'web_1', 'user', 1, 1, dlgTs, 'fp1',
+      JSON.stringify({ id: 'dlg-visible-1', ref: { rowId: 'r1', part: 0 }, text: '今晚一起看星星吧', ts: dlgTs }),
+    );
+    memDb.prepare(
+      'INSERT INTO qx_dialogue_rows(owner,id,sourceId,session,kind,eligible,ordinal,happened,fingerprint,entry) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    ).run(
+      QX_OWNER, 'dlg-hidden-2', 'sess-raw-1', 'web_1', 'user', 1, 2, dlgTs + 1000, 'fp2',
+      JSON.stringify({ id: 'dlg-hidden-2', ref: { rowId: 'r2', part: 0 }, text: 'HIDDEN_TOMBSTONE_TEXT', ts: dlgTs + 1000 }),
+    );
+    memDb.prepare("INSERT INTO qx_dialogue_hidden(owner,source,session,rowId,part) VALUES(?,'whalelife','web_1','r2',0)")
+      .run(QX_OWNER);
+
+    timeline.invalidate();
+    // Default life view excludes raw desktop chat
+    assert.equal(timeline.list({ mode: 'life', limit: 50 }).items.some((e) => e.id === 'chat:dlg-visible-1'), false);
+    // Complete view includes visible desktop chat and strictly excludes hidden tombstone
+    const allView = timeline.list({ mode: 'all', limit: 50 });
+    assert.equal(allView.items.some((e) => e.id === 'chat:dlg-visible-1'), true);
+    assert.equal(allView.items.some((e) => e.id === 'chat:dlg-hidden-2'), false);
+    // Pinning a raw desktop chat event promotes it into life & important views
+    timeline.mark({ eventId: 'chat:dlg-visible-1', pinned: true, actor: 'owner' });
+    assert.equal(timeline.list({ mode: 'life', limit: 50 }).items.some((e) => e.id === 'chat:dlg-visible-1'), true);
+    assert.ok(timeline.read('chat:dlg-visible-1')?.body?.includes('今晚一起看星星吧'));
+  } finally {
+    await env.cleanup();
+  }
+});

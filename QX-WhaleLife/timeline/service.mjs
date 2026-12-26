@@ -1,10 +1,16 @@
-/** 人生时间线核心查询与写入服务：基于版本戳缓存的统一投影索引，支持多视图分页、日期定位、原文展开、关联追溯、置顶补记与自传切片预留。 */
+/** 人生时间线核心查询与写入服务：基于分层按需投影、二分定位与惰性索引的统一视图，支持多视图分页、日期定位、原文展开、关联追溯、置顶补记与自传切片预留。 */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { dialogueVisibleSQL } from '../continuity/extract-store.mjs';
 import { folded } from '../migration/format.mjs';
 import { holdsLetter } from '../migration/letter-access.mjs';
-import { projectTimeline, TIMELINE_CATEGORIES } from './projection.mjs';
+import {
+  deduplicateAndApplyMarks,
+  projectLifeTimeline,
+  projectRawTimeline,
+  TIMELINE_CATEGORIES,
+} from './projection.mjs';
 import { openTimelineStore } from './store.mjs';
 import {
   compareTimelineEvents,
@@ -16,6 +22,7 @@ import {
 const VALID_MODES = new Set(['life', 'important', 'all']);
 const MAX_LIMIT = 100;
 const MAX_READ_CHARS = 16_000;
+const RAW_EVENT_PREFIXES = ['chat:', 'qq:', 'wevt:'];
 
 function fileStamp(path) {
   if (!path || !existsSync(path)) return '0';
@@ -38,7 +45,80 @@ function sqliteStamp(db) {
   }
 }
 
-function matchesFilter(ev, opts) {
+function normSortDay(dayKey) {
+  return dayKey.length === 7 ? `${dayKey}-00` : dayKey;
+}
+
+/** 在降序排列的 dated 区间 [0, datedCount) 内，用 O(log N) 二分定位满足 minDay <= normSortDay <= maxDay 的闭开区间 [lo, hi)。 */
+function binaryDayBoundsDesc(desc, datedCount, minDay, maxDay) {
+  let lo = 0;
+  let hi = datedCount;
+  if (maxDay) {
+    let l = 0;
+    let r = datedCount;
+    while (l < r) {
+      const m = (l + r) >>> 1;
+      if (normSortDay(desc[m].dayKey) > maxDay) l = m + 1;
+      else r = m;
+    }
+    lo = l;
+  }
+  if (minDay) {
+    let l = lo;
+    let r = datedCount;
+    while (l < r) {
+      const m = (l + r) >>> 1;
+      if (normSortDay(desc[m].dayKey) >= minDay) l = m + 1;
+      else r = m;
+    }
+    hi = l;
+  }
+  return [lo, hi];
+}
+
+function isRawEventId(id) {
+  return typeof id === 'string' && RAW_EVENT_PREFIXES.some((p) => id.startsWith(p));
+}
+
+function buildSearchBlob(ev) {
+  return folded([
+    ev.title,
+    ev.summary,
+    ev.note ?? '',
+    ev.source?.label ?? '',
+    ev.source?.assetName ?? '',
+    ev.dayKey,
+    ev.category,
+  ].join(' '));
+}
+
+const CASE_SENSITIVE_OR_WIDE_RE = /[a-z\u00c0-\u024f\uff01-\uff5e]/u;
+
+function matchesTerms(ev, terms, searchCache) {
+  if (!terms.length) return true;
+  for (let i = 0; i < terms.length; i++) {
+    const term = terms[i];
+    if (!CASE_SENSITIVE_OR_WIDE_RE.test(term)) {
+      const hit = ev.title.includes(term)
+        || (ev.summary && ev.summary.includes(term))
+        || (ev.note && ev.note.includes(term))
+        || ev.dayKey.includes(term)
+        || (ev.source?.label && ev.source.label.includes(term))
+        || (ev.source?.assetName && ev.source.assetName.includes(term));
+      if (!hit) return false;
+      continue;
+    }
+    let hay = searchCache.get(ev);
+    if (hay === undefined) {
+      hay = buildSearchBlob(ev);
+      searchCache.set(ev, hay);
+    }
+    if (!hay.includes(term)) return false;
+  }
+  return true;
+}
+
+function matchesFilter(ev, opts, searchCache) {
   const {
     mode = 'life',
     category = '',
@@ -103,40 +183,21 @@ function matchesFilter(ev, opts) {
     if (cmpDay > to) return false;
   }
 
-  if (terms.length) {
-    const hay = ev._search;
-    for (const term of terms) {
-      if (!hay.includes(term)) return false;
-    }
-  }
-  return true;
+  return matchesTerms(ev, terms, searchCache);
 }
 
-function publicEvent(ev) {
-  const { _search, ...rest } = ev;
-  return rest;
-}
-
-function buildSearchBlob(ev) {
-  return folded([
-    ev.title,
-    ev.summary,
-    ev.note ?? '',
-    ev.source?.label ?? '',
-    ev.source?.assetName ?? '',
-    ev.dayKey,
-    ev.category,
-  ].join(' '));
-}
-
-function buildCalendarSummary(events) {
+function buildCalendarSummary(events, filterOpts) {
   const yearMap = new Map();
   const categoryCounts = {};
   let unknownCount = 0;
   let earliestDay = null;
   let latestDay = null;
+  let total = 0;
 
-  for (const ev of events) {
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (!matchesFilter(ev, filterOpts, EMPTY_SEARCH_CACHE)) continue;
+    total++;
     categoryCounts[ev.category] = (categoryCounts[ev.category] ?? 0) + 1;
     if (ev.dayKey === 'unknown') {
       unknownCount++;
@@ -144,8 +205,11 @@ function buildCalendarSummary(events) {
     }
     const ym = yearMonthOf(ev.dayKey);
     const year = ym.slice(0, 4);
-    if (!yearMap.has(year)) yearMap.set(year, new Map());
-    const months = yearMap.get(year);
+    let months = yearMap.get(year);
+    if (!months) {
+      months = new Map();
+      yearMap.set(year, months);
+    }
     months.set(ym, (months.get(ym) ?? 0) + 1);
 
     if (ev.dayKey.length === 10) {
@@ -164,8 +228,10 @@ function buildCalendarSummary(events) {
         .map(([ym, count]) => ({ ym, month: Number(ym.slice(5, 7)), count })),
     }));
 
-  return { years, unknownCount, earliestDay, latestDay, categoryCounts, total: events.length };
+  return { years, unknownCount, earliestDay, latestDay, categoryCounts, total };
 }
+
+const EMPTY_SEARCH_CACHE = new WeakMap();
 
 function readQQMessageDetail(qqDbPath, sourceId) {
   if (!qqDbPath || !existsSync(qqDbPath) || typeof sourceId !== 'string') return null;
@@ -197,6 +263,38 @@ function readQQMessageDetail(qqDbPath, sourceId) {
   } finally {
     db?.close();
   }
+}
+
+function buildIndexedLayer(events) {
+  events.sort((a, b) => compareTimelineEvents(a, b, 'desc'));
+  let datedCount = events.length;
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].precision === 'unknown' || events[i].dayKey === 'unknown') {
+      datedCount = i;
+    } else {
+      break;
+    }
+  }
+  let byId = null;
+  const searchCache = new WeakMap();
+  return {
+    desc: events,
+    datedCount,
+    searchCache,
+    getById() {
+      if (!byId) {
+        byId = new Map();
+        for (let i = 0; i < events.length; i++) byId.set(events[i].id, events[i]);
+      }
+      return byId;
+    },
+    getDaySlice(dayKey) {
+      if (dayKey === 'unknown') return events.slice(datedCount);
+      const key = normSortDay(dayKey);
+      const [lo, hi] = binaryDayBoundsDesc(events, datedCount, key, key);
+      return lo < hi ? events.slice(lo, hi) : [];
+    },
+  };
 }
 
 /**
@@ -246,44 +344,64 @@ export function openTimelineService({
     ].join('|');
   }
 
-  function ensureSnapshot() {
+  function ensureSnapshot(needRaw = false) {
     const stamp = computeStamp();
-    if (snapshot && snapshot.stamp === stamp) return snapshot;
-    const marks = store.listMarks();
-    const events = projectTimeline({
-      memoryDb: store.db,
-      owner,
-      assets,
-      world,
-      qqDbPath: resolvedQqDb,
-      dataRoot,
-      marks,
-      textMetaCache,
-      now,
-    });
-    for (const ev of events) {
-      ev._search = buildSearchBlob(ev);
+    if (!snapshot || snapshot.stamp !== stamp) {
+      const marks = store.listMarks();
+      let hasPinnedRaw = false;
+      for (const [id, m] of marks) {
+        if (m.pinned && isRawEventId(id)) {
+          hasPinnedRaw = true;
+          break;
+        }
+      }
+      const lifeEvents = projectLifeTimeline({
+        memoryDb: store.db,
+        owner,
+        assets,
+        world,
+        dataRoot,
+        marks,
+        textMetaCache,
+        now,
+      });
+      snapshot = {
+        stamp,
+        marks,
+        hasPinnedRaw,
+        life: buildIndexedLayer(lifeEvents),
+        full: null,
+      };
     }
-    const desc = [...events].sort((a, b) => compareTimelineEvents(a, b, 'desc'));
-    let asc = null;
-    const byId = new Map();
-    const byDay = new Map();
-    const getAsc = () => {
-      if (!asc) asc = [...events].sort((a, b) => compareTimelineEvents(a, b, 'asc'));
-      return asc;
-    };
-    for (const ev of desc) {
-      byId.set(ev.id, ev);
-      if (!byDay.has(ev.dayKey)) byDay.set(ev.dayKey, []);
-      byDay.get(ev.dayKey).push(ev);
+
+    if (needRaw || snapshot.hasPinnedRaw) {
+      if (!snapshot.full) {
+        const rawEvents = projectRawTimeline({
+          memoryDb: store.db,
+          owner,
+          world,
+          qqDbPath: resolvedQqDb,
+          marks: snapshot.marks,
+        });
+        if (!rawEvents.length) {
+          snapshot.full = snapshot.life;
+        } else {
+          const merged = deduplicateAndApplyMarks([...snapshot.life.desc, ...rawEvents], snapshot.marks, {
+            markEarliest: false,
+          });
+          snapshot.full = buildIndexedLayer(merged);
+        }
+      }
+      return snapshot.full;
     }
-    snapshot = { stamp, desc, getAsc, byId, byDay };
-    return snapshot;
+
+    return snapshot.life;
   }
 
   function queryEvents(options = {}) {
-    const snap = ensureSnapshot();
     const mode = VALID_MODES.has(options.mode) ? options.mode : 'life';
+    const includeGroup = options.includeGroup === true;
+    const layer = ensureSnapshot(mode === 'all' || includeGroup);
     const sort = options.sort === 'asc' ? 'asc' : 'desc';
     const offset = Number.isSafeInteger(options.offset) && options.offset >= 0 ? options.offset : 0;
     const limit = Number.isSafeInteger(options.limit) && options.limit > 0
@@ -301,7 +419,7 @@ export function openTimelineService({
       date: typeof options.date === 'string' ? options.date.trim() : '',
       yearMonth: typeof options.yearMonth === 'string' ? options.yearMonth.trim() : '',
       includeHistory: options.includeHistory === true,
-      includeGroup: options.includeGroup === true,
+      includeGroup,
       onlyPinned: options.onlyPinned === true,
       onlyUnknown: options.onlyUnknown === true,
       subject: typeof options.subject === 'string' ? options.subject.trim() : '',
@@ -310,15 +428,54 @@ export function openTimelineService({
       terms,
     };
 
-    const ordered = filterOpts.date && !filterOpts.query && sort === 'desc'
-      ? (snap.byDay.get(filterOpts.date) ?? [])
-      : (sort === 'asc' ? snap.getAsc() : snap.desc);
-    const matched = [];
-    for (const ev of ordered) {
-      if (matchesFilter(ev, filterOpts)) matched.push(ev);
+    const { desc, datedCount, searchCache } = layer;
+    const pageEnd = offset + limit;
+    const slice = [];
+    let total = 0;
+
+    const visit = (ev) => {
+      if (!matchesFilter(ev, filterOpts, searchCache)) return;
+      if (total >= offset && total < pageEnd) slice.push(ev);
+      total++;
+    };
+
+    const wantsOnlyUnknown = filterOpts.onlyUnknown || filterOpts.date === 'unknown' || filterOpts.yearMonth === 'unknown';
+    if (wantsOnlyUnknown) {
+      for (let i = datedCount; i < desc.length; i++) visit(desc[i]);
+    } else {
+      // Narrow dated range via O(log N) binary search whenever date / yearMonth / from / to is specified.
+      let minDay = '';
+      let maxDay = '';
+      if (filterOpts.date) {
+        minDay = normSortDay(filterOpts.date);
+        maxDay = minDay;
+      } else {
+        if (filterOpts.yearMonth) {
+          minDay = `${filterOpts.yearMonth}-00`;
+          maxDay = `${filterOpts.yearMonth}-99`;
+        }
+        if (filterOpts.from && (!minDay || filterOpts.from > minDay)) {
+          minDay = filterOpts.from.slice(0, 7) + '-00';
+        }
+        if (filterOpts.to && (!maxDay || filterOpts.to < maxDay)) {
+          maxDay = filterOpts.to;
+        }
+      }
+      const [lo, hi] = (minDay || maxDay)
+        ? binaryDayBoundsDesc(desc, datedCount, minDay, maxDay)
+        : [0, datedCount];
+      const includeUnknown = !filterOpts.date && !filterOpts.yearMonth && !filterOpts.from && !filterOpts.to;
+
+      if (sort === 'asc') {
+        for (let i = hi - 1; i >= lo; i--) visit(desc[i]);
+      } else {
+        for (let i = lo; i < hi; i++) visit(desc[i]);
+      }
+      if (includeUnknown) {
+        for (let i = datedCount; i < desc.length; i++) visit(desc[i]);
+      }
     }
 
-    const slice = matched.slice(offset, offset + limit).map(publicEvent);
     const groups = [];
     const groupMap = new Map();
     for (const ev of slice) {
@@ -334,43 +491,51 @@ export function openTimelineService({
     return {
       mode,
       sort,
-      total: matched.length,
+      total,
       offset,
       limit,
-      hasMore: offset + slice.length < matched.length,
-      nextOffset: offset + slice.length < matched.length ? offset + slice.length : null,
+      hasMore: offset + slice.length < total,
+      nextOffset: offset + slice.length < total ? offset + slice.length : null,
       items: slice,
       groups,
     };
   }
 
   function calendar(options = {}) {
-    const snap = ensureSnapshot();
     const mode = VALID_MODES.has(options.mode) ? options.mode : 'life';
     const includeHistory = options.includeHistory === true;
     const includeGroup = options.includeGroup === true;
-    const filtered = snap.desc.filter((ev) => matchesFilter(ev, { mode, includeHistory, includeGroup }));
-    return buildCalendarSummary(filtered);
+    const layer = ensureSnapshot(mode === 'all' || includeGroup);
+    return buildCalendarSummary(layer.desc, { mode, includeHistory, includeGroup });
+  }
+
+  function lookupEvent(eventId) {
+    const lifeLayer = ensureSnapshot(false);
+    const hit = lifeLayer.getById().get(eventId);
+    if (hit) return { ev: hit, layer: lifeLayer };
+    if (isRawEventId(eventId)) {
+      const fullLayer = ensureSnapshot(true);
+      const rawHit = fullLayer.getById().get(eventId);
+      if (rawHit) return { ev: rawHit, layer: fullLayer };
+    }
+    return { ev: null, layer: lifeLayer };
   }
 
   function readRelated(idOrDay, { limit = 12 } = {}) {
-    const snap = ensureSnapshot();
     const max = Number.isSafeInteger(limit) && limit > 0 ? Math.min(40, limit) : 12;
-    const target = snap.byId.get(idOrDay) ?? null;
+    const { ev: target, layer } = lookupEvent(idOrDay);
 
     if (!target) {
-      const dayItems = (snap.byDay.get(idOrDay) ?? [])
+      const dayItems = layer.getDaySlice(idOrDay)
         .filter((ev) => ev.scope !== 'group' && ev.importance !== 'raw')
-        .slice(0, max)
-        .map(publicEvent);
+        .slice(0, max);
       return { anchor: null, dayKey: idOrDay, sameDay: dayItems, linked: [] };
     }
 
     const sameDay = target.dayKey !== 'unknown'
-      ? (snap.byDay.get(target.dayKey) ?? [])
+      ? layer.getDaySlice(target.dayKey)
         .filter((ev) => ev.id !== target.id && ev.scope !== 'group' && ev.importance !== 'raw')
         .slice(0, max)
-        .map(publicEvent)
       : [];
 
     const linkedIds = new Set();
@@ -387,23 +552,23 @@ export function openTimelineService({
     }
     linkedIds.delete(target.id);
 
+    const byId = layer.getById();
     const linked = [];
     for (const lid of linkedIds) {
-      const found = snap.byId.get(lid);
-      if (found) linked.push(publicEvent(found));
+      const found = byId.get(lid);
+      if (found) linked.push(found);
       if (linked.length >= max) break;
     }
 
-    return { anchor: publicEvent(target), dayKey: target.dayKey, sameDay, linked };
+    return { anchor: target, dayKey: target.dayKey, sameDay, linked };
   }
 
   function readEventDetail(eventId, { letterAccess = null, recallPaused = false } = {}) {
-    const snap = ensureSnapshot();
-    const ev = snap.byId.get(eventId);
+    const { ev } = lookupEvent(eventId);
     if (!ev) return null;
 
     const result = {
-      event: publicEvent(ev),
+      event: ev,
       body: null,
       history: null,
       chatContext: null,
@@ -496,9 +661,7 @@ export function openTimelineService({
       const kind = src.notebookKind || (src.kind === 'letter' ? 'letter' : 'thought');
       try {
         const entry = assets.notebook.findEntry(kind, src.id, () => true);
-        if (entry) {
-          result.body = entry.body || entry.title;
-        }
+        if (entry) result.body = entry.body || entry.title;
       } catch {
         result.body = ev.summary;
       }
@@ -518,9 +681,10 @@ export function openTimelineService({
     }
 
     if (src.kind === 'desktop-chat') {
-      const row = store.db.prepare(
-        'SELECT seq, session, kind, happened, entry FROM qx_dialogue_rows WHERE owner=? AND id=?',
-      ).get(owner, src.id);
+      const row = store.db.prepare(`
+        SELECT r.seq, r.session, r.kind, r.happened, r.entry
+        ${dialogueVisibleSQL} AND r.id = ?
+      `).get(owner, src.id);
       if (row) {
         try {
           const parsed = JSON.parse(row.entry);
@@ -529,11 +693,11 @@ export function openTimelineService({
           result.body = ev.title;
         }
         const around = store.db.prepare(`
-          SELECT id, kind, happened, entry
-          FROM qx_dialogue_rows
-          WHERE owner=? AND session=? AND eligible=1 AND kind IN ('user', 'assistant')
-            AND seq BETWEEN ? AND ?
-          ORDER BY seq ASC
+          SELECT r.id, r.kind, r.happened, r.entry
+          ${dialogueVisibleSQL}
+            AND r.session = ? AND r.eligible = 1 AND r.kind IN ('user', 'assistant')
+            AND r.seq BETWEEN ? AND ?
+          ORDER BY r.seq ASC
           LIMIT 10
         `).all(owner, row.session, Math.max(0, row.seq - 4), row.seq + 4);
         result.chatContext = around.map((item) => {
@@ -574,8 +738,7 @@ export function openTimelineService({
       const full = join(skillsDir, `${src.id}.md`);
       if (existsSync(full)) {
         try {
-          const text = readFileSync(full, 'utf8');
-          result.body = text.slice(0, MAX_READ_CHARS);
+          result.body = readFileSync(full, 'utf8').slice(0, MAX_READ_CHARS);
         } catch {
           result.body = ev.summary;
         }
@@ -594,22 +757,22 @@ export function openTimelineService({
   }
 
   function mark(input) {
-    const snap = ensureSnapshot();
-    if (!snap.byId.has(input.eventId)) {
+    const { ev } = lookupEvent(input.eventId);
+    if (!ev) {
       throw Object.assign(Error('找不到这条时间线事件，可能已被撤回或变更。'), { statusCode: 404 });
     }
     const saved = store.setMark(input);
     snapshot = null;
-    const updated = ensureSnapshot().byId.get(input.eventId);
-    return { mark: saved, event: updated ? publicEvent(updated) : null };
+    const { ev: updated } = lookupEvent(input.eventId);
+    return { mark: saved, event: updated ?? null };
   }
 
   function add(input) {
     const saved = store.recordEvent(input);
     snapshot = null;
     onChanged?.();
-    const created = ensureSnapshot().byId.get(saved.eventId);
-    return { ...saved, event: created ? publicEvent(created) : null };
+    const { ev: created } = lookupEvent(saved.eventId);
+    return { ...saved, event: created ?? null };
   }
 
   function revise({ eventId, text, reason, expectedVersion }) {
@@ -630,17 +793,14 @@ export function openTimelineService({
     snapshot = null;
     onChanged?.();
     const newEventId = `mem:${next.id}`;
+    const { ev: updated } = lookupEvent(newEventId);
     return {
       previousEventId: eventId,
       eventId: newEventId,
-      event: ensureSnapshot().byId.get(newEventId) ? publicEvent(ensureSnapshot().byId.get(newEventId)) : null,
+      event: updated ?? null,
     };
   }
 
-  /**
-   * 为未来千星自传系统预留的只读时间切片查询接口：
-   * 直接复用同一时间线投影，按时间段、主题或关系阶段输出真实可溯源的经历序列。
-   */
   function autobiographySlice({
     from = '',
     to = '',

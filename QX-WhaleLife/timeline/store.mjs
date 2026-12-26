@@ -93,7 +93,7 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
     });
   }
 
-  function setMark({ eventId, pinned, importance, note, actor = 'owner' }) {
+  function setMark({ eventId, pinned, importance, note, actor = 'owner', expectedUpdatedAt = undefined }) {
     if (readOnly) throw Error('当前时间线为只读模式。');
     if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 200 || unsafe.test(eventId)) {
       throw Error('事件标识无效。');
@@ -105,10 +105,21 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
     if (pinned !== undefined && typeof pinned !== 'boolean') {
       throw Error('收藏标记必须是布尔值。');
     }
+    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && !Number.isSafeInteger(expectedUpdatedAt)) {
+      throw Error('并发版本时间戳无效。');
+    }
     const cleanedNote = cleanOptionalNote(note);
 
     return tx(() => {
       const existing = stmts.getMark()?.get(owner, eventId) ?? null;
+      const currentUpdatedAt = existing?.updatedAt ?? null;
+      if (expectedUpdatedAt !== undefined && currentUpdatedAt !== expectedUpdatedAt) {
+        throw Object.assign(Error('这条标记刚在其他地方被修改过，请刷新后再保存。'), {
+          statusCode: 409,
+          code: 'mark_conflict',
+          currentUpdatedAt,
+        });
+      }
       const nextPinned = pinned !== undefined ? pinned : existing?.pinned === 1;
       const nextImportance = importance === undefined
         ? (existing?.importance ?? null)
