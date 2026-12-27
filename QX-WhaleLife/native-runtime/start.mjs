@@ -13,7 +13,7 @@ import { installRequestAudit, summarizeRequest, contextComposition } from './req
 import { deployManagedLife } from './plugin-deploy.mjs';
 import { previousDesktopProgram } from './previous-program.mjs';
 import { isMoveDataRoot, createTrialOutbound } from '../move/trial-gate.mjs';
-import {openPromptStudio,promptDefaults,projectPrivateHistory} from './qx-prompts.mjs';
+import {openPromptStudio,promptDefaults,projectPrivateHistory,applyDefaultChatLowEffort} from './qx-prompts.mjs';
 import { HOST_PIN } from './host-release.mjs';
 
 const FORMAT = 'QX_WHALELIFE_NATIVE_HOST_V1';
@@ -358,10 +358,10 @@ async function main() {
       dashboard=openCacheDashboard(dashboardSettings.db,QX_OWNER);
       runtime.sessions.services.qxModelFailure=dashboard.modelFailure;
       runtime.sessions.services.qxPrompts=runtime.llm.qxPrompts=openPromptStudio(dashboardSettings,await promptDefaults(root));
-      const baseChat = runtime.llm.chat.bind(runtime.llm);
+      const baseChat=runtime.llm.chat.bind(runtime.llm);
       runtime.llm.chat = (req, ...rest) => {
         const request = req.qxPrompt?.channel === 'desktop' ? projectPrivateHistory(req) : req;
-        return baseChat(request, ...rest);
+        return baseChat(applyDefaultChatLowEffort(request), ...rest);
       };
       runtime.sessions.services.qxContextSnapshot=(id,messages,tools,hasHistory,replyId)=>({
         ...(hasHistory&&replyId==null&&runtime.sessions.services.qxLifecycle?.(id)),

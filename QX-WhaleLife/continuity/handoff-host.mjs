@@ -170,13 +170,6 @@ const diaryFrames=new Set([
 const fingerprint=v=>createHash('sha256').update(v).digest('hex');
 const denied=()=>Error('日记输入或来源授权已变化，未沿用旧交接。');
 const classifyRows=(rows,session)=>extractDialogue(rows,{source:'whalelife',scope:QX_OWNER,sourceId:session,session});
-// Active legacy summaries are bounded views of covered originals, not old generated prose.
-export function legacyShortEvidence(session, rows, budget) {
-  const source = selectDiarySources({ session, scope: QX_OWNER, rows: classifyRows(rows.slice(-32), session) });
-  const selected = source.records.slice(0, 2).map(row => row.id);
-  return diaryEvidence(source, { mode: 'first', budget, pointers: true, selected })
-    || '旧摘要仅存档；需要时可查这个会话的原话。';
-}
 const summaryPrompt=mode=>(mode==='third'?'以第三人称记下用户与助手的谈话。':
   '我是千星。以我的第一人称续记与千夏的谈话，只有我的经历用“我”。')+
   '只据给出的历史记录，user 是千夏，assistant 是千星。按记录时间区分双方提议、谁确认、撤销、更正、尚未验证或没做的事。'+

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千星的时间线</title>
+<link rel="stylesheet" href="timeline.css">
+</head>
+<body>
+<main class="tl-shell">
+  <header class="tl-mast">
+    <div class="tl-mast-title">
+      <p class="tl-eyebrow">千星生活 · 人生经历</p>
+      <h1>千星的时间线</h1>
+      <p id="tl-span" class="tl-subtitle">从第一份记录到今天</p>
+    </div>
+    <div class="tl-mast-actions">
+      <button type="button" id="tl-add-open" class="primary">补记一件经历</button>
+      <a class="tl-nav-link" href="../life.html">千星生活</a>
+      <a class="tl-nav-link" href="../assets.html">我的家</a>
+      <a class="tl-nav-link" href="../starmap/starmap.html">记忆星图</a>
+      <a class="tl-nav-link" href="/#chat" target="_top">回到对话</a>
+    </div>
+  </header>
+
+  <section class="tl-controls" aria-label="视图与筛选">
+    <div class="tl-bar-row">
+      <div class="tl-modes" role="tablist" aria-label="时间线视图">
+        <button type="button" role="tab" data-mode="life" aria-selected="true">生活时间线</button>
+        <button type="button" role="tab" data-mode="important" aria-selected="false">重要时刻</button>
+        <button type="button" role="tab" data-mode="all" aria-selected="false">完整记录</button>
+      </div>
+
+      <form id="tl-search-form" class="tl-search" role="search">
+        <input id="tl-query" type="search" maxlength="160" placeholder="搜索经历、画作、信件、日记…" aria-label="搜索时间线">
+        <button type="submit">搜索</button>
+        <button type="button" id="tl-clear-search" hidden>清除</button>
+      </form>
+    </div>
+
+    <div class="tl-bar-row tl-bar-secondary">
+      <div class="tl-categories" id="tl-categories" aria-label="分类筛选"></div>
+      <div class="tl-tools">
+        <label class="tl-date-jump">
+          <span>定位日期</span>
+          <input id="tl-date-input" type="date" aria-label="按日期跳转">
+        </label>
+        <button type="button" id="tl-jump-today">今天</button>
+        <button type="button" id="tl-jump-earliest">最早记录</button>
+        <button type="button" id="tl-sort-toggle" aria-pressed="false">最新在前</button>
+        <label class="tl-check"><input type="checkbox" id="tl-history-toggle"> 含历史版本</label>
+        <label class="tl-check"><input type="checkbox" id="tl-pinned-toggle"> 只看收藏</label>
+      </div>
+    </div>
+  </section>
+
+  <p id="tl-status" class="tl-status" role="status" aria-live="polite"></p>
+
+  <div class="tl-layout">
+    <aside class="tl-rail" aria-label="年月索引">
+      <div class="tl-rail-head">
+        <h2>时间目录</h2>
+        <button type="button" id="tl-reset-filters" class="tl-text-btn" hidden>看全部</button>
+      </div>
+      <nav id="tl-calendar" class="tl-calendar"></nav>
+    </aside>
+
+    <section class="tl-stream-wrap" aria-label="时间线内容">
+      <div id="tl-active-filter" class="tl-active-filter" hidden></div>
+      <div id="tl-stream" class="tl-stream"></div>
+      <div class="tl-more-wrap">
+        <button type="button" id="tl-load-more" hidden>加载更早记录</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="tl-detail-dialog" class="tl-dialog" aria-labelledby="tl-detail-title">
+  <div class="tl-dialog-head">
+    <div>
+      <p id="tl-detail-kicker" class="tl-eyebrow"></p>
+      <h2 id="tl-detail-title"></h2>
+    </div>
+    <button type="button" id="tl-detail-close" aria-label="关闭详情">关闭</button>
+  </div>
+  <div id="tl-detail-body" class="tl-dialog-body"></div>
+</dialog>
+
+<dialog id="tl-add-dialog" class="tl-dialog tl-dialog-narrow" aria-labelledby="tl-add-title">
+  <div class="tl-dialog-head">
+    <h2 id="tl-add-title">补记一件经历</h2>
+    <button type="button" id="tl-add-close" aria-label="关闭补记窗口">关闭</button>
+  </div>
+  <form id="tl-add-form" class="tl-form">
+    <label>
+      <span>标题（选填）</span>
+      <input id="tl-add-heading" maxlength="120" placeholder="例如：第一次在窗台看到彩虹">
+    </label>
+    <label>
+      <span>发生了什么</span>
+      <textarea id="tl-add-text" rows="4" maxlength="512" required placeholder="记下真实发生的事情、决定或感想…"></textarea>
+    </label>
+    <div class="tl-form-grid">
+      <label>
+        <span>发生日期（留空表示时间待确定）</span>
+        <input id="tl-add-date" type="date">
+      </label>
+      <label>
+        <span>类别</span>
+        <select id="tl-add-kind">
+          <option value="event">经历</option>
+          <option value="history">往事</option>
+          <option value="relationship">关系</option>
+          <option value="commitment">约定</option>
+          <option value="preference">偏好</option>
+          <option value="identity">自我认识</option>
+        </select>
+      </label>
+      <label>
+        <span>归属主体</span>
+        <select id="tl-add-subject">
+          <option value="joint">两人共同</option>
+          <option value="owner">千夏</option>
+          <option value="persona">千星</option>
+          <option value="third-party">他人</option>
+        </select>
+      </label>
+      <label>
+        <span>真实与想象界限</span>
+        <select id="tl-add-world">
+          <option value="real">现实经历</option>
+          <option value="creative">创作设想</option>
+          <option value="dream">梦境</option>
+          <option value="virtual">虚拟与小屋</option>
+        </select>
+      </label>
+      <label>
+        <span>重要性</span>
+        <select id="tl-add-importance">
+          <option value="">按默认归类</option>
+          <option value="milestone">里程碑</option>
+          <option value="important">重要经历</option>
+          <option value="normal">普通经历</option>
+        </select>
+      </label>
+      <label class="tl-check tl-check-form">
+        <input type="checkbox" id="tl-add-pinned"> 收藏到重要时刻
+      </label>
+    </div>
+    <label>
+      <span>补充感想（选填）</span>
+      <textarea id="tl-add-note" rows="2" maxlength="600" placeholder="当时或现在的心情与想法…"></textarea>
+    </label>
+    <p id="tl-add-status" class="tl-status" role="status"></p>
+    <div class="tl-form-actions">
+      <button type="submit" class="primary">保存到时间线</button>
+      <button type="button" id="tl-add-cancel">取消</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="timeline.js"></script>
+</body>
+</html>
