@@ -24,7 +24,6 @@ const {WebSocket}=createRequire(join(upstream,'package.json'))('ws');
 const stock=JSON.parse(await readFile(join(upstream,'config.example.json'),'utf8'));
 
 const createAsk='我平时喜欢蓝莓藤图案。';
-const prefOldText='千夏平时喜欢蓝莓藤图案。';
 const createAck='记下啦，QX_CREATE_ACK：千夏平时喜欢蓝莓藤图案。';
 const unconfirmedAck='这一回没能确认是否存下。';
 
@@ -74,7 +73,7 @@ const server=createServer(async(req,res)=>{
         assert.ok(frame,'semantic organizer frame missing from first request');
         assert.equal(frame.原话?.来源,'最后一条用户消息');
         entry.existingSlots=(frame.可改对象??[]).map(x=>x.text).filter(Boolean);
-        const args={operations:[{action:'create',quote:'我平时喜欢蓝莓藤图案',text:prefOldText,kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
+        const args={operations:[{action:'create',quote:'我平时喜欢蓝莓藤图案',text:'千夏平时喜欢蓝莓藤图案。',kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
         return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_organize_memory',args));
       }
       assert.fail('unexpected first-request turn '+activeTurn.label);
@@ -267,7 +266,7 @@ try{
   summary.toolReceipts=toolReceipts.map(x=>({turn:x.turn,chars:x.receipt.length,content:x.receipt.slice(0,700)}));
   const page=await q('read',{view:'memory'});
   summary.activePreferences=(page.records?.items??[]).filter(x=>x.kind==='preference').map(x=>x.text);
-  assert.deepEqual(summary.activePreferences,[prefOldText],'active preference page should list exactly one current copy after retry');
+  assert.deepEqual(summary.activePreferences,[createAsk],'active preference page should list exactly one current copy after retry');
   const archRes=await fetch(url+'/api/session?id='+session+'&limit=120',{headers:{Cookie:cookie}});
   assert.equal(archRes.status,200);
   const arch=await archRes.json();
@@ -291,7 +290,7 @@ try{
   let rows;
   try{rows=db.prepare("SELECT text,status FROM qx_memories WHERE kind='preference' ORDER BY rowid").all();}finally{db.close();}
   summary.sqlitePreferences=rows.map(r=>({text:r.text,status:r.status}));
-  const copies=rows.filter(r=>r.text===prefOldText);
+  const copies=rows.filter(r=>r.text===createAsk);
   summary.sameTextRows=copies.length;
   assert.equal(copies.length,1,'organizer duplicate after failed continuation + manual resend: expected 1 row, saw '+copies.length+' '+JSON.stringify(rows));
   assert.equal(copies[0].status,'current');

@@ -513,7 +513,7 @@ export function mountPrivate(
     world,
     cycle,
     dataRoot,
-    onChanged: changed,
+    onChanged: changed, warn,
   });
   mountTimelineRoutes(ctx, { trusted, timeline, cycle });
   const ledger = bindOwnerLedger(memory, owner);

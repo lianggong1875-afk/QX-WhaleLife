@@ -155,7 +155,7 @@ async function handleRead({ timeline, cycle, letterPolicy, turn, session, args }
   }
   let letterAccess = turn?.letterAccess ?? null;
   if (!letterAccess && letterPolicy) {
-    try { letterAccess = await letterPolicy.access(session.id); } catch { letterAccess = null; }
+    letterAccess = await letterPolicy.access(session.id);
   }
   const detail = timeline.read(args.id.trim(), {
     letterAccess,

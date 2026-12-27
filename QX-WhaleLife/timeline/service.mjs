@@ -9,6 +9,7 @@ import {
   TIMELINE_CATEGORIES,
 } from './projection.mjs';
 import { readTimelineEventDetail, sqliteDataStamp } from './reader.mjs';
+import { resolveQQMarks } from './project-world.mjs';
 import { openTimelineStore } from './store.mjs';
 import {
   compareTimelineEvents,
@@ -261,6 +262,7 @@ function buildIndexedLayer(events) {
  *   qqDbPath?: string | null,
  *   now?: () => number,
  *   onChanged?: (() => void) | null,
+ *   warn?: (message: string) => void,
  *   readOnly?: boolean,
  * }} options
  */
@@ -274,10 +276,18 @@ export function openTimelineService({
   qqDbPath = null,
   now = Date.now,
   onChanged = null,
+  warn = console.warn,
   readOnly = false,
 }) {
   const store = openTimelineStore({ memory, owner, now, readOnly });
   const resolvedQqDb = qqDbPath ?? (dataRoot ? join(dataRoot, 'qx-qq-receipts.sqlite') : null);
+  let aliases = new Map();
+  try {
+    aliases = resolveQQMarks(resolvedQqDb, store.listMarks(), warn);
+    store.alignQQMarks(aliases);
+  } catch {
+    warn('旧 QQ 时间线标记暂时无法匹配，保留原数据。');
+  }
   const skillsDir = dataRoot ? join(dataRoot, 'skills') : null;
   const textMetaCache = new Map();
 
@@ -299,8 +309,10 @@ export function openTimelineService({
 
   function ensureSnapshot(needRaw = false) {
     const stamp = computeStamp();
-    if (!snapshot || snapshot.stamp !== stamp) {
+    const nowMs = now();
+    if (!snapshot || snapshot.stamp !== stamp || nowMs < snapshot.builtAt || nowMs >= snapshot.nextExpiry) {
       const marks = store.listMarks();
+      if (readOnly) for (const [oldId, id] of aliases) marks.set(id, marks.get(oldId));
       let hasPinnedRaw = false;
       for (const [id, m] of marks) {
         if (m.pinned && isRawEventId(id)) {
@@ -308,7 +320,7 @@ export function openTimelineService({
           break;
         }
       }
-      const lifeEvents = projectLifeTimeline({
+      const { events, nextExpiry } = projectLifeTimeline({
         memoryDb: store.db,
         owner,
         assets,
@@ -316,13 +328,14 @@ export function openTimelineService({
         dataRoot,
         marks,
         textMetaCache,
-        now,
+        nowMs,
       });
       snapshot = {
+        builtAt: nowMs, nextExpiry,
         stamp,
         marks,
         hasPinnedRaw,
-        life: buildIndexedLayer(lifeEvents),
+        life: buildIndexedLayer(events),
         full: null,
       };
     }
@@ -333,7 +346,7 @@ export function openTimelineService({
           memoryDb: store.db,
           owner,
           world,
-          qqDbPath: resolvedQqDb,
+          qqDbPath: resolvedQqDb, warn,
           marks: snapshot.marks,
         });
         if (!rawEvents.length) {
@@ -463,6 +476,7 @@ export function openTimelineService({
   }
 
   function lookupEvent(eventId) {
+    eventId = aliases.get(eventId) ?? eventId;
     const lifeLayer = ensureSnapshot(false);
     const hit = lifeLayer.getById().get(eventId);
     if (hit) return { ev: hit, layer: lifeLayer };
@@ -540,7 +554,7 @@ export function openTimelineService({
     if (!ev) {
       throw Object.assign(Error('找不到这条时间线事件，可能已被撤回或变更。'), { statusCode: 404 });
     }
-    const saved = store.setMark(input);
+    const saved = store.setMark({ ...input, eventId: ev.id });
     snapshot = null;
     const { ev: updated } = lookupEvent(input.eventId);
     return { mark: saved, event: updated ?? null };

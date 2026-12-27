@@ -72,7 +72,7 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
     }],
   });
   assert.equal(applied1.status, 'applied');
-  const prefV1 = memory.records().find(r => r.text.includes('自然克制'));
+  const prefV1 = memory.records().find(r => r.text === src1.text);
   assert.ok(prefV1);
 
   const privateCtx = createPrivateContext({
@@ -194,8 +194,8 @@ test('QQ receipt stops snowballing seenHistoryRefs/semantic.refs and normal revi
   } };
   const correction = await sendTurn('m2', src2.text);
   const evidence = req => req.filter(m => m.role === 'system' && m.content.startsWith('相关往事')).map(m => m.content).join('');
-  assert.match(evidence(sentRequests.at(-2)), /自然克制/);
-  assert.doesNotMatch(evidence(sentRequests.at(-1)), /自然克制/);
+  assert.match(evidence(sentRequests.at(-2)), /聊天别像客服一样端着/);
+  assert.doesNotMatch(evidence(sentRequests.at(-1)), /聊天别像客服一样端着/);
   assert.match(evidence(sentRequests.at(-1)), /轻松随意/);
   assert.ok(correction.recallCurrent());
   assert.equal(privateCtx.recallRefsValid([{ id: prefV1.id, version: prefV1.version, status: 'current', sourceEvicted: null }]), true);

@@ -217,6 +217,7 @@ function projectImportBatches(memoryDb, owner, events) {
 }
 
 export function projectMemories(memoryDb, owner, nowMs) {
+  let nextExpiry = Infinity;
   const events = [];
   const { factTimes, claims, latestChanges } = loadMemorySideTables(memoryDb, owner);
 
@@ -235,6 +236,7 @@ export function projectMemories(memoryDb, owner, nowMs) {
     if (claimRow?.body) {
       try { claim = JSON.parse(claimRow.body); } catch { claim = null; }
     }
+    if (row.status === 'current' && row.expiresAt > nowMs) nextExpiry = Math.min(nextExpiry, row.expiresAt);
     events.push(buildMemoryEvent(row, {
       claim,
       factTime: factTimes?.get(row.id) ?? null,
@@ -244,7 +246,7 @@ export function projectMemories(memoryDb, owner, nowMs) {
   }
 
   projectImportBatches(memoryDb, owner, events);
-  return events;
+  return { events, nextExpiry };
 }
 
 export function projectPrivateDiaries(memoryDb) {

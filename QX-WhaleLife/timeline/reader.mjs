@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dialogueVisibleSQL } from '../continuity/extract-store.mjs';
-import { holdsLetter } from '../migration/letter-access.mjs';
+import { qqDelivery } from './project-world.mjs';
+import { letterRestriction } from '../migration/letter-access.mjs';
 import { toBeijingIso } from './time.mjs';
 
 const MAX_READ_CHARS = 16_000;
@@ -29,14 +30,14 @@ function readQQMessageDetail(qqDbPath, sourceId) {
   try {
     db = new DatabaseSync(qqDbPath, { open: true, readOnly: true, timeout: 1000 });
     const row = db.prepare(`
-      SELECT b.at, b.sender, b.text, b.answer, b.display, r.status
+      SELECT b.at, b.sender, b.text, b.answer, b.display, r.status, r.receipt
       FROM qq_bodies b
       JOIN qq_receipts r USING(account, kind, peer, id)
       WHERE b.account=? AND b.kind=? AND b.peer=? AND b.id=? AND r.status <> 'recalled'
     `).get(account, kind, peer, id);
     if (!row) return null;
     const context = db.prepare(`
-      SELECT b.id, b.at, b.sender, b.text, b.answer
+      SELECT b.id, b.at, b.sender, b.text, b.answer, r.status, r.receipt
       FROM qq_bodies b
       JOIN qq_receipts r USING(account, kind, peer, id)
       WHERE b.account=? AND b.kind=? AND b.peer=? AND r.status <> 'recalled' AND b.at BETWEEN ? AND ?
@@ -49,14 +50,6 @@ function readQQMessageDetail(qqDbPath, sourceId) {
   } finally {
     db?.close();
   }
-}
-
-function letterRestriction(ev, src, { letterAccess, recallPaused }) {
-  if (ev.category !== 'letter') return null;
-  if (recallPaused) return '记忆召回当前已暂停，暂不展开信件正文。';
-  if (letterAccess?.stop || letterAccess?.inventoryOnly) return '本轮不展开信件正文。';
-  if (src.id && holdsLetter(letterAccess?.hold, src.id)) return '主人要求暂不展开这封信。';
-  return null;
 }
 
 function readMemoryDetail(memory, src, result) {
@@ -151,18 +144,22 @@ function readDesktopChatDetail(db, owner, ev, src, result) {
 
 function readQQChatDetail(qqDbPath, ev, src, result) {
   const detail = readQQMessageDetail(qqDbPath, src.id);
-  if (detail && !detail.error) {
-    result.body = detail.row.answer
-      ? `对方：${detail.row.text}\n\n千星：${detail.row.answer}`
-      : detail.row.text;
-    result.chatContext = detail.context.map((item) => ({
-      id: item.id,
-      speaker: ev.scope === 'group' ? `群成员 ${item.sender}` : '千夏',
-      at: toBeijingIso(item.at),
-      text: item.text,
-      answer: item.answer ?? null,
-    }));
+  if (!detail || detail.error) {
+    result.restricted = '这条 QQ 记录已撤回或暂时不可用。';
+    return result;
   }
+  const { row } = detail;
+  result.body = row.status === 'sent' && row.answer
+    ? `对方：${row.text}\n\n千星已发送：${row.answer}`
+    : `对方：${row.text}\n\n${qqDelivery(row)}`;
+  result.chatContext = detail.context.map((item) => ({
+    id: item.id,
+    speaker: ev.scope === 'group' ? `群成员 ${item.sender}` : '千夏',
+    at: toBeijingIso(item.at),
+    text: item.text,
+    answer: item.status === 'sent' ? item.answer : null,
+    delivery: qqDelivery(item),
+  }));
   result.links.qq = '../qq.html';
   return result;
 }
@@ -184,12 +181,14 @@ export function readTimelineEventDetail(
   };
 
   const src = ev.source;
-  const restriction = letterRestriction(ev, src, { letterAccess, recallPaused });
-  if (restriction) {
-    result.restricted = restriction;
-    return result;
+  if (ev.category === 'letter') {
+    const ordinal = !letterAccess?.ordinals && (letterAccess?.blocked?.size || letterAccess?.allowed)
+      ? assets?.notebook?.letterShelf().items.find(row => row.id === src.id)?.ordinal : undefined;
+    result.restricted = recallPaused ? '记忆召回当前已暂停，暂不展开信件正文。'
+      : letterRestriction(letterAccess, src.id, ordinal)?.[1] ?? null;
+    if (result.restricted) return result;
+    result.links.letters = '../assets.html#letters';
   }
-  if (ev.category === 'letter') result.links.letters = '../assets.html#letters';
 
   if (src.kind === 'memory') return readMemoryDetail(memory, src, result);
   if (src.kind === 'private-diary') return readPrivateDiaryDetail(storeDb, ev, src, result);
