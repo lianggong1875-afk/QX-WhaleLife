@@ -460,6 +460,27 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
   }
 });
 
+test('snapshot observes expiration and clock rollback without any write', async () => {
+  const env = makeTempEnv();
+  try {
+    let clock = env.fixedNow;
+    const timeline = openTimelineService({ memory: env.memory, owner: QX_OWNER, now: () => clock });
+    const { eventId } = timeline.add({ actor: 'owner', text: '今天暂时不喝茶。', subject: 'owner' });
+    const db = new DatabaseSync(join(env.dir, 'qx-memory.sqlite'));
+    try {
+      db.prepare('UPDATE qx_memories SET expiresAt=? WHERE id=?').run(clock + 1000, eventId.slice(4));
+    } finally { db.close(); }
+    const status = () => timeline.read(eventId).event.status;
+    clock += 999;
+    assert.equal(status(), 'active');
+    clock++;
+    assert.equal(status(), 'expired');
+    assert.ok(!timeline.list().items.some(e => e.id === eventId));
+    clock--;
+    assert.equal(status(), 'active');
+  } finally { await env.cleanup(); }
+});
+
 test('mark optimistic concurrency rejects stale edits and pinning raw events promotes them into life view', async () => {
   const env = makeTempEnv();
   let tick = env.fixedNow;

@@ -299,7 +299,8 @@ export function openTimelineService({
 
   function ensureSnapshot(needRaw = false) {
     const stamp = computeStamp();
-    if (!snapshot || snapshot.stamp !== stamp) {
+    const nowMs = now();
+    if (!snapshot || snapshot.stamp !== stamp || nowMs < snapshot.builtAt || nowMs >= snapshot.nextExpiry) {
       const marks = store.listMarks();
       let hasPinnedRaw = false;
       for (const [id, m] of marks) {
@@ -308,7 +309,7 @@ export function openTimelineService({
           break;
         }
       }
-      const lifeEvents = projectLifeTimeline({
+      const { events, nextExpiry } = projectLifeTimeline({
         memoryDb: store.db,
         owner,
         assets,
@@ -316,13 +317,14 @@ export function openTimelineService({
         dataRoot,
         marks,
         textMetaCache,
-        now,
+        nowMs,
       });
       snapshot = {
+        builtAt: nowMs, nextExpiry,
         stamp,
         marks,
         hasPinnedRaw,
-        life: buildIndexedLayer(lifeEvents),
+        life: buildIndexedLayer(events),
         full: null,
       };
     }

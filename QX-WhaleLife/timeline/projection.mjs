@@ -84,18 +84,18 @@ export function projectLifeTimeline({
   dataRoot = null,
   marks = new Map(),
   textMetaCache = new Map(),
-  now = Date.now,
+  nowMs,
 }) {
-  const nowMs = now();
+  const { events, nextExpiry } = projectMemories(memoryDb, owner, nowMs);
   const raw = [
-    ...(memoryDb ? projectMemories(memoryDb, owner, nowMs) : []),
+    ...events,
     ...(memoryDb ? projectPrivateDiaries(memoryDb) : []),
     ...(memoryDb ? projectModelSwitches(memoryDb, owner) : []),
     ...projectVaultAssets(assets, textMetaCache),
     ...projectWorldLife(world),
     ...projectSkills(dataRoot),
   ];
-  return deduplicateAndApplyMarks(raw, marks, { markEarliest: true });
+  return { events: deduplicateAndApplyMarks(raw, marks), nextExpiry };
 }
 
 /** 原始记录层投影（桌面原话、QQ 聊天、底层世界调度事件），仅在完整记录或查具体原话时按需加载。 */
