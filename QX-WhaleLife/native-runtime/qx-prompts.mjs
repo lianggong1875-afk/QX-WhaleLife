@@ -35,7 +35,7 @@ const compact={
 export function projectPrivateHistory(request) {
   const { qxPrompt, messages } = request;
   if (!qxPrompt || !['desktop', 'qq-owner'].includes(qxPrompt.channel) ||
-      qxPrompt.excluded || qxPrompt.mode === 'engineering') return request;
+      qxPrompt.excluded || ['engineering', 'custom'].includes(qxPrompt.mode)) return request;
   const current = turnInputIndex(messages, qxPrompt.inputFromEnd);
   const previous = messages.findLastIndex((m, i) => i < current && m.role === 'assistant');
   if (previous < 0) return request;
