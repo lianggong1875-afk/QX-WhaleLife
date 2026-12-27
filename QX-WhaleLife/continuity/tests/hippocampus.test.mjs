@@ -327,12 +327,12 @@ test('one raw event can close a plan and add the verified completion; fault roll
   const output=[{action:'retire',record:b.id},claim('event','我完成了花架。')];
   assert.throws(()=>submit('好啦，花架做完了！',output),/fail completion/u);
   assert.ok(memory.current(b.id));
-  assert.ok(!memory.records().some(row=>row.text==='我完成了花架。'));
+  assert.ok(!memory.records().some(row => row.kind === 'event'));
   db.exec('DROP TRIGGER fail_completion');
   const result=submit('花架确实已经做完。',output);
   assert.equal(result.status,'applied');
   assert.equal(memory.current(b.id),null);
-  const complete=memory.records().find(row=>row.text==='我完成了花架。');
+  const complete = memory.records().find(row => row.text === '花架确实已经做完。');
   assert.ok(complete?.claim.evidenceIds.length===1);
 });
 
@@ -689,4 +689,39 @@ test('later dispute of one source does not create a new truth or erase independe
   writer.retract('web',statement.session,statement.id);
   assert.ok(memory.current(first.id));
   assert.ok(hip.recall('我喜欢花茶吗？').some(row=>row.id===first.id));
+});
+
+test('an authentic fragment cannot turn a generated scene into a remembered event', t => {
+  const { writer, memory, hip } = boot(t);
+  const raw = '我以为钥匙落屋里了，找了半天，其实一直握着。';
+  const source = writer.prepare(make(raw, 301)).source;
+  const proposal = { ...claim('event', '千夏翻包找钥匙。'), quote: '找了半天' };
+  assert.equal(writer.decide(source, [proposal]).status, 'applied');
+  const [saved] = memory.records();
+  assert.equal(saved.text, raw);
+  assert.equal(saved.claim.verbatim, true);
+  assert.equal(hip.recall('钥匙', { explicitTopic: true })[0].text, raw);
+  assert.equal(writer.retract('web', source.scope, source.nativeId), true);
+  assert.deepEqual(hip.recall('钥匙', { explicitTopic: true }), []);
+});
+
+test('two independent experiences use their own excerpts', t => {
+  const { submit, memory } = boot(t);
+  const excerpts = ['我昨天修了车。', '我今天去了海边。'];
+  const ops = excerpts.map(quote => ({ ...claim('history', '千夏在海边修车。'), quote }));
+  assert.equal(submit(excerpts.join(''), ops).status, 'applied');
+  assert.deepEqual(memory.records().map(row => row.text).sort(), excerpts.sort());
+});
+
+test('a revised event can be found by its former topic without returning the retired version', t => {
+  const { writer, hip, add, advance } = boot(t);
+  const first = add('上周去看了电影，散场手机没电。', 'event');
+  advance(1);
+  const correction = writer.prepare(make('其实跟阿岑一起去的。', 421, start + day)).source;
+  const revision = { kind: 'event', subject: 'owner', world: 'real', certainty: 'stated', action: 'revise', record: first.id };
+  assert.equal(writer.decide(correction, [revision], [first.id]).status, 'applied');
+  const search = () => hip.recall('上次看电影和谁去的', { explicitTopic: true }).map(row => row.text);
+  assert.deepEqual(search(), [correction.text]);
+  assert.equal(writer.retract('web', session, 'event-0'), true);
+  assert.deepEqual(search(), []);
 });

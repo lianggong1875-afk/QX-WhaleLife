@@ -8,6 +8,7 @@ import {summarizeWire,summarizeRequest} from '../native-runtime/request-audit.mj
 
 const host={main:'Default',start:'Identity',end:'End',boost:'General',environment:'Clock',
   source:'Source',protocol:'Guidance',estimateTokens:text=>text.length};
+const cue = { role: 'system', content: '回忆千夏的经历只依据他本人的陈述或确认。创作设定和你的猜想留在原语境；他确认哪件事，就只更新那一件。' };
 const user={session:'web_'+('a'.repeat(32)),model:'local',models:['local','other']};
 function fixture(t,read){
   const db=new DatabaseSync(':memory:');
@@ -101,10 +102,10 @@ test('QQ smaller window removes complete old pairs but retains the current quest
       {role:'system',content:'【本次对话运行事实】'},{role:'user',content:'actual'},
       {role:'assistant',tool_calls:[{id:'x'}]},{role:'tool',content:'saved',tool_call_id:'x'}]};
   const reduced=studio.direct(options);
-  assert.deepEqual(reduced.messages,[options.messages[0],...options.messages.slice(3)]);
+  assert.deepEqual(reduced.messages,[options.messages[0], ...options.messages.slice(3, 6), cue, ...options.messages.slice(6)]);
   assert.equal(reduced.qxPrompt.inputFromEnd,3);
   assert.equal(options.messages.length,9);
-  assert.equal(studio.direct({...options,provider:{id:'other'}}).messages.length,9);
+  assert.equal(studio.direct({...options,provider:{id:'other'}}).messages.length,10);
 });
 
 test('QQ budgets the projected wire without sacrificing the recent pair or the active tool chain', async t => {
@@ -132,7 +133,8 @@ test('QQ budgets the projected wire without sacrificing the recent pair or the a
       messages: [voice, ...old, ...recent, fixed, ...active] };
     const kept = protocol === 'quoted' ? quoteHistory(recent) : recent;
     const answer = studio.direct(options, project);
-    assert.deepEqual(answer.messages, [voice, ...kept, fixed, ...active]);
+    const reminder = protocol === 'native' ? [cue] : [];
+    assert.deepEqual(answer.messages, [voice, ...kept, fixed, ...reminder, ...active]);
     assert.ok(host.estimateTokens(JSON.stringify({ messages: answer.messages, tools })) <= provider.context_window);
     const noHistory = { ...options, messages: [voice, spoof, fixed, ...active], completedDialogue: undefined };
     assert.deepEqual(studio.direct(noHistory, project).messages, noHistory.messages);
@@ -140,9 +142,10 @@ test('QQ budgets the projected wire without sacrificing the recent pair or the a
     assert.deepEqual(studio.direct(group, project).messages, group.messages);
     assert.equal(options.messages.length, 9);
     // The bare rows fit exactly here, but the host's quoted protocol envelope does not.
-    const rawBudget = host.estimateTokens(JSON.stringify({ messages: options.messages, tools }));
+    const native = [voice, ...old, ...recent, fixed, cue, ...active];
+    const rawBudget = host.estimateTokens(JSON.stringify({ messages: native, tools }));
     const tight = studio.direct({ ...options, provider: { ...provider, context_window: rawBudget } }, project);
-    const expected = protocol === 'quoted' ? [voice, ...kept, fixed, ...active] : options.messages;
+    const expected = protocol === 'quoted' ? [voice, ...kept, fixed, ...active] : native;
     assert.deepEqual(tight.messages, expected);
   }
 });

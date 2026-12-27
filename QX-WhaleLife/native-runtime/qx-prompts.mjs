@@ -31,6 +31,29 @@ const compact={
   environment:'',
   protocol:'',plugins:false,directory:false,
 };
+// 只投影已结束的私聊。保留最近一答和所有原始记录，工具续轮沿用同一段历史。
+export function projectPrivateHistory(request) {
+  const { qxPrompt, messages } = request;
+  if (!qxPrompt || !['desktop', 'qq-owner'].includes(qxPrompt.channel) ||
+      qxPrompt.excluded || ['engineering', 'custom'].includes(qxPrompt.mode)) return request;
+  const current = turnInputIndex(messages, qxPrompt.inputFromEnd);
+  const previous = messages.findLastIndex((m, i) => i < current && m.role === 'assistant');
+  if (previous < 0) return request;
+
+  const history = messages.slice();
+  const source = '回忆千夏的经历只依据他本人的陈述或确认。创作设定和你的猜想留在原语境；他确认哪件事，就只更新那一件。';
+  for (let i = 1; i < previous; i++) {
+    const m = messages[i];
+    if (m.role !== 'assistant' || m.tool_calls || typeof m.content !== 'string') continue;
+    // 用可逆的单行引用保留诗歌、代码和段落，避免把连续空行当成本轮排版示范。
+    if (m.content.includes('\n\n') || m.content.includes('\r\n\r\n')) {
+      history[i] = { ...m, content: JSON.stringify({ 千星当时的发言: m.content }) };
+    }
+  }
+  history.splice(current, 0, { role: 'system', content: source });
+  return { ...request, messages: history };
+}
+
 function layers(mode,channel,host,custom){
   if(mode==='original')return channel==='desktop'
     ?{...Object.fromEntries(textFields.map(key=>[key,host[key]])),plugins:true,directory:true}
@@ -187,7 +210,8 @@ export function openPromptStudio({db,read},host,{readOnly=false}={}){
         history.splice(Math.max(0,current),0,...dynamic);
         messages=[{role:'system',content:qxPrompt.rules},...history];
       }
-      const request = fitQQHistory(options, messages, project, host.estimateTokens);
+      const projectHistory = input => projectPrivateHistory({ ...project(input), qxPrompt });
+      const request = fitQQHistory(options, messages, projectHistory, host.estimateTokens);
       qxPrompt.inputFromEnd = request.messages.length - request.messages.findLastIndex(m => m.role === 'user');
       return { ...request, qxPrompt };
     },

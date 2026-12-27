@@ -107,6 +107,15 @@ function recallMemories(h, query, {
     const weightCtx = { past, masked, warnings, config, signals, at, history, overview, priorFirst, traces };
     const picks = choose(filtered, query, {
       rankedIds, limit, now: at,
+      // “其实跟阿岑一起去的”可能省略了上文的“电影”。前一版只参与匹配，不作为现状返回。
+      revisionContext(row) {
+        if (!row.claim?.verbatim || row.status !== 'current' || !row.supersedes?.length) return;
+        const prior = h.memory.history(row.supersedes[0])?.record;
+        if (prior?.claim?.verbatim && prior.status === 'superseded' && prior.successor === row.id &&
+            !prior.sourceEvicted && prior.claim.subject === row.claim.subject && prior.claim.world === row.claim.world) {
+          return prior;
+        }
+      },
       explicitTopic: Boolean(explicitTopic || period || subject || world),
       ageWeightFor: (row, parts) => computeRecallWeight(row, parts, weightCtx),
     });

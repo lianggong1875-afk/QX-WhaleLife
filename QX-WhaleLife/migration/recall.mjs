@@ -228,7 +228,7 @@ export function matchesClaim({ claim }, { subject, world, certainty } = {}) {
 const limitFor = value => (Number.isSafeInteger(value) ? Math.max(0, Math.min(12, value)) : 5);
 const historyKind = kind => kind === "history" || kind === "event";
 
-export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(), ageWeightFor, explicitTopic = false } = {}) {
+export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(), ageWeightFor, revisionContext, explicitTopic = false } = {}) {
   const input = typeof query === "string" ? folded(query) : "";
   limit = limitFor(limit);
   if (!input || input.length > 4096 || !limit || nonChatPrefix.test(input) || isNoRecallTurn(query) ||
@@ -250,11 +250,13 @@ export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(
   const { topic, framed } = recallTopic(input);
   const historyFloor = (framed || explicitTopic) && /^\p{Script=Han}{2}$/u.test(topic) ? 1 : 3;
   const tokens = overview ? [] : terms(topic);
+  const named = explicitTopic && revisionContext ? topicalTerms(topic).filter(word => word.length >= 2) : [];
   const preference = kinds.has("preference") ? namedPreference(topic) : [];
   const scored = [];
   for (const row of rows) {
     const kind = historyKind(row.kind) ? "history" : row.kind;
-    const words = foldedText(row);
+    const prior = revisionContext?.(row);
+    const words = prior ? foldedText(row) + " " + foldedText(prior) : foldedText(row);
     const direct = kinds.has(kind);
     if (kind === "preference" && preference.length && !preference.some(word => words.includes(word))) continue;
     let lexical = 0;
@@ -263,6 +265,9 @@ export function choose(rows, query, { rankedIds = [], limit = 5, now = Date.now(
         lexical += term.length > 2 ? 3 : 1;
         if (lexical >= 16) break;
       }
+    }
+    if (prior && lexical < historyFloor && named.some(word => foldedText(prior).includes(word))) {
+      lexical = historyFloor;
     }
     const scoreByMeaning = semantic.has(row.id) && row.kind !== "identity" ? Math.max(2, 9 - semantic.get(row.id)) : 0;
     if (!lexical && !direct && !scoreByMeaning) continue;
