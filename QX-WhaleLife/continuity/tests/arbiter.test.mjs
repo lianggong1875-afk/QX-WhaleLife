@@ -153,7 +153,7 @@ test('storage authority keeps one fact, independent raw links, and cannot promot
   const source=chat('我平时喜欢花草茶。');
   const row=writer.approve(source,claim('preference',source.text));
   assert.equal(row.changed,true);
-  const independent=chat('我也再确认一遍，确实喜欢花草茶。',{external_message_id:'web_another_evidence'});
+  const independent=chat(source.text,{external_message_id:'web_another_evidence'});
   const extra=writer.approve(independent,claim('preference',source.text));
   assert.equal(extra.id,row.id);
   assert.equal(writer.prepare(source).status,'duplicate');
@@ -306,7 +306,7 @@ test('writing depends on authenticated source, a grounded operation and an offer
   assert.equal(writer.decide(staged.source,[change],[]).status,'rejected');
   const chosen=writer.decide(staged.source,[change],[initial.id]);
   assert.ok(!m.current(initial.id));
-  assert.equal(m.current(chosen.id).text,'我日常喝淡乌龙。');
+  assert.equal(m.current(chosen.id).text,row.text);
   assert.equal(m.history(chosen.id).changes[0].actor,'semantic');
   assert.match(m.history(chosen.id).changes[0].ref,/^ref-/u);
   assert.equal(writer.prepare(row).status,'duplicate');
@@ -573,7 +573,7 @@ test('N+1 regression: view, semantic dedupe and supersede stay scoped without fu
   //    rather than creating a duplicate; same text against a contested fact does not dedupe onto the contested row.
   state.at=start+10000;
   const dedupeActive=writer.approve(
-    chat('再次确认：周末去植物园看多肉。',{external_message_id:'web_n1_4',ts:state.at}),
+    chat('周末打算去植物园看多肉。',{external_message_id:'web_n1_4',ts:state.at}),
     claim('commitment','周末去植物园看多肉。')
   );
   assert.equal(dedupeActive.status,'applied');
@@ -582,7 +582,7 @@ test('N+1 regression: view, semantic dedupe and supersede stay scoped without fu
 
   state.at=start+15000;
   const afterConflict=writer.approve(
-    chat('再说一次，喜欢喝茉莉花茶。',{external_message_id:'web_n1_5',ts:state.at}),
+    chat('我最近很喜欢喝茉莉花茶。',{external_message_id:'web_n1_5',ts:state.at}),
     claim('preference','喜欢喝茉莉花茶。')
   );
   assert.equal(afterConflict.status,'applied');
@@ -630,22 +630,23 @@ test('N+1 regression: view, semantic dedupe and supersede stay scoped without fu
   // 5) supersede must NOT retire same-text facts belonging to a different subject or world.
   state.at=start+20000;
   const realOwner=writer.approve(
-    chat('现实里我喜欢喝苹果汁。',{external_message_id:'web_n1_subj_1',ts:state.at}),
+    chat('喜欢喝苹果汁。',{external_message_id:'web_n1_subj_1',ts:state.at}),
     {...claim('preference','喜欢喝苹果汁。'),subject:'owner',world:'real'}
   );
   state.at=start+21000;
   const realPersona=writer.approve(
-    chat('千星自己也很喜欢喝苹果汁。',{external_message_id:'web_n1_subj_2',ts:state.at}),
+    chat('喜欢喝苹果汁。',{external_message_id:'web_n1_subj_2',ts:state.at}),
     {...claim('preference','喜欢喝苹果汁。'),subject:'persona',world:'real'}
   );
   state.at=start+22000;
   const gameOwner=writer.approve(
-    chat('在星露谷游戏里我也喜欢喝苹果汁。',{external_message_id:'web_n1_subj_3',ts:state.at}),
-    {...claim('preference','喜欢喝苹果汁。'),subject:'owner',world:'game'}
+    chat('喜欢喝苹果汁。',{external_message_id:'web_n1_subj_3',ts:state.at}),
+    {...claim('preference','喜欢喝苹果汁。'),subject:'owner',world:'virtual'}
   );
   assert.ok(m.current(realOwner.id));
   assert.ok(m.current(realPersona.id));
-  assert.ok(m.current(gameOwner.id));
+  assert.equal(new Set([realOwner.id,realPersona.id,gameOwner.id]).size,3);
+  assert.equal(m.current(gameOwner.id).claim.world,"virtual");
   m.retire(realOwner.id,{reason:'主人现实换口味'});
   assert.equal(m.current(realOwner.id),null);
   assert.ok(m.current(realPersona.id),'different subject must not be retired by same-text supersede');

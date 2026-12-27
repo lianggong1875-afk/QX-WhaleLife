@@ -1,5 +1,4 @@
 import {admitOwnerTurn,bindOwnerLedger} from '../arbiter.mjs';
-import {folded} from '../../migration/format.mjs';
 
 // Test-only adapter: assertions, not a language parser. A test must supply the decision.
 export const claim=(kind,text,{subject='owner',world='real',certainty='stated'}={})=>
@@ -19,8 +18,8 @@ export function semanticFixture(memory,owner,now){
     const ops=operations.map(({record,...decision})=>({...decision,
       ...(record&&{target:possible.indexOf(record)}),...(decision.action!=='noop'&&{quote:decision.quote??source.text})}));
     const result=ledger.applySemantics(source,targets,{operations:ops});
-    const newRow=memory.records({history:true,includeCandidates:true}).find(x=>x.externalId===source.id)??(ops[0]?.text?
-      memory.records({includeCandidates:true}).find(x=>x.kind===ops[0].kind&&folded(x.text)===folded(ops[0].text)):null);
+    const newRow=memory.records({history:true,includeCandidates:true}).find(x=>x.externalId===source.id)??
+      memory.records({includeCandidates:true}).find(x=>x.claim?.evidenceIds?.includes(source.lineId));
     return {...result,id:newRow?.id,kind:newRow?.kind,record:newRow};
   }
   function approve(row,...operations){

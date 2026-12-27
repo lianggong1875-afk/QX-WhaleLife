@@ -262,6 +262,7 @@ function buildIndexedLayer(events) {
  *   qqDbPath?: string | null,
  *   now?: () => number,
  *   onChanged?: (() => void) | null,
+ *   warn?: (message: string) => void,
  *   readOnly?: boolean,
  * }} options
  */
