@@ -712,3 +712,16 @@ test('two independent experiences use their own excerpts', t => {
   assert.equal(submit(excerpts.join(''), ops).status, 'applied');
   assert.deepEqual(memory.records().map(row => row.text).sort(), excerpts.sort());
 });
+
+test('a revised event can be found by its former topic without returning the retired version', t => {
+  const { writer, hip, add, advance } = boot(t);
+  const first = add('上周去看了电影，散场手机没电。', 'event');
+  advance(1);
+  const correction = writer.prepare(make('其实跟阿岑一起去的。', 421, start + day)).source;
+  const revision = { ...claim('event', '阿岑一起去看电影。'), action: 'revise', record: first.id };
+  assert.equal(writer.decide(correction, [revision], [first.id]).status, 'applied');
+  const search = () => hip.recall('上次看电影和谁去的', { explicitTopic: true }).map(row => row.text);
+  assert.deepEqual(search(), [correction.text]);
+  assert.equal(writer.retract('web', session, 'event-0'), true);
+  assert.deepEqual(search(), []);
+});
