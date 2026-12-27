@@ -168,6 +168,8 @@ export function recallValue(row,{overview=false,hit,max=230,originals=false,orig
       :row.reason==='对话中取消'?'已取消':historicalStates[status]??'非当前',
     ...(claim?{主体:subjects[claim.subject],环境:worlds[claim.world],...(row.sourceEvicted?{依据:'原文按留存规则移除'}:claim.certainty==='uncertain'?{依据:'有原话但未确定'}:{})}:
       {}),
+    ...(claim?.verbatim ? { 发言者: '千夏', 表述: '原话摘录' } :
+      row.evidence === 'owner-grounded-model' ? { 表述: '模型整理，非逐字原话' } : {}),
     ...(claim&&originals&&originalIds?.length?{原话引用:originalIds}:{}),
     ...(Number.isFinite(row.observedAt)?{日期:new Date(row.observedAt).toISOString().slice(0,10)}:{}),
     // A topical match schedules processing; only a semantic decision changes a fact.
