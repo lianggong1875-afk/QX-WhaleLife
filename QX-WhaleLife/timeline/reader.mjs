@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dialogueVisibleSQL } from '../continuity/extract-store.mjs';
-import { holdsLetter } from '../migration/letter-access.mjs';
+import { letterRestriction } from '../migration/letter-access.mjs';
 import { toBeijingIso } from './time.mjs';
 
 const MAX_READ_CHARS = 16_000;
@@ -49,14 +49,6 @@ function readQQMessageDetail(qqDbPath, sourceId) {
   } finally {
     db?.close();
   }
-}
-
-function letterRestriction(ev, src, { letterAccess, recallPaused }) {
-  if (ev.category !== 'letter') return null;
-  if (recallPaused) return '记忆召回当前已暂停，暂不展开信件正文。';
-  if (letterAccess?.stop || letterAccess?.inventoryOnly) return '本轮不展开信件正文。';
-  if (src.id && holdsLetter(letterAccess?.hold, src.id)) return '主人要求暂不展开这封信。';
-  return null;
 }
 
 function readMemoryDetail(memory, src, result) {
@@ -184,12 +176,14 @@ export function readTimelineEventDetail(
   };
 
   const src = ev.source;
-  const restriction = letterRestriction(ev, src, { letterAccess, recallPaused });
-  if (restriction) {
-    result.restricted = restriction;
-    return result;
+  if (ev.category === 'letter') {
+    const ordinal = !letterAccess?.ordinals && (letterAccess?.blocked?.size || letterAccess?.allowed)
+      ? assets?.notebook?.letterShelf().items.find(row => row.id === src.id)?.ordinal : undefined;
+    result.restricted = recallPaused ? '记忆召回当前已暂停，暂不展开信件正文。'
+      : letterRestriction(letterAccess, src.id, ordinal)?.[1] ?? null;
+    if (result.restricted) return result;
+    result.links.letters = '../assets.html#letters';
   }
-  if (ev.category === 'letter') result.links.letters = '../assets.html#letters';
 
   if (src.kind === 'memory') return readMemoryDetail(memory, src, result);
   if (src.kind === 'private-diary') return readPrivateDiaryDetail(storeDb, ev, src, result);

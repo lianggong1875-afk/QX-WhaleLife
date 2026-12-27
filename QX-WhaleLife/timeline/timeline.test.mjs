@@ -1,4 +1,5 @@
 /** 时间线系统单元测试与集成测试：覆盖时间语义、未知日期、跨源去重、撤回隔离、事实与想象边界、重启一致性及千星自主工具契约。 */
+import { letterTurnAccess } from '../migration/letter-access.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -382,8 +383,19 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
     const letterRead = await registeredTool.run({ action: 'read', id: letterItem.id }, session);
     assert.ok(letterRead.content.正文.includes('这是信件正文里的秘密约定'));
 
+    assert.ok(!serialized.includes('秘密约定'));
+    for (const text of ['别读第一封信', '只读第二封信', '今天别碰信匣', '只看目录，不读信']) {
+      toolTurns.set(sessionId, { letterAccess: letterTurnAccess(text) });
+      const denied = await registeredTool.run({ action: 'read', id: letterItem.id }, session);
+      assert.ok(denied.content.未执行, text);
+    }
+    for (const text of ['别看信号灯，先看路', '想看就看，我没说不让你看信']) {
+      toolTurns.set(sessionId, { letterAccess: letterTurnAccess(text) });
+      const allowed = await registeredTool.run({ action: 'read', id: letterItem.id }, session);
+      assert.ok(allowed.content.正文, text);
+    }
     // 3. Honors letterAccess.hold & refuseAll
-    toolTurns.set(sessionId, { letterAccess: { hold: new Set([linked.item.id]) } });
+    toolTurns.set(sessionId, { letterAccess: { hold: { all: false, exceptions: [linked.item.id] } } });
     const heldRead = await registeredTool.run({ action: 'read', id: letterItem.id }, session);
     assert.ok(heldRead.content.未执行);
 

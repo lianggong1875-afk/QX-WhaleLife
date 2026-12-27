@@ -15,7 +15,7 @@ const clauseSplit=/([，,。；;！!？?\n]+|但是?|不过|可是|而非|而不
 const metaLead=/^(?:(?:请|你|千星|记得|注意)[，, ]*)*(?:(?:别|不要|切勿)(?:忘了|忘记|漏了?|错过)|(?:不用|不必|不需要|无需|别)(?:再)?(?:问(?:我)?|征求(?:我)?|请示(?:我)?|等(?:我)?|经过我|等我(?:说|同意|批准|点头)|我(?:说|提|提醒|点名|批准|同意)))(?:了|吗|呢|呀|啊|也|就|都|便|还|可以(?!不)|能(?!不)|会(?!不)|应该|直接|自己)*/u;
 export const reportedClause=/^(?:(?:他|她|别人|有人|朋友|对方|刚才有人)(?:跟我|对我|跟你)?(?:说|问|讲|提到)|(?:如果|假如|假设)(?:我|你|有人)?(?:说|问))/u;
 // Explicit double-negation of a refusal ("不是不让你读", "并非不能看", "没有不让读") is not a refusal.
-export const doubleNegClause=/(?:不是|并非|并没有|没有|并非不)(?:不让|不要|不许|不能|禁止|拦着)/u;
+export const doubleNegClause=/(?:不是|并非|没(?:有)?说|并没有|没有|并非不)(?:不让|不要|不许|不能|禁止|拦着)/u;
 export function stripMetaPrefix(clause){
   let cur=clause.trim(),next;
   while((next=cur.replace(metaLead,'').trim())!==cur)cur=next;
@@ -25,7 +25,7 @@ export function stripMetaPrefix(clause){
 // Structural negation: prohibitive negators allow a short intervening adverbial
 // phrase before the reading verb (so modifiers like "偷偷/擅自/私自/背着我" work
 // without an ever-growing adverb whitelist), while bare "不" stays tightly bound.
-const readVerb=/(?:重试|试试|念|看见|看到|读|查|翻|看|打开|拆开|展开|发给|传给|交给|(?:发送|发|传|交|提供)(?:给|到)(?:模型|供应商|对话|上下文))/u;
+const readVerb=/(?:重试|试试|念|看见|看到|读|查|翻|看|碰|打开|拆开|展开|发给|传给|交给|(?:发送|发|传|交|提供)(?:给|到)(?:模型|供应商|对话|上下文))/u;
 // Note: exclude polar-question fragments ("能不能"/"可不可以"/"要不要"/"想不想") inside the intervening span.
 const directNeg=new RegExp(
   '(?:(?:(?<!要|需)不要|(?<!用)不用|不必|(?<!需)不需要|(?<!想)不想|别再|别|不许|禁止|不准|请勿|无需|暂缓|没(?:有)?让|没叫|先不)(?:(?!(?:能不|可不|要不|想不|会不|问我))[^，,。；;！!？?\\n]){0,14}'
@@ -37,7 +37,7 @@ const letterAction=/(?:打开|拆开|拆信|读(?!过(?!去))|念|翻开|翻阅|
 const scopedLetterNeg=/第\s*(?:[一二三四五六七八九十]{1,3}|[1-9]\d{0,3})\s*封/u;
 const inventoryClause=/(?:读|念|看|查)(?:第.{1,5}封信?)?的?(?:标题|目录)$|(?:只|仅|光)(?:告诉|说|报|确认|问|看|要|听|查).{0,10}(?:几封|多少封?|数量|封数|有无|有没有|是否|标题|目录)|(?:只|就)(?:要|看|问|听)?(?:标题|目录)|有几封就告诉我几封|(?:只是?|就)(?:问|想确认|确认).{0,8}(?:有没有|在不在|有多少|有几封|存不存在)/u;
 const countQuestion=/(?:信匣|私人信[匣箱]|信件|书信|信里).{0,8}(?:有)?(?:几封|多少封?|封数|数量|有没有)|(?:^|[^\p{L}\p{N}])(?:有几封信|多少封信|几封信)/u;
-const letterNoun=/(?:信匣|信件|书信|旧信|来信|写信|读信|看信|翻信|拆信|那封|这封)|(?<![短微电])信(?!息|号|用)/u;
+const letterNoun=/(?:信匣|信件|书信|旧信|来信|那封|这封)|(?<![短微电])信(?!息|号|用)/u;
 const bareBodyRefusal=/^(?:今天|现在|这会儿|这轮|暂时|先|也|就|都|请|你|千万)*(?:不要|不用|不必|不需要|不想|别再|别|不许|禁止|不准|请勿|无需|暂缓|先不)(?:让?你)?(?:再|去|先)?(?:(?:把|将)?(?:它|它们|正文|原文|内容|里面))?(?:打开|拆开|拆|读|翻开|翻阅|看|念|展开)(?:一下|看看|了|吧)?$/u;
 
 export function isScopedLetterNegation(body){
@@ -184,14 +184,26 @@ export function holdsLetter(hold, id) {
   return !!hold && hold.all !== hold.exceptions.includes(id);
 }
 
+// 两个入口按同一份当轮序号表解释选择；持久暂停始终跟随原件 ID。
+export function letterRestriction(access, id, ordinal) {
+  if (!access) return null;
+  if (access.stop) return ['owner-opt-out', '本轮不展开信件正文。主人明确拒绝了当轮读信。'];
+  if (access.inventoryOnly) return ['owner-opt-out', '本轮只查看信匣目录，不展开信件正文。'];
+  if (access.holdUnavailable) return ['unavailable', '本轮不展开这封信：读信设置暂时无法核对。'];
+  if (access.ordinals && id) ordinal = access.ordinals.get(id);
+  if (access.blocked?.has(ordinal) || (!ordinal && access.blocked?.size))
+    return ['owner-opt-out', '本轮不展开这封信。主人明确拒绝了这一封。'];
+  if (access.allowed && !access.allowed.has(ordinal)) return ['letter-not-selected', '本轮不展开这封信。'];
+  if (holdsLetter(access.hold, id)) return ['owner-opt-out', '本轮不展开这封信：主人此前明确说过不要再读，需主人明确重新允许。'];
+  return null;
+}
+
 export function readLetterPage({ number, page, id }, pins, readLetter, selfRead, access, letterShelf) {
   let 来源 = number ? '私人信匣 · 第' + number + '封信' : '私人信匣';
   const notRead = (status, 说明) => ({
     content: { 来源, 状态: '没有读取正文', 说明 },
     receipt: { status },
   });
-  if (access?.stop) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了当轮读信。');
-  if (access?.inventoryOnly) return notRead('owner-opt-out', '本轮只查看信匣目录，不展开信件正文。');
   const selected = id && letterShelf?.().items?.find(row => row.id === id);
   if (id) {
     if (!selected || (number !== undefined && number !== selected.ordinal)) {
@@ -200,21 +212,16 @@ export function readLetterPage({ number, page, id }, pins, readLetter, selfRead,
     number = selected.ordinal;
     来源 = '私人信匣 · 第' + number + '封信';
   }
-  if (access?.blocked?.has(number)) return notRead('owner-opt-out', '本轮不展开这封信。主人明确拒绝了这一封。');
-  if (access?.allowed && !access.allowed.has(number)) return notRead('letter-not-selected', '本轮不展开这封信。');
-  if (access?.holdUnavailable) return notRead('unavailable', '本轮不展开这封信：读信设置暂时无法核对。');
-  const hold = access?.hold;
   const previous = selected ? [...pins.values()].find(pin => pin.id === id) : pins.get(number);
-  if (!previous && !selfRead) return notRead('letter-not-selected', '本轮不展开这封信。');
   let pin = previous ?? selected;
-  if (hold && (hold.all || hold.exceptions.length)) {
+  if (access?.ordinals || access?.hold?.all || access?.hold?.exceptions.length) {
     // Resolve once through metadata, and read that exact letter even if its ordinal changes.
     pin ??= letterShelf?.(number)?.ref;
     if (!pin) return notRead('letter-unavailable', '没有找到这一封信，未读取正文。');
-    if (holdsLetter(hold, pin.id)) {
-      return notRead('owner-opt-out', '本轮不展开这封信：主人此前明确说过不要再读，需主人明确重新允许。');
-    }
   }
+  const restriction = letterRestriction(access, pin?.id, number);
+  if (restriction) return notRead(...restriction);
+  if (!previous && !selfRead) return notRead('letter-not-selected', '本轮不展开这封信。');
   const item = selectedLetter(number, readLetter, pin);
   if (!item) return notRead('letter-unavailable', '这封信已变动或暂时无法读取。');
   if (!previous) pins.set(number, { id: item.id, rev: item.rev });
@@ -291,7 +298,9 @@ export function createLetterPolicy({ memory, letterShelf, warn }) {
       await pending.get(session);
       const { data } = await load(session);
       const hold = (unsaved.get(session) ?? []).reduce(reviseHold, data ?? { all: false, exceptions: [] });
-      return { ...current, hold };
+      const ordinals = (current.allowed || current.blocked?.size) && letterShelf
+        ? new Map(letterShelf().items.map(row => [row.id, row.ordinal])) : undefined;
+      return { ...current, hold, ordinals };
     } catch {
       return { ...current, holdUnavailable: true };
     }

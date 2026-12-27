@@ -8,7 +8,7 @@ import {
   readWorkspaceNotes, readWorkspaceNote, listWorkspaceNotes, lifePermission, lifePermissionAllows, workspaceQuery,
   parseLetterRef, mentionsLetters,
 } from './migration/workspace-notes.mjs';
-import { holdsLetter, letterPage, readLetterPage } from './migration/letter-access.mjs';
+import { letterRestriction, letterPage, readLetterPage } from './migration/letter-access.mjs';
 import { cstMinute, readWhen } from './chat-appointments.mjs';
 
 const noRead = (status, detail) => ({
@@ -203,22 +203,14 @@ export function readLettersView(
   const lastOrdinal = Math.min(count, offset + limitArg);
   for (let ordinal = offset + 1; ordinal <= lastOrdinal; ordinal++) {
     const access = turn.letterAccess;
-    const blocked = access?.blocked?.has(ordinal);
-    const notAllowed = access?.allowed && !access.allowed.has(ordinal);
-    if (blocked || notAllowed) {
-      items.push({
-        序号: ordinal,
-        状态: blocked ? '主人本轮明确拒绝这一封' : '本轮没有点名这一封，未展开正文',
-      });
+    const entry = meta?.[ordinal - 1];
+    const issue = letterRestriction(access, entry?.id, ordinal)?.[1];
+    if (issue) {
+      items.push({ 序号: ordinal, 状态: issue, 可读: false });
       continue;
     }
-    const entry = meta?.[ordinal - 1];
-    const held = holdsLetter(access?.hold, entry?.id);
-    const issue = access?.holdUnavailable ? '读信设置暂时无法核对'
-      : held ? '主人要求不要再读，明确允许后才能打开' : null;
     items.push({
-      序号: ordinal, 标题: entry?.title ?? ('第' + ordinal + '封信'), 可读: !issue,
-      ...(issue ? { 状态: issue } : {}),
+      序号: ordinal, 标题: entry?.title ?? ('第' + ordinal + '封信'), 可读: true,
       ...(entry?.id ? { id: entry.id } : {}),
       ...(entry?.rev !== undefined ? { rev: entry.rev } : {}),
     });
