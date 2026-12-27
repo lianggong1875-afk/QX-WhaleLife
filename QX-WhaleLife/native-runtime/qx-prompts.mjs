@@ -41,7 +41,7 @@ export function projectPrivateHistory(request) {
   if (previous < 0) return request;
 
   const history = messages.slice();
-  const source = '回忆千夏做过什么，先看他本人说了什么。只在你回复里出现、他没确认的细节属于你的说法，接话不等于确认。';
+  const source = '回忆千夏的经历只依据他本人的陈述或确认。创作设定和你的猜想留在原语境；他确认哪件事，就只更新那一件。';
   for (let i = 1; i < previous; i++) {
     const m = messages[i];
     if (m.role !== 'assistant' || m.tool_calls || typeof m.content !== 'string') continue;

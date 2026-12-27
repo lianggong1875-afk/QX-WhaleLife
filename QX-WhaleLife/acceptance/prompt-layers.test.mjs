@@ -8,7 +8,7 @@ import {summarizeWire,summarizeRequest} from '../native-runtime/request-audit.mj
 
 const host={main:'Default',start:'Identity',end:'End',boost:'General',environment:'Clock',
   source:'Source',protocol:'Guidance',estimateTokens:text=>text.length};
-const cue = { role: 'system', content: '回忆千夏做过什么，先看他本人说了什么。只在你回复里出现、他没确认的细节属于你的说法，接话不等于确认。' };
+const cue = { role: 'system', content: '回忆千夏的经历只依据他本人的陈述或确认。创作设定和你的猜想留在原语境；他确认哪件事，就只更新那一件。' };
 const user={session:'web_'+('a'.repeat(32)),model:'local',models:['local','other']};
 function fixture(t,read){
   const db=new DatabaseSync(':memory:');
