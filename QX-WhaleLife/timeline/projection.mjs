@@ -103,13 +103,13 @@ export function projectRawTimeline({
   memoryDb,
   owner,
   world = null,
-  qqDbPath = null,
+  qqDbPath = null, warn,
   marks = new Map(),
 }) {
   const raw = [
     ...(memoryDb ? projectDesktopDialogue(memoryDb, owner) : []),
     ...projectWorldRaw(world),
-    ...projectQQ(qqDbPath),
+    ...projectQQ(qqDbPath, warn),
   ];
   return deduplicateAndApplyMarks(raw, marks, { markEarliest: false });
 }

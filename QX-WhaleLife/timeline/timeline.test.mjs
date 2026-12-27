@@ -285,7 +285,7 @@ test('timeline enforces withdrawal, cancelled commitments, version history, drea
     const withHist = timeline.list({ mode: 'all', includeHistory: true, limit: 100 });
     assert.ok(withHist.items.some((e) => e.id === belief.eventId && e.status === 'superseded'));
     assert.ok(withHist.items.some((e) => e.id === `act:${appt.id}` && e.status === 'cancelled'));
-    assert.ok(withHist.items.some((e) => e.id === 'qq:private:20002:m1'));
+    assert.ok(withHist.items.some((e) => e.id === 'qq:10001:private:20002:m1'));
     // Group still excluded unless includeGroup=true, and recalled NEVER leaks
     assert.equal(withHist.items.some((e) => e.title.includes('GROUP_CHAT_MSG')), false);
     assert.equal(withHist.items.some((e) => e.title.includes('SECRET_RECALLED_LINE')), false);
@@ -458,6 +458,45 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
   } finally {
     await env.cleanup();
   }
+});
+
+test('QQ keys include the account, only confirmed replies count and old marks move once', async () => {
+  const env = makeTempEnv();
+  try {
+    const path = join(env.dir, 'receipts.sqlite');
+    const db = new DatabaseSync(path);
+    try {
+      db.exec('CREATE TABLE qq_receipts(account,kind,peer,id,status,receipt); CREATE TABLE qq_bodies(account,kind,peer,id,at,sender,text,answer,display)');
+      for (const [account, id, status, receipt] of [
+        ['1','a','sent','10'], ['2','a','draft',null], ['2','b','uncertain','11'],
+        ['2','c','uncertain',null], ['2','d','recalled',null],
+      ]) {
+        db.prepare("INSERT INTO qq_receipts VALUES(?,'private','3',?,?,?)").run(account,id,status,receipt);
+        db.prepare("INSERT INTO qq_bodies VALUES(?,'private','3',?,?,'3','消息',?,NULL)")
+          .run(account,id,env.fixedNow,'ANSWER_'+status);
+      }
+    } finally { db.close(); }
+    const { openTimelineStore } = await import('./store.mjs');
+    const warnings = [];
+    const opts = { memory: env.memory, owner: QX_OWNER, now: env.now, qqDbPath: path, warn: m => warnings.push(m) };
+    const store = openTimelineStore(opts);
+    for (const id of ['a','b']) store.setMark({eventId:'qq:private:3:'+id, pinned:true, note:id});
+    const tl = openTimelineService(opts);
+    const list = tl.list({mode:'all'}).items.filter(e => e.id.startsWith('qq:'));
+    assert.equal(list.length,4);
+    assert.equal(warnings.length,1);
+    assert.ok(store.listMarks().has('qq:private:3:a'));
+    assert.ok(!store.listMarks().has('qq:private:3:b'));
+    assert.equal(tl.read('qq:private:3:a'),null);
+    assert.ok(!tl.read('qq:1:private:3:a').event.pinned);
+    assert.match(tl.read('qq:1:private:3:a').body,/ANSWER_sent/);
+    const draft = tl.read('qq:2:private:3:a');
+    assert.match(draft.body,/草稿/);
+    assert.doesNotMatch(JSON.stringify(draft),/ANSWER_/);
+    assert.match(tl.read('qq:2:private:3:b').body,/部分已发送/);
+    assert.match(tl.read('qq:2:private:3:c').body,/送达未确认/);
+    assert.equal(openTimelineService(opts).read('qq:2:private:3:b').event.note,'b');
+  } finally { await env.cleanup(); }
 });
 
 test('snapshot observes expiration and clock rollback without any write', async () => {

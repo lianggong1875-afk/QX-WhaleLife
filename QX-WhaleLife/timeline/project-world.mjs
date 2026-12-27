@@ -153,7 +153,40 @@ export function projectWorldRaw(world) {
   return events;
 }
 
-export function projectQQ(qqDbPath) {
+// 旧标记没有账号。按全库匹配，不能从最近 400 条猜测唯一归属。
+export function resolveQQMarks(path, marks, warn) {
+  const moved = new Map();
+  if (!path || !existsSync(path)) return moved;
+  const legacy = [...marks.keys()].filter(id => id.startsWith('qq:private:') || id.startsWith('qq:group:'));
+  if (!legacy.length) return moved;
+  const db = new DatabaseSync(path, { readOnly: true, timeout: 1000 });
+  try {
+    const find = db.prepare('SELECT account FROM qq_receipts WHERE kind=? AND peer=? AND id=? LIMIT 2');
+    for (const key of legacy) {
+      const [, kind, peer, ...parts] = key.split(':');
+      const rows = find.all(kind, peer, parts.join(':'));
+      if (!rows.length) continue;
+      const next = 'qq:' + rows[0].account + ':' + key.slice(3);
+      if (rows.length > 1 || marks.has(next)) {
+        warn('旧 QQ 时间线标记归属有冲突，已保留原标记，未自动套用。');
+      } else moved.set(key, next);
+    }
+    return moved;
+  } finally { db.close(); }
+}
+
+export function qqDelivery(row) {
+  switch (row.status) {
+    case 'sent': return '千星已发送';
+    case 'draft': return '草稿，未发送';
+    case 'submitting': return row.receipt ? '部分已发送，等待回执' : '等待回执';
+    case 'uncertain': return row.receipt ? '部分已发送，其余送达未确认' : '送达未确认';
+    case 'answer_recalled': return '回复已撤回';
+    default: return '未发送';
+  }
+}
+
+export function projectQQ(qqDbPath, warn = console.warn) {
   if (!qqDbPath || !existsSync(qqDbPath)) return [];
   let db;
   try {
@@ -163,7 +196,7 @@ export function projectQQ(qqDbPath) {
     );
     if (!hasBodies) return [];
     const rows = db.prepare(`
-      SELECT b.account, b.kind, b.peer, b.id, b.at, b.sender, b.text, b.answer, r.status
+      SELECT b.account, b.kind, b.peer, b.id, b.at, b.sender, b.text, b.answer, r.status, r.receipt
       FROM qq_bodies b
       JOIN qq_receipts r USING(account, kind, peer, id)
       WHERE r.status <> 'recalled'
@@ -178,11 +211,11 @@ export function projectQQ(qqDbPath) {
       const isGroup = row.kind === 'group';
       const time = parseExplicitTime(row.at);
       events.push(makeBaseEvent({
-        id: `qq:${row.kind}:${row.peer}:${row.id}`,
+        id: `qq:${row.account}:${row.kind}:${row.peer}:${row.id}`,
         type: isGroup ? 'chat.qq.group' : 'chat.qq.private',
         category: 'daily',
         title: `${isGroup ? 'QQ 群聊' : 'QQ 私聊'}：${trimText(text, 60)}`,
-        summary: row.answer ? `千星回复：${trimText(row.answer, 140)}` : '',
+        summary: row.status === 'sent' && row.answer ? `千星已发送：${trimText(row.answer, 140)}` : qqDelivery(row),
         occurredAt: time.occurredAt,
         occurredMs: time.occurredMs,
         recordedAt: time.occurredAt,
@@ -193,7 +226,7 @@ export function projectQQ(qqDbPath) {
         source: {
           kind: 'qq-chat',
           id: `${row.account}:${row.kind}:${row.peer}:${row.id}`,
-          chatKind: row.kind,
+          chatKind: row.kind, delivery: row.status,
           label: isGroup ? 'QQ 群聊记录' : 'QQ 私聊记录',
         },
         originEra: 'whalelife',
@@ -208,6 +241,7 @@ export function projectQQ(qqDbPath) {
     }
     return events;
   } catch {
+    warn('时间线暂时无法读取 QQ 历史，其他来源仍可用。');
     return [];
   } finally {
     db?.close();

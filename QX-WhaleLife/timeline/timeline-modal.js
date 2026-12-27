@@ -194,6 +194,7 @@ export function createTimelineModals({ $, el, api, refreshAll, saveUiState, setS
           const stamp = line.at ? line.at.slice(0, 16).replace('T', ' ') : '';
           li.append(el('strong', `${line.speaker} · ${stamp}`), el('p', line.text));
           if (line.answer) li.append(el('p', `千星：${line.answer}`));
+          else if (line.delivery) li.append(el('small', line.delivery));
           list.append(li);
         }
         sec.append(list);

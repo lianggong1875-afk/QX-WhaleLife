@@ -94,6 +94,14 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
     });
   }
 
+  function alignQQMarks(changes) {
+    if (readOnly || !changes.size) return;
+    tx(() => {
+      const move = db.prepare('UPDATE qx_timeline_marks SET event_id=? WHERE owner=? AND event_id=?');
+      for (const [oldId, id] of changes) move.run(id, owner, oldId);
+    });
+  }
+
   function setMark({ eventId, pinned, importance, note, actor = 'owner', expectedUpdatedAt = undefined }) {
     if (readOnly) throw Error('当前时间线为只读模式。');
     if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 200 || unsafe.test(eventId)) {
@@ -291,7 +299,7 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
   return Object.freeze({
     db,
     owner,
-    listMarks,
+    listMarks, alignQQMarks,
     setMark,
     recordEvent,
     dataStamp,
