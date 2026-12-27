@@ -37,8 +37,6 @@ const cloudToolQuery='晨风收在哪里 TOOL_ARGUMENT_NOT_OWNER_TEXT';
 const cloudRecord='灰陶铃铛收进蓝花缎匣。';
 const cloudAck='找到了，QX_CLOUD_ACK。';
 const vectorRequests=[];
-const prefOldText='千夏平时喜欢蓝莓藤图案。';
-const prefNewText='千夏现在更喜欢草莓味吐司。';
 const plainChatReply='千星的合成月亮回答 QX_MOON_REPLY：今晚的月亮像一枚被擦亮的银扣子，挂在槐树梢上。';
 const createAck='记下啦，QX_CREATE_ACK：千夏平时喜欢蓝莓藤图案。';
 const readAck='翻到了，QX_READ_ACK：千夏平时喜欢蓝莓藤图案。';
@@ -148,13 +146,13 @@ const server=createServer(async(req,res)=>{
         assert.ok(frame,'semantic organizer frame missing from first request');
         assert.equal(frame.原话?.来源,'最后一条用户消息');
         if(activeTurn.label==='create'){
-          const args={operations:[{action:'create',quote:'我平时喜欢蓝莓藤图案',text:prefOldText,kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
+          const args={operations:[{action:'create',quote:'我平时喜欢蓝莓藤图案',text:'千夏平时喜欢蓝莓藤图案。',kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
           return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_organize_memory',args));
         }
         const slot=(frame.可改对象??[]).find(x=>typeof x.text==='string'&&x.text.includes('蓝莓藤图案'));
         assert.ok(slot,'current preference was not exposed as a selectable slot for revision');
         assert.equal(slot.kind,'preference');
-        const args={operations:[{action:'revise',quote:'我现在改口味了，更喜欢草莓味吐司',target:slot.slot,text:prefNewText,kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
+        const args={operations:[{action:'revise',quote:'我现在改口味了，更喜欢草莓味吐司',target:slot.slot,text:'千夏现在更喜欢草莓味吐司。',kind:'preference',subject:'owner',world:'real',certainty:'stated',persistence:'lasting'}]};
         return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(toolFrame('qx_organize_memory',args));
       }
       if(activeTurn.label==='follow'||activeTurn.label==='recall-after-restart'){
@@ -163,9 +161,9 @@ const server=createServer(async(req,res)=>{
       }
       if (['topic-control', 'mixed-topic'].includes(activeTurn.label)) {
         const reference = messages.find(m => String(m.content).startsWith('【本轮插件参考资料】'));
-        assert.ok(reference?.content.includes(prefNewText),
+        assert.ok(reference?.content.includes(reviseAsk),
           activeTurn.label + ': the revised preference is missing from the actual model request');
-        assert.ok(!reference.content.includes(prefOldText), 'obsolete preference was reintroduced');
+        assert.ok(!reference.content.includes(createAsk), 'obsolete preference was reintroduced');
         return res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(answerFrame(recallAck));
       }
       if (activeTurn.label === 'short-topic') {
@@ -196,7 +194,7 @@ const server=createServer(async(req,res)=>{
       assert.ok(receipt.includes('蓝莓藤图案'),'local read receipt lacks the stored preference: '+receipt.slice(0,500));
     }else if(activeTurn.label==='recall-after-restart'){
       assert.ok(receipt.includes('草莓味吐司'),'post-restart read receipt lacks the revised preference: '+receipt.slice(0,500));
-      assert.ok(!receipt.includes(prefOldText),'post-restart default recall still returned the superseded preference');
+      assert.ok(!receipt.includes(createAsk),'post-restart default recall still returned the superseded preference');
     } else if (activeTurn.label === 'short-topic') {
       assert.ok(receipt.includes(shortTopicRecord),
         'an exact short lookup term must not be discarded as a greeting');
@@ -363,8 +361,8 @@ try{
   // Memory page before restart shows current only.
   const pageBefore=await q('read',{view:'memory'});
   const itemsBefore=pageBefore.records?.items??[];
-  assert.ok(itemsBefore.some(x=>x.kind==='preference'&&x.text===prefNewText),'current preference missing before restart');
-  assert.ok(!itemsBefore.some(x=>x.kind==='preference'&&x.text===prefOldText),'superseded preference still listed as current before restart');
+  assert.ok(itemsBefore.some(x=>x.kind==='preference'&&x.text===reviseAsk),'current preference missing before restart');
+  assert.ok(!itemsBefore.some(x=>x.kind==='preference'&&x.text===createAsk),'superseded preference still listed as current before restart');
   windowA.close();windowB.close();
   // Stop host, inspect durable SQLite directly (source of truth for supersede history).
   await stopHost();
@@ -383,7 +381,7 @@ try{
   let rows;
   try{rows=db.prepare("SELECT text,status FROM qx_memories WHERE kind='preference' ORDER BY rowid").all();}
   finally{db.close();}
-  const oldRow=rows.find(r=>r.text===prefOldText),newRow=rows.find(r=>r.text===prefNewText);
+  const oldRow=rows.find(r=>r.text===createAsk),newRow=rows.find(r=>r.text===reviseAsk);
   assert.ok(oldRow,'revised-away preference was not retained in history');
   assert.equal(oldRow.status,'superseded','old preference should be superseded, not deleted/overwritten');
   assert.ok(newRow,'revised preference was not stored');
@@ -395,8 +393,8 @@ try{
   assert.equal(reopened.session,session,'same session must reopen after host restart');
   const pageAfter=await q('read',{view:'memory'});
   const itemsAfter=pageAfter.records?.items??[];
-  assert.ok(itemsAfter.some(x=>x.kind==='preference'&&x.text===prefNewText),'current preference missing after restart');
-  assert.ok(!itemsAfter.some(x=>x.kind==='preference'&&x.text===prefOldText),'superseded preference returned as current after restart');
+  assert.ok(itemsAfter.some(x=>x.kind==='preference'&&x.text===reviseAsk),'current preference missing after restart');
+  assert.ok(!itemsAfter.some(x=>x.kind==='preference'&&x.text===createAsk),'superseded preference returned as current after restart');
   const windowC=await openWindow('window-C');
   reply=await windowC.send(recallAsk);
   assert.equal(reply,recallAck);
