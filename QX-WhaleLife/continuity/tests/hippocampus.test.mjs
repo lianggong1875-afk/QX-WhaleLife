@@ -175,7 +175,7 @@ test('a failed semantic decision keeps the source pending, same ID replay is ide
   assert.equal(writer.prepare(original).status,'duplicate');
   assert.equal(writer.prepare({...original,text:'我喜欢别的。'}).status,'conflict');
   advance(2);
-  const next=make('看着这些云，我再次确认我喜欢这样读书。',9,stage.source.at+2*day);
+  const next=make(original.text,9,stage.source.at+2*day);
   const duplicate=writer.approve(next,claim('preference',original.text));
   assert.equal(duplicate.id,entry.id);
   assert.equal(memory.status().total,1);
@@ -185,6 +185,15 @@ test('a failed semantic decision keeps the source pending, same ID replay is ide
   writer.retract('web',original.session,original.id);
   assert.equal(memory.history(entry.id),null);
 });
+test('identical model summaries cannot merge different owner statements', t => {
+  const { writer, memory } = boot(t);
+  const first = make('我喜欢香菜。', 30);
+  const second = make('我不喜欢香菜。', 31);
+  for (const row of [first, second]) writer.approve(row, claim('preference', first.text));
+  writer.retract('web', first.session, first.id);
+  assert.deepEqual(memory.records().map(r => r.text), [second.text]);
+});
+
 test('three independent dates -> reversible inference, never a fact; no promotion by replay or inferred source',t=>{
   const x=boot(t),{hip,memory,advance,add}=x;
   for(let j=0;j<8;j++){add('我开发了 Moonlight 模组。','event');advance(2);}
@@ -282,7 +291,7 @@ test('a temporary exception leaves the habit intact; a later sourced revision ca
   assert.equal(active.length,1);
   const [tea]=active;
   assert.equal(tea.kind,'preference');
-  assert.equal(tea.text,preference);
+  assert.equal(tea.text,source.text);
   assert.deepEqual(tea.claim.evidenceIds,[source.lineId]);
   for(const id of targets)assert.equal(memory.history(id).record.successor,tea.id);
   advance(8);
@@ -374,7 +383,7 @@ test('late source and stale fact versions cannot overwrite or confirm a newer re
   }]});
   assert.equal(wrong.status,'stale');
   assert.equal(writer.semanticStatus().pending,2);
-  assert.deepEqual(memory.records().map(x=>x.text),['我喜欢乌龙。']);
+  assert.deepEqual(memory.records().map(x=>x.text),['比起红茶，我现在喝乌龙。']);
 });
 
 test('retrieval decays old lexical and ranked matches; a query does not change validity or evidence',t=>{
@@ -703,6 +712,25 @@ test('an authentic fragment cannot turn a generated scene into a remembered even
   assert.equal(hip.recall('钥匙', { explicitTopic: true })[0].text, raw);
   assert.equal(writer.retract('web', source.scope, source.nativeId), true);
   assert.deepEqual(hip.recall('钥匙', { explicitTopic: true }), []);
+});
+
+for (const kind of ['preference', 'state', 'commitment']) {
+  test(kind + ' preserves negation even with a misleading partial quote', t => {
+    const { writer, memory } = boot(t);
+    const raw = '我不喜欢香菜。';
+    const source = writer.prepare(make(raw, 302)).source;
+    const proposal = { ...claim(kind, '千夏喜欢香菜。'), quote: '喜欢香菜' };
+    assert.equal(writer.decide(source, [proposal]).status, 'applied');
+    assert.equal(memory.records()[0].text, raw);
+  });
+}
+
+test('each quoted fact keeps the conditions in its sentence', t => {
+  const { submit, memory } = boot(t);
+  const parts = ['我不喜欢香菜。', '只有周末我才喝咖啡。'];
+  const ops = ['喜欢香菜','喝咖啡'].map(quote => ({ ...claim('preference', quote), quote }));
+  assert.equal(submit(parts.join(''), ops).status, 'applied');
+  assert.deepEqual(memory.records().map(r => r.text).sort(), parts.sort());
 });
 
 test('two independent experiences use their own excerpts', t => {
