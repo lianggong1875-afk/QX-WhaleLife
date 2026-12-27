@@ -250,7 +250,7 @@ export function createSemanticController(ctx,views,ops){
   function applySemantics(source,targets,args){
     const {operations:planned,rejection,reason}=meaningOperations(args,source,targets);
     const reply=(status,changed=false,extra)=>({status,changed,...extra});
-    if(rejection)return reply('rejected',false,{rejection,reason:'整批未写入记忆，原话仍保留。'+reason});
+    if(rejection)return reply('rejected',false,{rejection,reason:'本次操作未执行，之前的保存结果不变。'+reason});
     return tx(()=>{
       const saved=stmts.sourceAt.get(owner,source.id);
       if(!sameSource(saved,source)||saved.state==='withdrawn')return reply('withdrawn');
