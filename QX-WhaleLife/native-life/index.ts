@@ -146,6 +146,7 @@ export function apply(ctx: QxContext) {
     ctx.effect(() => () => assets.close());
     const normal = mountPrivate(ctx, dataRoot, world, {
       memory,
+      assets,
       rankSessionNotes: semantic.rankSessionNotes,
       assetSummary: assets.chatSummary,
       letterShelf: assets.letterShelf,

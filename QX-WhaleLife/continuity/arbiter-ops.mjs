@@ -189,10 +189,11 @@ export function createArbiterOps(ctx,views){
       bad('原结论不再有效，请查阅最新版本');
     }
     if(!renew&&folded(old.text)===folded(opts.text)&&expiry===old.expiresAt)return {...view(old,t),inserted:false};
+    const actor = opts.actor === 'persona' ? 'persona' : 'owner';
     const reason=opts.reason??'主人纠正',ref=editRef(owner,opts.sourceId);
     const {item}=normalize({text:opts.text,kind:old.kind,id:'edit-'+digest([old.id,t,opts.text]),
-      source:'主人修订',observedAt:new Date(t).toISOString(),expiresAt:expiry==null?null:new Date(expiry).toISOString(),
-      status:'current',evidence:'owner-edit',supersedes:[old.id]},
+      source:actor === 'persona' ? '千星时间线自记' : '主人修订',observedAt:new Date(t).toISOString(),expiresAt:expiry==null?null:new Date(expiry).toISOString(),
+      status:'current',evidence:actor === 'persona' ? 'persona-timeline' : 'owner-edit',supersedes:[old.id]},
       {scopeId:owner,file:'本人纠正',line:1});
     if(item.status!=='current')bad('未能核对修订');
     // Stable replay key is the record revision, not the wall clock of delivery.
@@ -201,8 +202,8 @@ export function createArbiterOps(ctx,views){
     insert(item,old.batchId,t); // inherit the withdrawal boundary of the source
     const oldClaim=typed(old.id);
     if(oldClaim)stmts.annotateClaim.run(owner,item.id,oldClaim.source,oldClaim.body);
-    stmts.annotate.run(stmts.last.get(owner,item.id).version,'owner',reason,ref);
-    if(old.status==='current')supersede(old,item.id,t,reason,ref);
+    stmts.annotate.run(stmts.last.get(owner,item.id).version,actor,reason,ref);
+    if(old.status==='current')supersede(old,item.id,t,reason,ref,actor);
     else { // renewal of an already-retired version
       const step=db.prepare("INSERT INTO qx_memory_changes(owner,id,action,at,successor) VALUES(?,?,'superseded',?,?)")
         .run(owner,old.id,t,item.id);
@@ -226,9 +227,9 @@ export function createArbiterOps(ctx,views){
       return view(find(id),t);
     });
   }
-  function correct(id,value){
+  function correct(id, value, actor = 'owner') {
     const opts=command(value,['text','sourceId','expiresAt']);
-    return tx(()=>revise(checked(id,opts),opts,now()));
+    return tx(() => revise(checked(id, opts), { ...opts, actor }, now()));
   }
   function contribute(producer,raw){
     if(producer==='recall'||producer==='semantic')return {decision:'read-only',inserted:false};

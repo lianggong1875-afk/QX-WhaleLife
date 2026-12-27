@@ -783,3 +783,10 @@ if (location.hash === '#memory-quotes') openSection('memory', 'quotes');
 if (location.hash === '#settings-search') openSection('preferences', 'search');
 if (location.hash === '#novel') openNovel();
 if (location.hash === '#specialties') document.querySelector('[data-view=specialties]').click();
+if (location.hash === '#journal' || location.hash.startsWith('#journal-day=')) {
+  document.querySelector('[data-view=journal]').click();
+  if (location.hash.startsWith('#journal-day=')) {
+    const targetDay = decodeURIComponent(location.hash.slice('#journal-day='.length));
+    $('feedback').textContent = '已打开日记页（定位日期：' + targetDay + '）。';
+  }
+}

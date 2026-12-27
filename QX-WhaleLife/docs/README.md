@@ -20,6 +20,7 @@
 | 人格自主权 | [PERSONA-AUTONOMY.md](PERSONA-AUTONOMY.md) | 查生活权限、按需工具、暂停／拒绝边界与继承预检。 |
 | QQ 正式切换 | [QQ-DEPLOYMENT-SWITCH.md](QQ-DEPLOYMENT-SWITCH.md) | 在维护窗口冻结旧回复者、核对归档、切换或回退前。 |
 | 数据归属 | [DATA-OWNERSHIP.md](DATA-OWNERSHIP.md) | 确认一份数据在哪、谁写、谁读、如何撤回或重建。 |
+| 人生时间线 | [LIFE-TIMELINE.md](LIFE-TIMELINE.md) | 查千星人生时间线的数据投影、时间与想象边界、工具与自传预留。 |
 | 扩展方式 | [EXTENSION-GUIDE.md](EXTENSION-GUIDE.md) | 新增工具或能力，需要了解宿主契约和发货清单时。 |
 | 诊断口径 | [DIAGNOSTICS.md](DIAGNOSTICS.md) | 排查请求、召回、后台回执，避免把缺失当零或把注入当采用。 |
 | 模型预算 | [MODEL-BUDGET.md](MODEL-BUDGET.md) | 查真实调用预算、思考与正文计量、超时恢复、实测证据和修改边界。 |
