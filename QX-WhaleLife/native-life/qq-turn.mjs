@@ -276,7 +276,7 @@ function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history
     const kind = media === 'image' ? '图片' : media === 'file' ? '文件' : '图片和文件';
     const when = receivedMediaType ? '这次' : '此前';
     messages.push({ role: 'system', content: 'QQ 收件记录：' + when + '的' + kind +
-      '已到达 QQ，未下载内容。附件已收到，画面不可见。' });
+      '已到达 QQ，未下载内容。' });
   }
   messages.push({ role: 'user', content: msg.text });
   return { messages, recalled, earlier, earlierRefs, mood, semantic };

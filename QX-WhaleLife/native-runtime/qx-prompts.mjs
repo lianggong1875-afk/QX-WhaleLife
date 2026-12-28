@@ -45,7 +45,7 @@ export function projectPrivateHistory(request) {
   const input = messages[current].content;
   const visual = Array.isArray(input) && input.some(part => part.type === 'image_url');
   const inputSource = qxPrompt.channel === 'qq-owner'
-    ? 'QQ 只传文字和附件类型，没有画面。需要看图可用桌面对话，QQ 重发无效。'
+    ? 'QQ 对话没有画面。看图可用桌面对话，QQ 重发也看不到。'
     : visual ? '本条消息附有图片。' : '本条消息传给你的是文字，没有画面。';
   const source = inputSource + '说起具体细节时，分清是谁说的、从哪来的。' +
     '“你说过”要有千夏本人的原话或确认，“我看见”要有实际画面。创作设定和你的猜想留在原语境，他确认哪件事就只更新那一件。';
