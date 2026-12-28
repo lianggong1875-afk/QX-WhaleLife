@@ -175,6 +175,11 @@ gateway.on('connection',(socket,req)=>{
   });
 });
 const posted=[],failures=[];
+function currentReceipt({ messages }) {
+  const index = messages.findLastIndex(message => message.role !== 'system');
+  return messages[index]?.role === 'tool' ? messages[index] : undefined;
+}
+
 const toolDelta=(name,value)=>({tool_calls:[{index:0,id:'isolated_semantic_'+posted.length,type:'function',
   function:{name,arguments:JSON.stringify(value)}}]});
 const loop=createServer(async(req,res)=>{
@@ -206,7 +211,7 @@ const loop=createServer(async(req,res)=>{
     const semantic=body.messages.find(m=>m.role==='system'&&String(m.content).startsWith('【当轮记忆整理】'));
     const offeredFns=body.tools?.map(t=>t.function.name)??[];
     const profile=classify.get(latest);
-    const continuation=body.messages.at(-1)?.role==='tool';
+    const continuation = currentReceipt(body);
     if (latest === actionOnly) content = offeredFns.length ? '（动作：抬头）' : actionReply;
     if (latest === actionAfterRead) {
       if (!continuation) {
@@ -242,7 +247,8 @@ const loop=createServer(async(req,res)=>{
         reasoning=thinking;finish_reason='tool_calls';
       }else{
         assert.equal(offeredFns.length,0);
-        const [assistant,receipt]=body.messages.slice(-2);
+        const receipt = continuation;
+        const assistant = body.messages[body.messages.indexOf(receipt) - 1];
         assert.equal(assistant.role,'assistant');assert.equal(assistant.reasoning_content,thinking);
         assert.equal(receipt.tool_call_id,assistant.tool_calls[0].id);
         assert.equal(assistant.tool_calls[0].function.name,readName);
@@ -292,14 +298,15 @@ const loop=createServer(async(req,res)=>{
         delta.tool_calls.push({...calendar,index:1,id:'calendar_'+posted.length});
       }
     }else if(candidate&&profile&&continuation){
-      const result=JSON.parse(body.messages.at(-1).content);
+      const result = JSON.parse(continuation.content);
       outgoingMemory.set(latest,{result,memory:memorySystem(body)});
       if(latest===unboundCancel){
         assert.equal(result.status,'applied');
         content=unboundReply;
       }
       if(latest===qqCancel||latest===qqPlan){
-        const assistant=body.messages.at(-2),tool=body.messages.at(-1),original=toolRounds.get(latest).call;
+        const tool = continuation, original = toolRounds.get(latest).call;
+        const assistant = body.messages[body.messages.indexOf(tool) - 1];
         assert.equal(assistant.role,'assistant');assert.equal(tool.tool_call_id,original.id);
         assert.deepEqual(assistant.tool_calls,[{id:original.id,type:'function',function:original.function}]);
         if(latest===qqCancel){assert.equal(assistant.reasoning_content,thinking);assert.equal(assistant.content,partial);}
@@ -324,7 +331,7 @@ const loop=createServer(async(req,res)=>{
         delta=toolDelta(readName,privateLookups.get(latest));finish_reason='tool_calls';
       }else{
         assert.ok(!offeredFns.length&&!semantic,'read continuation must not load a second round of tool offers or maintenance');
-        const result=JSON.parse(body.messages.at(-1).content);
+        const result = JSON.parse(continuation.content);
         assert.equal(result.状态,'已查询');
         reads.set(latest,result.记忆条目);
         if(latest==='现在帮我查墨绿相册。')await holdRead;
@@ -339,7 +346,7 @@ const loop=createServer(async(req,res)=>{
         if(lifeCase.malformed)delta.tool_calls[0].function.arguments='{';
         finish_reason='tool_calls';
       }else{
-        const result=JSON.parse(body.messages.at(-1).content);
+        const result = JSON.parse(continuation.content);
         assert.equal(offeredFns.length,0);
         assert.ok(!JSON.stringify(body.messages).includes(letterOne));
         if(lifeCase.denied){assert.equal(result.ok,false);assert.match(result.error,/明确拒绝/);}
@@ -555,7 +562,7 @@ try{
     await openQQ({model:'fixture-strict'});
     await sendQQ(strictQuestion);
     const last=await sendQQ(strictNext);
-    assert.equal(last.messages.at(-1).role,'tool');
+    assert.equal(currentReceipt(last).role,'tool');
     assert.equal(posted.filter(body=>body.model==='fixture-strict').length,3);
     await shutQQ();
   }
@@ -920,8 +927,8 @@ try{
     await sendQQ(actionAfterRead);
     const readRequests = posted.slice(beforeRead);
     assert.equal(readRequests.length, 3);
-    assert.equal(readRequests[1].messages.at(-1).role, 'tool');
-    assert.deepEqual(readRequests[2].messages.at(-1), readRequests[1].messages.at(-1),
+    assert.equal(currentReceipt(readRequests[1]).role, 'tool');
+    assert.deepEqual(currentReceipt(readRequests[2]), currentReceipt(readRequests[1]),
       'the text-only continuation must reuse the tool result rather than run the tool again');
     assert.equal(talk.length, beforeTalk + 2);
     assert.equal(talk.at(-1).params.message.at(-1).data.text, actionReply);

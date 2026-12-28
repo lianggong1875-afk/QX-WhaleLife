@@ -1453,7 +1453,7 @@ index 5a2e3d5..40415ff 100644
  // Check every ancestor before crossing it. readdir also detects case aliases on case-insensitive volumes.
  export async function directoryAt(root: string, relative: string, create = false, made?: Set<string>) {
 diff --git a/core/llm.ts b/core/llm.ts
-index 85cbd6e..91dcfa6 100644
+index 85cbd6e..689abde 100644
 --- a/core/llm.ts
 +++ b/core/llm.ts
 @@ -4,26 +4,45 @@
@@ -1518,7 +1518,7 @@ index 85cbd6e..91dcfa6 100644
  export class LLM {
    logger: Logger;
    providers: any[];
-@@ -63,7 +83,17 @@ export class LLM {
+@@ -63,7 +83,19 @@ export class LLM {
      this.providers = providers;
      this.resolver = resolver;
    }
@@ -1527,9 +1527,11 @@ index 85cbd6e..91dcfa6 100644
 +    if (!opts.completedDialogue) return opts;
 +    const { completedDialogue: [start, end], ...request } = opts;
 +    const { messages, provider, tools } = request;
-+    // The caller marks completed turns, never the current question or its paired tool messages.
-+    if ((tools?.length || messages.at(-1)?.role === "tool") && thinkingHistoryProtocol(provider) === "quoted") {
-+      request.messages = [...messages.slice(0, start), ...quoteHistory(messages.slice(start, end)), ...messages.slice(end)];
++    if (thinkingHistoryProtocol(provider) !== "quoted") return request;
++    // A tool result may be followed by system instructions when tools are disabled for the final reply.
++    const active = messages.slice(end);
++    if (tools?.length || active.some((message: { role: string }) => message.role === "tool")) {
++      request.messages = [...messages.slice(0, start), ...quoteHistory(messages.slice(start, end)), ...active];
 +    }
 +    return request;
 +  }
@@ -1537,7 +1539,7 @@ index 85cbd6e..91dcfa6 100644
      opts = {
        ...opts,
        provider:
-@@ -92,28 +122,69 @@ export class LLM {
+@@ -92,28 +124,69 @@ export class LLM {
      if ((opts.provider.protocol ?? "openai-compatible") !== "openai-compatible")
        throw Error("此模型协议由插件调用，不能用于主干对话");
      const parameters = validateModelParameters(opts.provider.parameters);
@@ -1621,7 +1623,7 @@ index 85cbd6e..91dcfa6 100644
            let buffer = "",
              text = "",
              finishReason: string | undefined,
-@@ -122,23 +193,18 @@ export class LLM {
+@@ -122,23 +195,18 @@ export class LLM {
            const calls: any[] = [];
            const gemini = isOfficialGemini(opts.provider);
            const decoder = new TextDecoder();
@@ -1656,7 +1658,7 @@ index 85cbd6e..91dcfa6 100644
              const observed = obj?.choices?.[0]?.delta;
              const observedReasoning = readReasoningDelta(observed, compatibility);
              trace?.emit("response.chunk", { phase: "sse", raw: obj,
-@@ -157,8 +223,7 @@ export class LLM {
+@@ -157,8 +225,7 @@ export class LLM {
              if (typeof choice?.finish_reason === "string") {
                trace?.finish({ finish_reason: choice.finish_reason });
                // Only log known protocol labels; an arbitrary value may contain private text.
@@ -1666,7 +1668,7 @@ index 85cbd6e..91dcfa6 100644
              }
              const delta = choice?.delta;
              if (opts.onProtocolDelta && delta && typeof delta === "object")
-@@ -173,6 +238,11 @@ export class LLM {
+@@ -173,6 +240,11 @@ export class LLM {
              }
              for (const c of delta?.tool_calls ?? []) {
                const index = gemini ? geminiToolIndex(c, calls) : c.index;
@@ -1678,7 +1680,7 @@ index 85cbd6e..91dcfa6 100644
                const item = (calls[index] ??= {
                  id: "",
                  name: "",
-@@ -187,6 +257,31 @@ export class LLM {
+@@ -187,6 +259,31 @@ export class LLM {
              }
              trace?.finish({ text, tool_calls: calls.filter(Boolean) });
            };
@@ -1710,7 +1712,7 @@ index 85cbd6e..91dcfa6 100644
            for await (const bytes of response.body) {
              buffer += decoder.decode(bytes, { stream: true });
              let pos;
-@@ -198,23 +293,30 @@ export class LLM {
+@@ -198,23 +295,30 @@ export class LLM {
            buffer += decoder.decode();
            if (buffer.trim()) consume(buffer.trim());
            if (!done) throw Error("模型流意外中断");

@@ -3713,10 +3713,10 @@ index e17cde3..9ac4e52 100644
      app.saveConfig = async (next: any) => { saves.push(next); };
 diff --git a/tests/native-deepseek-history.test.ts b/tests/native-deepseek-history.test.ts
 new file mode 100644
-index 0000000..3332c47
+index 0000000..503aef2
 --- /dev/null
 +++ b/tests/native-deepseek-history.test.ts
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,201 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -3896,6 +3896,27 @@ index 0000000..3332c47
 +  assert.ok(quoted.content.includes('"role":"tool"'));
 +  assert.ok(first.every((m: any) => m.role !== "tool"));
 +  assert.deepEqual(f.executed, [7]);
++});
++
++test("quoted history stays quoted through a tool result followed by system instructions", () => {
++  const llm = new LLM(logger);
++  const history = [{ role: "user", content: "before" }, { role: "assistant", content: "finished" }];
++  const current = [
++    { role: "user", content: "now" },
++    { role: "assistant", tool_calls: [{ id: "a" }] },
++    { role: "tool", tool_call_id: "a", content: "found" },
++    { role: "system", content: "reply directly" },
++  ];
++  const project = (mode: string, tail = current) => llm.projectCompletedDialogue({
++    provider: { reasoning_compatibility: { completed_history: mode } },
++    completedDialogue: [0, history.length], messages: [...history, ...tail], tools: [],
++  }).messages;
++  const [reference, ...active] = project("quoted");
++  assert.equal(reference.role, "user");
++  assert.deepEqual(JSON.parse(reference.content.split("\n")[1]), history);
++  assert.deepEqual(active, current);
++  assert.deepEqual(project("native"), [...history, ...current]);
++  assert.deepEqual(project("quoted", current.slice(0, 1)), [...history, current[0]]);
 +});
 diff --git a/tests/network-proxy.test.ts b/tests/network-proxy.test.ts
 new file mode 100644
