@@ -1397,7 +1397,11 @@ test('QQ native console isolates durable room history, owner identity, current m
       assert.equal((await completed('713')).status, 'sent');
       assert.equal(requests.length, turns + 1);
       assert.equal(requests.at(-1).messages.at(-1).content, text);
-      assert.doesNotMatch(JSON.stringify(requests.at(-1)), /FIXTURE_FILE_ID|FIXTURE_IMAGE|摸摸尾巴|图片和文件/u);
+      const wire = requests.at(-1);
+      assert.doesNotMatch(JSON.stringify(wire), /FIXTURE_FILE_ID|FIXTURE_IMAGE|摸摸尾巴|明天下午三点提醒我喝水/u);
+      const labels = wire.messages.filter(m => m.content?.includes('图片和文件'));
+      assert.deepEqual(labels.map(m => m.role), ['system']);
+      assert.match(labels[0].content, /未下载内容/);
     } finally {
       world.close();
       memory.close();
