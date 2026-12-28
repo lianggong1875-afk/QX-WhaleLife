@@ -438,7 +438,8 @@ async function deliverTurn(rt, WebSocket, timeout, ws, msg, context) {
   let replyValue;
   try { replyValue = await runTurn(msg, config.account); }
   catch (error) {
-    msg.display.reason = error?.name === 'TimeoutError' ? 'generation_timeout' : 'generation_error';
+    msg.display.reason = error?.name === 'TimeoutError' ? 'generation_timeout'
+      : error?.name === 'AbortError' ? 'generation_cancelled' : 'generation_error';
     if (Number.isInteger(error?.status)) msg.display.code = error.status;
     stat(msg, "generation_failed");
     return;

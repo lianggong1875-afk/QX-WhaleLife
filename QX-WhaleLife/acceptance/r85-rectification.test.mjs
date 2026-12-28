@@ -380,6 +380,25 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
     ]);
     assert.equal(cleanedContinuation.text, example);
     const thoughtRead = { id: 'ordinary-read', name: 'qx_thought', arguments: '{"action":"list"}' };
+    const cutOff = { ...ask, message: 'cut-off', display: {} };
+    await run(cutOff, [
+      { text: '', toolCalls: [thoughtRead] }, { text: '', finish_reason: 'length' },
+    ]);
+    assert.equal(cutOff.display.reason, 'output_limit');
+    assert.equal(llmCalls.length, 2);
+
+    const invalid = { ...ask, message: 'bad-tool', display: {} };
+    await run(invalid, [{ text: '', toolCalls: [{ ...thoughtRead, name: 'not_offered' }] }]);
+    assert.equal(invalid.display.reason, 'invalid_tool');
+    assert.equal(llmCalls.length, 1);
+
+    qqState.remaining = 1;
+    const limited = { ...ask, message: 'no-budget', display: {} };
+    await run(limited, [{ text: '', toolCalls: [thoughtRead] }]);
+    assert.equal(limited.display.reason, 'budget_exhausted');
+    assert.equal(llmCalls.length, 1);
+    qqState.remaining = null;
+
     const recoveredAfterTool = await run({ ...ask, message: 'tool-blank' }, [
       { text: '', toolCalls: [thoughtRead] }, { text: '' }, { text: '查完了。' },
     ]);

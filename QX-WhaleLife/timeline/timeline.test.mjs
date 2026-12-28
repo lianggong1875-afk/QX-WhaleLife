@@ -460,6 +460,25 @@ test('qx_life_timeline tool supports autonomous query, read, mark, add, revise a
   }
 });
 
+test('QQ timeline distinguishes an unavailable database from an absent message', async () => {
+  const { readTimelineEventDetail } = await import('./reader.mjs');
+  const { projectQQ } = await import('./project-world.mjs');
+  const env = makeTempEnv();
+  try {
+    const path = join(env.dir, 'broken.sqlite');
+    const event = { source: { kind: 'qq-chat', id: '1:private:3:a' } };
+    const read = () => readTimelineEventDetail(event, { resolvedQqDb: path });
+    const warnings = [];
+    assert.deepEqual(projectQQ(path, m => warnings.push(m)), []);
+    assert.equal(warnings.length, 0);
+    assert.match(read().restricted, /不再保留/);
+    writeFileSync(path, 'not a database');
+    assert.deepEqual(projectQQ(path, m => warnings.push(m)), []);
+    assert.equal(warnings.length, 1);
+    assert.match(read().restricted, /历史库暂时无法读取/);
+  } finally { await env.cleanup(); }
+});
+
 test('QQ keys include the account, only confirmed replies count and old marks move once', async () => {
   const env = makeTempEnv();
   try {
