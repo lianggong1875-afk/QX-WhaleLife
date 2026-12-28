@@ -23,6 +23,7 @@ test('private history quotes older paragraphs losslessly without touching the cu
     assert.equal(JSON.parse(result[2].content).千星当时的发言, poem);
     assert.equal(result[4], messages[4]);
     assert.equal(result[5].role, 'system');
+    assert.equal(result[5].content.includes('QQ 对话没有画面'), channel === 'qq-owner');
     assert.deepEqual(result.slice(-3), messages.slice(-3));
   }
   assert.deepEqual(messages, original);
@@ -30,4 +31,21 @@ test('private history quotes older paragraphs losslessly without touching the cu
     const request = { messages, qxPrompt: { channel, inputFromEnd: 3 } };
     assert.equal(projectPrivateHistory(request), request);
   }
+});
+
+test('perception follows the current user payload, even without a prior assistant reply', () => {
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,fixture' } };
+  const typed = { role: 'user', content: '我画了个风筝 [[img:example.png]]' };
+  const photo = { role: 'user', content: [{ type: 'text', text: '这张呢' }, image] };
+  const tail = [{ role: 'assistant', tool_calls: [{ id: 'a' }] }, { role: 'tool', tool_call_id: 'a', content: [image] }];
+  const project = (messages, inputFromEnd = 1) => projectPrivateHistory({
+    qxPrompt: { channel: 'desktop', inputFromEnd }, messages,
+  }).messages;
+  const first = project([typed]);
+  assert.match(first[0].content, /没有画面/);
+  assert.equal(first[1], typed);
+  assert.match(project([photo])[0].content, /附有图片/);
+  const after = project([photo, typed, ...tail], 3);
+  assert.match(after[1].content, /没有画面/);
+  assert.deepEqual(after.slice(-3), [typed, ...tail]);
 });

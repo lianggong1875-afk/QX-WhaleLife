@@ -32,17 +32,23 @@ const compact={
   protocol:'',plugins:false,directory:false,
 };
 
-// 只投影已结束的私聊。保留最近一答和所有原始记录，工具续轮沿用同一段历史。
+// 输入来源随本轮消息，历史排版只处理较早的答复。
 export function projectPrivateHistory(request) {
   const { qxPrompt, messages } = request;
   if (!qxPrompt || !['desktop', 'qq-owner'].includes(qxPrompt.channel) ||
       qxPrompt.excluded || ['engineering', 'custom'].includes(qxPrompt.mode)) return request;
   const current = turnInputIndex(messages, qxPrompt.inputFromEnd);
+  if (current < 0) return request;
   const previous = messages.findLastIndex((m, i) => i < current && m.role === 'assistant');
-  if (previous < 0) return request;
 
   const history = messages.slice();
-  const source = '回忆千夏的经历只依据他本人的陈述或确认。创作设定和你的猜想留在原语境；他确认哪件事，就只更新那一件。';
+  const input = messages[current].content;
+  const visual = Array.isArray(input) && input.some(part => part.type === 'image_url');
+  const inputSource = qxPrompt.channel === 'qq-owner'
+    ? 'QQ 对话没有画面。看图可用桌面对话，QQ 重发也看不到。'
+    : visual ? '本条消息附有图片。' : '本条消息传给你的是文字，没有画面。';
+  const source = inputSource + '“我看见”要有对应的画面。回忆时以千夏自己的陈述为准。' +
+    '他问过某件事，只能说明他问过，答案仍未知。创作设定和你的猜想留在原语境，他确认哪件事就只更新那一件。';
   for (let i = 1; i < previous; i++) {
     const m = messages[i];
     if (m.role !== 'assistant' || m.tool_calls || typeof m.content !== 'string') continue;
