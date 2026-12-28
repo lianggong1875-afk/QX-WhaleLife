@@ -44,8 +44,10 @@ export function projectPrivateHistory(request) {
   const history = messages.slice();
   const input = messages[current].content;
   const visual = Array.isArray(input) && input.some(part => part.type === 'image_url');
-  const source = (visual ? '本条消息附有图片。' : '本条消息传给你的是文字，没有画面。') +
-    '只对实际可见的画面说看到了。文字描述、设想和你以前说的话都不能证明你看过图。' +
+  const inputSource = qxPrompt.channel === 'qq-owner'
+    ? 'QQ 只传文字和附件类型，没有画面。需要看图可用桌面对话，QQ 重发无效。'
+    : visual ? '本条消息附有图片。' : '本条消息传给你的是文字，没有画面。';
+  const source = inputSource + '只有实际看到的图像能作为视觉依据。' +
     '回忆千夏的经历只依据他本人的陈述或确认。创作设定和你的猜想留在原语境；他确认哪件事，就只更新那一件。';
   for (let i = 1; i < previous; i++) {
     const m = messages[i];

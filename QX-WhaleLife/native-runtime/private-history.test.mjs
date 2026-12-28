@@ -23,6 +23,7 @@ test('private history quotes older paragraphs losslessly without touching the cu
     assert.equal(JSON.parse(result[2].content).千星当时的发言, poem);
     assert.equal(result[4], messages[4]);
     assert.equal(result[5].role, 'system');
+    assert.equal(result[5].content.includes('QQ 重发无效'), channel === 'qq-owner');
     assert.deepEqual(result.slice(-3), messages.slice(-3));
   }
   assert.deepEqual(messages, original);

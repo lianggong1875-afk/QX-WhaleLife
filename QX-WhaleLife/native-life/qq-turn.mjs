@@ -268,7 +268,7 @@ function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history
     const kind = media === 'image' ? '图片' : media === 'file' ? '文件' : '图片和文件';
     const when = msg.media ? '这条' : '上一轮';
     messages.push({ role: 'system', content: when + ' QQ 消息附带的' + kind +
-      '已到达 QQ。当前桥接只传文字和附件类型，重发也看不到内容。' });
+      '已到达 QQ，未下载内容。' });
   }
   messages.push({ role: 'user', content: msg.text });
   return { messages, recalled, earlier, earlierRefs, mood, semantic };
