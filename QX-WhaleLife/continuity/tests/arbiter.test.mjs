@@ -10,7 +10,7 @@ import {openMemory} from '../../migration/index.mjs';
 import {openCloudMemory} from '../../memory/cloud.mjs';
 import {createLifeEngine} from '../../native-life/world.mjs';
 import {claim,semanticFixture} from './semantic-fixture.mjs';
-import {openArbiter} from '../arbiter.mjs';
+import {openArbiter,bindOwnerLedger} from '../arbiter.mjs';
 import {digest} from '../../migration/format.mjs';
 
 const day=86400000;
@@ -570,7 +570,7 @@ test('N+1 regression: view, semantic dedupe and supersede stay scoped without fu
   assert.equal(searched[0].conflict,true);
 
   // 2) Semantic dedupe (matchingFacts): same text against an active non-contested fact attaches evidence
-  //    rather than creating a duplicate; same text against a contested fact does not dedupe onto the contested row.
+  //    rather than creating a duplicate; fresh evidence reuses the disputed ID and withdrawal restores the dispute.
   state.at=start+10000;
   const dedupeActive=writer.approve(
     chat('周末打算去植物园看多肉。',{external_message_id:'web_n1_4',ts:state.at}),
@@ -586,8 +586,12 @@ test('N+1 regression: view, semantic dedupe and supersede stay scoped without fu
     claim('preference','喜欢喝茉莉花茶。')
   );
   assert.equal(afterConflict.status,'applied');
-  assert.notEqual(afterConflict.id,first.id);
+  assert.equal(afterConflict.id,first.id);
   assert.equal(m.current(afterConflict.id).active,true);
+  assert.equal(m.search('茉莉花茶',10).length,1);
+  assert.equal(writer.retract('web',chat('').session,'web_n1_5'),true);
+  assert.equal(m.current(first.id),null);
+  assert.equal(m.history(first.id).record.conflict,true);
 
   // 3) supersede() retires both duplicate copies of the same kind/text without touching other kinds.
   const prefs=m.records().filter(r=>r.kind==='preference'&&r.text.includes('手冲深烘咖啡'));
@@ -651,4 +655,59 @@ test('N+1 regression: view, semantic dedupe and supersede stay scoped without fu
   assert.equal(m.current(realOwner.id),null);
   assert.ok(m.current(realPersona.id),'different subject must not be retired by same-text supersede');
   assert.ok(m.current(gameOwner.id),'different world must not be retired by same-text supersede');
+});
+
+test('a damaged parent list cannot hide a healthy search hit or bypass history filtering', t => {
+  const { m } = setup(t);
+  seed(m, [
+    { id: 'good', text: '织锦样本甲', kind: 'preference' },
+    { id: 'bad', text: '织锦样本乙', kind: 'preference' },
+  ]);
+  const { db } = bindOwnerLedger(m, owner);
+  const corrupt = db.prepare('UPDATE qx_memories SET supersedes=? WHERE owner=? AND externalId=?');
+  for (const raw of ['[', '{}', '[17]']) {
+    assert.equal(corrupt.run(raw, owner, 'bad').changes, 1);
+    assert.deepEqual(m.search('织锦', 1).map(x => x.text), ['织锦样本甲']);
+    assert.deepEqual(m.search('织锦', 20, { history: true }).map(x => x.text), ['织锦样本甲']);
+    assert.equal(db.prepare("SELECT supersedes FROM qx_memories WHERE owner=? AND externalId='bad'").get(owner).supersedes, raw);
+  }
+});
+
+for (const explicitFirst of [true, false]) {
+  test('legacy and lasting preferences retain both sources, explicit first = ' + explicitFirst, t => {
+    const { m, state, writer } = setup(t);
+    const text = '我平时喜欢薄荷味的饼干。';
+    const rows = [0, 1].map(i => chat(text, { id: 'web_source_' + i, external_message_id: 'web_source_' + i,
+      ts: start + i * 5000 }));
+    const results = rows.map((row, i) => {
+      state.at = row.ts;
+      return writer.approve(row, { ...claim('preference', text),
+        ...((i === 0) === explicitFirst && { persistence: 'lasting' }) });
+    });
+    assert.equal(results[0].id, results[1].id);
+    assert.equal(m.records().length, 1);
+    assert.equal(m.current(results[0].id).claim.evidenceIds.length, 2);
+    if (!explicitFirst) rows.reverse();
+    m.retractWebSources([rows[0]]);
+    assert.equal(m.current(results[0].id).claim.evidenceIds.length, 1);
+    m.retractWebSources([rows[1]]);
+    assert.equal(m.records().length, 0);
+  });
+}
+
+test('invalid stored dimensions stay out of current memory and valid leap days remain readable', t => {
+  const { m, writer } = setup(t);
+  const text = '我平时喜欢蓝莓味的饼干。';
+  const { id } = writer.approve(chat(text), claim('preference', text));
+  const db = bindOwnerLedger(m, owner).db;
+  const original = JSON.parse(db.prepare('SELECT body FROM qx_semantic_claims WHERE id=?').get(id).body);
+  const update = db.prepare('UPDATE qx_semantic_claims SET body=? WHERE id=?');
+  for (const change of [{ subject: 'unknown' }, { world: 'unknown' }, { certainty: 'unknown' },
+    { persistence: 'unknown' }, { eventAt: '2025-02-29' }, { eventAt: '2026-02-31' }]) {
+    update.run(JSON.stringify({ ...original, ...change }), id);
+    assert.ok(!m.current(id), JSON.stringify(change));
+    assert.equal(m.records().length, 0);
+  }
+  update.run(JSON.stringify({ ...original, eventAt: '2024-02-29', certainty: 'certain' }), id);
+  assert.ok(m.current(id));
 });

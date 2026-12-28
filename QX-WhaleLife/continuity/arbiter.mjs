@@ -62,7 +62,7 @@ export function openArbiter(dataRoot,owner,{now=Date.now,readOnlyDb}={}){
       // Only close the physical connection when openArbiter created it; a caller-owned
       // readOnlyDb snapshot remains under the caller's lifecycle.
       close:()=>readOnlyDb?undefined:stock.close(),
-      time:views.timeOf,
+      time:id=>hooks.read(()=>views.timeOf(id)),
       preflightInheritance:files=>preflightInheritance(files,{existing:hooks.read(()=>views.records({history:true,includeCandidates:true}))}),
       ...ops.publicApi,
       ...views.publicApi,
@@ -72,9 +72,16 @@ export function openArbiter(dataRoot,owner,{now=Date.now,readOnlyDb}={}){
       sessionRecords:session=>hooks.activeRecords(sessionPartition(owner,session)),
       current:id=>hooks.read(()=>{const row=views.view(views.find(id));return row?.active?row:null;}),
       recall:(query,options)=>choose(views.records(),query,{...options,now:now()}),
-      search:(query,limit)=>hooks.read(()=>{
-        const t=now(),disputes=views.disputeMap();
-        return api.search(query,limit).filter(row=>views.typed(row.id)?.state!=='withdrawn').map(row=>views.view(row,t,disputes));
+      // Preserve the host's ranking and limit. Historical visibility is
+      // explicit and cannot recover records omitted by the host search.
+      search:(query,limit,options={history:true})=>hooks.read(()=>{
+        const t=now(),disputes=views.disputeMap(),cycles=new Map();
+        return api.search(query,limit).flatMap(hit=>{
+          const row=views.view(views.find(hit.id,false,cycles),t,disputes);
+          if(!row||!row.active&&!(options?.history===true&&
+            ['candidate','rejected','expired','superseded','future'].includes(row.status)))return [];
+          return [{...hit,...row}];
+        });
       }),
     });
     bindings.set(service,Object.freeze({

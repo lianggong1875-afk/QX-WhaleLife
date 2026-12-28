@@ -2,13 +2,14 @@
 import {randomUUID} from 'node:crypto';
 import {digest,folded,normalize,readSelection} from '../migration/format.mjs';
 import {
-  plain,bad,textOK,integer,within,stamp,unlocated,producerTypes,
+  plain,bad,textOK,integer,within,stamp,unlocated,producerTypes,atomicWrite,
   stateOf,command,retiredSubstrings,nativeNoteMessage,hasNoteSources,
   linkedSessionNoteReplies,echoesShortNote,privateReference,editRef,sessionPartition,
 } from './arbiter-schema.mjs';
 
 function createNoteOps(ctx,views,markRestored){
-  const {owner,now,tx,read,bind,writeOwnerNote,stmts}=ctx;
+  const {owner,now,read,bind,writeOwnerNote,stmts}=ctx;
+  const tx=run=>atomicWrite(ctx,run);
   const {find,view,disputeMap}=views;
 
   // The old note form emitted one exact JSONL batch. Match its tombstone, never use it as sharing provenance.
@@ -34,16 +35,20 @@ function createNoteOps(ctx,views,markRestored){
     });
   }
   function searchOwnerNotes(query,limit){
+    if(limit<=0)return [];
     return read(()=>{
       const key=folded(query),t=now(),disputes=disputeMap(),matches=[];
       for(const row of stmts.notes.iterate(owner,'history')){
         if(row.withdrawnAt!=null||stateOf(row,t)!=='current'||!folded(row.text).includes(key))continue;
-        matches.push(view(find(row.id),t,disputes));
+        const note=view(find(row.id),t,disputes);
+        if(!note?.active)continue;
+        matches.push(note);
         if(matches.length>=limit)break;
       }
       return matches;
     });
   }
+  const inSession=(r,session)=>r.scopeId===session&&r.persona==='qx'&&r.kind==='private';
   function sessionNotes(session,archive=[]){
     const t=now(),rows=stmts.noteRows.all(sessionPartition(owner,session));
     const selected=new Set(rows.map(r=>r.externalId));
@@ -53,7 +58,7 @@ function createNoteOps(ctx,views,markRestored){
       state:!within(r,t)?'expired':r.status==='current'?'approved':r.status==='superseded'?'forgotten':r.status,
     }));
     for(const r of archive){
-      if(r.scopeId!==session||r.persona!=='qx'||r.kind!=='private'||selected.has(r.id))continue;
+      if(!inSession(r,session)||selected.has(r.id))continue;
       const expired=r.expiresAt!=null&&r.expiresAt<=t;
       notes.push({...r,archive:true,state:expired?'expired':r.state==='approved'?'archived':r.state});
     }
@@ -66,7 +71,7 @@ function createNoteOps(ctx,views,markRestored){
     const activeArchives=new Set(active.map(r=>r.archiveId));
     // Unlinked old replies can only match the original or a known fixed-size excerpt.
     const known=[
-      ...archive.filter(r=>['approved','forgotten'].includes(r.state)&&!activeArchives.has(r.id)),
+      ...archive.filter(r=>inSession(r,session)&&['approved','forgotten'].includes(r.state)&&!activeArchives.has(r.id)),
       ...notes.filter(r=>!r.archive&&['approved','forgotten','expired'].includes(r.state)&&!visible.has(r.id)),
     ];
     const long=new Set(),short=new Set();
@@ -110,34 +115,27 @@ function createNoteOps(ctx,views,markRestored){
 }
 
 export function createArbiterOps(ctx,views){
-  const {owner,now,db,tx,sql,api,insert,replace,stmts}=ctx;
+  const {owner,now,db,sql,api,insert,replace,stmts}=ctx;
+  const tx=run=>atomicWrite(ctx,run);
   const {find,typed,view,eligible,clearLegacy}=views;
 
-  function checked(id,opts){
-    const row=find(id);
-    if(!row||opts.expectedVersion!=null&&stmts.last.get(owner,id).version!==opts.expectedVersion)
+  function checked(id,opts,missing='记录已变化，请重新核对'){
+    const row=find(id,true);
+    if(!row)bad(missing);
+    if(opts?.expectedVersion!=null&&stmts.last.get(owner,id).version!==opts.expectedVersion)
       bad('记录已变化，请重新核对');
     return row;
+  }
+  function supersedeOne(id,next,t,reason,ref,actor){
+    replace(id,next,t);
+    stmts.annotate.run(stmts.last.get(owner,id).version,actor,reason,ref);
   }
   function supersede(row,next,t,reason,ref,actor='owner'){
     // Different input files can point at the same normalized assertion.
     // Don't let a second copy reappear after retiring or correcting it,
     // while never retiring same-text facts belonging to a different subject or world.
-    const original=typed(row.id),origClaim=original?JSON.parse(original.body):null;
-    const key=folded(row.text),checkAt=now();
-    const same=stmts.sameKindActive.all(owner,row.kind,row.id,checkAt,checkAt).filter(x=>{
-      if(x.id===next||folded(x.text)!==key)return false;
-      const other=typed(x.id);
-      if(!original)return !other;
-      if(!other)return false;
-      if(other.body===original.body)return true;
-      const otherClaim=JSON.parse(other.body);
-      return otherClaim.subject===origClaim.subject&&otherClaim.world===origClaim.world;
-    });
-    for(const old of [row,...same]){
-      replace(old.id,next,t);
-      stmts.annotate.run(stmts.last.get(owner,old.id).version,actor,reason,ref);
-    }
+    const same=[...views.duplicates(row,t)];
+    for(const id of [row.id,...same])if(id!==next)supersedeOne(id,next,t,reason,ref,actor);
   }
   function markRestored(partition,id,t,reason){
     db.prepare("UPDATE qx_memories SET status='current' WHERE owner=? AND id=?").run(partition,id);
@@ -158,23 +156,26 @@ export function createArbiterOps(ctx,views){
   }
   function review(id,approved,opts={}){
     return tx(()=>{
-      const row=find(id);
-      if(!row)bad('原始记录不存在或已撤回');
+      const row=checked(id,opts,'原始记录不存在或已撤回');
       if(unlocated(row)&&approved)bad('需要用可核对的新原话或手记补充，不能直接启用无出处的旧记录');
-      const ref=editRef(owner,opts?.sourceId);
-      if(stateOf(row,now())!=='current'||!clearLegacy(row)&&!unlocated(row)){
+      const ref=editRef(owner,opts?.sourceId),t=now();
+      const current=stateOf(row,t)==='current';
+      const disputed=current&&views.doubtful(row,null,row.claim);
+      if(!current||!disputed&&!clearLegacy(row)&&!unlocated(row)){
+        if(current&&approved===true&&stmts.last.get(owner,id).action==='current')return view(row,t);
+        const before=ref&&stmts.last.get(owner,id).version;
         const out=api.review(id,approved);
         if(ref){
-          const latest=sql('SELECT max(seq) AS seq FROM qx_memory_changes WHERE owner=? AND id=?').get(owner,id);
-          if(latest?.seq)stmts.annotate.run(latest.seq,'owner',approved?'主人私聊口头授权千星转正':'主人私聊口头授权千星拒绝',ref);
+          const latest=stmts.last.get(owner,id).version;
+          if(latest!==before)stmts.annotate.run(latest,'owner',approved?'主人私聊口头授权千星转正':'主人私聊口头授权千星拒绝',ref);
         }
         return out;
       }
       if(approved!==true&&approved!==false)bad('请选择保留或拒绝');
       if(!approved)return retire(id,{reason:'本人保留旧档，不作为当前事实',sourceId:opts?.sourceId});
-      const result=sql("INSERT INTO qx_memory_changes(owner,id,action,at) VALUES(?,?,'current',?)").run(owner,id,now());
-      stmts.annotate.run(result.lastInsertRowid,'owner','本人核对旧原话并确认',ref);
-      return view(row);
+      const result=sql("INSERT INTO qx_memory_changes(owner,id,action,at) VALUES(?,?,'current',?)").run(owner,id,t);
+      stmts.annotate.run(result.lastInsertRowid,'owner',disputed?'本人核对争议并确认':'本人核对旧原话并确认',ref);
+      return view(row,t);
     });
   }
   function revise(old,opts,t,renew=false){
@@ -189,6 +190,8 @@ export function createArbiterOps(ctx,views){
       bad('原结论不再有效，请查阅最新版本');
     }
     if(!renew&&folded(old.text)===folded(opts.text)&&expiry===old.expiresAt)return {...view(old,t),inserted:false};
+    if(views.duplicates({...old,text:opts.text,expiresAt:expiry},t).some(()=>true))
+      bad('相同的有效记录已存在，请核对后再修订');
     const actor = opts.actor === 'persona' ? 'persona' : 'owner';
     const reason=opts.reason??'主人纠正',ref=editRef(owner,opts.sourceId);
     const {item}=normalize({text:opts.text,kind:old.kind,id:'edit-'+digest([old.id,t,opts.text]),
@@ -253,7 +256,7 @@ export function createArbiterOps(ctx,views){
   }
   const noteOps=createNoteOps(ctx,views,markRestored);
   return {
-    supersede,
+    supersede,supersedeOne,
     publicApi:{retire,restore,correct,review,contribute,...noteOps},
   };
 }

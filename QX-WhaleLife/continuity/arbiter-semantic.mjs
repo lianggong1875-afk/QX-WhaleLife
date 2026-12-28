@@ -2,56 +2,114 @@
 import {meaningOperations} from './semantic-memory.mjs';
 import {choose,rankTargets} from '../migration/recall.mjs';
 import {digest,folded,normalize} from '../migration/format.mjs';
-import {DAY,stable,bad,textOK,unlocated,stateOf,editRef} from './arbiter-schema.mjs';
+import {DAY,stable,bad,textOK,unlocated,stateOf,editRef,sameClaim,atomicWrite,
+  storedJSON,validClaim,damagedRecord,hasParentsSQL} from './arbiter-schema.mjs';
 
-const sameSource=(row,source)=>row&&row.signature===source.signature&&row.lineId===source.lineId&&row.observedAt===source.at;
+const sameSource=(row,source)=>row&&row.id===source.id&&row.signature===source.signature&&
+  row.lineId===source.lineId&&row.observedAt===source.at;
 const isDurable=row=>['identity','relationship'].includes(row?.kind)||
   row?.kind==='preference'||row?.claim?.persistence==='lasting';
 
-function checkSemanticFreshness(ctx,views,ops,source,t){
-  const {owner,stmts}=ctx;
-  const {find,typed}=views;
-  for(const {old} of ops){
-    if(!old)continue;
-    const fresh=find(old.id);
-    if(!fresh||stateOf(fresh,t)!=='current'||(fresh.observedAt??fresh.createdAt)>source.at||
-       stmts.last.get(owner,old.id).version!==old.version)return false;
-    const prior=typed(old.id);
-    if(prior&&JSON.parse(prior.body).evidenceIds.some(line=>(stmts.evidenceSource.get(owner,line)?.observedAt??0)>source.at))
-      return false;
+function lookupReceipt({stmts,owner},channel,scope,id){
+  // SQLite binds JS numbers as REAL. Older TEXT keys can contain either
+  // "42.0" (numeric bind) or "42" (text bind). Prefer the exact binding.
+  return stmts.sourceFor.get(owner,channel,scope,id)??
+    (Number.isSafeInteger(id)?stmts.sourceFor.get(owner,channel,scope,String(id)):undefined);
+}
+
+function classify({action,kind,claim,old}){
+  const inactive=claim?.certainty==='uncertain'||action==='conflict'||claim?.persistence==='uncertain';
+  const lastingState=kind==='state'&&claim?.persistence==='lasting'&&claim.world==='real';
+  const temporaryPreference=kind==='preference'&&claim?.persistence==='temporary';
+  const storedKind=lastingState?'preference':temporaryPreference?'state':kind;
+  const temporary=!inactive&&(storedKind==='state'||claim?.persistence==='temporary');
+  const separate=action==='revise'&&isDurable(old)&&temporary;
+  return {inactive,lastingState,temporaryPreference,storedKind,temporary,separate};
+}
+
+function uniqueOperations(planned){
+  const seen=new Set(),targets=new Set(),operations=[];
+  for(const op of planned){
+    const {old,action,kind,text,claim}=op;
+    if(action==='noop')continue;
+    const key=digest([action,old?.id,kind,text,claim]);
+    if(seen.has(key))continue;
+    seen.add(key);
+    const shape=classify(op);
+    if(old&&!shape.separate){
+      if(targets.has(old.id))return null;
+      targets.add(old.id);
+    }
+    operations.push({...op,...shape});
   }
-  return true;
+  return operations;
+}
+
+function checkedOperations(ctx,views,ops,source,t){
+  const {owner,stmts}=ctx;
+  const {find}=views;
+  const checked=[];
+  for(const op of ops){
+    const {old}=op;
+    if(!old){checked.push(op);continue;}
+    const fresh=find(old.id,true);
+    if(!fresh||stateOf(fresh,t)!=='current'||(fresh.observedAt??fresh.createdAt)>source.at)return false;
+    const last=stmts.last.get(owner,old.id);
+    if(last.version!==old.version||(last.action!=='created'||last.actor==='owner')&&last.at>=source.at)return false;
+    const disputedAt=stmts.contestedOne.get(owner,old.id).at;
+    if(disputedAt!=null&&disputedAt>=source.at)return false;
+    if(fresh.claim&&stmts.newerEvidence.get(owner,JSON.stringify(fresh.claim.evidenceIds),source.at))return false;
+    checked.push({...op,old:fresh});
+  }
+  return checked;
+}
+
+function closeDeferred(views,ops,state){
+  const {deferred,created,t,ref}=state;
+  const targeted=new Set(deferred.map(x=>x.old.id));
+  const matches=(old,x)=>old.kind===x.kind&&old.claim&&old.claim.subject===x.claim.subject&&
+    old.claim.world===x.claim.world&&old.claim.eventAt===x.claim.eventAt;
+  for(const {action,old} of deferred){
+    const row=views.find(old.id);
+    if(!row||stateOf(row,t)!=='current')continue;
+    let successor=null;
+    if(action==='retire'){
+      // Infer a successor only for a one-to-one pairing. Explicit revisions
+      // and cancellations cannot be linked to another operation this way.
+      const durable=isDurable(old);
+      const pool=[...created.values()].filter(x=>!x.target&&!targeted.has(x.id)&&
+        matches(old,x)&&!(durable&&x.temporary));
+      if(pool.length===1&&deferred.filter(d=>d.action==='retire'&&matches(d.old,pool[0])).length===1)
+        successor=pool[0].id;
+      const exception=[...created.values()].some(x=>x.temporary&&(x.target===old.id||
+        !x.target&&old.kind==='preference'&&folded(x.text)===folded(old.text)&&
+        (!old.claim||old.claim.subject===x.claim.subject&&old.claim.world===x.claim.world)));
+      if(durable&&!successor&&exception)continue;
+    }
+    ops.supersedeOne(row.id,successor,t,action==='cancel'?'对话中取消':successor?'新版取代':'对话中不再有效',ref,'semantic');
+    state.changed=true;
+  }
 }
 
 function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
   const {owner,api,stmts,replace}=ctx;
   const {find,putTime,touchTime}=views;
   const {source,t,ref,created,deferred}=state;
-  const {action,old,kind,text,claim}=op;
-  if(action==='noop')return;
+  const {action,old,text,claim}=op;
   if(action==='conflict'||claim?.certainty==='uncertain')state.conflict=true;
   if(action==='conflict'&&old){
     stmts.link.run(owner,'semantic-conflict-'+digest([source.id,old.id]),'semantic-conflict',source.id,old.id,t);
     state.changed=true;
   }
   if(action==='cancel'||action==='retire'){
-    deferred.push({action,old,ordinal});
+    deferred.push({action,old});
     return;
   }
   if(!claim)return;
-  const inactive=claim.certainty==='uncertain'||action==='conflict'||claim.persistence==='uncertain';
-  // Persistence is a semantic decision by the model, not a keyword
-  // guess here. A lasting trait recorded under the old state kind is
-  // normalized to a long-term preference. A temporary exception stays
-  // a short state and never displaces an established preference.
-  const lastingState=kind==='state'&&claim.persistence==='lasting'&&claim.world==='real';
-  const temporaryPreference=kind==='preference'&&claim.persistence==='temporary';
-  const storedKind=lastingState?'preference':temporaryPreference?'state':kind;
-  const temporary=!inactive&&(storedKind==='state'||claim.persistence==='temporary');
+  if(!validClaim(claim,source.lineId))damagedRecord();
+  const {inactive,lastingState,temporaryPreference,storedKind,temporary,separate}=op;
   const expiresAt=temporary?source.at+7*DAY:undefined;
-  // 临时状态对长期偏好发起 revise 时降级为独立 create，避免短期例外顶掉稳定偏好。
-  const separate=action==='revise'&&old&&isDurable(old)&&temporary;
-  const revision=action==='revise'&&!separate?old:null;
+  const revision=action==='revise'&&!inactive&&!separate?old:null;
   const sameKind=revision?.kind===storedKind;
   const externalId=ordinal||separate?source.id+':'+ordinal:source.id;
   const item=normalize({id:externalId,text,kind:storedKind,source:source.channel==='world'?'千星生活原始凭据':'主人私人聊天',
@@ -65,13 +123,17 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
     if(!alreadyLinked)replace(revision.id,next,t);
     stmts.annotate.run(stmts.last.get(owner,revision.id).version,'semantic','新的原话修订了这一项',ref);
   }
-  const existing=!inactive?matchingFacts(storedKind,text,claim,item.expiresAt,revision?source.lineId:null):null;
+  function remember(id){
+    if(!inactive&&!revision)created.set(id,{id,kind:storedKind,claim,temporary,text,target:old?.id});
+  }
+  const existing=!inactive?matchingFacts(storedKind,text,claim,item.expiresAt,t,state.closingTargets,revision?.id):null;
   if(existing){
     if(existing.status==='current'){
+      remember(existing.id);
       const before=existing.claim.evidenceIds;
       if(!before.includes(source.lineId)){
-        const primary=before.map(id=>stmts.evidenceSource.get(owner,id)).find(row=>row&&!row.state.startsWith('evicted'));
-        stmts.advanceClaim.run(primary?.id??source.id,JSON.stringify({...existing.claim,evidenceIds:[...before,source.lineId]}),owner,existing.id);
+        const primary=existing.evicted?source.id:existing.source;
+        stmts.advanceClaim.run(primary,JSON.stringify({...existing.claim,evidenceIds:[...before,source.lineId]}),owner,existing.id);
         touchTime(existing.id,source.at,claim.persistence!=='uncertain');
         state.changed=true;
       }
@@ -81,116 +143,181 @@ function applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal){
       }
       return;
     }
-    if(!old&&(existing.observedAt??existing.createdAt)>=source.at)return;
+    if(!old&&((existing.observedAt??existing.createdAt)>=source.at||
+      ['superseded','rejected'].includes(existing.status)&&stmts.last.get(owner,existing.id).at>=source.at))return;
   }
   const result=api.write({...item,id:externalId});
   if(result.status!==item.status)bad('记忆状态已变化');
-  stmts.annotateClaim.run(owner,result.id,source.id,JSON.stringify(claim));
-  if(result.inserted){
-    stmts.annotate.run(stmts.last.get(owner,result.id).version,'semantic',separate?'稳定偏好旁记录的临时状态':
-      lastingState?'长期有效的个人属性，按偏好保存':temporaryPreference?'临时体验，不改变长期偏好':
-      '从已核对的原始经历理解',ref);
-    if(revision&&result.status==='current')closeRevision(result.id,sameKind);
-    const stored=find(result.id);
-    putTime(stored,source.at,claim,temporary,inactive);
-    created.push({id:result.id,kind:storedKind,subject:claim.subject,world:claim.world,
-      status:stored?.status??item.status,temporary});
-    state.changed=true;
+  if(!result.inserted){
+    // A host replay must already carry the same proof. Never use an
+    // ignored insert to backfill a damaged historical record.
+    const prior=find(result.id,true);
+    if(!prior?.claim||views.typed(result.id).source!==source.id||
+       !sameClaim(prior.claim,claim,storedKind)||folded(prior.text)!==folded(item.text))damagedRecord();
+    return;
   }
+  if(!stmts.annotateClaim.run(owner,result.id,source.id,JSON.stringify(claim)).changes)damagedRecord();
+  stmts.annotate.run(stmts.last.get(owner,result.id).version,'semantic',separate?'稳定偏好旁记录的临时状态':
+    lastingState?'长期有效的个人属性，按偏好保存':temporaryPreference?'临时体验，不改变长期偏好':
+    '从已核对的原始经历理解',ref);
+  if(revision&&result.status==='current')closeRevision(result.id,sameKind);
+  const stored=find(result.id,true);
+  if(!stored?.claim)damagedRecord();
+  putTime(stored,source.at,claim,temporary,inactive);
+  remember(result.id);
+  state.changed=true;
 }
 
 function createSemanticRetraction(ctx,views,ops){
-  const {owner,now,tx,sql,api,stmts}=ctx;
+  const {owner,now,sql,api,stmts}=ctx;
+  const tx=run=>atomicWrite(ctx,run);
   const {find}=views;
 
-  function retractSource(source){
-    if(!source||source.state==='withdrawn')return false;
-    const linkedClaims=sql("SELECT c.id,c.body FROM qx_semantic_claims c, json_each(c.body,'$.evidenceIds') "+
-      "WHERE c.owner=? AND value=?");
-    for(const {id,body} of linkedClaims.all(owner,source.lineId)){
-      const row=find(id);
-      if(!row)continue;
-      const claim=JSON.parse(body);
-      const other=claim.evidenceIds.filter(line=>line!==source.lineId&&stmts.evidenceSource.get(owner,line));
-      if(other.length){
-        const remaining=other.map(line=>stmts.evidenceSource.get(owner,line));
-        const primary=remaining.find(r=>!r.state.startsWith('evicted'))??remaining[0];
-        stmts.advanceClaim.run(primary.id,JSON.stringify({...claim,evidenceIds:other}),owner,id);
-        continue;
+  // The index is local to one change set and built only if a surviving
+  // proof is needed. A line-by-line query would repeatedly scan receipts.
+  function evidenceIndex(){
+    const index=new Map();
+    for(const proof of stmts.uniqueEvidence.iterate(owner))index.set(proof.lineId,proof);
+    return index;
+  }
+
+  function retractSources(sources){
+    const targets=new Map();
+    for(const source of sources)if(source&&source.state!=='withdrawn')targets.set(source.id,source.lineId);
+    if(!targets.size)return 0;
+    // Remove the entire batch before choosing a surviving primary source.
+    const lines=new Set(targets.values()),t=now();
+    const linkedClaims=sql(`SELECT c.id,c.source,c.body,m.status,m.supersedes,r.lineId,r.observedAt,r.state,${hasParentsSQL}
+      FROM qx_semantic_claims c
+      JOIN qx_memories m USING(owner,id) JOIN qx_batches b USING(owner,batchId)
+      JOIN qx_semantic_receipts r ON r.owner=c.owner AND r.id=c.source
+      WHERE c.owner=? AND b.withdrawnAt IS NULL AND r.state<>'withdrawn'`);
+    // Match the explicit primary even when evidenceIds is missing. Never
+    // pass untrusted ledger JSON to json_each or treat it as an empty proof.
+    const affected=[],cycles=new Map();
+    let surviving;
+    for(const row of linkedClaims.iterate(owner)){
+      const claim=storedJSON(row.body);
+      // source is a scoped receipt ID. A line-only match is actionable only
+      // when it identifies one receipt, including across historical scopes.
+      if(!targets.has(row.source)){
+        const ids=claim?.evidenceIds;
+        if(!Array.isArray(ids)||!ids.some(line=>lines.has(line)&&(surviving??=evidenceIndex()).has(line)))continue;
       }
-      if(row?.status==='current')ops.supersede(row,null,now(),'原始消息已撤回',editRef(owner,source.id),'source');
-      else if(row?.status==='candidate')api.review(id,false);
+      views.decode(row,{claim,lineId:row.lineId,state:row.state},true,cycles);
+      affected.push({...row,claim});
     }
-    const dependents=sql("SELECT c.id,c.seq FROM qx_memory_changes c JOIN qx_rulings a ON a.seq=c.seq "+
-      "WHERE c.owner=? AND c.action='superseded' AND a.actor='semantic' AND a.ref=?");
-    for(const {id,seq} of dependents.all(owner,editRef(owner,source.id))){
-      const row=find(id);
+    for(const {id,source,claim,status,lineId,observedAt,state} of affected){
+      const other=[];
+      let primary,latest=0;
+      for(const line of claim.evidenceIds){
+        if(line===lineId?targets.has(source):lines.has(line))continue;
+        const proof=line===lineId?{id:source,observedAt,state}:(surviving??=evidenceIndex()).get(line);
+        if(!proof)continue;
+        other.push(line);
+        latest=Math.max(latest,proof.observedAt);
+        if(!primary||primary.state.startsWith('evicted')&&!proof.state.startsWith('evicted'))primary=proof;
+      }
+      if(primary){
+        stmts.advanceClaim.run(primary.id,JSON.stringify({...claim,evidenceIds:other}),owner,id);
+        stmts.timeRecompute?.run(latest,latest,owner,id);
+      }else if(status==='current'){
+        ops.supersedeOne(id,null,t,'原始消息已撤回',editRef(owner,source),'source');
+      }else if(status==='candidate')api.review(id,false);
+    }
+    const refs=[...targets.keys()].map(id=>editRef(owner,id));
+    const dependents=sql(`SELECT c.id,c.seq FROM qx_memory_changes c JOIN qx_rulings a ON a.seq=c.seq
+      WHERE c.owner=? AND c.action='superseded' AND a.actor='semantic'
+      AND a.ref IN (SELECT value FROM json_each(?))`);
+    for(const {id,seq} of dependents.all(owner,JSON.stringify(refs))){
+      const row=find(id,true);
       if(row?.status!=='superseded'||stmts.last.get(owner,id).version!==seq)continue;
-      const entry=sql("INSERT INTO qx_memory_changes(owner,id,action,at) VALUES(?,?,'superseded',?)").run(owner,id,now());
+      const entry=sql("INSERT INTO qx_memory_changes(owner,id,action,at) VALUES(?,?,'superseded',?)").run(owner,id,t);
       stmts.annotate.run(entry.lastInsertRowid,'source','产生失效判断的原话已撤回，先保留历史待核',null);
     }
-    stmts.sourceStatus.run('withdrawn',owner,source.id);
-    return true;
+    sql("UPDATE qx_semantic_receipts SET state='withdrawn' WHERE owner=? AND id IN (SELECT value FROM json_each(?))")
+      .run(owner,JSON.stringify([...targets.keys()]));
+    return targets.size;
   }
-  const retract=(channel,scope,id)=>tx(()=>retractSource(stmts.sourceFor.get(owner,channel,scope,id)));
+  const retract=(channel,scope,id)=>tx(()=>retractSources([lookupReceipt(ctx,channel,scope,id)])>0);
   function evictQQ(scope,ids){
     return tx(()=>{
-      let changed=false;
+      const sources=new Set();
       for(const id of new Set(ids)){
-        const source=stmts.sourceFor.get(owner,'qq',scope,id);
+        const source=lookupReceipt(ctx,'qq',scope,id);
         if(!source||source.state==='withdrawn'||source.state.startsWith('evicted'))continue;
-        stmts.sourceStatus.run(source.state==='pending'?'evicted':'evicted-'+source.state,owner,source.id);
-        const claims=sql('SELECT id,body FROM qx_semantic_claims WHERE owner=? AND source=?').all(owner,source.id);
-        for(const row of claims){
-          const original=JSON.parse(row.body).evidenceIds.map(line=>stmts.evidenceSource.get(owner,line))
-            .find(proof=>proof&&!proof.state.startsWith('evicted'));
-          if(original)stmts.advanceClaim.run(original.id,row.body,owner,row.id);
-        }
-        changed=true;
+        sources.add(source.id);
       }
-      return changed;
+      if(!sources.size)return false;
+      const keys=JSON.stringify([...sources]);
+      sql(`UPDATE qx_semantic_receipts SET state=CASE WHEN state='pending' THEN 'evicted' ELSE 'evicted-'||state END
+        WHERE owner=? AND id IN (SELECT value FROM json_each(?))`).run(owner,keys);
+      const claims=sql(`SELECT c.id,c.body,m.supersedes,r.lineId,r.state,${hasParentsSQL} FROM qx_semantic_claims c
+        JOIN qx_memories m USING(owner,id) JOIN qx_semantic_receipts r ON r.owner=c.owner AND r.id=c.source
+        WHERE c.owner=? AND c.source IN (SELECT value FROM json_each(?))`).all(owner,keys);
+      const cycles=new Map();
+      let proofs;
+      for(const row of claims){
+        const {id,body,lineId,state}=row;
+        const {claim:{evidenceIds}}=views.decode(row,{claim:storedJSON(body),lineId,state},true,cycles);
+        if(evidenceIds.length<2)continue;
+        proofs??=evidenceIndex();
+        for(const line of evidenceIds){
+          const proof=proofs.get(line);
+          if(!proof||proof.state.startsWith('evicted'))continue;
+          stmts.advanceClaim.run(proof.id,body,owner,id);
+          break;
+        }
+      }
+      return true;
     });
   }
   function clearSemanticQQ(){
     return tx(()=>{
-      const sources=sql("SELECT * FROM qx_semantic_receipts WHERE owner=? AND channel='qq' AND state<>'withdrawn'").all(owner);
-      for(const source of sources)retractSource(source);
-      return sources.length;
+      const sources=sql("SELECT id,lineId,state FROM qx_semantic_receipts WHERE owner=? AND channel='qq' AND state<>'withdrawn'").all(owner);
+      return retractSources(sources);
     });
   }
   function retractWebSources(rows){
     return tx(()=>{
-      let changed=false;
-      for(const row of rows)if(row.role==='user'&&retractSource(stmts.sourceFor.get(owner,'web',row.session,row.id)))changed=true;
-      return changed;
+      const sources=[];
+      for(const row of rows)if(row.role==='user')sources.push(lookupReceipt(ctx,'web',row.session,row.id));
+      return retractSources(sources)>0;
     });
   }
   return {retract,evictQQ,clearSemanticQQ,retractWebSources};
 }
 
 export function createSemanticController(ctx,views,ops){
-  const {owner,now,tx,read,sql,hasSemantics,stmts}=ctx;
-  const {find,typed,disputeMap,doubtful,clearLegacy,projectRows}=views;
+  const {owner,now,read,sql,hasSemantics,stmts}=ctx;
+  const tx=run=>atomicWrite(ctx,run);
+  const {clearLegacy,projectRows}=views;
+  const receiptFor=source=>lookupReceipt(ctx,source.channel,source.scope,source.nativeId);
 
   function stage(source){
     if(!source?.lineId||!source.nativeId||!textOK(source.text?.replace?.(/[\r\n\t]/gu,' '),4096))return null;
     return tx(()=>{
+      const existing=receiptFor(source);
+      if(existing)return sameSource(existing,source)?existing.state:null;
+      // Claims only store line IDs. Reusing one under a different receipt
+      // would make a later withdrawal ambiguous, even across scopes.
+      if(stmts.knownLine.get(owner,source.lineId))return null;
       const inserted=stmts.stageSource.run(owner,source.id,source.channel,source.scope,source.nativeId,source.signature,source.lineId,source.at);
       if(inserted.changes&&source.text&&source.actor==='owner'){
         // A unique topical match gives an as-of hint only. It never proposes a change.
-        const t=now(),possible=projectRows(stmts.currentRows.all(owner,t,t,80,0));
+        const t=now(),possible=projectRows(stmts.currentRows.all(owner,t,t,80,0),{t});
         const matches=choose(possible.filter(row=>!stable(row.kind)&&source.at>(row.observedAt??row.createdAt)),source.text,{
           limit:2,now:source.at,ageWeightFor:(_,{lexical})=>lexical>=4?1:0,
         });
         if(matches.length===1)stmts.link.run(owner,'semantic-topic-'+digest([source.id,matches[0].id]),
           'semantic-topic',source.id,matches[0].id,now());
       }
-      const pending=stmts.sourceAt.get(owner,source.id);
+      const pending=receiptFor(source);
       return sameSource(pending,source)?pending.state:null;
     });
   }
   function openSource(channel,scope,nativeId,text){
-    const saved=stmts.sourceFor.get(owner,channel,scope,nativeId);
+    const saved=lookupReceipt(ctx,channel,scope,nativeId);
     if(saved?.state!=='pending'||typeof text!=='string'||digest(text.trim())!==saved.signature)return null;
     return {...saved,actor:channel==='world'?'persona':'owner',at:saved.observedAt,text:text.trim()};
   }
@@ -209,13 +336,7 @@ export function createSemanticController(ctx,views,ops){
   }
   function semanticTargets(query,recent=[],sharing=false){
     return read(()=>{
-      const t=now(),manual=new Set(stmts.explicit.all(owner).map(r=>r.id)),disputes=disputeMap(),options=[];
-      for(const row of stmts.semanticCandidates?.all(owner,t,t)??[]){
-        if(row.claimState==='withdrawn')continue;
-        const {claimBody,claimState,...fixed}=row,claim=claimBody?JSON.parse(claimBody):null;
-        if(clearLegacy(row,manual)||unlocated(row)||doubtful(row,disputes.get(row.id),claim))continue;
-        options.push({...fixed,...(claim&&{claim})});
-      }
+      const t=now(),options=projectRows(stmts.semanticCandidates?.iterate(owner,t,t)??[],{t});
       const map=new Map();
       // Distinctive topic words outrank transition wording ("later", "now
       // mainly") and general preferences, which otherwise fill the window
@@ -229,21 +350,20 @@ export function createSemanticController(ctx,views,ops){
       return [...map.values()];
     });
   }
-  function matchingFacts(kind,text,proposal,expiresAt,revisionLine){
-    const key=folded(text),t=now();
-    let manualIds=null;
-    for(const row of stmts.duplicateRows?.all(owner,kind)??[]){
-      if(row.claimState==='withdrawn'||!row.text||folded(row.text)!==key)continue;
-      const state=stateOf(row,t);
-      if(!['current','expired','superseded'].includes(state))continue;
-      const {claimBody,claimState,...fixed}=row,claim=claimBody?JSON.parse(claimBody):null;
-      if(!claim||claim.subject!==proposal.subject||claim.world!==proposal.world||row.expiresAt!==expiresAt||
-         claim.eventAt!==proposal.eventAt||claim.persistence!==proposal.persistence)continue;
-      // Explicit revisions only converge on another assertion from this same source, not a similar past record.
-      if(revisionLine&&!claim.evidenceIds.includes(revisionLine))continue;
-      manualIds??=new Set(stmts.explicit.all(owner).map(r=>r.id));
-      if(unlocated(row)||clearLegacy(row,manualIds)||doubtful(row,stmts.contestedOne?.get(owner,row.id)?.at,claim))continue;
-      return {...fixed,status:state,claim};
+  function matchingFacts(kind,text,proposal,expiresAt,t,closingTargets,self){
+    for(const query of [stmts.duplicateRows,stmts.duplicateHistory]){
+      const rows=query.iterate(owner,kind,expiresAt??null);
+      for(const [row,proof] of views.matchingClaims(rows,text,expiresAt??null)){
+        // A target being replaced elsewhere in this plan will not survive
+        // the batch. Merging into it would lose the new evidence.
+        if(row.id!==self&&closingTargets.has(row.id))continue;
+        const state=stateOf(row,t);
+        if(state==='future'||!proof||proof.state==='withdrawn'||unlocated(row)||clearLegacy(row))continue;
+        const {claim}=proof;
+        if(!sameClaim(claim,proposal,kind))continue;
+        // Keep new evidence on the disputed ID. The view determines visibility.
+        return {...row,status:state,claim,source:proof.source,evicted:proof.state.startsWith('evicted')};
+      }
     }
     return null;
   }
@@ -252,28 +372,21 @@ export function createSemanticController(ctx,views,ops){
     const reply=(status,changed=false,extra)=>({status,changed,...extra});
     if(rejection)return reply('rejected',false,{rejection,reason:'本次操作未执行，之前的保存结果不变。'+reason});
     return tx(()=>{
-      const saved=stmts.sourceAt.get(owner,source.id);
+      const saved=receiptFor(source);
       if(!sameSource(saved,source)||saved.state==='withdrawn')return reply('withdrawn');
       if(saved.state!=='pending')return reply('duplicate');
       const t=now();
-      if(!checkSemanticFreshness(ctx,views,planned,source,t))return reply('stale');
-      const state={source,t,ref:editRef(owner,source.id),changed:false,conflict:false,created:[],deferred:[]};
-      for(let ordinal=0;ordinal<planned.length;ordinal++)
-        applySemanticOperation(ctx,views,matchingFacts,state,planned[ordinal],ordinal);
-      for(const {action,old} of state.deferred){
-        const row=find(old.id);
-        if(!row||stateOf(row,t)!=='current')continue;
-        const proof=typed(row.id),oldClaim=proof?JSON.parse(proof.body):null;
-        const pool=state.created.filter(x=>x.status==='current'&&x.id!==row.id&&x.kind===row.kind&&
-          x.subject===oldClaim?.subject&&x.world===oldClaim?.world);
-        const successor=pool.length===1?pool[0].id:null;
-        // A brief state or explicit temporary exception is not a replacement
-        // for a durable trait, even if the model bundled retire with create.
-        if(isDurable(row)&&state.created.some(x=>x.temporary))continue;
-        ops.supersede(row,successor,t,action==='cancel'?'对话中取消':successor?'新版取代':'对话中不再有效',state.ref,'semantic');
-        state.changed=true;
-      }
-      stmts.sourceStatus.run(state.conflict?'conflict':planned[0].action==='noop'?'noop':'applied',owner,source.id);
+      const checked=checkedOperations(ctx,views,planned,source,t);
+      if(!checked)return reply('stale');
+      const operations=uniqueOperations(checked);
+      if(!operations)return reply('rejected',false,{rejection:'conflicting-target',reason:'同一记录有不相容的操作，请重新核对'});
+      const closingTargets=new Set(operations.filter(op=>op.old&&(op.action==='cancel'||op.action==='retire'||
+        op.action==='revise'&&!op.inactive&&!op.separate)).map(op=>op.old.id));
+      const state={source,t,closingTargets,ref:editRef(owner,source.id),changed:false,conflict:false,created:new Map(),deferred:[]};
+      for(const [ordinal,op] of operations.entries())
+        applySemanticOperation(ctx,views,matchingFacts,state,op,ordinal);
+      closeDeferred(views,ops,state);
+      stmts.sourceStatus.run(state.conflict?'conflict':operations.length?'applied':'noop',owner,source.id);
       return reply(state.conflict?'conflict':'applied',state.changed);
     });
   }

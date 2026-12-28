@@ -3,7 +3,8 @@ import {choose} from '../migration/recall.mjs';
 import {digest,folded} from '../migration/format.mjs';
 import {
   DAY,stable,bad,textOK,integer,within,stamp,unlocated,stateOf,describe,
-  retiredSubstrings,privateReference,ownerTurnId,editRef,
+  retiredSubstrings,privateReference,ownerTurnId,editRef,sameClaim,
+  storedJSON,storedParents,memoryId,validClaim,evidenceList,damagedRecord,hasParentsSQL,
 } from './arbiter-schema.mjs';
 
 function projectExternalLayers(owner,t,{world,diary},hot,cold,L4){
@@ -27,7 +28,7 @@ function projectExternalLayers(owner,t,{world,diary},hot,cold,L4){
     cold.push({id:'diary-'+diary.day,kind:'diary',sourceId:diary.day,source:'本机日记',evidence:'review-only'});
 }
 
-function createExclusionGuard(ctx){
+function createExclusionGuard(ctx,core){
   const {owner,now,stmts}=ctx;
   // This guard has no seven-day cliff. It never returns the wording (or
   // even the memory ID) of a withdrawn, superseded or unconfirmed source.
@@ -35,15 +36,23 @@ function createExclusionGuard(ctx){
     if(!Array.isArray(rows))bad('无效原话集合');
     if(!rows.length)return [];
     const key=text=>folded(text).replace(/[\s\p{P}]/gu,'');
-    const ids=new Set(),matches=new Set(),t=now();
+    const ids=new Set(),t=now();
     const deniedLinks=new Set(stmts.blockedLinks.all(owner,t,t).map(row=>row.receipt));
     const sourceIds=new Set(),short=new Set(),long=new Set();
-    for(const row of stmts.blockedSemantic?.all(owner,t,t)??[])sourceIds.add(row.id);
-    for(const m of stmts.blocked.iterate(owner,t,t)){
+    const lines=new Set(),cycles=new Map();
+    for(const m of stmts.blocked.iterate(t,t,owner)){
+      const proof=joinedProof(m);
+      if(!m.inactive&&core.decode(m,proof,false,cycles))continue;
+      // A broken body cannot supply a fact, but the explicit source and
+      // literal are still useful for excluding a withdrawn original.
+      if(m.claimSource)sourceIds.add(m.claimSource);
+      const evidence=proof?.claim?.evidenceIds;
+      if(Array.isArray(evidence))for(const line of evidence)if(typeof line==='string')lines.add(line);
       if(m.externalId)sourceIds.add(m.externalId);
       const needle=key(m.text);
       if(needle)(needle.length<4?short:long).add(needle);
     }
+    if(lines.size)for(const row of stmts.blockedSemantic.iterate(owner,JSON.stringify([...lines])))sourceIds.add(row.id);
     const contains=retiredSubstrings(long);
     const hasText=short.size>0||long.size>0;
     for(const r of rows){
@@ -61,10 +70,8 @@ function createExclusionGuard(ctx){
         }
       }
       const body=hasText?key(r.text):null;
-      if(sourceIds.has(external)||short.has(body)||body&&contains(body))matches.add(r.id);
-      else matches.delete(r.id);
+      if(sourceIds.has(external)||short.has(body)||body&&contains(body))ids.add(r.id);
     }
-    for(const id of matches)ids.add(id);
     return [...ids].map(id=>({id}));
   };
 }
@@ -77,46 +84,157 @@ function viewReason(missing, old, conflict, status, fallback) {
   return fallback;
 }
 
+const legacyStatement=row=>row.origin==='automatic'&&['owner-statement','owner-edit'].includes(row.evidence);
+const joinedProof=row=>row.claimBody==null?null:{
+  state:row.claimState,lineId:row.claimLine,claim:storedJSON(row.claimBody),
+};
+const readProof=proof=>proof&&{...proof,claim:storedJSON(proof.body)};
+
 function createCoreAccessors(ctx){
   const {owner,now,stmts}=ctx;
   const typed=id=>stmts.claimAt?.get(owner,id);
-  const disputeMap=()=>new Map((stmts.contested?.all(owner)??[]).map(r=>[r.memoryId,r.at]));
-  const doubtful=(row,at,claim)=>at!=null&&at>=(row.observedAt??row.createdAt)&&
-    !claim?.evidenceIds.some(id=>(stmts.evidenceSource.get(owner,id)?.observedAt??0)>at);
-  const clearLegacy=(row,manual)=>row.origin==='automatic'&&['owner-statement','owner-edit'].includes(row.evidence)&&
+  function disputeMap(){
+    const times=new Map();
+    let earliest=Infinity;
+    for(const {memoryId,at} of stmts.contested?.iterate(owner)??[]){
+      times.set(memoryId,at);
+      earliest=Math.min(earliest,at);
+    }
+    // lineId has no index on historical stores. Share a single lookup map
+    // within this projection, only when evidence actually needs checking.
+    let evidence;
+    return {times,observedAt(line){
+      if(!evidence){
+        evidence=new Map();
+        for(const r of stmts.evidenceTimes.iterate(owner,earliest))evidence.set(r.lineId,r.observedAt);
+      }
+      return evidence.get(line);
+    }};
+  }
+  function doubtful(row,disputes,claim){
+    const at=disputes?disputes.times.get(row.id):stmts.contestedOne?.get(owner,row.id)?.at;
+    if(at==null||at<(row.observedAt??row.createdAt))return false;
+    if(!claim)return true;
+    return disputes?!claim.evidenceIds.some(id=>disputes.observedAt(id)>at):
+      !stmts.newerEvidence.get(owner,JSON.stringify(claim.evidenceIds),at);
+  }
+  const clearLegacy=(row,manual)=>legacyStatement(row)&&
     (manual?!manual.has(row.id):!stmts.confirmed.get(owner,row.id)&&!stmts.explicitOne.get(owner,row.id));
 
   function originalIds(claim,{channel=null,scope=null}={}){
     const ids=claim?.evidenceIds;
-    if(!ids?.length||!stmts.originalSources)return [];
-    const live=new Set(stmts.originalSources.all(owner,JSON.stringify(ids),channel,channel,scope).map(r=>r.lineId));
+    if(!evidenceList(ids)||!stmts.originalSources||channel!=null&&scope==null)return [];
+    const live=new Set(stmts.originalSources.all(owner,JSON.stringify(ids),channel,channel,scope,scope).map(r=>r.lineId));
     return ids.filter(id=>live.has(id));
   }
-  function find(id){
-    if(typeof id!=='string'||!/^mem-[0-9a-f]{40}$/u.test(id))return null;
+  // Iterative Kosaraju traversal, scoped to this projection. Resolve each
+  // reachable component once. A descendant of a cycle is not itself cyclic.
+  function cyclic(row,parents,known=new Map()){
+    if(known.has(row.id))return known.get(row.id);
+    const reverse=new Map(),order=[],seen=new Set(),stack=[{id:row.id}];
+    while(stack.length){
+      const {id,leaving}=stack.pop();
+      if(leaving){order.push(id);continue;}
+      if(seen.has(id)||known.has(id))continue;
+      seen.add(id);
+      stack.push({id,leaving:true});
+      const node=id===row.id?row:stmts.rawParents.get(owner,id);
+      if(!node)continue;
+      const links=new Set(id===row.id?parents:storedParents(node.supersedes));
+      if(node.hasLogParents)for(const link of stmts.parents.iterate(owner,id))links.add(link.id);
+      for(const parent of links){
+        if(!reverse.has(parent))reverse.set(parent,[]);
+        reverse.get(parent).push(id);
+        stack.push({id:parent});
+      }
+    }
+    for(const id of order.reverse()){
+      if(known.has(id))continue;
+      const group=new Set([id]);
+      for(const parent of group)for(const child of reverse.get(parent)??[]){
+        if(!known.has(child))group.add(child);
+      }
+      const loop=group.size>1||reverse.get(id)?.includes(id)===true;
+      for(const member of group)known.set(member,loop);
+    }
+    return known.get(row.id);
+  }
+  function decode(row,proof,writing=false,cycles){
+    if(proof?.state==='withdrawn')return null;
+    const parents=storedParents(row.supersedes);
+    const missing=proof?!proof.state||!validClaim(proof.claim,proof.lineId):
+      ['owner-grounded-model','verified-life-event'].includes(row.evidence);
+    if(missing||!parents||(parents.length||row.hasLogParents)&&cyclic(row,parents,cycles)){
+      if(writing)damagedRecord();
+      return null;
+    }
+    return {supersedes:parents,...(proof&&{claim:proof.claim}),
+      ...(proof?.state.startsWith('evicted')&&{sourceEvicted:true})};
+  }
+  function lookup(id,writing=false,cycles){
+    if(!memoryId(id))return null;
     const row=stmts.one.get(owner,id);
-    if(!row||typed(id)?.state==='withdrawn')return null;
-    const {owner:omit,...record}=row;
-    return {...record,supersedes:JSON.parse(record.supersedes)};
+    if(!row)return null;
+    const data=decode(row,readProof(typed(id)),writing,cycles);
+    if(!data)return null;
+    const {owner:omit,hasLogParents,...record}=row;
+    return {...record,...data};
+  }
+  const visibleParents=(ids,cycles)=>ids.filter(id=>lookup(id,false,cycles));
+  function find(id,writing=false,cycles=new Map()){
+    const row=lookup(id,writing,cycles);
+    if(row)row.supersedes=visibleParents(row.supersedes,cycles);
+    return row;
+  }
+  // Keep the first hit cheap. If many events have the same wording, resolve
+  // their claims in bounded groups without changing newest-first ordering.
+  function* matchingClaims(rows,text,expiresAt){
+    const key=folded(text),batch=[],cycles=new Map();
+    function* match(row,raw){
+      const proof=readProof(raw);
+      if(decode(row,proof,false,cycles))yield [row,proof];
+    }
+    function* flush(){
+      const ids=JSON.stringify(batch.map(x=>x.id));
+      const proofs=new Map(stmts.claimBatch.all(owner,ids).map(x=>[x.id,x]));
+      for(const row of batch)yield* match(row,proofs.get(row.id));
+      batch.length=0;
+    }
+    let first=true;
+    for(const row of rows){
+      if(row.expiresAt!==expiresAt||!row.text||folded(row.text)!==key)continue;
+      if(first||!stmts.claimBatch){
+        first=false;
+        yield* match(row,typed(row.id));
+      }else{
+        batch.push(row);
+        if(batch.length===128)yield* flush();
+      }
+    }
+    if(batch.length)yield* flush();
+  }
+  function* duplicates(row,t){
+    const {claim}=row;
+    const rows=stmts.sameKindActive.iterate(owner,row.kind,row.id,t,t);
+    for(const [x,other] of matchingClaims(rows,row.text,row.expiresAt)){
+      if(claim?other&&sameClaim(claim,other.claim,row.kind):!other)yield x.id;
+    }
   }
   function eligible(row,t){
-    if(!['superseded','expired'].includes(stateOf(row,t))||
+    if(!['superseded','expired'].includes(stateOf(row,t))||unlocated(row)||
        (row.originalStatus!=='current'&&!stmts.confirmed.get(owner,row.id))||
        row.observedAt!=null&&row.observedAt>t||stmts.activeChild.get(row.id,owner,owner,owner,row.id))return false;
-    return !row.externalId||!stmts.activeSibling.get(owner,row.kind,row.sourceId,row.externalId,row.id);
+    if(row.externalId&&stmts.activeSibling.get(owner,row.kind,row.sourceId,row.externalId,row.id))return false;
+    return !duplicates(row,t).some(()=>true);
   }
   function view(row,t=now(),disputes=null){
     if(!row)return null;
     const change=describe(stmts.last.get(owner,row.id)),base=stateOf(row,t);
-    const rawClaim=typed(row.id),claim=rawClaim&&JSON.parse(rawClaim.body);
-    const at=base==='current'
-      ?(disputes?disputes.get(row.id):stmts.contestedOne?.get(owner,row.id)?.at)
-      :null;
-    const conflict=base==='current'&&doubtful(row,at,claim);
+    const {claim}=row;
+    const conflict=base==='current'&&doubtful(row,disputes,claim);
     const old=clearLegacy(row),missing=unlocated(row),status=(old||missing||conflict)&&base==='current'?'candidate':base;
     return {...row,status,active:status==='current',version:change.version,
-      ...(claim&&{claim,originalIds:originalIds(claim)}),...(old&&{unverified:true}),...(missing&&{unlocated:true}),...(conflict&&{conflict:true}),
-      ...(rawClaim?.state.startsWith('evicted')&&{sourceEvicted:true}),
+      ...(claim&&{originalIds:originalIds(claim)}),...(old&&{unverified:true}),...(missing&&{unlocated:true}),...(conflict&&{conflict:true}),
       reason: viewReason(missing, old, conflict, status, change.reason),
       successor:change.successor&&find(change.successor)?change.successor:null,
       canRestore:eligible(row,t)&&within(row,t)};
@@ -130,19 +248,34 @@ function createCoreAccessors(ctx){
     if(stmts.timeTouch)stmts.timeTouch.run(at,confirmed?at:null,owner,id);
   }
   function timeOf(id){
-    const row=find(id);
+    const row=view(find(id));
     if(!row)return null;
-    const side=stmts.timeGet?.get(owner,id),claim=typed(id)?JSON.parse(typed(id).body):row.claim;
-    const state=stateOf(row,now()),lastChange=stmts.last.get(owner,id);
-    return {id:row.id,status:state,sentAt:side?.sentAt??null,
+    const side=stmts.timeGet?.get(owner,id),claim=row.claim;
+    return {id:row.id,status:row.status,sentAt:side?.sentAt??null,
       eventAt:side?.eventAt??claim?.eventAt??null,eventPrecision:side?.eventPrecision??(claim?.eventAt?'day':'unknown'),
-      validFrom:row.observedAt??null,validTo:state==='expired'?row.expiresAt??null:
-        row.status==='superseded'?lastChange?.at??null:row.expiresAt??null,recordedAt:row.createdAt,
+      validFrom:row.observedAt??null,validTo:row.status==='superseded'
+        ?stmts.last.get(owner,id).at:row.expiresAt??null,recordedAt:row.createdAt,
       importedAt:row.origin==='import'?row.createdAt:side?.importedAt??null,
       lastMentionedAt:side?.lastMentionedAt??null,lastConfirmedAt:side?.lastConfirmedAt??null,
       originalObservedAt:row.originalObservedAt??null,originalExpiresAt:row.originalExpiresAt??null};
   }
-  return {typed,disputeMap,doubtful,clearLegacy,originalIds,find,eligible,view,putTime,touchTime,timeOf};
+  return {typed,disputeMap,doubtful,clearLegacy,originalIds,decode,lookup,find,visibleParents,matchingClaims,duplicates,
+    eligible,view,putTime,touchTime,timeOf};
+}
+
+// Follow edges through hidden intermediates without returning their IDs or
+// bodies. Stop at the nearest visible node on each branch, even in old cycles.
+function visibleNeighbours(v, id, edges) {
+  const seen = new Set([id]), pending = [id], result = [], cycles = new Map();
+  for (const current of pending) {
+    for (const {id: next} of edges.all(v.owner,current)) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (v.core.lookup(next,false,cycles)) result.push(next);
+      else pending.push(next);
+    }
+  }
+  return result;
 }
 
 function queryHistory(v, id) {
@@ -160,98 +293,63 @@ function queryHistory(v, id) {
     }
     return {
       record, changes: entries,
-      predecessors: v.stmts.parents.all(v.owner, id).map(x => x.id).filter(x => v.core.find(x)),
-      successors: [...new Set(entries.map(x => x.successor).filter(Boolean))],
+      predecessors: visibleNeighbours(v,id,v.stmts.parents),
+      successors: visibleNeighbours(v,id,v.stmts.children),
     };
   });
 }
 
 function projectRowsWith(v, rows, {
-  includeLegacy = false, history = false, includeCandidates = false, forAdjudication = false,
+  history = false, includeCandidates = false, t = v.now(), take = Infinity,
 } = {}) {
-  const needsManual = rows.some(row => row.origin === 'automatic' && ['owner-statement', 'owner-edit'].includes(row.evidence));
-  const manual = needsManual ? new Set(v.stmts.explicit.all(v.owner).map(r => r.id)) : new Set();
-  const claims = new Map((v.stmts.claimRows?.all(v.owner) ?? []).map(r => [r.id, r]));
   const disputes = v.core.disputeMap();
-  const t = v.now();
-  return rows.flatMap(row => {
-    const proof = claims.get(row.id);
-    const unverified = v.core.clearLegacy(row, manual);
-    const missing = unlocated(row);
-    if (proof?.state === 'withdrawn') return [];
-    if ((unverified && !includeLegacy) || (missing && !includeCandidates)) return [];
+  const selected = [], cycles = new Map();
+  let manual;
+  for (const row of rows) {
     const state = stateOf(row, t);
-    const claim = proof && JSON.parse(proof.body);
-    const doubt = state === 'current' && v.core.doubtful(row, disputes.get(row.id), claim);
-    if (doubt && !forAdjudication && !includeCandidates) return [];
     const allowHistory = history && ['superseded', 'expired'].includes(state);
     const allowCandidate = includeCandidates && ['candidate', 'rejected', 'future'].includes(state);
-    if (state !== 'current' && !allowHistory && !allowCandidate) return [];
-    const { owner: _ignored, ...fixed } = row;
-    return [{
-      ...fixed,
-      supersedes: typeof row.supersedes === 'string' ? JSON.parse(row.supersedes) : row.supersedes,
-      status: unverified || doubt || missing ? 'candidate' : state,
-      ...(unverified && { unverified: true, reason: '旧规则录入，待核对原话' }),
-      ...(missing && { unlocated: true, reason: '旧记录缺少可定位依据' }),
-      ...(doubt && { conflict: true, reason: '较新的相关原话含义未确定' }),
-      ...(proof && { claim }),
-      ...(proof?.state.startsWith('evicted') && { sourceEvicted: true }),
-    }];
-  });
-}
-
-function pagedCurrentRowsWith(v, t, offset, limit) {
-  if (limit <= 0) return [];
-  const target = offset + limit;
-  const out = [];
-  let sqlOffset = 0;
-  const batchSize = Math.max(32, Math.min(256, target * 2));
-  let disputes = null;
-  let manual = null;
-  const getDisputes = () => { disputes ??= v.core.disputeMap(); return disputes; };
-  const getManual = () => { manual ??= new Set(v.stmts.explicit.all(v.owner).map(r => r.id)); return manual; };
-  for (;;) {
-    const raw = v.stmts.currentRows.all(v.owner, t, t, batchSize, sqlOffset);
-    if (!raw.length) break;
-    sqlOffset += raw.length;
-    for (const row of raw) {
-      const proof = v.stmts.claimAt?.get(v.owner, row.id) ?? null;
-      if (proof?.state === 'withdrawn') continue;
-      const needsManual = row.origin === 'automatic' && ['owner-statement', 'owner-edit'].includes(row.evidence);
-      if ((needsManual && v.core.clearLegacy(row, getManual())) || unlocated(row)) continue;
-      const claim = proof && JSON.parse(proof.body);
-      const contestedAt = v.stmts.contested ? getDisputes().get(row.id) : undefined;
-      if (v.core.doubtful(row, contestedAt, claim)) continue;
-      const { owner: _ignored, ...fixed } = row;
-      out.push({
-        ...fixed,
-        supersedes: typeof row.supersedes === 'string' ? JSON.parse(row.supersedes) : row.supersedes,
-        status: 'current',
-        ...(proof && { claim }),
-        ...(proof?.state.startsWith('evicted') && { sourceEvicted: true }),
-      });
-      if (out.length >= target) return out.slice(offset, target);
-    }
-    if (raw.length < batchSize) break;
+    if (state !== 'current' && !allowHistory && !allowCandidate) continue;
+    if (legacyStatement(row)) manual ??= new Set(v.stmts.explicit.all(v.owner).map(r=>r.id));
+    const unverified = v.core.clearLegacy(row,manual);
+    const missing = unlocated(row);
+    if (!includeCandidates && (unverified || missing)) continue;
+    const { owner: _ignored, claimBody, claimState, claimLine, hasLogParents, ...fixed } = row;
+    const data = v.core.decode(row,joinedProof(row),false,cycles);
+    if (!data) continue;
+    const doubt = state === 'current' && v.core.doubtful(row, disputes, data.claim);
+    if (doubt && !includeCandidates) continue;
+    selected.push({
+      ...fixed,...data,
+      supersedes: v.core.visibleParents(data.supersedes,cycles),
+      status: state === 'current' && (unverified || doubt || missing) ? 'candidate' : state,
+      ...(unverified && { unverified: true }),
+      ...(missing && { unlocated: true }),
+      ...(doubt && { conflict: true }),
+      ...((unverified || missing || doubt) && { reason: viewReason(missing, unverified, doubt, state, row.reason) }),
+    });
+    if (selected.length >= take) break;
   }
-  return out.slice(offset, target);
+  return selected;
 }
 
 function isCacheHit(cached, stamp, t) {
   return Boolean(cached && cached.stamp === stamp && (cached.t === t || (t >= cached.t && t < cached.nextBoundary)));
 }
 
-function loadRawRecords(v, { history = false, includeCandidates = false } = {}) {
-  const t = v.now();
+function loadRawRecords(v, { history = false, includeCandidates = false, offset = 0, limit = -1 }, t, cacheable) {
   const key = `${history ? 1 : 0}:${includeCandidates ? 1 : 0}`;
-  const stamp = v.cacheStamp();
-  const cached = v.rowsCache.get(key);
+  const stamp = cacheable && v.cacheStamp();
+  const cached = cacheable && v.rowsCache.get(key);
   if (isCacheHit(cached, stamp, t)) return cached.selected;
-  const rows = history || includeCandidates
-    ? v.stmts.allRows.all(v.owner)
-    : v.stmts.currentRows.all(v.owner, t, t, -1, 0);
-  const selected = projectRowsWith(v, rows, { history, includeCandidates, includeLegacy: includeCandidates });
+  // Stream until the requested number of visible rows has passed arbitration.
+  const bounded = limit > 0;
+  const rows = history
+    ? v.stmts.allRows.iterate(v.owner)
+    : includeCandidates ? v.stmts.candidateRows.iterate(v.owner,t)
+      : v.stmts.currentRows.iterate(v.owner, t, t, -1, 0);
+  const selected = projectRowsWith(v, rows, { history, includeCandidates, t, take: bounded ? offset + limit : Infinity });
+  if (bounded || !cacheable) return selected;
   // Check both selected rows AND future-scheduled rows (which were excluded by observedAt<=t)
   // so advancing `now` past a future row's observedAt or an active row's expiresAt invalidates the cache.
   const nextExp = v.stmts.nextBoundary.get(v.owner, t, v.owner, t)?.t;
@@ -259,45 +357,54 @@ function loadRawRecords(v, { history = false, includeCandidates = false } = {}) 
   return selected;
 }
 
-function queryRecords(v, { history = false, includeCandidates = false, offset = 0, limit = -1 } = {}) {
+function queryRecords(v, { history = false, includeCandidates = false, offset = 0, limit = -1 } = {}, t) {
+  // total_changes() includes writes subsequently rolled back. Do not share
+  // snapshots taken inside a caller's transaction with later reads.
+  const cacheable = !v.db.isTransaction;
   return v.read(() => {
-    const t = v.now();
-    const key = `${history ? 1 : 0}:${includeCandidates ? 1 : 0}`;
-    const stamp = v.cacheStamp();
-    const cached = v.rowsCache.get(key);
-    if (isCacheHit(cached, stamp, t)) {
-      const slice = limit === -1 ? cached.selected.slice(offset) : cached.selected.slice(offset, offset + limit);
-      return slice.map(cloneRow);
-    }
-    // On cache miss for a bounded page of current records, push LIMIT/OFFSET down into SQLite
-    // via bounded batching instead of materializing all 10k active rows.
-    if (!history && !includeCandidates && limit > 0) {
-      return pagedCurrentRowsWith(v, t, offset, limit);
-    }
-    const selected = loadRawRecords(v, { history, includeCandidates });
+    if (limit === 0) return [];
+    const selected = loadRawRecords(v, { history, includeCandidates, offset, limit }, t??v.now(), cacheable);
     const slice = limit === -1 ? selected.slice(offset) : selected.slice(offset, offset + limit);
     return slice.map(cloneRow);
   });
 }
 
+// History deliberately excludes withdrawn batches. Verify only explicitly marked
+// audit hits against this owner's ledger, without making those facts visible.
+function auditWithdrawals(v, rows) {
+  const ids = rows.filter(r=>r.withdrawnAt!=null && memoryId(r.id)).map(r=>r.id);
+  const verified = new Map();
+  if (!ids.length) return verified;
+  const keys = JSON.stringify(ids), cycles = new Map();
+  const proofs = new Map((v.stmts.claimBatch?.all(v.owner,keys) ?? []).map(r=>[r.id,r]));
+  const facts = v.sql(`SELECT m.id,m.batchId,m.evidence,m.supersedes,b.withdrawnAt,${hasParentsSQL},
+    (SELECT max(seq) FROM qx_memory_changes WHERE owner=m.owner AND id=m.id) AS version
+    FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
+    WHERE m.owner=? AND b.withdrawnAt IS NOT NULL AND m.id IN (SELECT value FROM json_each(?))`);
+  for (const fact of facts.iterate(v.owner,keys)) {
+    if (stamp(fact.withdrawnAt)!=null && integer(fact.version,1,Number.MAX_SAFE_INTEGER) &&
+        v.core.decode(fact,readProof(proofs.get(fact.id)),false,cycles)) verified.set(fact.id,fact);
+  }
+  return verified;
+}
+
 function queryIndexable(v, { audit = false } = {}) {
   return v.read(() => {
     if (!audit) return queryRecords(v).filter(r => r.kind !== 'identity');
-    const rows = v.api.indexable({ audit: true });
-    const manual = new Set(v.stmts.explicit.all(v.owner).map(r => r.id));
-    const claims = new Map((v.stmts.claimRows?.all(v.owner) ?? []).map(r => [r.id, r]));
-    const disputes = v.core.disputeMap();
-    return rows.map(row => {
-      const proof = claims.get(row.id);
-      const claim = proof ? JSON.parse(proof.body) : null;
-      return {
-        ...row,
-        ...(v.core.clearLegacy(row, manual) && row.status === 'current' && { status: 'candidate', unverified: true }),
-        ...(row.status === 'current' && v.core.doubtful(row, disputes.get(row.id), claim) && { status: 'candidate', conflict: true }),
-        ...(claim && { claim }),
-        ...(proof?.state.startsWith('evicted') && { sourceEvicted: true }),
-        ...(proof?.state === 'withdrawn' && { status: 'superseded', sourceWithdrawn: true }),
-      };
+    const rows = v.api.indexable({ audit: true }).filter(r=>r && (r.owner===undefined || r.owner===v.owner));
+    const visible = new Map(queryRecords(v,{history:true,includeCandidates:true}).map(r=>[r.id,r]));
+    const withdrawn = auditWithdrawals(v,rows);
+    return rows.flatMap(row => {
+      if (row.withdrawnAt!=null) {
+        const fact = withdrawn.get(row.id);
+        if (!fact || !Object.hasOwn(row,'withdrawnAt') || fact.withdrawnAt!==row.withdrawnAt || fact.version!==row.version ||
+            row.batchId!==undefined && fact.batchId!==row.batchId) return [];
+        withdrawn.delete(row.id);
+        const {id,version,withdrawnAt} = fact;
+        return [{id,version,withdrawnAt}];
+      }
+      const record = visible.get(row.id);
+      return record ? [{...row,...record}] : [];
     });
   });
 }
@@ -308,15 +415,20 @@ function invalidationReason(row) {
   return row.successor ? '新版取代' : '不再有效';
 }
 
+function* visibleHistory(v,rows) {
+  const cycles=new Map();
+  for (const row of rows) if (v.core.lookup(row.id,false,cycles)) yield row;
+}
+
 function queryInvalidated(v, { days = 7, limit = 4, matching } = {}) {
   if (matching !== undefined) return v.read(() => v.exclusions(matching));
   if (!integer(days, 0, 90) || !integer(limit, 0, 64)) bad('失效查询范围不合法');
   const t = v.now();
-  return v.read(() => v.stmts.recent.all(v.owner, t, t - days * DAY, t, limit).map(row => ({
+  return v.read(() => visibleHistory(v,v.stmts.recent.iterate(v.owner, t, t - days * DAY, t)).take(limit).map(row => ({
     ...row,
     successor: row.successor && v.core.find(row.successor) ? row.successor : null,
     reason: invalidationReason(row),
-  })));
+  })).toArray());
 }
 
 function queryChatRewindEffects(v, rows) {
@@ -344,11 +456,11 @@ function queryChatRewindEffects(v, rows) {
 function queryLayers(v, { world, diary, continuity = [], archives = [], query = '' } = {}) {
   return v.read(() => {
     const t = v.now();
-    const rows = queryRecords(v);
+    const rows = queryRecords(v,{},t);
     const L0 = [];
     const hot = [];
     const cold = [];
-    const L4 = v.stmts.arch.all(v.owner, t, t).map(x => ({ ...x, status: stateOf(x, t) }));
+    const L4 = visibleHistory(v,v.stmts.arch.iterate(v.owner,t,t)).take(32).map(x => ({ ...x, status: stateOf(x, t) })).toArray();
     const refs = list => (Array.isArray(list) ? list : []).slice(0, 64)
       .filter(x => privateReference(x, v.owner) && textOK(x.id, 160) && !x.id.startsWith('mem-'))
       .map(x => ({ id: x.id, at: stamp(x.at ?? x.observedAt ?? x.ts), kind: 'reference', evidence: 'reference-only' }));
@@ -378,29 +490,36 @@ function queryLayers(v, { world, diary, continuity = [], archives = [], query = 
 }
 
 function queryStatus(v) {
+  const cacheable = !v.db.isTransaction;
   return v.read(() => {
     const state = v.api.status();
-    const all = loadRawRecords(v, { includeCandidates: true });
+    const all = loadRawRecords(v, { includeCandidates: true }, v.now(), cacheable);
     let active = 0;
+    const pending = new Map();
     const reviewing = [];
     for (const x of all) {
       if (x.status === 'current') active++;
-      else if (x.unverified || x.unlocated || x.conflict) reviewing.push(cloneRow(x));
+      else if (x.status === 'candidate') {
+        pending.set(x.id,x);
+        if (reviewing.length<50 && (x.unverified || x.unlocated || x.conflict)) reviewing.push(cloneRow(x));
+      }
     }
-    const candidates = [
+    const candidate = pending.size;
+    for (const row of reviewing) pending.delete(row.id);
+    const candidates = reviewing.length===50 ? reviewing : [
       ...reviewing,
-      ...state.candidates.filter(row => v.core.typed(row.id)?.state !== 'withdrawn'),
+      ...state.candidates.filter(row => pending.has(row?.id)).map(row=>cloneRow({...row,...pending.get(row.id)})),
     ].slice(0, 50);
     return {
       ...state, active, candidates,
-      counts: { ...state.counts, candidate: state.counts.candidate + reviewing.length },
+      counts: { ...state.counts, candidate },
     };
   });
 }
 
 export function createArbiterViews(ctx) {
   const core = createCoreAccessors(ctx);
-  const exclusions = createExclusionGuard(ctx);
+  const exclusions = createExclusionGuard(ctx,core);
   // Process-local read cache keyed by SQLite data_version + total_changes + query flags (at most 4 keys).
   // Any write through this connection bumps total_changes; any write from another connection
   // bumps PRAGMA data_version. Returned rows are cloned on exit so caller mutations cannot
@@ -427,15 +546,9 @@ export function createArbiterViews(ctx) {
     },
   };
 }
-function cloneClaim(claim){
-  if(!claim||typeof claim!=='object')return claim;
-  const copy={...claim};
-  if(Array.isArray(claim.evidenceIds))copy.evidenceIds=[...claim.evidenceIds];
-  return copy;
-}
 function cloneRow(row){
   const copy={...row};
   if(Array.isArray(row.supersedes))copy.supersedes=[...row.supersedes];
-  if(row.claim)copy.claim=cloneClaim(row.claim);
+  if(row.claim)copy.claim=structuredClone(row.claim);
   return copy;
 }

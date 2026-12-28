@@ -5,6 +5,11 @@ import {isPrivateWebId} from './settings.mjs';
 
 export const DAY=86_400_000;
 export const stable=kind=>kind==='identity'||kind==='relationship';
+// Before persistence was explicit, preferences already represented lasting habits.
+const duration = (claim, kind) => kind === 'preference' && claim.persistence === undefined
+  ? 'lasting' : claim.persistence;
+export const sameClaim = (a, b, kind) => a.subject === b.subject && a.world === b.world &&
+  (a.eventAt ?? null) === (b.eventAt ?? null) && duration(a, kind) === duration(b, kind);
 export const plain=x=>!!x&&typeof x==='object'&&Object.getPrototypeOf(x)===Object.prototype;
 export const bad=message=>{throw Error(message);};
 export const textOK=(v,n)=>typeof v==='string'&&v.length<=n&&!!v.trim()&&!unsafe.test(v);
@@ -15,16 +20,58 @@ export const unlocated=row=>!row.file||!row.sourceId||!Number.isSafeInteger(row.
 export const producerTypes=new Set(['world','diary','model','agent','plugin','compression','handoff','expression',
   'dsh','engineering','review','native','raw','receipt','web','virtual','summary']);
 
+// These legacy TEXT columns have no JSON constraint. Only a syntax error
+// belongs to the row. SQLite and transaction errors must still propagate.
+export function storedJSON(raw){
+  if(typeof raw!=='string')return null;
+  try{return JSON.parse(raw);}
+  catch(error){
+    if(error instanceof SyntaxError)return null;
+    throw error;
+  }
+}
+export const memoryId=id=>typeof id==='string'&&/^mem-[0-9a-f]{40}$/u.test(id);
+export function storedParents(raw){
+  const ids=storedJSON(raw);
+  if(!Array.isArray(ids))return null;
+  // 导入编号只参与格式校验。仅内部 ID 可交给视图核对父项及修订环。
+  const parents=[];
+  for(const id of ids){
+    if(memoryId(id))parents.push(id);
+    else if(!textOK(id,1024)||id!==id.trim()||/\p{Cc}/u.test(id))return null;
+  }
+  return parents;
+}
+const label=value=>typeof value==='string'&&!!value.trim();
+export const evidenceList=ids=>Array.isArray(ids)&&ids.length>0&&ids.every(label);
+function validDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// Historical records may omit certainty or use "certain". New model input has a stricter protocol.
+export const validClaim = (claim, lineId) => plain(claim) &&
+  ['owner', 'persona', 'joint', 'third-party'].includes(claim.subject) &&
+  ['real', 'virtual', 'dream', 'creative'].includes(claim.world) &&
+  [undefined, 'lasting', 'temporary', 'uncertain'].includes(claim.persistence) &&
+  [undefined, 'stated', 'certain', 'uncertain'].includes(claim.certainty) &&
+  (claim.eventAt == null || validDay(claim.eventAt)) &&
+  evidenceList(claim.evidenceIds) && claim.evidenceIds.includes(lineId);
+export const damagedRecord=()=>bad('记忆记录损坏或证据不完整，无法安全写入');
+
 const visible=` FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
-                 WHERE m.owner=? AND b.withdrawnAt IS NULL `;
+                 WHERE m.owner=? AND b.withdrawnAt IS NULL AND m.status<>'withdrawn' `;
 const changes=`SELECT c.seq AS version,c.action,c.at,c.successor,a.actor,a.reason,a.ref
                FROM qx_memory_changes c LEFT JOIN qx_rulings a ON a.seq=c.seq
                WHERE c.owner=? AND c.id=? `;
 const inactive=`b.withdrawnAt IS NOT NULL OR m.status<>'current' OR m.expiresAt<=? OR m.observedAt>?`;
-const facts=`SELECT m.*,b.origin,c.seq AS version,a.reason FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
-  JOIN qx_memory_changes c ON c.seq=(SELECT max(seq) FROM qx_memory_changes WHERE owner=m.owner AND id=m.id)
-  LEFT JOIN qx_rulings a ON a.seq=c.seq WHERE m.owner=? AND b.withdrawnAt IS NULL `;
 const newest=' ORDER BY m.createdAt DESC,m.line,m.id';
+// Some historical revisions have only a successor in the change log.
+// Use the existing successor index to avoid a JS lookup for every root.
+export const hasParentsSQL=`EXISTS(SELECT 1 FROM qx_memory_changes p
+  WHERE p.owner=m.owner AND p.successor=m.id) AS hasLogParents`;
 
 const ddl=`CREATE INDEX IF NOT EXISTS qx_memory_revision ON qx_memory_changes(owner,id,seq);
   CREATE INDEX IF NOT EXISTS qx_memory_created ON qx_memories(owner,createdAt DESC,line,id);
@@ -65,6 +112,24 @@ export function stateOf(row,t){
   if(row.expiresAt!=null&&row.expiresAt<=t)return 'expired';
   return within(row,t)?'current':'future';
 }
+
+// The host owns the transaction. If the caller catches a nested failure it
+// can still commit unrelated work, so undo the failed operation locally.
+export function atomicWrite(ctx,run){
+  const nested=ctx.db.isTransaction;
+  return ctx.tx(()=>{
+    if(!nested)return run();
+    ctx.db.exec('SAVEPOINT qx_arbiter_write');
+    try{
+      const result=run();
+      ctx.db.exec('RELEASE qx_arbiter_write');
+      return result;
+    }catch(error){
+      if(ctx.db.isTransaction)ctx.db.exec('ROLLBACK TO qx_arbiter_write; RELEASE qx_arbiter_write');
+      throw error;
+    }
+  });
+}
 export function describe(change){
   const defaults={created:'初次记录',superseded:change.successor?'新版取代':'不再有效',
     current:'本人确认',rejected:'本人拒绝',restored:'本人恢复',withdrawn:'来源已撤回'};
@@ -83,6 +148,7 @@ export function command(value,allowed=[]){
 // Scan each history body once, even if many retired claims share a prefix.
 // Failure links keep matching at the longest viable suffix of the same body.
 export function retiredSubstrings(needles){
+  if(needles.has(''))return ()=>true;
   if(needles.size<8)return body=>{for(const needle of needles)if(body.includes(needle))return true;return false;};
   const root={edges:new Map(),fail:null,matched:false};
   function step(node,char){
@@ -176,9 +242,23 @@ export function sessionPartition(owner,session){
   return JSON.stringify([owner,'web',session]);
 }
 
-function prepareLedgerStatements(sql){
+function prepareLedgerStatements(sql,hasSemantics){
+  const proofFields=hasSemantics?',sc.body AS claimBody,r.state AS claimState,r.lineId AS claimLine':'';
+  const proofJoin=hasSemantics?`LEFT JOIN qx_semantic_claims sc ON sc.owner=m.owner AND sc.id=m.id
+    LEFT JOIN qx_semantic_receipts r ON r.owner=sc.owner AND r.id=sc.source`:'';
+  const facts=`SELECT m.*,b.origin,c.seq AS version,a.reason,${hasParentsSQL}
+    ${proofFields}
+    FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
+    JOIN qx_memory_changes c ON c.seq=(SELECT max(seq) FROM qx_memory_changes WHERE owner=m.owner AND id=m.id)
+    LEFT JOIN qx_rulings a ON a.seq=c.seq
+    ${proofJoin}
+    WHERE m.owner=? AND b.withdrawnAt IS NULL `;
+  const liveSource=hasSemantics?` AND NOT EXISTS (
+    SELECT 1 FROM qx_semantic_claims sc LEFT JOIN qx_semantic_receipts r ON r.owner=sc.owner AND r.id=sc.source
+    WHERE sc.owner=m.owner AND sc.id=m.id AND (r.state IS NULL OR r.state='withdrawn')) `:'';
   return {
-    one:sql('SELECT m.*,b.origin'+visible+'AND m.id=?'),
+    one:sql('SELECT m.*,b.origin,'+hasParentsSQL+visible+'AND m.id=?'),
+    rawParents:sql('SELECT m.supersedes,'+hasParentsSQL+' FROM qx_memories m WHERE m.owner=? AND m.id=?'),
     last:sql(changes+'ORDER BY c.seq DESC LIMIT 1'),
     log:sql(changes+'ORDER BY c.seq'),
     annotate:sql('INSERT INTO qx_rulings VALUES(?,?,?,?)'),
@@ -191,6 +271,7 @@ function prepareLedgerStatements(sql){
     legacyNoteTombstone:sql(`SELECT m.text,b.batchId FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
       WHERE m.owner=? AND m.id=? AND b.origin='import' AND b.withdrawnAt IS NOT NULL`),
     parents:sql('SELECT DISTINCT id FROM qx_memory_changes WHERE owner=? AND successor=?'),
+    children:sql('SELECT DISTINCT successor AS id FROM qx_memory_changes WHERE owner=? AND id=? AND successor IS NOT NULL'),
     // UNION, not UNION ALL: old snapshots may already contain duplicate links.
     activeChild:sql(`WITH RECURSIVE tree(id) AS (
       VALUES(?) UNION SELECT c.successor FROM tree t JOIN qx_memory_changes c ON c.id=t.id
@@ -204,6 +285,8 @@ function prepareLedgerStatements(sql){
     explicitOne:sql("SELECT 1 FROM qx_memory_changes c JOIN qx_rulings a ON c.seq=a.seq "+
       "WHERE c.owner=? AND c.id=? AND c.action='created' AND a.actor='owner' AND a.ref IS NULL LIMIT 1"),
     allRows:sql(facts+newest),
+    candidateRows:sql(facts+"AND (m.status IN ('candidate','rejected','future') OR "+
+      "m.status='current' AND (m.expiresAt IS NULL OR m.expiresAt>?))"+newest),
     currentRows:sql(facts+"AND m.status='current' AND (m.observedAt IS NULL OR m.observedAt<=?) AND "+
       "(m.expiresAt IS NULL OR m.expiresAt>?)"+newest+' LIMIT ? OFFSET ?'),
     currentCount:sql('SELECT count(*) AS n'+visible+"AND m.status='current' AND (m.observedAt IS NULL OR m.observedAt<=?) AND (m.expiresAt IS NULL OR m.expiresAt>?)"),
@@ -212,23 +295,24 @@ function prepareLedgerStatements(sql){
       UNION ALL
       SELECT min(m.observedAt) AS t ${visible} AND m.status='current' AND m.observedAt>?
     ) WHERE t IS NOT NULL`),
-    sameKindActive:sql("SELECT m.id,m.text"+visible+
+    sameKindActive:sql("SELECT m.id,m.text,m.expiresAt,m.supersedes,m.evidence,"+hasParentsSQL+visible+liveSource+
       "AND m.kind=? AND m.status='current' AND m.id<>? AND (m.observedAt IS NULL OR m.observedAt<=?) AND (m.expiresAt IS NULL OR m.expiresAt>?)"),
-    arch:sql(`SELECT m.id,m.kind,m.sourceId,m.observedAt,m.expiresAt,m.status `+visible+`AND
-      (m.status<>'current' OR m.expiresAt<=? OR m.observedAt>?) ORDER BY m.createdAt DESC,m.id LIMIT 32`),
+    arch:sql(`SELECT m.id,m.kind,m.sourceId,m.observedAt,m.expiresAt,m.status `+visible+liveSource+`AND
+      (m.status<>'current' OR m.expiresAt<=? OR m.observedAt>?) ORDER BY m.createdAt DESC,m.id`),
     recent:sql(`SELECT m.id,m.kind,m.text,m.source,m.sourceId,m.observedAt,
         c.successor,a.reason,CASE WHEN m.status='superseded' THEN c.at ELSE m.expiresAt END AS at,
         CASE WHEN m.status='superseded' THEN 'superseded' ELSE 'expired' END AS status
       FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
       JOIN qx_memory_changes c ON c.owner=m.owner AND c.id=m.id
       LEFT JOIN qx_rulings a ON a.seq=c.seq
-      WHERE m.owner=? AND b.withdrawnAt IS NULL AND
+      WHERE m.owner=? AND b.withdrawnAt IS NULL ${liveSource} AND
       ((m.status='superseded' AND c.action='superseded') OR (m.status='current' AND m.expiresAt<=?))
       AND c.seq=(SELECT max(x.seq) FROM qx_memory_changes x WHERE x.owner=m.owner AND x.id=m.id)
       AND (CASE WHEN m.status='superseded' THEN c.at ELSE m.expiresAt END) BETWEEN ? AND ?
-      ORDER BY at DESC,c.seq DESC LIMIT ?`),
-    blocked:sql(`SELECT m.externalId,m.text FROM qx_memories m JOIN qx_batches b USING(owner,batchId)
-      WHERE m.owner=? AND (${inactive})`),
+      ORDER BY at DESC,c.seq DESC`),
+    blocked:sql(`SELECT m.id,m.externalId,m.text,m.supersedes,m.evidence,(${inactive}) AS inactive,${hasParentsSQL}
+      ${proofFields}${hasSemantics?',sc.source AS claimSource':''}
+      FROM qx_memories m JOIN qx_batches b USING(owner,batchId) ${proofJoin} WHERE m.owner=?`),
     blockedLinks:sql(`SELECT l.receipt FROM qx_source_links l
       LEFT JOIN qx_memories m ON m.owner=l.owner AND m.id=l.memoryId
       LEFT JOIN qx_batches b ON b.owner=m.owner AND b.batchId=m.batchId
@@ -240,52 +324,58 @@ function prepareLedgerStatements(sql){
 }
 
 function prepareSemanticStatements(sql,hasSemantics,hasTimes){
-  const claimQuery='SELECT c.id,c.source,c.body,r.state FROM qx_semantic_claims c JOIN qx_semantic_receipts r ON c.owner=r.owner AND c.source=r.id WHERE c.owner=?';
+  // Legacy evidence arrays carry no scope. Count all receipts for the owner
+  // before filtering by withdrawal, eviction, scope or time. A collision must
+  // not become a usable proof just because one of the receipts disappeared.
+  const uniqueLine=" GROUP BY lineId HAVING count(*)=1 AND state<>'withdrawn' ";
+  const claimQuery='SELECT c.id,c.source,c.body,r.state,r.lineId FROM qx_semantic_claims c LEFT JOIN qx_semantic_receipts r ON c.owner=r.owner AND c.source=r.id WHERE c.owner=?';
+  const duplicates=predicate=>hasSemantics?sql(
+    'SELECT m.id,m.text,m.status,m.observedAt,m.createdAt,m.expiresAt,m.sourceId,m.evidence,m.file,m.line,m.supersedes,b.origin,'+hasParentsSQL+
+    visible+' AND m.kind=? AND m.expiresAt IS ? AND '+predicate+newest):null;
+  const unresolved=` AND l.producer='semantic-conflict' AND r.state IN ('conflict','evicted-conflict')
+    AND NOT EXISTS (SELECT 1 FROM qx_memory_changes c WHERE c.owner=l.owner AND c.id=l.memoryId
+      AND c.action IN ('current','restored') AND c.at>=r.observedAt)`;
   return {
-    claimRows:hasSemantics?sql(claimQuery):null,
     claimAt:hasSemantics?sql(claimQuery+' AND c.id=?'):null,
+    claimBatch:hasSemantics?sql(claimQuery+' AND c.id IN (SELECT value FROM json_each(?))'):null,
     originalSources:hasSemantics?sql("SELECT lineId FROM qx_semantic_receipts WHERE owner=? "+
-      "AND lineId IN (SELECT value FROM json_each(?)) AND state<>'withdrawn' AND state NOT LIKE 'evicted%' "+
-      "AND (? IS NULL OR channel=? AND scope=?)"):null,
+      "AND lineId IN (SELECT value FROM json_each(?))"+uniqueLine+"AND state NOT LIKE 'evicted%' "+
+      "AND (? IS NULL OR channel=?) AND (? IS NULL OR scope=?)"):null,
     contested:hasSemantics?sql("SELECT l.memoryId,max(r.observedAt) AS at FROM qx_source_links l "+
       "JOIN qx_semantic_receipts r ON l.owner=r.owner AND l.signature=r.id "+
-      "WHERE l.owner=? AND l.producer='semantic-conflict' AND r.state IN ('conflict','evicted-conflict') GROUP BY l.memoryId"):null,
+      "WHERE l.owner=?"+unresolved+" GROUP BY l.memoryId"):null,
     contestedOne:hasSemantics?sql("SELECT max(r.observedAt) AS at FROM qx_source_links l "+
       "JOIN qx_semantic_receipts r ON l.owner=r.owner AND l.signature=r.id "+
-      "WHERE l.owner=? AND l.memoryId=? AND l.producer='semantic-conflict' AND r.state IN ('conflict','evicted-conflict')"):null,
+      "WHERE l.owner=? AND l.memoryId=?"+unresolved):null,
+    uniqueEvidence:hasSemantics?sql("SELECT id,lineId,observedAt,state FROM qx_semantic_receipts WHERE owner=?"+uniqueLine):null,
+    evidenceTimes:hasSemantics?sql("SELECT lineId,observedAt FROM qx_semantic_receipts WHERE owner=?"+uniqueLine+"AND observedAt>?"):null,
+    newerEvidence:hasSemantics?sql("SELECT 1 FROM qx_semantic_receipts WHERE owner=? "+
+      "AND lineId IN (SELECT value FROM json_each(?))"+uniqueLine+"AND observedAt>? LIMIT 1"):null,
     // Semantic slots only need a small, conflict-filtered projection of
     // current non-stable facts. Avoid materializing full history rows and
     // provenance arrays for every ordinary chat turn.
     semanticCandidates:hasSemantics?sql(
       "SELECT m.id,m.kind,m.text,m.status,m.observedAt,m.createdAt,b.origin,m.evidence,m.file,m.sourceId,m.line,c.seq AS version,"+
-      "sc.body AS claimBody,r.state AS claimState FROM qx_memories m JOIN qx_batches b USING(owner,batchId) "+
+      hasParentsSQL+",m.supersedes,sc.body AS claimBody,r.state AS claimState,r.lineId AS claimLine FROM qx_memories m JOIN qx_batches b USING(owner,batchId) "+
       "JOIN qx_memory_changes c ON c.seq=(SELECT max(seq) FROM qx_memory_changes WHERE owner=m.owner AND id=m.id) "+
       "LEFT JOIN qx_semantic_claims sc ON sc.owner=m.owner AND sc.id=m.id "+
       "LEFT JOIN qx_semantic_receipts r ON r.owner=sc.owner AND r.id=sc.source "+
       "WHERE m.owner=? AND b.withdrawnAt IS NULL AND m.status='current' AND m.kind NOT IN ('identity','relationship') "+
       "AND (m.observedAt IS NULL OR m.observedAt<=?) AND (m.expiresAt IS NULL OR m.expiresAt>?) "+
       "ORDER BY m.createdAt DESC,m.line,m.id"):null,
-    duplicateRows:hasSemantics?sql(
-      "SELECT m.id,m.kind,m.text,m.status,m.observedAt,m.createdAt,m.expiresAt,m.sourceId,m.externalId,m.source,m.evidence,m.file,m.line,m.supersedes,"+
-      "b.origin,c.seq AS version,sc.body AS claimBody,r.state AS claimState "+
-      "FROM qx_memories m JOIN qx_batches b USING(owner,batchId) "+
-      "JOIN qx_memory_changes c ON c.seq=(SELECT max(seq) FROM qx_memory_changes WHERE owner=m.owner AND id=m.id) "+
-      "LEFT JOIN qx_semantic_claims sc ON sc.owner=m.owner AND sc.id=m.id "+
-      "LEFT JOIN qx_semantic_receipts r ON r.owner=sc.owner AND r.id=sc.source "+
-      "WHERE m.owner=? AND b.withdrawnAt IS NULL AND m.kind=? AND m.status IN ('current','superseded','expired') "+
-      "ORDER BY m.createdAt DESC,m.line,m.id"):null,
-    sourceAt:hasSemantics?sql('SELECT * FROM qx_semantic_receipts WHERE owner=? AND id=?'):null,
+    duplicateRows:duplicates("m.status='current'"),
+    duplicateHistory:duplicates("m.status IN ('superseded','expired','rejected')"),
+    knownLine:hasSemantics?sql('SELECT 1 FROM qx_semantic_receipts WHERE owner=? AND lineId=? LIMIT 1'):null,
     sourceFor:hasSemantics?sql('SELECT * FROM qx_semantic_receipts WHERE owner=? AND channel=? AND scope=? AND nativeId=?'):null,
     stageSource:hasSemantics?sql("INSERT OR IGNORE INTO qx_semantic_receipts VALUES(?,?,?,?,?,?,?,?,'pending')"):null,
     sourceStatus:hasSemantics?sql('UPDATE qx_semantic_receipts SET state=? WHERE owner=? AND id=?'):null,
     annotateClaim:hasSemantics?sql('INSERT OR IGNORE INTO qx_semantic_claims VALUES(?,?,?,?)'):null,
     advanceClaim:hasSemantics?sql('UPDATE qx_semantic_claims SET source=?,body=? WHERE owner=? AND id=?'):null,
-    evidenceSource:hasSemantics?sql("SELECT id,observedAt,state FROM qx_semantic_receipts WHERE owner=? AND lineId=? AND state<>'withdrawn'"):null,
-    blockedSemantic:hasSemantics?sql("SELECT DISTINCT r.id FROM "+
-      "qx_semantic_claims c JOIN qx_memories m USING(owner,id) JOIN qx_batches b USING(owner,batchId) "+
-      "JOIN json_each(c.body,'$.evidenceIds') e JOIN qx_semantic_receipts r ON r.owner=c.owner AND r.lineId=e.value "+
-      "WHERE c.owner=? AND r.channel='web' AND ("+inactive+")"):null,
+    blockedSemantic:hasSemantics?sql("SELECT id FROM qx_semantic_receipts WHERE owner=? AND channel='web' "+
+      "AND lineId IN (SELECT value FROM json_each(?))"):null,
     timeGet:hasTimes?sql('SELECT * FROM qx_fact_times WHERE owner=? AND id=?'):null,
+    timeRecompute:hasTimes?sql(`UPDATE qx_fact_times SET lastMentionedAt=?,
+      lastConfirmedAt=CASE WHEN lastConfirmedAt IS NOT NULL THEN ? END WHERE owner=? AND id=?`):null,
     timePut:hasTimes?sql(`INSERT INTO qx_fact_times VALUES(?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(owner,id) DO UPDATE SET sentAt=coalesce(excluded.sentAt,qx_fact_times.sentAt),
         eventAt=coalesce(excluded.eventAt,qx_fact_times.eventAt),eventPrecision=excluded.eventPrecision,
@@ -307,6 +397,6 @@ export function prepareArbiterStore({db,tx,readOnlyDb}){
   const hasTimes=!!sql("SELECT 1 FROM sqlite_master WHERE name='qx_fact_times'").get();
   return {
     sql,hasSemantics,hasTimes,
-    stmts:{...prepareLedgerStatements(sql),...prepareSemanticStatements(sql,hasSemantics,hasTimes)},
+    stmts:{...prepareLedgerStatements(sql,hasSemantics),...prepareSemanticStatements(sql,hasSemantics,hasTimes)},
   };
 }

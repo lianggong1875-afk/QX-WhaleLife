@@ -26,7 +26,8 @@ const cues = {
   commitment: /约定|约好|约了|安排|约过|未完成|没(?:有)?(?:做完|收尾|完成|办完)|说好|答应|待办|继续(?:昨天|上次)|承诺|有什么计划|appointment|promise/iu,
   history: /历史[:：]|还记得那次|那一次|过去的事|以前的事|往事|共同经历|我们曾经|昨天的?日记|昨天.*(?:做了|经历|发生|干了)|回顾|回忆|上次一起|remember when/iu,
 };
-const stop = /^(?:我们|你们|他们|什么|怎么|知道|还有|时候|最近|一个|以前|当时|现在|那次|之前|昨天|喜欢|历史|记得|得我|我的|你的|那个|这件|没有|已经|是不是|还记|一起|告诉|天的|一下|一下子|可以|关于|这次|提到|上次|今天|明天|用户|不是|目前|应该|the|a|and|your|that|does|you|what|who|have|with|this|remember|can)$/iu;
+const commonWords = /(?:我们|你们|他们|什么|怎么|知道|还有|时候|最近|一个|以前|当时|现在|那次|之前|昨天|喜欢|历史|记得|得我|我的|你的|那个|这件|没有|已经|是不是|还记|一起|告诉|天的|一下|一下子|可以|关于|这次|提到|上次|今天|明天|用户|不是|目前|应该|the|a|and|your|that|does|you|what|who|have|with|this|remember|can)/giu;
+const stop = new RegExp("^" + commonWords.source + "$", "iu");
 function terms(input) {
   const pieces = new Set();
   for (const word of input.match(/[\p{Script=Han}]+|[\p{Letter}\d_]+/gu) ?? []) {
@@ -45,10 +46,9 @@ function terms(input) {
   }
   return pieces;
 }
-const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
-const namedPreference = topic => [...segmenter.segment(topic.replace(cues.preference, ""))]
-  .filter(part => part.isWordLike && part.segment.length > 1 && !stop.test(part.segment))
-  .map(part => part.segment);
+const segmenter = Intl.Segmenter.supportedLocalesOf("zh").length
+  ? new Intl.Segmenter("zh", { granularity: "word" }) : null;
+const namedPreference = topic => topicalTerms(topic.replace(cues.preference, "")).filter(word => word.length > 1);
 const ACK = /^(?:嗯+[嗯啊哈哼哇呢]*|好+[呀啊呗吧的呢哇哒嗷]*|是的|对的?|没错|收到|了解了?|明白了?|行[呀啊的吧]?|可以了?|知道了|懂了|谢谢[你啦哦]?|谢[啦了]|多谢|辛苦了|拜拜|早上好|晚安[呀啊哦]?|哈哈+|呵呵+|你好|还行|确实|赞|OK|got it|sure|yes|no|right|yep|thanks|thank you|hiya|hello|good night|fine)$/iu;
 const PUNCT_ONLY = /^[\p{P}\p{S}\p{Cf}\s]*$/u;
 
@@ -64,6 +64,11 @@ const claimWorlds = Object.freeze(["real", "virtual", "dream", "creative"]);
 // rarer topical words do. Only rank the offered slots — the model decides
 // whether they coexist, change or retire. No new lexicon or model call.
 function topicalTerms(text) {
+  // 精简 ICU 会把整段汉字当成一个词。沿用召回的字组和停用词，避免要求整句连续匹配。
+  if (!segmenter) {
+    const input = folded(text).replace(/\p{Script=Han}+/gu, run => run.replace(commonWords, " "));
+    return [...terms(input)];
+  }
   const words = [];
   const seen = new Set();
   for (const piece of segmenter.segment(folded(text))) {
