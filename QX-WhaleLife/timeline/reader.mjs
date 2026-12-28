@@ -45,8 +45,8 @@ function readQQMessageDetail(qqDbPath, sourceId) {
       LIMIT 12
     `).all(account, kind, peer, row.at - 1800_000, row.at + 1800_000);
     return { row, context };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+  } catch {
+    return { error: 'QQ 历史库暂时无法读取，请检查数据库是否可用。' };
   } finally {
     db?.close();
   }
@@ -145,7 +145,7 @@ function readDesktopChatDetail(db, owner, ev, src, result) {
 function readQQChatDetail(qqDbPath, ev, src, result) {
   const detail = readQQMessageDetail(qqDbPath, src.id);
   if (!detail || detail.error) {
-    result.restricted = '这条 QQ 记录已撤回或暂时不可用。';
+    result.restricted = detail?.error ?? '这条 QQ 记录已撤回或不再保留。';
     return result;
   }
   const { row } = detail;

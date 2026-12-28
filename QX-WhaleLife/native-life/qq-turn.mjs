@@ -287,38 +287,25 @@ async function applySemantic(semantic, call, signal, ctx) {
   }
 }
 
-async function dispatchSemanticTool(result, t, env) {
-  const { call, semantic, same, recall, recallTurn, msg, signal, messages, recalled,
-    visibleText, receipt, modelVersion } = t;
-  const { status, changed, scheduleUnchanged } = await applySemantic(semantic, call, signal, env.ctx);
-  signal.throwIfAborted();
-  if (!same()) return done();
-  if (scheduleUnchanged) return done({
+function stopped(turn, reason) {
+  turn.msg.display.reason = reason;
+  return done();
+}
+
+function semanticReply(result, turn, applied) {
+  const { recall, receipt, modelVersion } = turn;
+  if (applied.scheduleUnchanged) return done({
     status: 'generated', text: '实际日程没改动。你要改哪天几点的那项？',
     modelVersion, context: receipt(result, recall?.refs),
   }, { local: true });
-  const text = visibleText(result);
-  if (text && !changed && (!recall?.stillActive || recall.stillActive())) {
+  const text = turn.visibleText(result);
+  if (text && !applied.changed && (!recall?.stillActive || recall.stillActive())) {
     return done({
       status: 'generated', text, modelVersion,
       context: receipt(result, recall?.refs),
       recallCurrent: recall?.stillActive,
     });
   }
-  if (!env.hasBudget()) return done();
-  const current = env.shared ? await env.normal.qqRecall(msg.text, undefined, recallTurn, false, signal) : null;
-  if (!same() || signal.aborted) return done();
-  const continuation = messages.filter((message) => message !== semantic.prompt && message !== recalled);
-  if (current?.texts.length) continuation.splice(1, 0, memoryMessage(current.texts));
-  const next = await continueTools(t, result, [{ status }], [], continuation);
-  if (next.finish_reason === 'length' || next.toolCalls?.length) return done();
-  const answer = visibleText(next);
-  if (!answer) return done(noVisibleReply);
-  return done({
-    status: 'generated', text: answer, modelVersion,
-    context: receipt(next, mergeRefs(recall?.refs, current?.refs), !!current?.texts.length && !current.refs?.length),
-    recallCurrent: current?.stillActive,
-  });
 }
 
 function appointmentCall(call, turn, env) {
@@ -398,9 +385,12 @@ async function handleToolCall(result, t, env) {
   const { same, recall, signal, messages, semantic } = t;
   const calls = result.toolCalls;
   const single = calls.length === 1;
-  if (calls.length > 4 || result.finish_reason === 'length' || !same() ||
-      calls.some(call => !call.id || !t.tools.some(tool => tool.function.name === call.name))) return done();
-  if (single && t.call.name === semantic?.tool.name) return dispatchSemanticTool(result, t, env);
+  if (!same()) return stopped(t, 'turn_changed');
+  if (result.finish_reason === 'length') return stopped(t, 'output_limit');
+  if (calls.length > 4 || calls.some(call => !call.id || !t.tools.some(tool => tool.function.name === call.name))) {
+    return stopped(t, 'invalid_tool');
+  }
+  const semanticOnly = single && t.call.name === semantic?.tool.name;
 
   const isThought = call => t.canNote && call.name === thoughtTool.name;
   if (single && isThought(t.call)) {
@@ -409,7 +399,7 @@ async function handleToolCall(result, t, env) {
   }
   let checks = recall?.stillActive ? [recall.stillActive] : [];
   const current = () => same() && checks.every(check => check());
-  if (!current()) return done();
+  if (!semanticOnly && !current()) return stopped(t, 'turn_changed');
 
   const appointments = calls.filter(call => call.name === t.appointmentTool?.function.name);
   if (appointments.length) {
@@ -423,7 +413,7 @@ async function handleToolCall(result, t, env) {
       } else if (!appointments.includes(call)) companionsSkipped = true;
     }
     signal.throwIfAborted();
-    if (!same()) return done();
+    if (!same()) return stopped(t, 'turn_changed');
     return done({
       status: 'generated',
       text: (companionsSkipped ? '这轮没有运行其他查询，请分开问。' : '') + appointmentReply(appointment),
@@ -432,7 +422,7 @@ async function handleToolCall(result, t, env) {
     }, { local: true });
   }
 
-  if (!env.hasBudget()) return done();
+  if (!semanticOnly && !env.hasBudget()) return stopped(t, 'budget_exhausted');
   const semanticReplies = new Map();
   let semanticChanged = false;
   for (const call of calls) {
@@ -441,22 +431,27 @@ async function handleToolCall(result, t, env) {
     semanticReplies.set(call, applied.status);
     semanticChanged ||= !!applied.changed;
     signal.throwIfAborted();
-    if (!same()) return done();
+    if (!same()) return stopped(t, 'turn_changed');
+    if (semanticOnly) {
+      const direct = semanticReply(result, t, applied);
+      if (direct) return direct;
+      if (!env.hasBudget()) return stopped(t, 'budget_exhausted');
+    }
   }
   let activeRecall = recall;
-  let refreshed = false;
-  if (semanticChanged && recall?.stillActive && !recall.stillActive()) {
+  const refreshed = semanticOnly || (semanticChanged && recall?.stillActive && !recall.stillActive());
+  if (refreshed) {
     activeRecall = env.shared
       ? await env.normal.qqRecall(t.msg.text, undefined, t.recallTurn, false, signal) : null;
-    if (!same() || signal.aborted) return done();
+    signal.throwIfAborted();
+    if (!same()) return stopped(t, 'turn_changed');
     checks = activeRecall?.stillActive ? [activeRecall.stillActive] : [];
-    refreshed = true;
   }
   const replies = [];
   const collectedRefs = [];
   let privateToolData = false;
   for (const call of calls) {
-    if (!current()) return done();
+    if (!current()) return stopped(t, 'turn_changed');
     const { refs, stillActive, ...data } = await toolResult(call, t, env, semanticReplies.get(call));
     signal.throwIfAborted();
     if (refs) collectedRefs.push(...refs);
@@ -465,7 +460,7 @@ async function handleToolCall(result, t, env) {
     if (stillActive) checks.push(stillActive);
     replies.push(data);
   }
-  if (!current()) return done();
+  if (!current()) return stopped(t, 'turn_changed');
   const visible = single && isThought(t.call)
     ? replies[0].items ?? (replies[0].item ? [replies[0].item] : []) : null;
   if (refreshed) {
@@ -477,18 +472,22 @@ async function handleToolCall(result, t, env) {
     : messages.filter(message => message !== semantic?.prompt);
   if (refreshed && activeRecall?.texts?.length) thread.splice(1, 0, memoryMessage(activeRecall.texts));
   const next = await continueTools(t, result, replies, visible ? t.noteTools : [], thread);
-  if (!current() || next.finish_reason === 'length') return done();
+  if (!current()) return stopped(t, 'turn_changed');
+  if (next.finish_reason === 'length') return stopped(t, 'output_limit');
   let note;
   if (next.toolCalls?.length) {
     const [update] = next.toolCalls;
-    if (!visible || next.toolCalls.length !== 1 || !isThought(update)) return done();
+    if (!visible || next.toolCalls.length !== 1 || !isThought(update)) return stopped(t, 'invalid_tool');
     note = parseArgs(update.arguments);
     const supplied = id => visible.some(item => item.id === id);
     if (!supplied(note?.id) || readsThought(note) || note.action === 'add' ||
-        (note.action === 'merge' && !supplied(note.mergeId))) return done();
+        (note.action === 'merge' && !supplied(note.mergeId))) return stopped(t, 'invalid_tool');
   }
   const text = t.visibleText(next);
-  if (!text && !note) return done(noVisibleReply);
+  if (!text && !note) {
+    if (next.finish_reason && next.finish_reason !== 'stop') return stopped(t, 'model_stopped');
+    return done(noVisibleReply);
+  }
   return done({
     status: 'generated', text, note, modelVersion: t.modelVersion,
     context: text ? t.receipt(next, mergeRefs(recall?.refs, collectedRefs), privateToolData) : null,
@@ -502,7 +501,10 @@ async function runTurn(msg, env) {
   const room = roomOf(msg);
   const display = msg.display ??= {};
   const row = room.rows.find((entry) => entry.id === msg.message);
-  if (!row || row.recalled || s.paused) return null;
+  if (!row || row.recalled || s.paused) {
+    display.reason = s.paused ? 'paused' : 'turn_changed';
+    return null;
+  }
   const privateChat = msg.kind === 'private';
   const directReceipt = msg.appointment ? {
     status: 'generated', text: appointmentReply(msg.appointment), modelVersion: currentModel(privateChat)?.version,
@@ -531,7 +533,7 @@ async function runTurn(msg, env) {
   const evidence = recall?.texts ?? null;
   const active = !s.paused ? currentModel(privateChat) : null;
   if (!active || !hasBudget()) {
-    display.reason = active ? 'budget_exhausted' : 'model_unavailable';
+    display.reason = s.paused ? 'paused' : active ? 'budget_exhausted' : 'model_unavailable';
     return null;
   }
   const { provider, version: modelVersion, selected } = active;
