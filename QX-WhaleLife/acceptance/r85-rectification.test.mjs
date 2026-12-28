@@ -327,6 +327,12 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
 
     const debris = '</｜｜DSML｜｜invoke>\n\n</｜｜DSML｜｜invoke>\n</｜｜DSML｜｜calls>';
     const ask = { kind: 'private', peer: owner, sender: owner, text: '你还记得吗', at: baseAt };
+    const privateRoom = rooms.get('private:' + owner);
+    const upload = { id: 'image-only', sender: owner, text: '', media: 'image', status: 'observed' };
+    privateRoom.rows.push(upload);
+    await run({ ...ask, message: 'attachment-follow-up' }, [{ text: '只收到附件标记。' }]);
+    assert.ok(llmCalls[0].messages.some(m => m.role === 'system' && m.content.includes('图片已到达 QQ')));
+    assert.equal(llmCalls[0].messages.at(-1).content, ask.text);
     const recovered = await run({ ...ask, message: 'dsml' }, [{ text: debris }, { text: '我记得' }]);
     assert.equal(recovered.text, '我记得');
     assert.equal(llmCalls.length, 2);

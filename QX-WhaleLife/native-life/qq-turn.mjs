@@ -225,7 +225,7 @@ function privateHistory(voice, limit, receiver, env, shareAllowed, upgrades) {
 }
 
 function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history, selected,
-  msg, receivedAt, recallTurn, calendar }, env) {
+  msg, receivedAt, recallTurn, calendar, previousMedia }, env) {
   const { shared, s, organize, canSpend } = env;
   const messages = [{ role: 'system', content: voice }];
   const recalled = evidence?.length ? memoryMessage(evidence) : null;
@@ -263,6 +263,13 @@ function buildTurnMessages({ voice, evidence, ownerChat, canAppointment, history
     ? organize?.qqFrame({ key: recallTurn.scope, id: recallTurn.nativeId, text: msg.text, recent })
     : null;
   if (semantic) messages.push(semantic.prompt);
+  const media = msg.media || previousMedia;
+  if (media) {
+    const kind = media === 'image' ? '图片' : media === 'file' ? '文件' : '图片和文件';
+    const when = msg.media ? '这条' : '上一轮';
+    messages.push({ role: 'system', content: when + ' QQ 消息附带的' + kind +
+      '已到达 QQ。当前桥接只传文字和附件类型，重发也看不到内容。' });
+  }
   messages.push({ role: 'user', content: msg.text });
   return { messages, recalled, earlier, earlierRefs, mood, semantic };
 }
@@ -554,10 +561,13 @@ async function runTurn(msg, env) {
   const canAppointment = ownerChat && !!normal.world;
   // Only a delivered question on the preceding trusted owner turn can carry a pending choice.
   const previous = room.rows.slice(0, room.rows.indexOf(row)).findLast(turn => !turn.id.startsWith('life:'));
-  const calendar = canAppointment && previous?.id === history?.entries.at(-1)?.id && previous?.context
+  const previousInHistory = previous && previous.id === history?.entries.at(-1)?.id;
+  const previousMedia = ownerChat && previous && !previous.recalled &&
+    (previousInHistory || (previous.status === 'observed' && !previous.text)) ? previous.media : null;
+  const calendar = canAppointment && previousInHistory && previous.context
     ? parseSavedContext(previous.context)?.calendar : null;
   const { messages, recalled, earlier, earlierRefs, mood, semantic } = buildTurnMessages({
-    voice, evidence, ownerChat, canAppointment, history, selected, msg, receivedAt, recallTurn, calendar,
+    voice, evidence, ownerChat, canAppointment, history, selected, msg, receivedAt, recallTurn, calendar, previousMedia,
   }, { ...env, shared, organize: shareAllowed ? organize : null });
   let lastHistoryRefs = [];
   function receipt(answer, refs = [], privateToolData = false, calendar) {
