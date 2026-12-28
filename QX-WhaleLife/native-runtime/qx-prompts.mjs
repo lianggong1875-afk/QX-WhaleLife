@@ -47,8 +47,8 @@ export function projectPrivateHistory(request) {
   const inputSource = qxPrompt.channel === 'qq-owner'
     ? 'QQ 对话没有画面。看图可用桌面对话，QQ 重发也看不到。'
     : visual ? '本条消息附有图片。' : '本条消息传给你的是文字，没有画面。';
-  const source = inputSource + '说起具体细节时，分清是谁说的、从哪来的。' +
-    '“你说过”要有千夏本人的原话或确认，“我看见”要有实际画面。创作设定和你的猜想留在原语境，他确认哪件事就只更新那一件。';
+  const source = inputSource + '“我看见”要有对应的画面。回忆时以千夏自己的陈述为准。' +
+    '他问过某件事，只能说明他问过，答案仍未知。创作设定和你的猜想留在原语境，他确认哪件事就只更新那一件。';
   for (let i = 1; i < previous; i++) {
     const m = messages[i];
     if (m.role !== 'assistant' || m.tool_calls || typeof m.content !== 'string') continue;
