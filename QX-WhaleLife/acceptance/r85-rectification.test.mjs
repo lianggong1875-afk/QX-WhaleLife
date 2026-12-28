@@ -266,6 +266,7 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
       const room = rooms.get(msg.kind + ':' + msg.peer);
       room.rows.push({
         id: msg.message,
+        media: msg.media,
         at: msg.at,
         sender: msg.sender,
         text: msg.text,
@@ -330,11 +331,16 @@ test('R3b: QQ natural requests and explicit shortcuts share real World schedulin
     const privateRoom = rooms.get('private:' + owner);
     const upload = { id: 'image-only', sender: owner, text: '', media: 'image', status: 'observed' };
     privateRoom.rows.push(upload);
-    await run({ ...ask, message: 'attachment-follow-up' }, [{ text: '只收到附件标记。' }]);
+    const followUp = await run({ ...ask, message: 'attachment-follow-up' }, [{ text: '只收到附件标记。' }]);
     assert.ok(llmCalls[0].messages.some(m => m.role === 'system' && m.content.includes('图片已到达 QQ')));
     assert.equal(llmCalls[0].messages.at(-1).content, ask.text);
+    Object.assign(privateRoom.rows.at(-1), { status: 'sent', answer: followUp.text, context: followUp.context });
+    await run({ ...ask, message: 'receipt-check' }, [{ text: '附件到了。' }]);
+    assert.ok(llmCalls[0].messages.some(m => m.role === 'system' && m.content.includes('此前的图片已到达 QQ')));
+    upload.recalled = true;
     const recovered = await run({ ...ask, message: 'dsml' }, [{ text: debris }, { text: '我记得' }]);
     assert.equal(recovered.text, '我记得');
+    assert.ok(!llmCalls[0].messages.some(m => m.content?.includes('图片已到达 QQ')));
     assert.equal(llmCalls.length, 2);
     assert.deepEqual(llmCalls[1].tools, []);
     assert.equal(llmCalls[1].replyOnly, true);
