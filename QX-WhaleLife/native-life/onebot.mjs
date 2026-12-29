@@ -67,19 +67,43 @@ function prepareReceiptStore(db) {
   const claim = db.prepare("INSERT OR IGNORE INTO qq_receipts VALUES (?, ?, ?, ?, 'accepted', NULL, ?)");
   const update = db.prepare("UPDATE qq_receipts SET status = ?, receipt = ?, updated = ? " +
     "WHERE account = ? AND kind = ? AND peer = ? AND id = ? AND status NOT IN ('recalled','answer_recalled')");
-  const submitting = db.prepare("SELECT 1 FROM qq_receipts WHERE account=? AND kind=? AND peer=? AND id=?" +
-    " AND status='submitting'");
-  const withdrawn = db.prepare(`UPDATE qq_receipts SET status=CASE WHEN id=? OR status='recalled' THEN 'recalled' ELSE 'answer_recalled' END,updated=?
-    WHERE account=? AND kind=? AND peer=? AND (id=? OR instr(',' || receipt || ',', ',' || ? || ',') > 0) RETURNING id,status`);
+  // A send already in flight can still be confirmed after withdrawal. Keep only its IDs.
+  const withdrawnIds = db.prepare("UPDATE qq_receipts SET receipt=? WHERE account=? AND kind=? AND peer=? AND id=?" +
+    " AND status IN ('recalled','answer_recalled') RETURNING status");
+  const hasStatus = db.prepare("SELECT 1 FROM qq_receipts WHERE account=? AND kind=? AND peer=? AND id=? AND status=?");
+  // A repeated answer notice must not also withdraw an inbound message that reused its ID.
+  const withdrawAnswer = db.prepare(`UPDATE qq_receipts
+    SET status=CASE WHEN status='recalled' THEN status ELSE 'answer_recalled' END, updated=?
+    WHERE rowid=(SELECT rowid FROM qq_receipts WHERE account=? AND kind=? AND peer=?
+      AND instr(',' || receipt || ',', ',' || ? || ',') > 0 ORDER BY rowid DESC LIMIT 1)
+    RETURNING id,status,1 AS isAnswer`);
+  const withdrawIncoming = db.prepare(`UPDATE qq_receipts SET status='recalled', updated=?
+    WHERE account=? AND kind=? AND peer=? AND id=? RETURNING id,status`);
+  const earlyRecall = db.prepare("INSERT INTO qq_receipts VALUES (?, ?, ?, ?, 'recalled', NULL, ?)");
   let count = db.prepare("SELECT COUNT(*) AS n FROM qq_receipts").get().n;
   const hasBodies = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'qq_bodies'").get();
-  const clearReply = hasBodies ? db.prepare("UPDATE qq_bodies SET answer=NULL,revision=NULL WHERE account=? AND kind=? AND peer=? AND id=?") : null;
+  // Archives predating display metadata can also be mounted without history retention.
+  const hasDisplay = hasBodies && db.prepare("SELECT 1 FROM pragma_table_info('qq_bodies') WHERE name='display'").get();
+  const clearReply = hasBodies ? db.prepare("UPDATE qq_bodies SET answer=NULL,revision=NULL" +
+    (hasDisplay ? ",display=CASE WHEN json_valid(display) THEN json_remove(display,'$.ranges') END" : "") +
+    " WHERE account=? AND kind=? AND peer=? AND id=?") : null;
   function recall(account, kind, peer, message) {
-    return atomic(db, () => {
-      const row = withdrawn.get(message, Date.now(), account, kind, peer, message, message);
-      if (row) clearReply?.run(account, kind, peer, row.id);
-      return row;
+    let inserted = false;
+    const row = atomic(db, () => {
+      const at = Date.now();
+      const match = withdrawAnswer.get(at, account, kind, peer, message) ??
+        withdrawIncoming.get(at, account, kind, peer, message);
+      if (match) {
+        clearReply?.run(account, kind, peer, match.id);
+      } else if (ensureCapacity()) {
+        // Reserve the inbound key without a body. A known answer ID must never reserve this key.
+        earlyRecall.run(account, kind, peer, message, at);
+        inserted = true;
+      }
+      return match;
     });
+    if (inserted) count++;
+    return row;
   }
 
   // Prune oldest finished receipts first. Active statuses and rows still backed
@@ -115,7 +139,7 @@ function prepareReceiptStore(db) {
   }
 
   return {
-    db, claim, update, submitting, recall, prune, ensureCapacity, actions,
+    db, claim, update, withdrawnIds, hasStatus, recall, prune, ensureCapacity, actions,
     increment() { count++; },
     get count() { return count; },
   };
@@ -141,7 +165,7 @@ function rejectBinding(rt, ws, reason, onRevoked, failPending) {
   onRevoked?.(reason);
 }
 
-function rpc(rt, WebSocket, timeout, ws, action, params = {}) {
+function rpc(rt, WebSocket, timeout, ws, action, params = {}, onReply) {
   if (rt.closing || ws !== rt.socket || ws.readyState !== WebSocket.OPEN) {
     return Promise.reject(Error("transport unavailable"));
   }
@@ -152,7 +176,12 @@ function rpc(rt, WebSocket, timeout, ws, action, params = {}) {
       clearTimeout(timer);
       rt.pending.delete(echo);
       if (result === null) reject(Error("no transport confirmation"));
-      else resolve(result);
+      else if (!onReply) resolve(result);
+      else {
+        // The socket can dispatch a recall in the same tick, before an await resumes.
+        try { resolve(onReply(result)); }
+        catch (error) { reject(error); }
+      }
     }
     rt.pending.set(echo, { ws, finish });
     try {
@@ -222,10 +251,14 @@ function scheduleReconnect(rt, ws, deps) {
 function recordStatus(msg, status, receipt = null, result = null, context) {
   const { rt, store, config, history, db, onEvict, roomEvent, reject } = context;
   if (rt.closing) return false;
-  let evicted;
+  let evicted, withdrawn;
   const writeBody = history && (status !== "observed" || msg.display.reason);
   function save() {
-    const changed = store.update.run(status, receipt, Date.now(), config.account, msg.kind, msg.peer, msg.message).changes;
+    const key = [config.account, msg.kind, msg.peer, msg.message];
+    const changed = store.update.run(status, receipt, Date.now(), ...key).changes;
+    if (!changed && receipt && (status === "submitting" || status === "sent")) {
+      withdrawn = store.withdrawnIds.get(receipt, ...key);
+    }
     if (changed && writeBody) {
       if (msg.outbound && result) evicted = history.add(msg, msg.at);
       history.update(msg, result);
@@ -233,10 +266,17 @@ function recordStatus(msg, status, receipt = null, result = null, context) {
     return changed;
   }
   try {
-    if (!(writeBody ? atomic(db, save) : save())) return false;
+    if (!(writeBody ? atomic(db, save) : save())) {
+      // Mirror only the committed IDs. A late ACK must neither restore the reply nor resume delivery.
+      if (withdrawn) roomEvent?.({
+        kind: msg.kind, peer: msg.peer, message: msg.message, answerId: receipt,
+      }, withdrawn.status);
+      return false;
+    }
     if (evicted?.length) onEvict?.(msg, evicted);
     roomEvent?.({
-      ...msg, ...(receipt && { answerId: receipt }), ...(result && { answer: result.text, context: result.context }),
+      ...msg, display: { ...msg.display }, ...(receipt && { answerId: receipt }),
+      ...(result && { answer: result.text, context: result.context }),
     }, status, msg.at);
     return true;
   } catch {
@@ -273,11 +313,18 @@ function admitMessage(ws, msg, context) {
 }
 
 function enqueueTurn(rt, ws, msg, context) {
-  const { turn, stat } = context;
+  const { turn, stat, store, config, reject } = context;
   const room = msg.kind + ":" + msg.peer;
   const task = (rt.turns.get(room) ?? Promise.resolve()).then(() => {
     if (rt.closing || ws !== rt.socket || rt.state !== "ready") {
       stat(msg, "not_sent");
+      return;
+    }
+    // A recall can arrive while a previous turn in this room is still running.
+    try {
+      if (!store.hasStatus.get(config.account, msg.kind, msg.peer, msg.message, "accepted")) return;
+    } catch {
+      reject(ws, "storage-error");
       return;
     }
     return turn(ws, msg);
@@ -374,14 +421,41 @@ async function sendBubbles(context, ws, msg, result, valid) {
   const group = msg.kind === 'group';
   const action = group ? 'send_group_msg' : 'send_private_msg';
   const peer = group ? 'group_id' : 'user_id';
-  const parts = qqBubbles(result.text), ids = [];
+  const parts = qqBubbles(result.text), ids = [], ranges = [];
   const allowed = () => !rt.paused && config.reply && isLiveSocket(ws) &&
-    !!store.submitting.get(config.account, msg.kind, msg.peer, msg.message) && (!ids.length || !valid || valid());
+    !!store.hasStatus.get(config.account, msg.kind, msg.peer, msg.message, 'submitting') && (!ids.length || !valid || valid());
   function uncertain(reason, fault) {
     msg.display.reason = reason;
+    // Each ACK already saved its visible prefix. Only the outcome and display changed.
     stat(msg, 'uncertain', ids.join(',') || null);
     if (fault) reject(ws, fault);
     return 'unknown';
+  }
+  function acknowledge(response) {
+    const receipt = replyReceipt(response);
+    if (!receipt || ids.includes(receipt)) {
+      // A negative acknowledgement is not the same as losing confirmation.
+      if (response.status === 'failed' && Number.isInteger(response.retcode) && response.retcode !== 0) {
+        msg.display.code = response.retcode;
+        if (ids.length) return uncertain('bridge_rejected');
+        msg.display.reason = 'bridge_rejected';
+        stat(msg, 'send_rejected');
+        return 'unknown';
+      }
+      return uncertain('invalid_receipt');
+    }
+    // Advance through the original text so equal paragraphs keep distinct, stable ranges.
+    const part = parts[ids.length];
+    const start = result.text.indexOf(part, ranges.at(-1)?.[1] ?? 0);
+    const end = start + part.length;
+    ids.push(receipt);
+    ranges.push([start, end]);
+    const complete = ids.length === parts.length;
+    const visible = complete ? result : { text: result.text.slice(0, end), context: null };
+    msg.display.ranges = ranges.slice();
+    msg.display.acknowledged = Date.now();
+    if (!stat(msg, complete ? 'sent' : 'submitting', ids.join(','), visible)) return 'unknown';
+    if (complete) return 'sent';
   }
   try {
     for (const part of parts) {
@@ -397,33 +471,9 @@ async function sendBubbles(context, ws, msg, result, valid) {
       const message = [{ type: 'text', data: { text: part } }];
       if (!ids.length && !msg.outbound) message.unshift({ type: 'reply', data: { id: msg.message } });
       msg.display.submitted ??= Date.now();
-      const response = await rpc(rt, WebSocket, deliveryTimeout, ws, action, { [peer]: toPeerId(msg.peer), message });
-      const receipt = replyReceipt(response);
-      if (!receipt) {
-        // A negative acknowledgement is not the same as losing confirmation.
-        if (response.status === 'failed' && Number.isInteger(response.retcode) && response.retcode !== 0) {
-          msg.display.code = response.retcode;
-          if (ids.length) return uncertain('bridge_rejected');
-          msg.display.reason = 'bridge_rejected';
-          stat(msg, 'send_rejected');
-          return 'unknown';
-        }
-        return uncertain('invalid_receipt');
-      }
-      ids.push(receipt);
-      const complete = ids.length === parts.length;
-      // A recall or restart between bubbles must be able to find every confirmed ID.
-      const confirmed = parts.slice(0, ids.length);
-      const visible = complete ? result : { text: confirmed.join('\n'), context: null };
-      let offset = 0;
-      msg.display.ranges = confirmed.map(bubble => {
-        const start = visible.text.indexOf(bubble, offset);
-        offset = start + bubble.length;
-        return [start, offset];
-      });
-      msg.display.acknowledged = Date.now();
-      if (!stat(msg, complete ? 'sent' : 'submitting', ids.join(','), visible)) return 'unknown';
-      if (complete) return 'sent';
+      const outcome = await rpc(rt, WebSocket, deliveryTimeout, ws, action,
+        { [peer]: toPeerId(msg.peer), message }, acknowledge);
+      if (outcome) return outcome;
     }
   } catch {
     return uncertain('no_confirmation');
@@ -505,7 +555,13 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
   catch { return; }
   if (typeof event?.echo === "string") {
     const pendingRpc = rt.pending.get(event.echo);
-    if (pendingRpc?.ws === ws) pendingRpc.finish(event);
+    if (pendingRpc?.ws !== ws) return;
+    // Action responses may omit self_id. Check it only for a live request on this socket.
+    if (Object.hasOwn(event, "self_id") && numeric(event.self_id) !== config.account) {
+      reject(ws, "account-mismatch");
+      return;
+    }
+    pendingRpc.finish(event);
     return;
   }
   const observedAccount = numeric(event?.self_id);
@@ -527,7 +583,7 @@ function handleSocketMessage(rt, WebSocket, timeout, ws, raw, isBinary, context)
       try {
         const row = store.recall(config.account, kind, peer, message);
         if (row) roomEvent?.({ kind, peer, message: row.id }, row.status);
-        if (kind === "private" && (!row || row.id === message)) onRecall?.(message, peer);
+        if (kind === "private" && !row?.isAnswer) onRecall?.(message, peer);
       } catch {
         reject(ws, "storage-error");
       }
@@ -548,44 +604,59 @@ function createOwnerTarget(rt, WebSocket, timeout, context) {
   const { config, store, stat, reject, retryOffline, isLiveSocket } = context;
   if (!config.ownerOnly || config.allowPrivate.size !== 1 || !config.reply ||
       rt.paused || rt.closing || rt.state !== "ready") return null;
-  const [peer] = config.allowPrivate, ws = rt.socket;
+  const [peer] = config.allowPrivate, ws = rt.socket, room = "private:" + peer;
 
-  const available = () => {
+  const canSend = () => {
     if (rt.paused || !config.reply || !isLiveSocket(ws) || rt.busy.size) return false;
     try { return store.ensureCapacity(); }
     catch { reject(ws, "storage-error"); return false; }
   };
+  // The host synchronously rechecks this target during submit. Its own reservation
+  // must not block that check. Other targets still see the room as busy.
+  let checkingSubmission = false;
+  const available = () => (checkingSubmission || !rt.ownerTurns.has(room)) && canSend();
 
-  async function verify() {
-    if (!available()) return false;
+  async function verify(check) {
+    if (!check()) return false;
     const fault = await bindingFault(rt, WebSocket, timeout, config, retryOffline, ws);
     if (fault) {
       reject(ws, fault);
       return false;
     }
-    return available();
+    return check();
   }
 
-  async function send(turnId, text, stamp, submit) {
-    if (!text || text.length > 1800) return "changed";
-    try { if (!store.ensureCapacity()) return "changed"; }
-    catch { reject(ws, "storage-error"); return "changed"; }
-    if (!(await verify())) return "changed";
+  async function sendNow(turnId, text, stamp, submit) {
+    if (!(await verify(canSend))) return "changed";
     const id = "life:" + turnId, at = Date.now();
     const msg = { kind: "private", peer, message: id, text: "", sender: config.account, outbound: true, at, display: { prepared: at } };
-    if (!submit()) return "changed";
+    checkingSubmission = true;
+    try {
+      if (!submit()) return "changed";
+    } finally {
+      checkingSubmission = false;
+    }
     try {
       if (!store.claim.run(config.account, "private", peer, id, at).changes) return "unknown";
       store.increment();
       if (!stat(msg, 'submitting')) return 'unknown';
-      return await sendBubbles(context, ws, msg, { text, context: stamp }, available);
+      return await sendBubbles(context, ws, msg, { text, context: stamp }, canSend);
     } catch {
       if (!rt.closing) stat(msg, "uncertain");
       return "unknown";
     }
   }
 
-  return { verify, available, send };
+  async function send(turnId, text, stamp, submit) {
+    if (!text || text.length > 1800 || !canSend()) return "changed";
+    const previous = rt.ownerTurns.get(room) ?? Promise.resolve();
+    const task = previous.catch(() => {}).then(() => sendNow(turnId, text, stamp, submit));
+    rt.ownerTurns.set(room, task);
+    try { return await task; }
+    finally { if (rt.ownerTurns.get(room) === task) rt.ownerTurns.delete(room); }
+  }
+
+  return { verify: () => verify(available), available, send };
 }
 
 function connectQQ(rt, deps) {
@@ -646,7 +717,7 @@ export function mountQQ({
   store.ensureCapacity();
   const rt = {
     socket: undefined, reconnectTimer: undefined, closing: false, paused: false, state: "connecting",
-    reconnectAttempts: 0, busy: new Set(), pending: new Map(), turns: new Map(),
+    reconnectAttempts: 0, busy: new Set(), pending: new Map(), turns: new Map(), ownerTurns: new Map(),
   };
   const helpers = transportHelpers(rt, WebSocket);
   const context = {
@@ -709,6 +780,7 @@ export function mountQQ({
       clearTimeout(rt.reconnectTimer);
       helpers.failPending(null);
       rt.turns.clear();
+      rt.ownerTurns.clear();
       rt.socket?.terminate();
       try {
         db.exec(RECOVER_SQL);

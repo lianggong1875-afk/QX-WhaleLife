@@ -147,9 +147,12 @@ function render(payload) {
   const zone = world.timeZone;
   const quiet = world.state === 'quiet';
   const paused = world.state === 'paused';
-  const dayFormat = new Intl.DateTimeFormat('zh-CN',
-    { timeZone: zone, month: 'long', day: 'numeric', weekday: 'long' });
-  $('day').textContent = dayFormat.format(world.now);
+  const dayFormat = new Intl.DateTimeFormat('en', {
+    timeZone: zone, month: 'numeric', day: 'numeric', weekday: 'short',
+  });
+  const parts = Object.fromEntries(dayFormat.formatToParts(world.now).map(({ type, value }) => [type, value]));
+  const weekdays = { Sun: '日', Mon: '一', Tue: '二', Wed: '三', Thu: '四', Fri: '五', Sat: '六' };
+  $('day').textContent = parts.month + '月' + parts.day + '日星期' + weekdays[parts.weekday];
   const modeLabel = { quiet: '勿扰中', paused: '已暂停' }[world.state] ?? '本机生活';
   $('mode').textContent = { retrying: '等待重试', stopped: '已停止', executing: '正在检查' }[scheduler.state] ?? modeLabel;
   $('scheduler-detail').textContent = schedulerDescription(scheduler, zone);

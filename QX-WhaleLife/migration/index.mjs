@@ -408,7 +408,18 @@ function searchRecords(context, query, limit = 20) {
     if (row.status === 'current' && !current) {
       status = row.expiresAt != null && row.expiresAt <= time ? 'expired' : 'future';
     }
-    results.push({ ...external(row), status, active: current });
+    // A broken import must not suppress unrelated hits. Writes still fail on invalid records.
+    let record;
+    try {
+      record = external(row);
+    } catch (error) {
+      if (error instanceof SyntaxError) return;
+      throw error;
+    }
+    const parents = record.supersedes;
+    if (!Array.isArray(parents) || parents.length > 32 ||
+        parents.some(ref => typeof ref !== 'string' || !ref.trim() || ref.length > 1024)) return;
+    results.push({ ...record, status, active: current });
   };
   for (const row of q.searchCandidates.all(owner, needle, needle, needle, max)) pushRow(row);
   if (results.length < max) {

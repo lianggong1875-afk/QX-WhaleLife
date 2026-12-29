@@ -222,12 +222,13 @@ export function mountPlanner(
     }
   });
 
-  const todayKey = () => new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
+  const dayFormat = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  const todayKey = () => {
+    const p = Object.fromEntries(dayFormat.formatToParts(Date.now()).map(({ type, value }) => [type, value]));
+    return p.year + '-' + p.month + '-' + p.day;
+  };
 
   function evidence() {
     // Only World receipts, not chat, titles or other archive contents.

@@ -86,6 +86,11 @@ export function compareIndex(db,cat,cfg,time,{samples=false,verify=true}={}) {
     counts[kind]++;
     if(samples && counts[kind]<=5)(examples[kind]??=[]).push(digest(salt,tag).slice(0,12));
   }
+  if(withdrawn.size && db.prepare("SELECT 1 FROM sqlite_schema WHERE name='vector_sources'").get()){
+    for(const old of db.prepare('SELECT source,fingerprint FROM vector_sources WHERE scope=?').iterate(sid)){
+      if(withdrawn.has(old.source))retired.add(old.fingerprint);
+    }
+  }
   const select=verify?'data':'length(data) AS bytes';
   for(const row of db.prepare('SELECT fingerprint,pendingSince,'+select+' FROM vectors WHERE scope=?').iterate(sid)){
     const key=row.fingerprint;

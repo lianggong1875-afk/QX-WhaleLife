@@ -161,6 +161,17 @@ export function writeQQPicture(database, key, image, archived) {
 const bodyColumns = (db) => new Set(db.prepare("SELECT name FROM pragma_table_info('qq_bodies')").all()
   .map(({ name }) => name));
 
+function parseDisplay(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const display = JSON.parse(value);
+    return display && typeof display === "object" && !Array.isArray(display) ? display : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 function readBodyRoom(db) {
   // Opening an older archive just to read it must not perform a migration.
   const columns = bodyColumns(db);
@@ -169,8 +180,17 @@ function readBodyRoom(db) {
     ${value("replyTo")} AS replyTo,${value("display")} AS display,CASE WHEN r.status='recalled' THEN NULL ELSE ${value("media")} END AS media
     FROM qq_bodies b JOIN qq_receipts r USING(account,kind,peer,id)
     WHERE b.binding=? AND b.account=? AND b.kind=? AND b.peer=? ORDER BY b.rowid DESC LIMIT ?`);
-  return (...params) => query.all(...params, QQ_HISTORY_LIMIT).reverse().map(({ display, ...row }) =>
-    display ? { ...row, display: JSON.parse(display) } : row);
+  return (...params) => query.all(...params, QQ_HISTORY_LIMIT).reverse().map(({ display, ...row }) => {
+    const metadata = parseDisplay(display);
+    // Older archives may retain the payload after a successful receipt update.
+    if (row.status === "recalled" || row.status === "answer_recalled") {
+      row.answer = null;
+      row.context = null;
+      if (metadata) delete metadata.ranges;
+    }
+    if (metadata) row.display = metadata;
+    return row;
+  });
 }
 
 export function readSavedQQ(database, key) {
@@ -184,12 +204,14 @@ export function readSavedQQ(database, key) {
       const rows = readBodyRoom(db)(...match.slice(1)).map(({ context, ...row }) => row);
       return { savedRoom: { key, rows } };
     }
-    const name = bodyColumns(db).has('display') ? "json_extract(display,'$.roomName')" : 'NULL';
-    const archives = db.prepare(`SELECT binding,account,kind,peer,COUNT(*) AS count,MAX(at) AS at,${name} AS name
+    const displayColumn = bodyColumns(db).has("display") ? "display" : "NULL";
+    const archives = db.prepare(`SELECT binding,account,kind,peer,COUNT(*) AS count,MAX(at) AS at,${displayColumn} AS display
       FROM qq_bodies GROUP BY binding,account,kind,peer ORDER BY at DESC,peer`).all()
-      .map(({ binding, account, kind, peer, count, at, name }) => ({
-        key: [binding, account, kind, peer].join(":"), account, kind, peer, name, source: binding.slice(0, 6), count, at,
-      }));
+      .map(({ binding, account, kind, peer, count, at, display }) => {
+        const name = parseDisplay(display)?.roomName;
+        return { key: [binding, account, kind, peer].join(":"), account, kind, peer,
+          name: typeof name === "string" ? name : null, source: binding.slice(0, 6), count, at };
+      });
     const pictures = roomPictures(db, archives.map((room) => room.key));
     return { archives: archives.map((room) => ({ ...room, picture: pictures[room.key] })) };
   } finally { db.close(); }

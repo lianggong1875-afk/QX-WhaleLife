@@ -19,8 +19,9 @@ const timeFmt = new Intl.DateTimeFormat('sv-SE', {
   hourCycle: 'h23',
 });
 function cst(ms) {
-  const [day, at] = timeFmt.format(ms).split(' ');
-  return { day, at };
+  // Reduced ICU builds may format dates in another order and insert punctuation.
+  const p = Object.fromEntries(timeFmt.formatToParts(ms).map(({ type, value }) => [type, value]));
+  return { day: p.year + '-' + p.month + '-' + p.day, at: p.hour + ':' + p.minute };
 }
 
 const modelIdShape = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u;
