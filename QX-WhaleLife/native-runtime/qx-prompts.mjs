@@ -274,7 +274,11 @@ export function openPromptStudio({db,read},host,{readOnly=false}={}){
       const {mode,source,excluded,choices,parts,legacy}=selected;
       const measure=plan=>Object.fromEntries(Object.entries({...plan.blocks,protocol:plan.legacyProtocol??plan.blocks.protocol}).map(([key,value])=>[key,
         {text:value,bytes:size(value),tokens:value?host.estimateTokens(value):0}]));
-      return [200,{revision,channel,model,mode,source,excluded,choices,parts,legacy,previous:before.parts,before:measure(before),after:measure(selected),
+      const overview=Object.fromEntries(channels.map(key=>{
+        const {mode,source}=select(policy,key,model,session);
+        return [key,{mode,source}];
+      }));
+      return [200,{revision,channel,model,mode,source,excluded,choices,parts,legacy,overview,previous:before.parts,before:measure(before),after:measure(selected),
         custom:{...layers('custom',channel,host),...policy.custom?.[channel]},excludedPresets:policy.excluded??[],
         hit:action==='preview'?null:hit,background:Object.fromEntries(purposes.flatMap(name=>receipts.has(name)?[[name,receipts.get(name).details]]:[]))}];
     },

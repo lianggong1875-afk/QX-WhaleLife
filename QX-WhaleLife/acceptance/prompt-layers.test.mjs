@@ -15,6 +15,23 @@ function fixture(t,read){
   return {db,studio:openPromptStudio({db,read},host)};
 }
 
+test('Purge overview reflects channel overrides without changing the other conversations', t => {
+  const {studio}=fixture(t,()=>({lean:false}));
+  const inspect=(action,change={})=>studio.inspect({action,channel:'qq-owner',...change},user)[1];
+  const initial=inspect('read');
+  const patch={revision:initial.revision,scope:'channel',mode:'life'};
+  assert.deepEqual(inspect('preview',patch).overview['qq-owner'],{mode:'life',source:'channel'});
+  assert.deepEqual(inspect('read').overview,initial.overview);
+  const saved=inspect('apply',patch);
+  assert.deepEqual(saved.overview,{
+    desktop:{mode:'life',source:'global'},
+    'qq-owner':{mode:'life',source:'channel'},
+    'qq-group':{mode:'original',source:'global'},
+  });
+  const reset=inspect('apply',{...patch,revision:saved.revision,mode:'inherit'});
+  assert.deepEqual(reset.overview,initial.overview);
+});
+
 test('desktop defaults to clean life mode while explicit original/reset preserves host guidance',t=>{
   let lean=true;
   const read=()=>({lean});

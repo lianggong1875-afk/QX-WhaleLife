@@ -104,38 +104,30 @@ async function say(text){
     return posts[position];
   }finally{socket.terminate();}
 }
-try{
-  loop.listen(0,'127.0.0.1');await once(loop,'listening');
-  await mkdir(dirname(cfg),{recursive:true});await mkdir(join(host,'memory','personas'),{recursive:true});
-  await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');
-  await writeFile(join(host,'memory','personas','qx.md'),voice);
-  const plugin=join(host,'plugins','optional-fixture');
-  await mkdir(plugin,{recursive:true});
-  await writeFile(join(plugin,'plugin.yaml'),'id: optional-fixture\nname: 合成插件\ndescription: 只返回合成标记\nversion: 1.0.0\ndepends: [sessions]\n');
-  await writeFile(join(plugin,'index.ts'),'export function apply(ctx:any){ctx.sessions.registerContextProvider(()=>'+JSON.stringify(optional)+')}');
-  await launch();
+const presets=(action='read',values={},status)=>api('/api/qx/prompts',{action,session,...values},status);
+const observed=async(channel='desktop')=>{
+  const {hit}=await presets('read',{channel}),wire=posts.at(-1);
+  assert.ok(hit,'missing final '+channel+' observation');
+  assert.equal(hit.match,true,channel+' prefix mismatch');
+  assert.equal(hit.status,200);assert.equal(hit.stream,true);
+  assert.equal(hit.bytes,Buffer.byteLength(JSON.stringify(wire)));
+  assert.equal(hit.tools,wire.tools?.length??0);
+  assert.ok(hit.rows.every(r=>r.bytes>0&&r.tokens>0));
+  for(const token of [voice,tag,custom,session,'fixture-secret','Bearer'])assert.ok(!JSON.stringify(hit).includes(token));
+  return hit;
+};
+const names=body=>body.tools?.map(t=>t.function.name)??[];
+const prefix=body=>body.messages[0].content;
+
+async function verifyPipeline(){
   const stock=await say('你好');assert.ok(stock.messages[0].content.includes(original));assert.ok(stock.messages[0].content.includes(voice));
   const policy={revision:0,mode:'native',samples:false,cache:false,lean:true};
   const saved=await api('/plugins/qx-life/continuity',{action:'setup',session,policy});
   assert.equal(saved.policy.lean,true);
   const oldLean=await say(recentActivity),oldContinuation=posts.at(-1);
   const oldWork=await say('今天的插件界面好看吗？'+tag);
-  const presets=(action='read',values={},status)=>api('/api/qx/prompts',{action,session,...values},status);
   let config=await presets();
   const apply=async values=>config=await presets('apply',{revision:config.revision,...values});
-  const observed=async(channel='desktop')=>{
-    const {hit}=await presets('read',{channel}),wire=posts.at(-1);
-    assert.ok(hit,'missing final '+channel+' observation');
-    assert.equal(hit.match,true,channel+' prefix mismatch');
-    assert.equal(hit.status,200);assert.equal(hit.stream,true);
-    assert.equal(hit.bytes,Buffer.byteLength(JSON.stringify(wire)));
-    assert.equal(hit.tools,wire.tools?.length??0);
-    assert.ok(hit.rows.every(r=>r.bytes>0&&r.tokens>0));
-    for(const token of [voice,tag,custom,session,'fixture-secret','Bearer'])assert.ok(!JSON.stringify(hit).includes(token));
-    return hit;
-  };
-  const names=body=>body.tools?.map(t=>t.function.name)??[];
-  const prefix=body=>body.messages[0].content;
   assert.equal(config.mode,'original');assert.equal(config.legacy,true);
   assert.match(prefix(oldLean),/【工具执行】只在有需要且获准时使用/u);
   assert.ok(!prefix(oldLean).includes(workflow));
@@ -351,6 +343,35 @@ try{
   assert.ok(!JSON.stringify(restored).includes(custom));
   assert.ok(JSON.stringify(restored).includes(optional));
   await observed();
+  return {stockTools:names(stock).length,lifeTools:names(red).length,semanticReviewApplied:review.result.applied};
+}
+
+try{
+  loop.listen(0,'127.0.0.1');await once(loop,'listening');
+  await mkdir(dirname(cfg),{recursive:true});await mkdir(join(host,'memory','personas'),{recursive:true});
+  await writeFile(join(data,'native-runtime.format'),'QX_WHALELIFE_NATIVE_HOST_V1\n');
+  await writeFile(join(host,'memory','personas','qx.md'),voice);
+  const plugin=join(host,'plugins','optional-fixture');
+  await mkdir(plugin,{recursive:true});
+  await writeFile(join(plugin,'plugin.yaml'),'id: optional-fixture\nname: 合成插件\ndescription: 只返回合成标记\nversion: 1.0.0\ndepends: [sessions]\n');
+  await writeFile(join(plugin,'index.ts'),'export function apply(ctx:any){ctx.sessions.registerContextProvider(()=>'+JSON.stringify(optional)+')}');
+  await launch();
+  const panelOnly=process.argv[4]==='--panel';
+  if(panelOnly){
+    assert.ok(proof,'--panel requires a screenshot directory');
+    const config=await presets();
+    assert.equal(config.mode,'life');
+    const initial=await say('默认预设');
+    assert.ok(prefix(initial).includes(voice));
+    await observed();
+    const reset=await presets('reset',{revision:config.revision});
+    assert.equal(reset.mode,'original');
+    const stock=await say('切换原版');
+    assert.notEqual(prefix(stock),prefix(initial));
+    await observed();
+  }
+  const pipeline=panelOnly?null:await verifyPipeline();
+
   if(proof){
     await mkdir(proof,{recursive:true});
     const edge=process.env.QX_EDGE??'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -364,10 +385,22 @@ try{
         await writeFile(join(proof,file+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false})).data,'base64'));
       };
       await resize(1440,1280);
-      await cdp('Page.navigate',{url:url+'/#bindings'});
+      await cdp('Page.navigate',{url:url+'/#plugins'});
       await expect('document.querySelector(\'a[href="#qx-prompts"]\')');
       await click('a[href="#qx-prompts"]');
       await expect('document.querySelector("#qp-apply")');
+      assert.equal(await evaluate('document.querySelector("#qp-scope").value'),'channel');
+      await click('[data-qp-channel="qq-owner"]');
+      await expect('document.querySelector(\'[data-qp-channel="qq-owner"][aria-pressed=true]\')');
+      await click('input[name=qp-mode][value=life]');
+      await click('#qp-apply');
+      await expect('document.querySelector(\'[data-qp-channel="qq-owner"]\').textContent.includes("生活精简")');
+      assert.equal((await presets('read',{channel:'qq-owner'})).mode,'life');
+      assert.equal((await presets('read',{channel:'qq-group'})).mode,'original');
+      assert.equal((await presets()).mode,'original');
+      await shot('purge-owner');
+      await click('[data-qp-channel="desktop"]');
+      await expect('document.querySelector(\'[data-qp-channel="desktop"][aria-pressed=true]\')');
       await click('input[name=qp-mode][value=life]');
       await click('#qp-preview');
       await expect('document.querySelector("#qp-compare")?.textContent.includes("已变化")');
@@ -421,8 +454,9 @@ try{
       await expect('document.querySelector("#qp-status")?.nextElementSibling.textContent==="原版"');
     });
   }
-  console.log(JSON.stringify({ok:true,requests:posts.length,stream:true,stockTools:names(stock).length,
-    lifeTools:names(red).length,legacyLeanKeepsTools:true,toolContinuation:true,optionalLayers:true,qqOwner:'loopback',qqGroup:'draft',restored:true,world:true,diary:true,hipReview:true,semanticReviewApplied:review.result.applied,dsh:'status',
+  console.log(JSON.stringify({ok:true,requests:posts.length,stream:true,
+    ...(pipeline?{...pipeline,legacyLeanKeepsTools:true,toolContinuation:true,optionalLayers:true,
+      qqOwner:'loopback',qqGroup:'draft',restored:true,world:true,diary:true,hipReview:true,dsh:'status'}:{panelOnly}),
     screenshots:Boolean(proof),emptySetup:Boolean(proof),paidRequests:0,realQQ:false}));
 }finally{
   await stop();await new Promise(ok=>loop.close(ok));

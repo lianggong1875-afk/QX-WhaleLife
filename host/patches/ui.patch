@@ -1,5 +1,5 @@
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..5b4fdaa 100644
+index 6a3f55c..7c6d3b7 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -18,7 +18,7 @@ index 6a3f55c..5b4fdaa 100644
  import { renderStore, bindStore } from "./plugin-store.js";
  import { resetHostUpdateSession } from "./host-updates.js";
  import { togglePassword } from "./console-access.js";
-@@ -26,35 +26,1088 @@ import {
+@@ -26,35 +26,1102 @@ import {
    bindLogs,
  } from "./views.js";
  
@@ -733,21 +733,31 @@ index 6a3f55c..5b4fdaa 100644
 +    const desktop=r.channel==='desktop';
 +    const enabledScopes={...scopes};if(!desktop)delete enabledScopes.session;
 +    if(!r.model)delete enabledScopes.model;
++    if(!desktop) help.life='沿用 QQ 自带的精简说明，额外文字请选自定义';
++    else help.life='只留日常所需';
 +    const radio=Object.entries(help).map(([k,v])=>`<label class="qp-choice"><input type="radio" name="qp-mode" value="${k}"><span><b>${modes[k]}</b><small>${v}</small></span></label>`);
 +    const edit=Object.entries(r.custom).filter(([,v])=>typeof v==='string').map(([k,v])=>`<div>
 +      ${check('use-'+k,labels[k],!!v&&!r.custom.muted?.includes(k))}<textarea id="qp-layer-${k}" maxlength="2048" rows="2" placeholder="写下你想保留的说明" aria-label="${labels[k]}" ${v?'':'disabled'}>${e(v)}</textarea></div>`);
 +    const exclusions=['life','engineering','custom'].map(k=>check('exclude-'+k,modes[k],r.excludedPresets.includes(k)));
-+    root.innerHTML=`<div class="qp-head"><div><a href="#bindings">‹ 使用配置</a><h1>提示与预设</h1></div>
++    root.innerHTML=`<div class="qp-head"><div><a href="#bindings">‹ 使用配置</a><h1>Purge · 提示与预设</h1></div>
 +      <button class="btn" id="qp-export">导出设置摘要</button></div>
++      <p>选择要调整的渠道，下方显示所选模型的生效设置。聊天模型不会随之切换。</p>
++      <div class="qp-channels" role="group" aria-label="对话渠道">
++        ${Object.entries(channels).map(([key,label])=>{
++          const {mode,source}=r.overview[key];
++          return `<button data-qp-channel="${key}" aria-pressed="${key===r.channel}">
++            <b>${label}</b><small>${modes[mode]} · ${scopes[source]}</small></button>`;
++        }).join('')}
++      </div>
 +      <div class="qp-hero">${summarize(r)}</div>
 +      <div class="qp-layout"><div><section>
-+      <div class="qp-filters"><label>对话渠道<select id="qp-channel">${options(channels,r.channel)}</select></label>
++      <div class="qp-filters">
 +      <label>查看模型<select id="qp-model" ${Object.keys(models).length?'':'disabled'}>${r.model?'':'<option value="">未选择模型</option>'}${options(models,r.model)}</select></label>
-+      <label>应用范围<select id="qp-scope">${options(enabledScopes,r.source)}</select></label></div>
++      <label>应用范围<select id="qp-scope">${options(enabledScopes,'channel')}</select></label></div>
 +      <div class="qp-modes">${radio.join('')}</div>
 +      <div class="qp-head"><label><input type="radio" name="qp-mode" value="off"> 此范围停用</label>
 +      <label id="qp-inherit"><input type="radio" name="qp-mode" value="inherit"> 跟随上级</label></div>
-+      <p>会话优先，其次是渠道、模型、全局。这里只查看匹配规则，不会切换聊天模型。</p>
++      <p>优先顺序为会话、渠道、模型、全局。跟随上级会移除当前范围的单独设置。</p>
 +      <div id="qp-edit"><h3>${channels[r.channel]} · 自定义内容</h3>
 +      <p>同一渠道共用这些文字。取消勾选就不添加该层，不会改变实际工具权限。</p>
 +      <div class="qp-fields">${edit.join('')}</div>
@@ -755,7 +765,7 @@ index 6a3f55c..5b4fdaa 100644
 +      <details><summary>全局排除${r.excludedPresets.length?' · '+r.excludedPresets.map(k=>modes[k]).join('、'):''}</summary>
 +        <p>匹配到这些预设时改用原版，不再往下匹配。</p>${exclusions.join('')}</details>
 +      <div class="qp-actions"><button class="btn primary" id="qp-apply">应用</button><button class="btn" id="qp-preview">对比</button>
-+        <button class="btn link" id="qp-reset" title="清除所有范围与自定义内容，恢复宿主原版">恢复全部默认</button></div>
++        <button class="btn link" id="qp-reset" title="清除所有范围与自定义内容，恢复宿主原版">全部恢复原版</button></div>
 +      <p id="qp-notice" role="status">${e(notice)}</p></section>
 +      <section id="qp-compare" hidden></section></div>${report(r)}</div>`;
 +    const mode=()=>root.querySelector('[name=qp-mode]:checked')?.value;
@@ -767,7 +777,9 @@ index 6a3f55c..5b4fdaa 100644
 +      const scope=$('scope').value;
 +      const selection=new Map(r.choices).get(scope)??'inherit';
 +      root.querySelector('[value="'+selection+'"][name=qp-mode]').checked=true;
-+      $('inherit').hidden=scope==='global';fields();
++      $('inherit').hidden=scope==='global';
++      $('apply').textContent='应用到'+(scope==='channel'?channels[r.channel]:scopes[scope]);
++      fields();
 +    }
 +    function form(){
 +      const custom={muted:[]};
@@ -782,8 +794,10 @@ index 6a3f55c..5b4fdaa 100644
 +    }
 +    choose();
 +    root.oninput=()=>{$('notice').textContent='已修改，尚未应用';fields();};
-+    $('scope').onchange=choose;
-+    $('channel').onchange=()=>run('read',{model:undefined});
++    $('scope').onchange=()=>{choose();$('notice').textContent='当前编辑范围 · '+scopes[$('scope').value];};
++    for(const button of root.querySelectorAll('[data-qp-channel]')){
++      button.onclick=()=>run('read',{channel:button.dataset.qpChannel});
++    }
 +    $('model').onchange=$('refresh').onclick=()=>run('read');
 +    $('reset').onclick=()=>run('reset');
 +    $('export').onclick=()=>run('export');
@@ -794,7 +808,7 @@ index 6a3f55c..5b4fdaa 100644
 +  async function run(action,change={}){
 +    root.inert=true;
 +    try{
-+      const data=await api('/api/qx/prompts',{session,action,channel:$('channel')?.value,model:$('model')?.value||undefined,
++      const data=await api('/api/qx/prompts',{session,action,channel:root.querySelector('[data-qp-channel][aria-pressed=true]')?.dataset.qpChannel,model:$('model')?.value||undefined,
 +        revision:Number(root.dataset.revision),...change});
 +      if(!root.isConnected)return;
 +      if(action==='preview')return compare(data);
@@ -813,7 +827,7 @@ index 6a3f55c..5b4fdaa 100644
 +  void run('read');
 +}
  const pages = {
-+  "qx-prompts": { name:"提示与预设", render:()=>"<style>\n#qx-prompts{--ink:#24223e;--faded:#656781;--line:#e3e4f2;--indigo:#5442b7;max-width:1370px;margin:auto;color:var(--ink);overflow-wrap:anywhere;container-type:inline-size}\n#qx-prompts [hidden]{display:none}\n#qx-prompts h1{margin:6px 0 0;font-size:27px;letter-spacing:.02em}\n#qx-prompts h2{font-size:17px;margin:0}\n#qx-prompts h3{font-size:15px;margin:18px 0 6px}\n#qx-prompts :is(p,small){font-size:13px;line-height:1.6;color:var(--faded);margin:8px 0 0}\n#qx-prompts a{color:var(--indigo);text-decoration:none;font-weight:600;font-size:13px}\n#qx-prompts .qp-head,#qx-prompts .qp-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}\n#qx-prompts .qp-hero{background:radial-gradient(ellipse at 96% 35%,#e0f6fe,transparent 54%),linear-gradient(110deg,#ebe6ff,#f3f4ff);border:1px solid #dfdef2;padding:18px 22px;border-radius:18px;margin:18px 0}\n#qx-prompts .qp-tally{font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n#qx-prompts .qp-tally b{font-size:18px}\n#qx-prompts .qp-status{border-radius:99px;color:#594f8a;background:#fff9;font-size:13px;font-weight:600;padding:6px 12px;margin-right:6px}\n#qx-prompts .qp-status.seen{color:#126453;background:#cfefe4}\n#qx-prompts section{min-width:0;background:#ffffffef;border:1px solid var(--line);padding:22px;border-radius:18px;box-shadow:0 4px 16px #31276905}\n#qx-prompts :is(.qp-layout,.qp-fields,.qp-filters,.qp-modes,.qp-pair){display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-layout{grid-template-columns:minmax(0,1.55fr) minmax(360px,1fr);gap:18px;align-items:start}\n#qx-prompts .qp-filters{grid-template-columns:repeat(3,minmax(0,1fr))}\n#qx-prompts .qp-modes{margin:22px auto;gap:10px}\n#qx-prompts .qp-fields{margin:16px auto}\n#qx-prompts .qp-choice{padding:14px;border:1px solid var(--line);border-radius:13px;display:flex;gap:8px;cursor:pointer;align-items:baseline}\n#qx-prompts .qp-choice:has(input:checked){background:#f5f3ff;border-color:#7664e3;color:var(--indigo);box-shadow:0 0 0 1px #7664e3}\n#qx-prompts .qp-choice small{display:block;margin-top:2px}\n#qx-prompts :is(textarea,select){max-width:100%;width:100%;font:inherit;margin-top:7px;border:1px solid #dcddea;background:white;border-radius:9px;color:var(--ink);padding:9px;resize:vertical}\n#qx-prompts textarea:disabled{background:#f3f4fa;color:var(--faded)}\n#qx-prompts input{accent-color:var(--indigo)}\n#qx-prompts :is(label,summary){font-size:14px}\n#qx-prompts .qp-flag{display:inline-flex;gap:6px;align-items:center;margin:6px 14px 0 0}\n#qx-prompts details{padding-block:15px;border-block:1px solid var(--line);margin:18px 0}\n#qx-prompts summary{color:var(--indigo);cursor:pointer}\n#qx-prompts .qp-actions{justify-content:flex-start}\n#qx-prompts #qp-reset{margin-inline-start:auto;color:var(--faded)}\n#qx-prompts .qp-rows{margin:14px 0 20px}\n#qx-prompts .qp-wire{display:grid;grid-template-columns:minmax(70px,1fr) 65px minmax(50px,.8fr) minmax(77px,.8fr);align-items:center;gap:5px;font-size:12px;line-height:19px;border-top:1px solid var(--line);padding:9px 0}\n#qx-prompts .qp-wire span:last-child{color:var(--faded)}\n#qx-prompts .qp-wire span{text-align:right}\n#qx-prompts code{color:var(--indigo);font-size:12px}\n#qx-prompts .qp-pair>div:only-child{grid-column:1/-1}\n#qx-prompts #qp-compare{margin-top:18px}\n#qx-prompts pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7fc;padding:10px;border-radius:8px;font-size:14px;line-height:1.65;font-family:inherit}\n@container(max-width:880px){\n #qx-prompts .qp-layout{grid-template-columns:minmax(0,1fr)}\n}\n@container(max-width:530px){\n #qx-prompts :is(.qp-filters,.qp-fields,.qp-pair,.qp-modes){grid-template-columns:minmax(0,1fr)}\n #qx-prompts :is(section,.qp-hero){padding:14px}\n #qx-prompts .qp-choice{padding:10px}\n #qx-prompts #qp-reset{margin-inline-start:0}\n #qx-prompts .qp-wire{grid-template-columns:1fr auto}\n #qx-prompts .qp-wire span{text-align:left}\n}\n</style><div id=\"qx-prompts\" aria-label=\"Purge · 提示与预设\">读取当前设置…</div>", bind: bindQxPrompt },
++  "qx-prompts": { name:"Purge · 提示与预设", render:()=>"<style>\n#qx-prompts{--ink:#24223e;--faded:#656781;--line:#e3e4f2;--indigo:#5442b7;max-width:1370px;margin:auto;color:var(--ink);overflow-wrap:anywhere;container-type:inline-size}\n#qx-prompts [hidden]{display:none}\n#qx-prompts .qp-channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;margin-top:16px}\n#qx-prompts .qp-channels button{display:grid;text-align:left;background:white;color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:14px;padding:14px 18px;cursor:pointer}\n#qx-prompts .qp-channels button:hover{border-color:var(--indigo)}\n#qx-prompts .qp-channels [aria-pressed=true]{color:var(--indigo);background:#f1efff;border-color:var(--indigo)}\n#qx-prompts .qp-channels small{margin:2px 0 0}\n#qx-prompts h1{margin:6px 0 0;font-size:27px;letter-spacing:.02em}\n#qx-prompts h2{font-size:17px;margin:0}\n#qx-prompts h3{font-size:15px;margin:18px 0 6px}\n#qx-prompts :is(p,small){font-size:13px;line-height:1.6;color:var(--faded);margin:8px 0 0}\n#qx-prompts a{color:var(--indigo);text-decoration:none;font-weight:600;font-size:13px}\n#qx-prompts .qp-head,#qx-prompts .qp-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}\n#qx-prompts .qp-hero{background:radial-gradient(ellipse at 96% 35%,#e0f6fe,transparent 54%),linear-gradient(110deg,#ebe6ff,#f3f4ff);border:1px solid #dfdef2;padding:18px 22px;border-radius:18px;margin:18px 0}\n#qx-prompts .qp-tally{font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n#qx-prompts .qp-tally b{font-size:18px}\n#qx-prompts .qp-status{border-radius:99px;color:#594f8a;background:#fff9;font-size:13px;font-weight:600;padding:6px 12px;margin-right:6px}\n#qx-prompts .qp-status.seen{color:#126453;background:#cfefe4}\n#qx-prompts section{min-width:0;background:#ffffffef;border:1px solid var(--line);padding:22px;border-radius:18px;box-shadow:0 4px 16px #31276905}\n#qx-prompts :is(.qp-layout,.qp-fields,.qp-filters,.qp-modes,.qp-pair){display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-layout{grid-template-columns:minmax(0,1.55fr) minmax(360px,1fr);gap:18px;align-items:start}\n#qx-prompts .qp-filters{grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-modes{margin:22px auto;gap:10px}\n#qx-prompts .qp-fields{margin:16px auto}\n#qx-prompts .qp-choice{padding:14px;border:1px solid var(--line);border-radius:13px;display:flex;gap:8px;cursor:pointer;align-items:baseline}\n#qx-prompts .qp-choice:has(input:checked){background:#f5f3ff;border-color:#7664e3;color:var(--indigo);box-shadow:0 0 0 1px #7664e3}\n#qx-prompts .qp-choice small{display:block;margin-top:2px}\n#qx-prompts :is(textarea,select){max-width:100%;width:100%;font:inherit;margin-top:7px;border:1px solid #dcddea;background:white;border-radius:9px;color:var(--ink);padding:9px;resize:vertical}\n#qx-prompts textarea:disabled{background:#f3f4fa;color:var(--faded)}\n#qx-prompts input{accent-color:var(--indigo)}\n#qx-prompts :is(label,summary){font-size:14px}\n#qx-prompts .qp-flag{display:inline-flex;gap:6px;align-items:center;margin:6px 14px 0 0}\n#qx-prompts details{padding-block:15px;border-block:1px solid var(--line);margin:18px 0}\n#qx-prompts summary{color:var(--indigo);cursor:pointer}\n#qx-prompts .qp-actions{justify-content:flex-start}\n#qx-prompts #qp-reset{margin-inline-start:auto;color:var(--faded)}\n#qx-prompts .qp-rows{margin:14px 0 20px}\n#qx-prompts .qp-wire{display:grid;grid-template-columns:minmax(70px,1fr) 65px minmax(50px,.8fr) minmax(77px,.8fr);align-items:center;gap:5px;font-size:12px;line-height:19px;border-top:1px solid var(--line);padding:9px 0}\n#qx-prompts .qp-wire span:last-child{color:var(--faded)}\n#qx-prompts .qp-wire span{text-align:right}\n#qx-prompts code{color:var(--indigo);font-size:12px}\n#qx-prompts .qp-pair>div:only-child{grid-column:1/-1}\n#qx-prompts #qp-compare{margin-top:18px}\n#qx-prompts pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7fc;padding:10px;border-radius:8px;font-size:14px;line-height:1.65;font-family:inherit}\n@container(max-width:880px){\n #qx-prompts .qp-layout{grid-template-columns:minmax(0,1fr)}\n}\n@container(max-width:530px){\n #qx-prompts :is(.qp-filters,.qp-fields,.qp-pair,.qp-modes){grid-template-columns:minmax(0,1fr)}\n #qx-prompts :is(section,.qp-hero){padding:14px}\n #qx-prompts .qp-choice{padding:10px}\n #qx-prompts #qp-reset{margin-inline-start:0}\n #qx-prompts .qp-wire{grid-template-columns:1fr auto}\n #qx-prompts .qp-wire span{text-align:left}\n}\n</style><div id=\"qx-prompts\" aria-label=\"Purge · 提示与预设\">读取当前设置…</div>", bind: bindQxPrompt },
 +  "session-context": { name: "会话与上下文",
 +    render: () => '<div class="page-heading"><div><h1>会话与上下文</h1><p>管理当前会话的历史范围和原生日记，不改变千星的记忆。</p></div><a class="btn" href="#memory">返回记忆管理</a></div><section id="qx-context-inspector" class="panel" aria-labelledby="qx-stat-title"></section><div id="qx-session-context"></div>',
 +    bind: bindQxSessionContext },
@@ -822,7 +836,7 @@ index 6a3f55c..5b4fdaa 100644
    overview: { name: "概览", render: renderOverview, bind: bindOverview },
    models: { name: "模型服务", render: renderModels, bind: bindModels },
 -  bindings: { name: "使用配置", render: renderBindings, bind: bindBindings },
-+  bindings: { name:"使用配置", render: app=>app.state.status?.persona==="qx" ? renderBindings(app).replace('<div class="heading-actions">','<div class="heading-actions">'+"<a class=\"btn tonal\" href=\"#qx-prompts\">提示与预设</a>") : renderBindings(app), bind:bindBindings },
++  bindings: { name:"使用配置", render: app=>app.state.status?.persona==="qx" ? renderBindings(app).replace('<div class="heading-actions">','<div class="heading-actions">'+"<a class=\"btn tonal\" href=\"#qx-prompts\">Purge · 提示与预设</a>") : renderBindings(app), bind:bindBindings },
    chat: { name: "对话", render: renderChat, bind: bindChat },
    plugins: { name: "插件管理", render: renderPlugins, bind: bindPlugins },
    logs: { name: "运行日志", render: renderLogs, bind: bindLogs },
@@ -1110,7 +1124,7 @@ index 6a3f55c..5b4fdaa 100644
        if (list.length) entries[id] = list;
      }
    } catch {}
-@@ -83,6 +1136,7 @@ function plainText(text) {
+@@ -83,6 +1150,7 @@ function plainText(text) {
  }
  
  class ConsoleApp {
@@ -1118,7 +1132,7 @@ index 6a3f55c..5b4fdaa 100644
    content = $("content");
    chatWS = null;
    logWS = null;
-@@ -112,6 +1166,7 @@ class ConsoleApp {
+@@ -112,6 +1180,7 @@ class ConsoleApp {
      logFollow: true,
      chatBusy: false,
      chatDraft: "",
@@ -1126,7 +1140,7 @@ index 6a3f55c..5b4fdaa 100644
      session: null,
      sessions: [],
      memorySession: null,
-@@ -150,10 +1205,14 @@ class ConsoleApp {
+@@ -150,10 +1219,14 @@ class ConsoleApp {
        if (this.authenticated) {
          this.render();
          this.syncView();
@@ -1142,7 +1156,7 @@ index 6a3f55c..5b4fdaa 100644
        const link = event.target.closest('a[href="#market"]');
        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
        event.preventDefault();
-@@ -459,13 +1518,33 @@ class ConsoleApp {
+@@ -459,13 +1532,33 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ id });
@@ -1177,7 +1191,7 @@ index 6a3f55c..5b4fdaa 100644
    async syncSession(input, options = {}) {
      if (this.state.chatBusy || (!input && this.sessionChanging)) return;
      const sequence = ++this.sessionSync;
-@@ -502,6 +1581,18 @@ class ConsoleApp {
+@@ -502,6 +1595,18 @@ class ConsoleApp {
      if (sequence !== this.sessionSync || this.state.chatBusy) return;
      this.sessionReady = true;
      if (this.state.session !== id) {
@@ -1196,7 +1210,7 @@ index 6a3f55c..5b4fdaa 100644
        this.state.sessionContext = null;
        // 换个会话，上一份「查看模型原文」的展开状态就不作数了
        this.detailsOpen = new Set();
-@@ -516,6 +1607,7 @@ class ConsoleApp {
+@@ -516,6 +1621,7 @@ class ConsoleApp {
      const reasoningById = new Map(this.state.session === id
        ? this.state.messages.filter(m => m.role === "assistant" && m.id && m.reasoning).map(m => [m.id, m.reasoning])
        : []);
@@ -1204,7 +1218,7 @@ index 6a3f55c..5b4fdaa 100644
      this.state.session = id;
      this.state.sessions = choices.items;
      this.state.sessionName = choices.items.find(item => item.id === id)?.name || id;
-@@ -525,16 +1617,14 @@ class ConsoleApp {
+@@ -525,16 +1631,14 @@ class ConsoleApp {
        this.state.memoryLoadedTab = null;
      }
      localStorage.whaleSession = id;
@@ -1225,7 +1239,7 @@ index 6a3f55c..5b4fdaa 100644
      this.renderPendingImages();
  
  
-@@ -1047,17 +2137,21 @@ class ConsoleApp {
+@@ -1047,17 +2151,21 @@ class ConsoleApp {
    }
    async refreshSessionContext() {
      const id = this.state.session;
@@ -1258,7 +1272,7 @@ index 6a3f55c..5b4fdaa 100644
      }
    }
    async syncView(options) {
-@@ -1068,7 +2162,15 @@ class ConsoleApp {
+@@ -1068,7 +2176,15 @@ class ConsoleApp {
        if (!this.authenticated || this.syncing || this.state.chatBusy) return;
        this.syncing = true;
        try {
@@ -1274,7 +1288,7 @@ index 6a3f55c..5b4fdaa 100644
          if (page === "chat") {
            await this.refreshSessionContext();
            await this.reconcileSession();
-@@ -1133,7 +2235,7 @@ class ConsoleApp {
+@@ -1133,7 +2249,7 @@ class ConsoleApp {
      button.disabled = true;
      try {
        await this.load();
@@ -1283,7 +1297,7 @@ index 6a3f55c..5b4fdaa 100644
        this.render(extensionActiveKey(this.state.status, this.state.page).startsWith("plugin:"));
        this.toast("状态已刷新");
      } catch (error) {
-@@ -1150,6 +2252,7 @@ class ConsoleApp {
+@@ -1150,6 +2266,7 @@ class ConsoleApp {
        $("extension-nav-group").hidden = !navigation;
        this.navigationMarkup = navigation;
      }
@@ -1291,7 +1305,7 @@ index 6a3f55c..5b4fdaa 100644
      const active = extensionActiveKey(this.state.status, this.state.page);
      $("sidebar").querySelectorAll("[data-page]").forEach((a) => {
        a.classList.toggle("active", a.dataset.page === active);
-@@ -1161,7 +2264,8 @@ class ConsoleApp {
+@@ -1161,7 +2278,8 @@ class ConsoleApp {
    render(preserveExtension = false) {
      if ($("store-drawer").open) return;
      if (!this.state.config || !this.state.status) return;
@@ -1301,7 +1315,7 @@ index 6a3f55c..5b4fdaa 100644
      this.renderNavigation();
      $("breadcrumb").textContent = page.name;
      document.title = page.name + " · WhaleLife";
-@@ -1169,10 +2273,38 @@ class ConsoleApp {
+@@ -1169,10 +2287,38 @@ class ConsoleApp {
      $("nav-model-count").textContent = count;
      $("nav-model-count").title = `${count} 个已启用且配置有效的模型`;
      $("nav-model-count").setAttribute("aria-label", `${count} 个可用模型`);
@@ -1342,7 +1356,7 @@ index 6a3f55c..5b4fdaa 100644
    }
    configDraft() {
      const c = structuredClone(this.state.config);
-@@ -1235,6 +2367,7 @@ class ConsoleApp {
+@@ -1235,6 +2381,7 @@ class ConsoleApp {
    }
    closeDialog() {
      if (this.dialogBusy) return;
@@ -1350,7 +1364,7 @@ index 6a3f55c..5b4fdaa 100644
      $("dialog").close();
      $("dialog-content").replaceChildren();
    }
-@@ -1250,7 +2383,8 @@ class ConsoleApp {
+@@ -1250,7 +2397,8 @@ class ConsoleApp {
        if (!current()) return;
        if (kind === "logs") this.state.logs = [];
        this.updateConnection();
@@ -1360,7 +1374,7 @@ index 6a3f55c..5b4fdaa 100644
          this.syncView();
        if (this.state.page === "chat") this.updateChatControls();
        if (this.state.page === "logs") this.render();
-@@ -1265,39 +2399,10 @@ class ConsoleApp {
+@@ -1265,39 +2413,10 @@ class ConsoleApp {
          return;
        }
        if (data.type === "append") {
@@ -1402,7 +1416,7 @@ index 6a3f55c..5b4fdaa 100644
        if (data.type === "started") {
          // 记住这一轮的 id：两个窗口跑同一会话时，补充要落到自己那一轮上
          this.turn = typeof data.turn === "string" ? data.turn : null;
-@@ -1319,6 +2424,7 @@ class ConsoleApp {
+@@ -1319,6 +2438,7 @@ class ConsoleApp {
            return;
          }
          this.replyPersonaName = data.personaName;
@@ -1410,7 +1424,7 @@ index 6a3f55c..5b4fdaa 100644
          this.state.status.persona = data.personaId;
          this.state.status.personaName = data.personaName;
          if (this.state.page === "chat") this.render();
-@@ -1354,10 +2460,13 @@ class ConsoleApp {
+@@ -1354,10 +2474,13 @@ class ConsoleApp {
          return;
        }
        if (data.type === "done" || data.type === "error") {
@@ -1427,7 +1441,7 @@ index 6a3f55c..5b4fdaa 100644
          if (data.type === "done") {
            const sent = this.pendingSend;
            this.pendingSend = null;
-@@ -1380,7 +2489,8 @@ class ConsoleApp {
+@@ -1380,7 +2503,8 @@ class ConsoleApp {
            // 服务端说 entered 的这轮已经交给会话了：历史里可能已经有这一条、工具也可能
            // 已经跑过。这时再撤气泡回填，等于让用户顺手把同一条再发一遍。勘 2026-12-08
            const sid = pending?.session || this.state.session;
@@ -1437,7 +1451,7 @@ index 6a3f55c..5b4fdaa 100644
            // 输入框里已经有字的话，"文字请从上面复制"这句就是废话；
            // 纯图消息根本没有文字可复制，两种情况都不提。勘 2026-12-09
            const textNote =
-@@ -1388,6 +2498,7 @@ class ConsoleApp {
+@@ -1388,6 +2512,7 @@ class ConsoleApp {
                ? "；这条已经送进去了，别急着再发，文字请从上面那条气泡里复制"
                : "";
            if (!data.entered) {
@@ -1445,7 +1459,7 @@ index 6a3f55c..5b4fdaa 100644
              // 确认真没发出去：撤掉乐观上屏的气泡，把原文放回输入框，省得重打一遍
              if (pending && this.state.messages[pending.index]?.role === "user")
                this.state.messages.splice(pending.index, 1);
-@@ -1415,14 +2526,19 @@ class ConsoleApp {
+@@ -1415,14 +2540,19 @@ class ConsoleApp {
      ws.onclose = () => {
        if (!current()) return;
        this.updateConnection();
@@ -1466,7 +1480,7 @@ index 6a3f55c..5b4fdaa 100644
          this.state.chatBusy = false;
          this.reply = null;
          this.turn = null;
-@@ -1450,9 +2566,11 @@ class ConsoleApp {
+@@ -1450,9 +2580,11 @@ class ConsoleApp {
      const wasUpdating = resetHostUpdateSession(this);
      this.reloadAfterHostUpdate = wasUpdating;
      this.authenticated = false;
@@ -1478,7 +1492,7 @@ index 6a3f55c..5b4fdaa 100644
      this.state.messages = [];
      this.detailsOpen = new Set();
      delete this.consoleAccess;
-@@ -1494,16 +2612,27 @@ class ConsoleApp {
+@@ -1494,16 +2626,27 @@ class ConsoleApp {
        button.innerHTML =
          (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
      }
@@ -1509,7 +1523,7 @@ index 6a3f55c..5b4fdaa 100644
      // 同一轮会回调两次（先 error 再 onclose），按 clientId 认成同一条；
      // 不同轮各占一条，谁也不盖谁。勘 2026-12-11
      const seat = clientId ? list.findIndex((item) => item.clientId === clientId) : -1;
-@@ -1558,19 +2687,104 @@ class ConsoleApp {
+@@ -1558,19 +2701,104 @@ class ConsoleApp {
    pendingRoundKey(entry, index) {
      return entry?.clientId || "idx" + index;
    }
@@ -1620,7 +1634,7 @@ index 6a3f55c..5b4fdaa 100644
    restorePendingRound(session, key) {
      const list = this.state.pendingAttachmentsBySession[session] || [];
      const pending = list.find((entry, index) => this.pendingRoundKey(entry, index) === key);
-@@ -1587,11 +2801,20 @@ class ConsoleApp {
+@@ -1587,11 +2815,20 @@ class ConsoleApp {
        this.toast(`一次最多发送 4 张图片，先恢复 ${back.length} 张，还剩 ${left.length} 张留在这里`, true);
        return;
      }
@@ -1641,7 +1655,7 @@ index 6a3f55c..5b4fdaa 100644
        if (hasDraft) this.toast("原配文已追加到输入框末尾");
      }
      this.clearPendingAttachments(session, key);
-@@ -1605,7 +2828,8 @@ class ConsoleApp {
+@@ -1605,7 +2842,8 @@ class ConsoleApp {
    }
    renderPendingAttachments() {
      const session = this.state.session;
@@ -1651,7 +1665,7 @@ index 6a3f55c..5b4fdaa 100644
      let banner = $("pending-attachments");
      if (!list.length) {
        banner?.remove?.();
-@@ -1628,15 +2852,23 @@ class ConsoleApp {
+@@ -1628,15 +2866,23 @@ class ConsoleApp {
        const degradedNote = pending.imagesDegraded === true
          ? `<p class="pending-note">${pending.images.length ? "这一轮的图只在当前页面有效，刷新后无法恢复" : "这一轮的图未能保存，刷新后无法恢复"}</p>`
          : "";
@@ -1677,7 +1691,7 @@ index 6a3f55c..5b4fdaa 100644
          ${degradedNote}
          <div class="composer-images">${pending.images.map(image =>
            `<figure class="pending-image"><img src="${e(image.dataUrl)}" alt="待确认图片"></figure>`,
-@@ -1655,50 +2887,86 @@ class ConsoleApp {
+@@ -1655,50 +2901,86 @@ class ConsoleApp {
        else this.discardPendingRound(session, key);
      };
    }
@@ -1774,7 +1788,7 @@ index 6a3f55c..5b4fdaa 100644
          persona: this.state.status.persona,
          ...(images.length
            ? { images: images.map((image) => ({ mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) })) }
-@@ -1815,6 +3083,8 @@ class ConsoleApp {
+@@ -1815,6 +3097,8 @@ class ConsoleApp {
        }
        this.addImages(files);
      };
@@ -1783,7 +1797,7 @@ index 6a3f55c..5b4fdaa 100644
    }
    async newSession() {
      if (this.state.chatBusy || this.sessionChanging) return;
-@@ -1822,7 +3092,6 @@ class ConsoleApp {
+@@ -1822,7 +3106,6 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ create: true });
@@ -1791,7 +1805,7 @@ index 6a3f55c..5b4fdaa 100644
        this.render();
      } catch (error) {
        this.toast(error.message, true);
-@@ -1850,7 +3119,7 @@ class ConsoleApp {
+@@ -1850,7 +3133,7 @@ class ConsoleApp {
    }
    streamingReply() {
      if (!this.reply) {
@@ -1800,7 +1814,7 @@ index 6a3f55c..5b4fdaa 100644
        this.state.messages.push(this.reply);
      }
      return this.reply;
-@@ -1863,6 +3132,7 @@ class ConsoleApp {
+@@ -1863,6 +3146,7 @@ class ConsoleApp {
      const personaName = this.state.status.personaName || "助手";
      const box = $("messages");
      if (!box) return;
@@ -1808,7 +1822,7 @@ index 6a3f55c..5b4fdaa 100644
      // 重画会整块换掉 innerHTML，滚动位置跟着归零。这里先记住：贴底才跟到底，
      // 否则原地不动——否则定时刷新一次就把正在读的旧消息甩到最新。
      const prevTop = box.scrollTop;
-@@ -1887,9 +3157,10 @@ class ConsoleApp {
+@@ -1887,9 +3171,10 @@ class ConsoleApp {
        const disclosure = thoughts
          ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-reasoning-text">${e(thoughts)}</div></details>`
          : "";
@@ -1821,7 +1835,7 @@ index 6a3f55c..5b4fdaa 100644
        );
      });
      box.innerHTML = parts.join("");
-@@ -1899,12 +3170,13 @@ class ConsoleApp {
+@@ -1899,12 +3184,13 @@ class ConsoleApp {
          "beforeend",
          `<div class="message" data-thinking="1"><span class="mini-avatar" title="${e(personaName)}">${e(avatarLabel(personaName))}</span><div class="bubble thinking"><i></i><i></i><i></i><span>思考中 <em class="think-face">${pickThinkingFace()}</em></span></div></div>`,
        );
@@ -1836,7 +1850,7 @@ index 6a3f55c..5b4fdaa 100644
    }
    takeScrollPin() {
      const pin = this.pendingScrollBottom === true;
-@@ -1977,6 +3249,8 @@ class ConsoleApp {
+@@ -1977,6 +3263,8 @@ class ConsoleApp {
          hasMore: page.hasMore,
        };
        const rows = messageRows(page.items, page.positions);
@@ -1845,7 +1859,7 @@ index 6a3f55c..5b4fdaa 100644
        // 只有拉到顶（start 0）才敢说「前面没有更早的了」，这时已加载的轮序就是全会话轮序。
        // 中间那几页只攒了个半截数，不能拿去显示成绝对轮号，宁可继续标「已加载」。（勘 2026-11-26 修）
        this.railPrefix = page.start === 0 ? 0 : undefined;
-@@ -2022,13 +3296,96 @@ class ConsoleApp {
+@@ -2022,13 +3310,96 @@ class ConsoleApp {
      if (nearBottom) box.scrollTop = box.scrollHeight;
      this.syncRail();
    }
@@ -1944,7 +1958,7 @@ index 6a3f55c..5b4fdaa 100644
      if (!list.length) {
        bar.hidden = true;
        bar.innerHTML = "";
-@@ -2036,13 +3393,14 @@ class ConsoleApp {
+@@ -2036,13 +3407,14 @@ class ConsoleApp {
      }
      bar.hidden = false;
      bar.innerHTML =
@@ -1964,7 +1978,7 @@ index 6a3f55c..5b4fdaa 100644
          )
          .join("");
      if (bar.dataset.bound) return;
-@@ -2051,21 +3409,19 @@ class ConsoleApp {
+@@ -2051,21 +3423,19 @@ class ConsoleApp {
        const resend = event.target.closest("[data-nudge-resend]");
        const drop = event.target.closest("[data-nudge-drop]");
        if (!resend && !drop) return;
@@ -1997,7 +2011,7 @@ index 6a3f55c..5b4fdaa 100644
      });
    }
    filteredLogs() {
-@@ -2130,10 +3486,15 @@ function messageRows(rows, positions) {
+@@ -2130,10 +3500,15 @@ function messageRows(rows, positions) {
        const conflictingChannels = originChannel != null && channel != null && originChannel !== channel;
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
@@ -3080,7 +3094,7 @@ index 6bbb4f4..7e0dfa7 100644
 +  #context-summary-button > span { display: none; }
 +}
 diff --git a/core/ui/views.js b/core/ui/views.js
-index 230b447..e41d53e 100644
+index 230b447..3274337 100644
 --- a/core/ui/views.js
 +++ b/core/ui/views.js
 @@ -12,23 +12,18 @@ import {
@@ -3126,7 +3140,15 @@ index 230b447..e41d53e 100644
    const toggle = app.content.querySelector("#open-browser-on-start");
    toggle.onchange = async () => {
      if (app.pendingOpenBrowser !== undefined || app.consoleAccess?.saving) return;
-@@ -285,16 +283,52 @@ export function bindPlugins(app) {
+@@ -263,6 +261,7 @@ export function renderPlugins(app) {
+   return `<header class="page-heading plugin-hub-heading">
+     <div><h1>插件管理</h1><p>${plugins.length} 个扩展插件${cards.length !== plugins.length ? ` · ${cards.length} 个入口` : ""}</p></div>
+     <div class="plugin-heading-actions">${checkPluginsButton(app.state)}
++      ${app.state.status?.persona === 'qx' ? '<a class="btn tonal" href="#qx-prompts">Purge · 提示与预设</a>' : ''}
+       <a class="btn primary store-launch" href="#market" aria-haspopup="dialog" aria-controls="store-drawer">${icon("cube")}插件商店</a></div>
+   </header>
+   <section id="installed-plugins" aria-label="已安装插件">
+@@ -285,16 +284,52 @@ export function bindPlugins(app) {
  export function renderChat(app) {
    const model = activeChat(app);
    const personaName = app.state.status.personaName || "助手";
