@@ -224,6 +224,28 @@ index 0000000..31e68ae
 +    });
 +  }
 +}
+diff --git a/tests/cache-advice.test.ts b/tests/cache-advice.test.ts
+index f3053bd..1ba51b6 100644
+--- a/tests/cache-advice.test.ts
++++ b/tests/cache-advice.test.ts
+@@ -117,6 +117,17 @@ test("only repeated, recent low hits in long inputs from one conversation sugges
+   }
+ });
+ 
++test("slower chats need six consecutive low hits while builtin models stay excluded", async () => {
++  const root = await fixture(), key = target(root);
++  for (const age of [0, 30 * minute, 60 * minute + 1, 120 * minute, 180 * minute])
++    await run(root, now - age, usage(4096, 0));
++  assert.equal((await readCacheAdvice(key)).advice.code, "insufficient");
++  await run(root, now - 240 * minute, usage(4096, 0));
++  assert.equal((await readCacheAdvice(key)).advice.code, "test");
++  assert.equal((await readCacheAdvice({ ...key, builtin: true })).advice.code, "insufficient");
++  assert.equal((await readCacheAdvice({ ...key, optimized: true })).advice.code, "insufficient");
++});
++
+ test("the sample covers seven days and at most the twelve latest matching turns across sessions", async () => {
+   const root = await fixture(), key = { ...target(root), configMtimeMs: now - 10 * day };
+   await run(root, now - 8 * day, usage(6000, 0));
 diff --git a/tests/cache-context.test.ts b/tests/cache-context.test.ts
 index 1625038..b3400b7 100644
 --- a/tests/cache-context.test.ts
@@ -4436,7 +4458,7 @@ index 7f70704..e7b5902 100644
    const {root, base, cache, old, next} = await fixture();
    const transaction = await replaceOfficialFiles(root, old.spec, next.spec);
 diff --git a/tests/pending-attachments.test.ts b/tests/pending-attachments.test.ts
-index 882d697..8a6b844 100644
+index 882d697..091dda8 100644
 --- a/tests/pending-attachments.test.ts
 +++ b/tests/pending-attachments.test.ts
 @@ -13,7 +13,7 @@ const image = { mimeType: "image/png", dataUrl: "data:image/png;base64,AA==" };
@@ -4444,7 +4466,7 @@ index 882d697..8a6b844 100644
  type HistoryRow = { id?: string; type: string; role: string; text: string; external_message_id?: string };
  
 -function openPage(storage = new Map<string, string>(), options: { failWrites?: boolean } = {}) {
-+function openPage(storage = new Map<string, string>(), options: { failWrites?: boolean; page?: (url: string) => unknown } = {}) {
++function openPage(storage = new Map<string, string>(), options: { failWrites?: boolean; rejectNewKeys?: boolean; page?: (url: string) => unknown } = {}) {
    const sent: Record<string, unknown>[] = [];
    const nodes = new Map<string, FakeElement>();
    class FakeElement {
@@ -4456,7 +4478,17 @@ index 882d697..8a6b844 100644
    class FakeWebSocket {
      static OPEN = 1;
      readyState = FakeWebSocket.OPEN;
-@@ -63,7 +64,7 @@ function openPage(storage = new Map<string, string>(), options: { failWrites?: b
+@@ -55,15 +56,16 @@ function openPage(storage = new Map<string, string>(), options: { failWrites?: b
+     sessionStorage: {
+       getItem: (key: string) => storage.get(key),
+       setItem: (key: string, value: string) => {
+-        if (options.failWrites) throw new Error("quota exceeded");
++        if (options.failWrites || (options.rejectNewKeys && !storage.has(key))) throw new Error("quota exceeded");
+         storage.set(key, value);
+       },
++      removeItem: (key: string) => { storage.delete(key); },
+     },
+     TextEncoder,
      WebSocket: FakeWebSocket,
      api: async (url: string) => url === "/api/session/list"
        ? { items: [{ id: "A", name: "A" }] }
@@ -4465,7 +4497,7 @@ index 882d697..8a6b844 100644
      e: String,
      icon: () => "",
    });
-@@ -88,7 +89,14 @@ function disconnectWithImage(page: ReturnType<typeof openPage>, text = "", pic =
+@@ -88,7 +90,14 @@ function disconnectWithImage(page: ReturnType<typeof openPage>, text = "", pic =
  
  function rounds(app: { state: { pendingAttachmentsBySession: Record<string, unknown[]> } }, session = "A") {
    return (app.state.pendingAttachmentsBySession[session] || []) as {
@@ -4481,7 +4513,7 @@ index 882d697..8a6b844 100644
    }[];
  }
  
-@@ -146,6 +154,88 @@ test("a full refresh recovers an unsaved image and confirms it only when its ID
+@@ -146,6 +155,120 @@ test("a full refresh recovers an unsaved image and confirms it only when its ID
    assert.equal(openPage(storage).app.state.pendingAttachmentsBySession.A, undefined);
  });
  
@@ -4517,11 +4549,43 @@ index 882d697..8a6b844 100644
 +  assert.equal(box.scrollTop, 80);
 +  assert.equal(rounds(app).length, 0);
 +  assert.equal(nodes.has("pending-attachments"), false);
-+  assert.deepEqual(JSON.parse(storage.get("pending-attachments")!), {});
++  // 清空后直接删键，不再写 "{}"：存储满时连空记录也写不进去
++  assert.equal(storage.has("pending-attachments"), false);
 +  const refreshed = openPage(storage, { page: () => latest() });
 +  await refreshed.app.syncSession({ id: "A" }, { adopt: true });
 +  assert.equal(refreshed.nodes.has("pending-attachments"), false);
 +  assert.equal(sent.length + refreshed.sent.length, 0);
++});
++
++test("inflight image round stays hidden from pending banner and preserves pre-filter round keys", () => {
++  const { app, nodes } = openPage();
++  app.pendingSend = { text: "跑着", images: [image], index: 0, session: "A", clientId: "web_running" };
++  app.state.pendingAttachmentsBySession.A = [
++    { text: "跑着", images: [image], at: 2, clientId: "web_running" },
++    { text: "早先那轮", images: [second], at: 1, clientId: null },
++  ];
++  app.renderPendingAttachments();
++  const html = nodes.get("pending-attachments")!.innerHTML;
++  assert.match(html, /data-pending-round="idx1"/);
++  assert.doesNotMatch(html, /data-pending-round="idx0"/);
++  app.restorePendingRound("A", "idx1");
++  assert.equal(app.composerImages()[0], second);
++  assert.equal(rounds(app).length, 1);
++  assert.equal(rounds(app)[0].clientId, "web_running");
++});
++
++test("storage-full quota warning clears when deleting the empty pending key after confirmation", () => {
++  const storage = new Map<string, string>([["placeholder", "x".repeat(1024)]]);
++  const { app, sent, nodes } = openPage(storage, { rejectNewKeys: true });
++  app.state.pendingImages.push(image);
++  app.sendMessage();
++  app.rememberPendingAttachments(app.pendingSend);
++  assert.match(nodes.get("pending-attachments")!.innerHTML, /待确认附件未能保存/);
++  app.chatWS.onmessage({ data: JSON.stringify({ type: "done", clientMessageId: sent[0].clientMessageId }) });
++  assert.equal(rounds(app).length, 0);
++  assert.equal(app.pendingAttachmentsSaveFailed, false);
++  assert.equal(storage.has("pending-attachments"), false);
++  assert.equal(nodes.has("pending-attachments"), false);
 +});
 +
 +test("older pages only confirm matching web user messages in the current session", async () => {
@@ -4570,7 +4634,7 @@ index 882d697..8a6b844 100644
  test("an older lookalike message in history does not confirm a new image send", async () => {
    const storage = new Map<string, string>();
    const first = openPage(storage);
-@@ -424,3 +514,127 @@ test("a storage that refuses both writes surfaces a warning instead of silence",
+@@ -424,3 +547,127 @@ test("a storage that refuses both writes surfaces a warning instead of silence",
    app.renderPendingAttachments();
    assert.match(nodes.get("pending-attachments")!.innerHTML, /待确认附件未能保存/);
  });
@@ -4700,10 +4764,10 @@ index 882d697..8a6b844 100644
 +});
 diff --git a/tests/plugin-heartbeat.test.ts b/tests/plugin-heartbeat.test.ts
 new file mode 100644
-index 0000000..381796a
+index 0000000..c1782e7
 --- /dev/null
 +++ b/tests/plugin-heartbeat.test.ts
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,141 @@
 +/*! Copyright (c) 2026 iinukami and contributors.
 + * SPDX-License-Identifier: AGPL-3.0-only
 + * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
@@ -4725,7 +4789,13 @@ index 0000000..381796a
 +function monitor(t: TestContext, options: PluginRuntimeOptions) {
 +  const errors: Error[] = [];
 +  const relay = Object.assign(new EventEmitter(), {
-+    connected: true, send() {},
++    connected: true,
++    send(packet: { type: string; key?: string; id: string }) {
++      if (packet.type === "request" && packet.key === "start") {
++        relay.emit("message", { type: "reply", id: packet.id, ok: true,
++          value: { kind: "promise", side: "worker", id: "startup" } });
++      }
++    },
 +    kill() { queueMicrotask(() => relay.emit("exit", null, "SIGKILL")); },
 +  });
 +  let interval = 0;
@@ -4742,27 +4812,70 @@ index 0000000..381796a
 +  return { worker, errors, interval,
 +    tick: (ms: number) => t.mock.timers.tick(ms),
 +    send: (type: string) => relay.emit("message", { type }),
++    initialized: () => relay.emit("message", { type: "settled", id: "startup", ok: true,
++      value: { kind: "scalar", value: undefined } }),
 +  };
 +}
 +
-+test("cold start waits for ready, then a pulse during initialization advances the five-second deadline", async t => {
-+  const { worker, errors, interval, tick, send } = monitor(t, {});
++test("a slow cold start gets a fresh five-second heartbeat window only after initialization", async t => {
++  const { worker, errors, interval, tick, send, initialized } = monitor(t, {});
 +  assert.equal(interval, 500);
-+  const result = assert.rejects(worker.start("fixture"));
++  const result = worker.start("fixture");
 +  tick(5500);
 +  assert.equal(errors.length, 0);
 +  send("ready");
 +  await Promise.resolve();
++  tick(2000);
++  send("pulse");
++  tick(7300);
++  initialized();
++  await result;
++  tick(4999);
++  assert.equal(errors.length, 0);
++  tick(1);
++  assert.equal(errors.length, 1);
++  assert.match(errors[0].message, /执行无响应/);
++});
++
++test("a running plugin pulse advances the five-second deadline", async t => {
++  const { worker, errors, tick, send, initialized } = monitor(t, {});
++  const result = worker.start("fixture");
++  send("ready");
++  await Promise.resolve();
++  initialized();
++  await result;
 +  tick(4000);
 +  send("pulse");
 +  tick(1000);
 +  tick(3999);
 +  assert.equal(errors.length, 0);
 +  tick(1);
-+  await result;
 +  assert.equal(errors.length, 1);
 +  assert.match(errors[0].message, /执行无响应/);
 +});
++
++for (const pulsing of [false, true]) {
++  test("ready cannot extend the startup deadline " + (pulsing ? "with pulses" : "without pulses"), async t => {
++    const { worker, errors, tick, send, initialized } = monitor(t, {});
++    const result = assert.rejects(worker.start("fixture"), /初始化超时/);
++    tick(2000);
++    send("ready");
++    await Promise.resolve();
++    for (let i = 0; i < 3; i++) {
++      tick(4000);
++      if (pulsing) send("pulse");
++    }
++    tick(999);
++    const beforeDeadline = errors.length;
++    tick(1);
++    await result;
++    assert.equal(beforeDeadline, 0);
++    initialized();
++    tick(5000);
++    assert.equal(errors.length, 1);
++    assert.match(errors[0].message, /初始化超时/);
++  });
++}
 +
 +test("a process that never becomes ready still has a bounded startup deadline", async t => {
 +  const { worker, errors, interval, tick } = monitor(t, { startupTimeoutMs: 1500, heartbeatTimeoutMs: 50 });

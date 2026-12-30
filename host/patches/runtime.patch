@@ -1,3 +1,54 @@
+diff --git a/core/cache-advice.ts b/core/cache-advice.ts
+index 0f626ac..e00832e 100644
+--- a/core/cache-advice.ts
++++ b/core/cache-advice.ts
+@@ -18,6 +18,7 @@ type Target = {
+   now?: number;
+   provider?: { base_url?: string; protocol?: string };
+   optimized?: boolean;
++  builtin?: boolean;
+   costBaseline?: CacheCostBaseline;
+ };
+ type Sample = {
+@@ -89,13 +90,19 @@ function summarize(samples: Sample[], limited: boolean, target: Target) {
+     ? "可读取的近期档案不足以确认该连接的缓存表现。可以继续正常使用。"
+     : "最近一次保存配置后，还没有能归属到该连接和模型的近期聊天首轮记录。可以继续正常使用。");
+   if (!measured.length) return result("unknown", "近期聊天首轮缺少可用的缓存计量，命中率未知。可以继续正常使用。");
+-  const recent = samples.slice(0, 3);
+-  if (!target.optimized && !limited && recent.length === 3 && recent.every(s => s.session === recent[0].session &&
+-    s.input !== null && s.input >= longInput && s.hit !== null && s.hit / s.input < 0.2) &&
+-    recent[0].at - recent[2].at <= 60 * 60_000) {
+-    return result("test", "同一会话最近三轮在一小时内均使用长输入，首个请求的缓存命中率都低于 20%。如果实际输入费用让你在意，可以考虑付费对比。");
+-  }
+   const latest = samples[0];
++  // Do not skip short, unmeasured or unrelated turns to assemble a streak.
++  const lowHits = (turns: number) => samples.length >= turns && samples.slice(0, turns).every(s =>
++    s.session === latest.session && s.input !== null && s.input >= longInput && s.hit !== null && s.hit / s.input < 0.2);
++  if (!target.optimized && !limited && lowHits(3)) {
++    if (latest.at - samples[2].at <= 60 * 60_000)
++      return result("test", "同一会话最近三轮在一小时内均使用长输入，首个请求的缓存命中率都低于 20%。如果实际输入费用让你在意，可以考虑付费对比。");
++    if (!target.builtin) {
++      if (lowHits(6))
++        return result("test", "同一会话最近六轮都是长输入，每轮首个请求的缓存命中率都低于 20%。聊天间隔较长也可能影响命中，付费对比不一定能找到更省钱的排列。");
++      return result("insufficient", "最近三轮长输入的缓存命中率都低于 20%，但时间跨度超过一小时。聊天间隔较长时，需要同一会话连续六轮长输入都低命中才建议付费对比。");
++    }
++  }
+   if (latest.input !== null && latest.input >= longInput && latest.hit !== null && latest.hit / latest.input >= 0.5)
+     return result("healthy", target.optimized ? "最近一轮长输入已有至少一半命中缓存，命中比例本身无法说明费用变化。"
+       : "最近一轮长输入已有至少一半命中缓存，可以沿用当前配置。");
+diff --git a/core/cache-diagnostics.ts b/core/cache-diagnostics.ts
+index 9834ce6..3067acb 100644
+--- a/core/cache-diagnostics.ts
++++ b/core/cache-diagnostics.ts
+@@ -41,7 +41,7 @@ export class CacheDiagnostics {
+     const duplicates = this.models.config.models.filter((m: any) => m.provider === provider.id && m.model === provider.model);
+     const optimized = mode === "optimized";
+     const costBaseline = optimized ? duplicates.find((m: any) => m.id === model)?.cache_cost_baseline : undefined;
+-    return { archiveRoot: this.archiveRoot, modelId: model, providerId: provider.id, provider, optimized, costBaseline,
++    return { archiveRoot: this.archiveRoot, modelId: model, providerId: provider.id, provider, optimized, builtin: mode === "builtin", costBaseline,
+       model: provider.model, uniqueModel: duplicates.length === 1, configMtimeMs: (await stat(this.models.file)).mtimeMs };
+   }
+   private async evidence(model: string, current: ReturnType<CacheDiagnostics["current"]>) {
 diff --git a/core/cache-probe.ts b/core/cache-probe.ts
 index 7e913c1..1ce1b41 100644
 --- a/core/cache-probe.ts
@@ -4080,7 +4131,7 @@ index 13b9e86..57737f9 100644
      invalid: number; enabled: boolean; paused?: { reason: string; at: string }; notice?: string; budget_remaining: number };
    id: string;
 diff --git a/core/plugin-process.ts b/core/plugin-process.ts
-index bb49f28..53120d0 100644
+index bb49f28..46bf9f8 100644
 --- a/core/plugin-process.ts
 +++ b/core/plugin-process.ts
 @@ -22,12 +22,12 @@ export function pluginRuntimeOptions(input: PluginRuntimeOptions = {}) {
@@ -4098,7 +4149,7 @@ index bb49f28..53120d0 100644
    private endpoint?: PluginHttpEndpoint;
    private options: ReturnType<typeof pluginRuntimeOptions>;
    private onFault: (error: Error) => void;
-@@ -36,15 +36,24 @@ export class PluginProcess {
+@@ -36,15 +36,19 @@ export class PluginProcess {
      this.id = id; this.options = pluginRuntimeOptions(options); this.onFault = onFault;
      this.child = fork(fileURLToPath(new URL("./plugin-process-relay.ts", import.meta.url)), [], {
        execPath: process.execPath, execArgv: [], windowsHide: true, serialization: "advanced", stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -4116,17 +4167,12 @@ index bb49f28..53120d0 100644
      this.child.on("message", (message: any) => {
 -      if (message.type === "ready") { this.lastPulse = Date.now(); prepared(); }
 -      else if (message.type === "pulse") this.lastPulse = Date.now();
-+      if (message.type === "ready") {
-+        // start() covers process creation. Monitor from worker readiness, before plugin import.
-+        this.lastPulse = performance.now();
-+        if (!this.watchdog) this.checkHeartbeat();
-+        prepared();
-+      }
++      if (message.type === "ready") prepared();
 +      else if (message.type === "pulse") this.lastPulse = performance.now();
        else if (message.type === "fatal") this.fault(Error(message.error));
        else { try { this.peer.receive(message); } catch (error: any) { this.fault(error); } }
      });
-@@ -52,8 +61,6 @@ export class PluginProcess {
+@@ -52,8 +56,6 @@ export class PluginProcess {
      this.child.on("exit", (code, signal) => { this.dead = true; const error = Error(`插件 ${id} 进程退出（${signal ?? code}）`); failed(error); this.peer.close(error); if (!this.closing) this.fault(error); });
      const log = (level: "info" | "warn", chunk: Buffer) => { for (const line of chunk.toString().split(/\r?\n/)) if (line) ctx.logger[level]("插件输出", { plugin: id, text: line.slice(0, 4000) }); };
      this.child.stdout?.on("data", (chunk) => log("info", chunk)); this.child.stderr?.on("data", (chunk) => log("warn", chunk));
@@ -4135,7 +4181,7 @@ index bb49f28..53120d0 100644
      const kernel = Object.freeze({
        ctx,
        get: (name: string, strict?: boolean) => this.peer.expose(ctx.get(name, strict)),
-@@ -70,6 +77,13 @@ export class PluginProcess {
+@@ -70,6 +72,13 @@ export class PluginProcess {
      this.peer.bind("kernel", kernel);
    }
    get pid() { return this.child.pid; }
@@ -4149,7 +4195,22 @@ index bb49f28..53120d0 100644
    private fault(error: Error) {
      if (this.faulted || this.closing) return;
      this.faulted = true;
-@@ -89,7 +103,7 @@ export class PluginProcess {
+@@ -79,8 +88,12 @@ export class PluginProcess {
+   async start(directory: string) {
+     let timer: NodeJS.Timeout | undefined;
+     const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => { const error = Error("插件初始化超时，已切割"); this.fault(error); reject(error); }, this.options.startupTimeoutMs); });
+-    try { await Promise.race([(async () => { await this.ready; await this.peer.call("entry", "start", [this.peer.expose(this.peerObject()), directory]); })(), deadline]); }
+-    finally { clearTimeout(timer); }
++    try {
++      await Promise.race([(async () => { await this.ready; await this.peer.call("entry", "start", [this.peer.expose(this.peerObject()), directory]); })(), deadline]);
++      // Worker readiness precedes import and apply, which can block pulses during cold start.
++      this.lastPulse = performance.now();
++      if (!this.watchdog) this.checkHeartbeat();
++    } finally { clearTimeout(timer); }
+   }
+   private peerObject() {
+     // Decoded back-references resolve to the original kernel in this peer.
+@@ -89,7 +102,7 @@ export class PluginProcess {
    close(immediate = false): Promise<void> {
      if (this.closing) return this.closing;
      this.closing = (async () => {
@@ -4808,7 +4869,7 @@ index c0fdfdb..22790e6 100644
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..25d51f0 100644
+index f520e96..8eee4f2 100644
 --- a/core/session.ts
 +++ b/core/session.ts
 @@ -3,35 +3,42 @@
@@ -5261,13 +5322,17 @@ index f520e96..25d51f0 100644
        const budget = cfg.budget_tokens ?? 6000;
        // Pin registrations for this execution; reload must never substitute another handler.
        const toolScope = isolated ? tools.openIsolatedContext(id, isolated.tools!.filter(name => !task?.excludeTools.includes(name)))
-@@ -571,13 +716,19 @@ export class Sessions {
+@@ -571,13 +716,23 @@ export class Sessions {
          session.allowedTools = Object.freeze([...toolScope.entries.keys()]);
        }
        const allowed: Map<string, any> | undefined = toolScope?.entries;
 -      const toolList = session.permission === "off" ? [] : tools.list().filter((item: any) => !allowed || allowed.has(item.function.name));
 -      const historyReference = thinkingToolHistory(p.provider, toolList) ||
 -        (!legacy && recent.some((row: any) => !["user", "assistant"].includes(row.role)));
++      // A normal chat has no task scope, but its model also sees one snapshot.
++      // Compare registrations, not worker PIDs: waking a sleeping tool keeps its entry.
++      const registrations = allowed ?? (tools.entries instanceof Map ? new Map<string, any>(tools.entries) : undefined);
++      const changedTool = (name: string) => registrations && registrations.get(name) !== tools.entries.get(name);
 +      const qxPrompt = (context as any).qx_turn ? this.services.qxPrompts?.desktop(p,id,meta,text) : undefined;
 +      const nativeMemoryTool = (name: string) => name === "qx_organize_memory" ? !session.qxMemoryTurn : p.id === "qx" && nativeMemoryToolName(name);
 +      const toolList = session.permission === "off" ? [] : tools.list().filter(({function:{name}}: any) =>
@@ -5285,7 +5350,7 @@ index f520e96..25d51f0 100644
          persistTrace: !transient,
          exclude: [...provisional.map((x: any) => x.content), text, ...facts],
          revision: policy.history_scope === "persona" ? p.revision : undefined,
-@@ -586,15 +737,17 @@ export class Sessions {
+@@ -586,15 +741,17 @@ export class Sessions {
        const snippets = recalledMaterial(recalled.items, zone);
        const plainChat = !transient && !isolated && !task && policy.memory_mode === "full" &&
          policy.history_enabled && shortRows.every((row: any) => row.type === "message");
@@ -5308,7 +5373,7 @@ index f520e96..25d51f0 100644
        const temporaryInput = transient ? "【本轮插件临时输入，不是真人发言，不作为经历保存】\n来源：" +
          JSON.stringify(source.origin) + "\n" + text + (task ? taskReference(task) : "") : "";
        // 图片只在真正发请求时展开；估算与预算一路走占位文本，不会被 base64 撑爆。
-@@ -602,16 +755,20 @@ export class Sessions {
+@@ -602,16 +759,20 @@ export class Sessions {
        if (imageBytes > IMAGE_LIMITS.totalBytes)
          throw Error("本轮图片合计 " + (imageBytes / 1048576).toFixed(1) + "MiB，超过 16MiB 上限，请分几次发或先压缩");
        const imageDetail: "auto" | "low" = imageBytes > IMAGE_LIMITS.softBytes ? "low" : "auto";
@@ -5333,7 +5398,7 @@ index f520e96..25d51f0 100644
        const capacity = (compressed = shortSummary) => Math.min(
          budget - estimateTokens(summary + compressed + (summary ? originNote(summaryOrigin) + summaryTime(summaryOrigin, zone) : "") +
            (compressed ? originNote(short.checkpoint) + summaryTime(short.checkpoint, zone) : "") + facts.join("\n") + JSON.stringify(snippets)),
-@@ -622,80 +779,255 @@ export class Sessions {
+@@ -622,80 +783,258 @@ export class Sessions {
        let shortAttempted = false;
        // Short-term classification never changes because its prompt representation is compressed.
        if (!task && legacy && engine && policy.include_summary && policy.history_enabled && overBudget() && recent.length > 1 &&
@@ -5500,12 +5565,15 @@ index f520e96..25d51f0 100644
 +          else { removeMessageAt(messages.indexOf(qxMeaning)); qxMeaning = undefined; }
 +        }
        }
++      let activeTools = toolList;
++      let factWriteRejected = false;
 +      const consumeQxMeaning = () => {
 +        if (!qxMeaning || !qxMeaningTool) return;
 +        removeMessageAt(messages.indexOf(qxMeaning));
 +        qxMeaning = undefined;
-+        for (const list of new Set([toolList,toolsAfterWriteRejection])) {
-+          const slot=list?.indexOf(qxMeaningTool) ?? -1; if(slot>=0)list!.splice(slot,1);
++        for (const list of new Set([toolList, activeTools])) {
++          const slot = list?.indexOf(qxMeaningTool) ?? -1;
++          if (slot >= 0) list!.splice(slot, 1);
 +        }
 +        offeredNames.delete(qxMeaningTool.function.name);
 +      };
@@ -5638,18 +5706,18 @@ index f520e96..25d51f0 100644
        };
        if (route?.messageId) attachPictures(messages[messages.length - 1], route.messageId, route.images);
        // 网页本轮带进来的图：跟渠道图走同一条保护链，模型侧拿图、历史与工具档案只留占位。
-@@ -714,13 +1046,21 @@ export class Sessions {
+@@ -714,13 +1053,20 @@ export class Sessions {
        let originalProtocolReply: string | undefined;
        let literalExample = requestsProtocolExample(text);
        const offeredNames = new Set<string>(toolList.map((item: any) => item.function.name));
 +      let qxReported: string|null = null;
        let measured: any = null;
+-      let toolsAfterWriteRejection: any[] | undefined;
 +      let requestPlan: NonNullable<SessionContext["request_plan"]> | undefined;
 +      let metrics: InferencePerformance | undefined;
 +      let contextSample: ContextSample | undefined;
 +      const temporaryPrompt = transient || !!task || isolated || channelPictures.length > 0 || !!userRow.qx_chat_documents?.length;
 +      let missingInputUsage = false;
-       let toolsAfterWriteRejection: any[] | undefined;
 +      let retriedEmptyAfterTool = false;
 +      let forcePlainReply = false;
        const executedToolIds = new Set<string>();
@@ -5661,7 +5729,7 @@ index f520e96..25d51f0 100644
          : undefined;
        // A real person's additions remain history even after transient tools.
        const inputRow = (message: TurnMessage) => ({ type: "message", ...source, ...context,
-@@ -735,6 +1075,7 @@ export class Sessions {
+@@ -735,6 +1081,7 @@ export class Sessions {
          if (!input) return;
          for (const message of await input.take()) {
            signal.throwIfAborted();
@@ -5669,10 +5737,11 @@ index f520e96..25d51f0 100644
            literalExample ||= requestsProtocolExample(message.text);
            const row = inputRow(message);
            // 接收时就落过盘的，这里不再写一遍；排队中的轮次还没挂 persister，由这里补
-@@ -752,55 +1093,64 @@ export class Sessions {
+@@ -751,56 +1098,73 @@ export class Sessions {
+       // Completion is the model's decision; cancellation, permissions and context capacity still apply.
        for (let round = 0; ; round++) {
          turn.round = round + 1;
-         const activeTools = toolsAfterWriteRejection ?? toolList;
+-        const activeTools = toolsAfterWriteRejection ?? toolList;
 -        while (input?.hasPending()) await consumeInput();
 -        signal.throwIfAborted();
          const requestSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
@@ -5683,14 +5752,21 @@ index f520e96..25d51f0 100644
          requestSignal.throwIfAborted();
 -        if (describePictures) await prepareDescriptions(requestSignal);
 -        let requestTime = timing();
-+        const requestTime = timing();
-         frame.refreshTime(requestTime);
+-        frame.refreshTime(requestTime);
 -        if (exceedsBudget(activeTools)) {
 -          await execution?.write("blocked", { reason: "context_capacity_exceeded", round: turn.round, request_budget: requestBudget });
 -          throw Error(
 -            "本轮内容或工具结果超出模型上下文预算，请减少输入或切换更大上下文模型",
 -          );
--        }
++        if (registrations && activeTools.some((item: any) => changedTool(item.function.name))) {
++          activeTools = activeTools.filter((item: any) => {
++            const name = item.function.name;
++            if (!changedTool(name)) return true;
++            offeredNames.delete(name);
++            return false;
++          });
++          stripClaudeThinkingBlocks(messages);
+         }
 -        const modelStarted = Date.now();
 -        await execution?.write("model_start", { round: turn.round });
 -        // Archival writes can yield to incoming messages; include those before this request.
@@ -5706,6 +5782,8 @@ index f520e96..25d51f0 100644
 -            await execution?.write("blocked", { reason: "context_capacity_exceeded", round: turn.round, request_budget: requestBudget });
 -            throw Error("本轮内容或工具结果超出模型上下文预算，请减少输入或切换更大上下文模型");
 -          }
++        const requestTime = timing();
++        frame.refreshTime(requestTime);
 +        const size = fitRequest(activeTools);
 +        if (size > requestBudget) {
 +          await execution?.write("blocked", { reason: "context_capacity_exceeded", round: turn.round, estimated_input: size, request_budget: requestBudget });
@@ -5761,7 +5839,7 @@ index f520e96..25d51f0 100644
              await execution?.write("channel_image_fallback", { round: turn.round, messages: channelPictures.length });
              continue;
            }
-@@ -823,13 +1173,36 @@ export class Sessions {
+@@ -823,13 +1187,36 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
@@ -5799,7 +5877,7 @@ index f520e96..25d51f0 100644
          if (!reply.toolCalls.length) {
            // Seal synchronously after the last await. Unsent candidates never enter history.
            if (input && !input.tryFinish()) {
-@@ -839,9 +1212,20 @@ export class Sessions {
+@@ -839,9 +1226,20 @@ export class Sessions {
              continue;
            }
            final = reply.text;
@@ -5821,7 +5899,7 @@ index f520e96..25d51f0 100644
            if (stream) {
              final = stream.finish(reply.text, offeredNames);
              if (final !== reply.text) {
-@@ -853,13 +1237,20 @@ export class Sessions {
+@@ -853,13 +1251,20 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
@@ -5845,8 +5923,14 @@ index f520e96..25d51f0 100644
            tool_calls: reply.toolCalls.map((c: any) => ({
              id: c.id,
              type: "function",
-@@ -873,7 +1264,8 @@ export class Sessions {
-             tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
+@@ -869,19 +1274,20 @@ export class Sessions {
+         });
+         diagnostics?.event("context.change", { operation: "append", source: "model_tool_calls", after: messages.at(-1) });
+         // Protect the entire batch before any call can log parameters or fail.
+-        if (reply.toolCalls.some((call: any) => (!allowed || (offeredNames.has(call.name) && allowed.has(call.name) &&
+-            tools.entries?.get(call.name) === allowed.get(call.name))) && tools.entries?.get(call.name)?.transientResult)) turn.transient = true;
++        if (reply.toolCalls.some((call: any) => (!allowed || offeredNames.has(call.name)) &&
++            (registrations?.get(call.name)?.transientResult || (!allowed && tools.entries?.get(call.name)?.transientResult)))) turn.transient = true;
          const attachments = [];
          let superseded = false;
 -        for (const call of reply.toolCalls) {
@@ -5854,19 +5938,34 @@ index f520e96..25d51f0 100644
 +        for (const [index, call] of reply.toolCalls.entries()) {
            const toolSignal = mediaSignals.length ? AbortSignal.any([signal, ...mediaSignals]) : signal;
            toolSignal.throwIfAborted();
-           const toolOrigin = tools.entries?.get(call.name)?.origin;
-@@ -892,16 +1284,33 @@ export class Sessions {
+-          const toolOrigin = tools.entries?.get(call.name)?.origin;
++          const toolOrigin = (registrations ?? tools.entries)?.get(call.name)?.origin;
+           let result;
+           superseded ||= input?.hasPending() ?? false;
+           const factWrite = FACT_WRITE_TOOLS.has(call.name);
+           // Also guard calls already in this batch or returned despite the narrower tool list.
+-          if (superseded || (toolsAfterWriteRejection && factWrite)) {
++          if (superseded || (factWriteRejected && factWrite)) {
+             result = superseded
+               ? { ok: false, executed: false, reason: "user_input_appended",
+                   result: "未执行：用户补充了消息，请结合补充内容重新判断是否仍需调用此工具。" }
+@@ -892,16 +1298,37 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
+-            if (allowed && (!offeredNames.has(call.name) || !allowed.has(call.name) || tools.entries?.get(call.name) !== allowed.get(call.name)))
 +            if (call.name === "qx_organize_memory" &&
 +                (!qxMeaning || !offeredNames.has(call.name) || (qxMeaningCorrection && reply.toolCalls.length !== 1))) {
 +              throw Error("本轮没有可单独整理的原始记录。");
 +            }
 +            if (qxPrompt && !qxPrompt.offers(call.name)) throw Error("当前预设没有启用此工具。");
 +            if (nativeMemoryTool(call.name)) throw Error("千星记忆由当前私聊管理；旧会话事实工具未执行。");
-             if (allowed && (!offeredNames.has(call.name) || !allowed.has(call.name) || tools.entries?.get(call.name) !== allowed.get(call.name)))
++            if (allowed && (!offeredNames.has(call.name) || !allowed.has(call.name) || changedTool(call.name)))
                throw Error("工具不在本次隔离任务允许的范围内，或已被停用/重载");
++            // A removed tool still follows the ordinary "missing tool" path,
++            // including its failed tool/called event. Never hand off to a replacement.
++            if (changedTool(call.name) && tools.entries.has(call.name))
++              throw Error("工具注册已变更，本次未执行。请勿在本轮重试此工具。");
              if (route?.describeImages) executedToolIds.add(call.id);
 -            const runTool = () => tools.call(
 -              call.name,
@@ -5896,9 +5995,16 @@ index f520e96..25d51f0 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -917,6 +1326,23 @@ export class Sessions {
+@@ -913,10 +1340,28 @@ export class Sessions {
+               tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, error: result.result,
+               ...(turn.transient ? {} : { arguments: call.arguments }) });
+           }
+-          if (!superseded && !result.ok && factWrite && !toolsAfterWriteRejection) {
++          if (!superseded && !result.ok && factWrite && !factWriteRejected) {
              // Keep the original scoped tools, including any plugin's completion action.
-             toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
+-            toolsAfterWriteRejection = toolList.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
++            factWriteRejected = true;
++            activeTools = activeTools.filter((item: any) => !FACT_WRITE_TOOLS.has(item.function.name));
              for (const name of FACT_WRITE_TOOLS) offeredNames.delete(name);
 +            // Narrowing tools invalidates earlier Claude thinking signatures bound to the old tool list.
 +            stripClaudeThinkingBlocks(messages);
@@ -5920,7 +6026,7 @@ index f520e96..25d51f0 100644
            }
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
-@@ -947,11 +1373,17 @@ export class Sessions {
+@@ -947,11 +1392,17 @@ export class Sessions {
            messages.push({
              role: "tool",
              tool_call_id: call.id,
@@ -5939,7 +6045,7 @@ index f520e96..25d51f0 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -963,23 +1395,34 @@ export class Sessions {
+@@ -963,23 +1414,34 @@ export class Sessions {
          }
        }
        if (!final) throw new EmptyModelResponseError(undefined);
