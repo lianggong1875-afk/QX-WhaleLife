@@ -696,8 +696,8 @@ async function scoped(route, action, data = {}) {
   return result;
 }
 
-function selectOptions(el, items, selected) {
-  el.replaceChildren(new Option('未选择', ''), ...items.map((item) => new Option(item.name, item.id)));
+function selectOptions(el, items, selected, emptyLabel = '未选择') {
+  el.replaceChildren(new Option(emptyLabel, ''), ...items.map((item) => new Option(item.name, item.id)));
   el.value = selected ?? '';
 }
 

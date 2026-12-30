@@ -779,6 +779,122 @@ async function runNotebookTool(deps, args, session) {
     return noChange('failed', '手记未能保存；请检查标题、正文或修订号后重试。');
   }
 }
+const diaryToolDescription =
+  '千星自己的日记与白日随手记工具。' +
+  'action=status 查看日记开关、模型绑定（跟随主模型或独立绑定）、计划时间、上次检查/跳过或失败原因与今日随手记；' +
+  'read 查阅最近或指定日期的日记；' +
+  'note 记一条白日随手记（传 text），不会挡住晚上自动写当日成稿；' +
+  'write 复用日记引擎生成今日成稿，或传 day=YYYY-MM-DD 补记尚未写过的旧日（不会自动覆盖已保存或已撤回的历史日记）。';
+const diaryToolSchema = {
+  type: 'object',
+  required: ['action'],
+  additionalProperties: false,
+  properties: {
+    action: { type: 'string', enum: ['status', 'read', 'note', 'write'] },
+    text: { type: 'string', maxLength: 2000 },
+    day: { type: 'string', maxLength: 16 },
+    query: { type: 'string', maxLength: 80 },
+    limit: { type: 'integer', minimum: 1, maximum: 10 },
+  },
+};
+const DIARY_TOOL_STATUS = {
+  saved: '已保存日记',
+  uncertain: '本次未保存，稍后可重试',
+  paused: '自动生活已暂停或处于勿扰时段',
+  'in-progress': '日记正在生成中',
+  'daily-budget-used': '该日已有日记记录或已撤回，未覆盖历史',
+  'reselect-model': '日记模型不可用或配置已变化，请核对日记模型设置',
+  'no-evidence': '当天还没有可回顾的对话、手记、念头或实际活动材料',
+  'disabled-or-not-due': '日记未开启或尚未到计划时间',
+  'invalid-day': '日期无效或不能为未来日期',
+};
+async function runDiaryTool(deps, args, session) {
+  const { dataRoot, cycle, trusted, webSession } = deps;
+  try {
+    if (!await isTrustedPrivateSession(session, webSession, trusted)) {
+      return noChange('out-of-scope', '只允许千星在桌面私聊或自主唤醒时读写自己的日记。');
+    }
+    const action = args?.action;
+    if (action === 'status') {
+      const view = cycle.view();
+      return {
+        content: {
+          开启: view.enabled,
+          模型模式: view.modelMode === 'follow-main' ? '跟随千星主对话模型' : '独立绑定模型',
+          当前日记模型: view.effectiveModelName || view.effectiveModelId || '未配置',
+          模型就绪: view.modelReady,
+          每日计划时间: view.dailyAt,
+          下次计划: view.nextScheduledAt ?? '未排期',
+          今日状态: view.diaryAttempt?.status ?? '尚未写入',
+          ...(view.lastCheck ? {
+            上次检查: {
+              时间: formatLocalClock(view.lastCheck.at),
+              日期: view.lastCheck.day,
+              结果: DIARY_TOOL_STATUS[view.lastCheck.status] ?? view.lastCheck.status,
+              ...(view.lastCheck.reason ? { 原因: view.lastCheck.reason } : {}),
+            },
+          } : { 上次检查: '尚无检查记录' }),
+          ...(view.diaryFailure ? { 最近失败原因: view.diaryFailure.code } : {}),
+          今日随手记条数: view.notesToday?.length ?? 0,
+          最近一篇日记日期: view.latestDiary?.day ?? '暂无',
+        },
+        receipt: { action: 'status', enabled: view.enabled, modelReady: view.modelReady },
+      };
+    }
+    if (action === 'read') {
+      const query = typeof args.day === 'string' && args.day.trim()
+        ? args.day.trim() + ' 日记'
+        : (typeof args.query === 'string' ? args.query.trim() : '');
+      const exact = query ? cycle.lookupDiary(query) : null;
+      if (exact) {
+        return {
+          content: { 出处: '千星日记', 日期: exact.day, 原文: exact.text },
+          receipt: { action: 'read', matches: 1 },
+        };
+      }
+      const page = cycle.journal(null);
+      const entries = (page.entries ?? []).slice(0, args.limit ?? 5);
+      return {
+        content: { 出处: '千星日记', 启用: page.enabled, 条目: entries, 今日随手记: cycle.notes?.() ?? [] },
+        receipt: { action: 'read', matches: entries.length },
+      };
+    }
+    if (!lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+      return noChange('read-only', '当前仅可查看；未写入日记。');
+    }
+    session.signal?.throwIfAborted();
+    if (action === 'note') {
+      if (typeof cycle.addNote !== 'function') return noChange('unavailable', '随手记暂未接入。');
+      const source = isTrustedWakeSession(session) ? '千星自主唤醒随手记' : '千星白日随手记';
+      const saved = cycle.addNote(args.text, { source });
+      return {
+        content: {
+          状态: '已记下今日随手记（不会挡住晚间自动成稿）',
+          日期: saved.day,
+          正文: saved.body,
+        },
+        receipt: { action: 'note', id: saved.id, day: saved.day },
+      };
+    }
+    if (action === 'write') {
+      const day = typeof args.day === 'string' && args.day.trim() ? args.day.trim() : null;
+      const result = await cycle.run({ manual: true, day, signal: session.signal });
+      return {
+        content: {
+          结果: DIARY_TOOL_STATUS[result.status] ?? result.status,
+          ...(result.day ? { 日期: result.day } : {}),
+          ...(result.reason ? { 失败原因: result.reason } : {}),
+          ...(result.status === 'saved' && result.day ? { 正文: cycle.lookupDiary(result.day + ' 日记')?.text ?? null } : {}),
+        },
+        receipt: { action: 'write', status: result.status, day: result.day ?? day },
+      };
+    }
+    return noChange('invalid', '日记动作仅支持 status、read、note、write。');
+  } catch (error) {
+    if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
+    return noChange('failed', '日记操作未完成；请检查内容或日记模型配置后重试。');
+  }
+}
 export function registerPrivateTools(deps) {
   const { ctx } = deps;
   ctx.tools.registerTransient({
@@ -833,6 +949,17 @@ export function registerPrivateTools(deps) {
       danger: 'safe',
       async run(args, session) {
         return await runNotebookTool(deps, args, session);
+      },
+    });
+  }
+  if (deps.cycle) {
+    ctx.tools.registerTransient({
+      name: 'qx_diary',
+      description: diaryToolDescription,
+      schema: diaryToolSchema,
+      danger: 'safe',
+      async run(args, session) {
+        return await runDiaryTool(deps, args, session);
       },
     });
   }

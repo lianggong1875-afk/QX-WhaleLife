@@ -470,20 +470,42 @@ function paintLifeSettings(life, ctx) {
   $('life-auto-diary').checked = life.enabled;
   $('life-pause-recall').checked = life.recallPaused;
   $('life-diary-time').value = life.dailyAt;
-  ctx.selectOptions($('life-diary-model'), life.models ?? [], life.modelId);
+  const followLabel = life.modelMode === 'follow-main' && life.effectiveModelName
+    ? `跟随千星主对话模型（当前：${life.effectiveModelName}）`
+    : '跟随千星主对话模型';
+  ctx.selectOptions($('life-diary-model'), life.models ?? [], life.modelId ?? '', followLabel);
   const unresolved = life.callsToday && ['uncertain', 'attempted'].includes(life.diaryAttempt?.status);
   const attempts = life.diaryAttemptsToday ?? life.callsToday;
-  $('life-diary-usage').textContent = attempts > 0 ? `今天已发起 ${attempts} 次生成。` : '今天还没有生成日记。';
+  const parts = [attempts > 0 ? `今天已发起 ${attempts} 次生成。` : '今天还没有生成日记。'];
+  if (life.modelMode === 'follow-main') {
+    parts.push(`日记模型：跟随主模型（${life.effectiveModelName || '未配置'}）。`);
+  } else if (life.modelId) {
+    parts.push(`日记模型：独立绑定（${life.effectiveModelName || life.modelId}）。`);
+  }
+  if (life.nextScheduledAt) parts.push(`下次计划：${life.nextScheduledAt}。`);
+  if (life.notesToday?.length) parts.push(`今日随手记：${life.notesToday.length} 条（不挡晚间成稿）。`);
+  if (life.diaryGenerating) parts.push('正在生成，尚未保存。');
+  else if (unresolved) parts.push(diaryFailureMessage(life.diaryFailure));
+  else if (life.diaryAttempt?.status === 'saved') parts.push('今天已保存。');
+  if (life.lastCheck) {
+    const checkStatus = DIARY_STATE_MESSAGES[life.lastCheck.status] ?? life.lastCheck.status;
+    const reasonText = life.lastCheck.reason
+      ? (DIARY_FAILURE_MESSAGES[life.lastCheck.reason] ?? life.lastCheck.reason)
+      : '';
+    parts.push(`上次检查（${formatPrivateDate(life.lastCheck.at)}）：${checkStatus}${reasonText ? ' · ' + reasonText : ''}`);
+  }
+  if (life.enabled && life.modelReady === false) {
+    parts.push(
+      life.modelMode === 'follow-main'
+        ? '当前千星主对话模型不可用，自动日记暂不执行。'
+        : '独立绑定的日记模型配置已变化，自动日记不会执行；请重新选择或切为跟随主模型。',
+    );
+  }
+  $('life-diary-usage').textContent = parts.join(' ');
   $('life-diary-now').disabled = !life.enabled || !life.diaryCanWrite;
   const last = life.latestDiary;
   $('life-diary-latest').hidden = !last;
   $('life-diary-text').textContent = last ? last.day + ' · ' + last.text : '';
-  if (life.diaryGenerating) $('life-diary-usage').textContent += ' 正在生成，尚未保存。';
-  else if (unresolved) $('life-diary-usage').textContent += ' ' + diaryFailureMessage(life.diaryFailure);
-  else if (life.diaryAttempt?.status === 'saved') $('life-diary-usage').textContent += ' 今天已保存。';
-  if (life.enabled && life.modelId && life.modelReady === false) {
-    $('life-diary-usage').textContent += ' 已选模型配置已变化，自动日记不会执行；请重新选择并保存。';
-  }
 }
 
 const budgetInputs = {
@@ -1136,8 +1158,8 @@ function mountLifePanel(panel) {
       recallPaused: $('life-pause-recall').checked,
       dailyAt: $('life-diary-time').value,
     };
-    if (settings.enabled && !settings.modelId) {
-      panel.say('life-auto-status', '请先在“模型服务”中添加可用的模型，再选择日记模型。', true);
+    if (settings.enabled && !settings.modelId && !(state.daily?.models?.length)) {
+      panel.say('life-auto-status', '请先在“模型服务”中添加可用的模型，再开启自动日记。', true);
       return;
     }
     void panel.run('life-auto-status', async (n) => {

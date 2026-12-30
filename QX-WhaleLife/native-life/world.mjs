@@ -329,6 +329,14 @@ function prepareLifeStatements(db) {
       'summary,error,tools_used AS toolsUsed FROM life6_wake_run ' +
       'ORDER BY started_at DESC,rowid DESC LIMIT 1',
     ),
+    wakeRunsInRange: db.prepare(
+      'SELECT r.id,r.activity_id AS activityId,r.activity_rev AS activityRev,r.wake_mode AS wakeMode,r.status,' +
+      'r.notify_status AS notifyStatus,r.started_at AS startedAt,r.finished_at AS finishedAt,r.model_id AS modelId,' +
+      'r.summary,r.error,r.tools_used AS toolsUsed,a.title ' +
+      'FROM life6_wake_run r JOIN life6_activity a ON a.id=r.activity_id ' +
+      "WHERE r.status IN('completed','quiet','delivered') AND r.finished_at>=? AND r.finished_at<=? " +
+      'ORDER BY r.finished_at ASC,r.id LIMIT 24',
+    ),
   };
 }
 function resolveLocal(context, at, zone) {
@@ -926,6 +934,8 @@ export function createLifeEngine(path, { now = Date.now, timeZone = 'Asia/Shangh
     finishWakeRun: (runId, input) => finishWakeRun(context, runId, input),
     recoverInterruptedWakes: () => recoverInterruptedWakes(context),
     isWakeCurrent: (activityId, expectedRev) => isWakeCurrent(context, activityId, expectedRev),
+    wakeRunsInRange: (since, at) => context.statements.wakeRunsInRange.all(since, at)
+      .map(row => ({ ...formatWakeRun(row), title: row.title })),
     revokeDiary: date => revokeDiary(context, date),
     subscribe: callback => subscribeToChanges(context, callback),
     close: () => { context.listeners.clear(); db.close(); },
