@@ -1,6 +1,6 @@
 /** Offline smoke test on a disposable native profile. Never accepts a destination profile. */
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startNativeChatHost } from '../../acceptance/native-chat-host.mjs';
@@ -46,12 +46,17 @@ async function verify(host) {
   assert.doesNotMatch(agents, /dsh_run/u);
   await request('qx-life/life.html');
   await request('home/studio');
-  assert.match(await (await request('home/agenda-panel.mjs')).text(), /qx-life\/life.html#schedule-heading/u);
+  assert.match(await (await request('home/qx-room.mjs')).text(), /room-snapshot/u);
   const settings = await host.api('/plugins/home/settings');
   assert.equal((await host.api('/plugins/home/settings', settings)).revision, settings.revision + 1);
   await request('home/settings', 'POST', settings, 409);
   assert((await host.api('/plugins/home/residents')).residents.length);
-  assert((await host.api('/plugins/home/life/presence')).location);
+  const scene = await host.api('/plugins/qx-life/room-snapshot', { view: 'home' });
+  assert.equal(scene.due, false);
+  assert.equal(scene.completed, false);
+  assert.equal(typeof scene.recallPaused, 'boolean');
+  assert.deepEqual(Object.keys(scene).sort(),
+    ['completed', 'due', 'plannedAt', 'recallPaused', 'reviewed', 'state', 'timeZone']);
   await request('home/life/agenda', 'POST', { op: 'edit' }, 403);
 
   await request('whale-call/settings');
@@ -84,7 +89,11 @@ const dir = join(root, 'instance');
 const boot = () => startNativeChatHost(project, upstream, dir);
 try {
   await stage(upstream, resolve(process.argv[2]), root);
-  await (await boot()).stop();
+  const base = await boot();
+  try {
+    const legacy = await base.api('/plugins/qx-life/room-snapshot', {});
+    assert('cottage' in legacy && !('recallPaused' in legacy));
+  } finally { await base.stop(); }
   for (const folder of ['plugins', 'config'])
     await cp(join(root, folder), join(dir, 'host', folder), { recursive: true, force: false });
   await addProbe(join(dir, 'host', 'plugins'));
@@ -96,6 +105,9 @@ try {
       await browser(host, upstream, join(root, 'profile'), process.env.QX_TEST_EDGE);
       report.edge = true;
     }
+    const life = join(dir, 'host', 'plugins', 'home', 'data', 'life');
+    for (const file of ['agenda-v1.json', 'state.json', 'diary.jsonl', 'prompt.txt'])
+      await assert.rejects(access(join(life, file)), { code: 'ENOENT' });
     console.log(JSON.stringify(report));
   }
   finally { await host.stop(); }

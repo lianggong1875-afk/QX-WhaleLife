@@ -271,6 +271,7 @@ function prepareLifeStatements(db) {
       'ORDER BY updated_at DESC,id LIMIT 24'),
     events: db.prepare('SELECT id,activity_id AS activityId,type,class,source,at,local_date AS localDate ' +
       "FROM life6_event WHERE type<>'owner-authorized-review' ORDER BY at DESC,id LIMIT 32"),
+    completedToday: db.prepare("SELECT 1 FROM life6_event WHERE local_date=? AND type='owner-completed' LIMIT 1"),
     hasDaySource: db.prepare(`SELECT 1${fromDay} LIMIT 1`),
     daySources: db.prepare(`SELECT id,type${fromDay} ORDER BY at,id LIMIT 257`),
     insertEvent: db.prepare('INSERT INTO life6_event VALUES(?,?,?,?,?,?,?)'),
@@ -865,15 +866,21 @@ function buildLifeSnapshot(context) {
     };
   }, false);
 }
-function buildRoomSnapshot(context) {
+function buildRoomSnapshot(context, home) {
   const at = checkTime(context.now());
   return runTransaction(context, () => {
     const currentPolicy = readSettings(context);
-    const { state, nextAt } = describeState(context, at, currentPolicy);
-    return {
-      now: at, timeZone: currentPolicy.timeZone, state, nextAt,
-      due: Boolean(context.statements.anyDue.get()),
-    };
+    const today = resolveLocal(context, at, currentPolicy.timeZone);
+    const { state, nextAt } = describeState(context, at, currentPolicy, today);
+    const { statements } = context;
+    const due = Boolean(statements.anyDue.get());
+    if (home) {
+      const plannedAt = statements.soonest.get()?.dueAt ?? null;
+      const reviewed = statements.getDiary.get(today.date)?.state === 'active';
+      const completed = Boolean(statements.completedToday.get(today.date));
+      return { state, due, plannedAt, timeZone: currentPolicy.timeZone, reviewed, completed };
+    }
+    return { now: at, timeZone: currentPolicy.timeZone, state, nextAt, due };
   }, false);
 }
 function readEngineState(context) {
@@ -915,7 +922,7 @@ export function createLifeEngine(path, { now = Date.now, timeZone = 'Asia/Shangh
   return {
     thoughts,
     snapshot: () => buildLifeSnapshot(context),
-    roomSnapshot: () => buildRoomSnapshot(context),
+    roomSnapshot: (view) => buildRoomSnapshot(context, view === 'home'),
     state: () => readEngineState(context),
     nextWake: () => nextWakeAt(context),
     recentEvents: () => context.statements.events.all(),

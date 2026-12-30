@@ -664,7 +664,8 @@ async function activate(nextTab, artwork) {
   if (!session) {
     await refresh();
     if (visit !== activation) return;
-  } else if (change && nextTab === 'room') {
+  }
+  if (change && nextTab === 'room') {
     return cottage.open();
   }
   if (nextTab === 'files') return files.open();

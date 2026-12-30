@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
-export async function withNativeEdge({edge,profile,url,cookie,WebSocket,webGL=true},exercise){
+export async function withNativeEdge({edge,profile,url,cookie,WebSocket,webGL=true,evaluationTimeout=8000},exercise){
   const child=spawn(edge,['--headless=new','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-networking','--no-first-run','--no-default-browser-check',
     ...(webGL?[]:['--disable-webgl']),'--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'});
   const exited=new Promise((ok,fail)=>{child.once('exit',ok);child.once('error',fail);});
@@ -32,7 +32,7 @@ export async function withNativeEdge({edge,profile,url,cookie,WebSocket,webGL=tr
     function cdp(method,params={},sessionId){
       const n=++id;
       return new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{pending.delete(n);reject(Error(method+' timed out'));},8000);
+        const timer=setTimeout(()=>{pending.delete(n);reject(Error(method+' timed out'));},method === 'Runtime.evaluate' ? evaluationTimeout : 8000);
         pending.set(n,r=>{clearTimeout(timer);if(r.error)reject(Error(method+': '+r.error.message));else resolve(r.result);});
         ws.send(JSON.stringify({id:n,method,params,sessionId}));
       });

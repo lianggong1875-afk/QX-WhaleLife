@@ -22,6 +22,7 @@ export async function stage(upstream, source, root) {
     await copyFile(join(source, id + '.gz'), join(cache, sha256 + '.wlpkg.gz'));
     await installOfficialFiles(root, { directory: 'plugins/' + id, sha256 });
   }
+  await copyFile(join(import.meta.dirname, 'room.mjs'), join(plugins, 'home', 'web', 'qx-room.mjs'));
   const state = new PluginState(root);
   for (const id of ['codex', 'opencode', 'antigravity', 'workbuddy', 'marvis'])
     await state.setEnabled('agents/' + id, false);

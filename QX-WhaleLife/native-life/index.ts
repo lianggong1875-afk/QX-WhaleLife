@@ -180,6 +180,7 @@ export function apply(ctx: QxContext) {
       normal.projectExperiences,
       normal.turnUserText,
       normal.taskBudget,
+      normal.recallPaused,
     );
     mountNovelArt(ctx, dataRoot, localSwitches);
 

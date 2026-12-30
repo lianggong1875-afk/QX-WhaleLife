@@ -489,6 +489,7 @@ function createPrivateFacade({
       selection.delete(session);
     },
     projectExperiences: { current: memory.current, search: memory.searchOwnerNotes },
+    recallPaused: () => cycle.recallPaused(),
     memoryOverview() {
       const { total, active, counts } = memory.status();
       return { total, active, pending: counts.candidate, paused: cycle.recallPaused() };

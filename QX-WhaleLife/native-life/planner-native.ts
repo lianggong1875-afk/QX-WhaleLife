@@ -67,7 +67,7 @@ type PrefsStore = {
   hasAutomatic: ReturnType<DatabaseSync['prepare']>;
 };
 
-function mountRoom(ctx: any, world: any, readCottage: (id?: string) => any) {
+function mountRoom(ctx: any, world: any, readCottage: (id?: string) => any, recallPaused?: () => boolean) {
   for (const [file, type] of [['room.html', 'text/html'], ['room.css', 'text/css'], ['room.bundle.js', 'text/javascript']]) {
     ctx.web.page(BASE + 'room/' + file, async (_req: any, res: any) => {
       if (!await owner(ctx)) return json(res, 403, { error: '请打开千星私聊。' });
@@ -83,7 +83,7 @@ function mountRoom(ctx: any, world: any, readCottage: (id?: string) => any) {
 
   ctx.web.api(BASE + 'room-snapshot', async (req: any, res: any, { signal }: any) => {
     try {
-      const { worldId } = await readJson(req, signal, 1000);
+      const { worldId, view } = await readJson(req, signal, 1000);
       if (worldId !== undefined && (typeof worldId !== 'string' || !/^[a-f0-9]{64}$/u.test(worldId))) {
         return json(res, 400, { error: '小屋标识无效' });
       }
@@ -91,6 +91,9 @@ function mountRoom(ctx: any, world: any, readCottage: (id?: string) => any) {
         return json(res, 403, { error: '请选择千星的本机对话。' });
       }
       signal.throwIfAborted();
+      if (view === 'home') {
+        return json(res, 200, { ...world.roomSnapshot('home'), recallPaused: recallPaused?.() });
+      }
       return json(res, 200, { ...world.roomSnapshot(), cottage: readCottage(worldId) });
     } catch {
       if (!res.writableEnded && !signal.aborted) {
@@ -108,6 +111,7 @@ export function mountPlanner(
   projectExperiences: any,
   turnUserText?: (id: string) => string | null,
   taskBudget?: (task: string) => number | null,
+  recallPaused?: () => boolean,
 ) {
   const prefsPath = databases.plannerModels;
   const plannerPath = databases.planner;
@@ -340,7 +344,7 @@ export function mountPlanner(
   }));
   wakeAutomatic();
 
-  mountRoom(ctx, world, readCottage);
+  mountRoom(ctx, world, readCottage, recallPaused);
   mountConnections(ctx, {
     owner,
     dataRoot: localPath(".."),

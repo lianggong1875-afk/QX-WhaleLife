@@ -1,4 +1,5 @@
 /** 小屋与菜圃面板：拥有已选存档、活动页、场景及操作回执，不自行切换宿主会话。 */
+import { hasHome } from './life-page-ui.js';
 import { $, node, button, run, nice, status, replaceList } from './assets-dom.js';
 
 const room = document.querySelector('[data-panel=room]');
@@ -12,7 +13,7 @@ const growthPhases = { sprout: '发芽期', growing: '成长期', ripe: '已成�
 
 function showRoomFrame(worldId) {
   const host = $('asset-room-frame');
-  if (!worldId) {
+  if (!worldId || !room.classList.contains('legacy-room')) {
     host.replaceChildren();
     return;
   }
@@ -308,6 +309,12 @@ export function mountCottage({ op, sessionReady, refresh }) {
   }
 
   async function open() {
+    const active = await hasHome();
+    if (room.hidden) return;
+    room.classList.toggle('home-active', active);
+    room.classList.toggle('legacy-room', !active);
+    $('room-heading').textContent = active ? '菜圃与旧存档' : '小屋与菜圃';
+    if (active) showRoomFrame(null);
     if (space?.worldId) await updateWorld({ worldId: space.worldId, offset: 0 });
   }
 

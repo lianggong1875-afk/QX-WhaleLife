@@ -14,7 +14,7 @@
   <nav aria-label="生活空间">
     <button type="button" data-tab="today" disabled aria-current="page">首页</button>
     <button type="button" data-tab="files" disabled>个人目录</button>
-    <button type="button" data-tab="room" disabled>小屋与菜圃</button>
+    <button type="button" data-tab="room" disabled>菜圃与存档</button>
     <button type="button" data-tab="gallery" disabled>作品与相册</button>
     <button type="button" data-tab="notebook" disabled>私人记录</button>
     <button type="button" data-tab="move" disabled>资料管理</button>
@@ -56,7 +56,7 @@
   <article class="welcome">
     <div class="section-line"><h2 id="today-title">今天的生活</h2><button id="refresh" type="button">刷新</button></div>
     <h3 id="today-state">等待本机状态</h3><p id="today-crop"></p>
-    <button type="button" class="primary" data-tab="room" disabled>去小屋看看 →</button>
+    <button type="button" class="primary" data-tab="room" disabled>查看菜圃与存档 →</button>
   </article>
   <article class="constellation"><span class="overline">回忆</span><h3 id="memory-state">正在核对记忆</h3><p id="memory-caption"></p>
     <div class="actions"><a href="timeline/timeline.html">人生时间线 ↗</a><a href="life.html#memory">找一条记忆</a><a href="starmap/starmap.html">打开记忆星图 ↗</a></div>
@@ -112,7 +112,7 @@
 </section>
 <section data-panel="room" hidden>
 <div class="section-line room-heading">
-  <div><h2>小屋与菜圃</h2><small id="world-source" class="muted">正在读取小屋存档…</small></div>
+  <div><h2 id="room-heading">小屋与菜圃</h2><small id="world-source" class="muted">正在读取小屋存档…</small></div>
   <div class="actions"><label><select id="world-select" aria-label="选择小屋" disabled></select></label><button id="world-refresh" type="button">刷新小屋</button></div>
 </div>
 <div id="world-empty" class="panel" hidden>

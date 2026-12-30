@@ -1,6 +1,6 @@
 /** 千星本机生活面板：渲染作息/约定/记忆/作品等视图，并把桌面操作转发到 ./world 等本机接口。 */
 
-import { $, label, control, empty, api } from './life-page-ui.js';
+import { $, label, control, empty, api, hasHome } from './life-page-ui.js';
 import { openStudio, closeStudio, showFeatureSettings } from './studio-ui.js';
 import { createPrivatePanel } from './private-ui.js';
 import { createCapabilityPanel } from './registry-ui.js';
@@ -629,10 +629,20 @@ function selectView(tab, studioTab = 'search') {
   renderIdeas();
   if (view !== 'room') $('room-stage').replaceChildren();
   if (view === 'room' && !$('room-stage').firstChild) {
-    const frame = document.createElement('iframe');
-    frame.title = 'World Room 千星小屋';
-    frame.src = './room/room.html';
-    $('room-stage').append(frame);
+    const stage = $('room-stage');
+    const pending = label('p', '正在连接房间…');
+    stage.append(pending);
+    void hasHome().then(active => {
+      if (!pending.isConnected) return;
+      if (active) {
+        location.assign('/plugins/home/studio');
+        return;
+      }
+      const frame = document.createElement('iframe');
+      frame.title = 'World Room 千星小屋';
+      frame.src = './room/room.html';
+      pending.replaceWith(frame);
+    }).catch(() => { pending.textContent = '暂时无法读取插件状态，请重新打开家。'; });
   }
   showFeatureSettings(view === 'capabilities');
   capabilityPanel.setActive(view === 'capabilities');
@@ -650,6 +660,7 @@ function selectView(tab, studioTab = 'search') {
 }
 
 for (const tab of document.querySelectorAll('[data-view]')) tab.onclick = () => selectView(tab);
+if (location.hash === '#room') document.querySelector('[data-view=room]').click();
 if (location.hash === '#memory') document.querySelector('[data-view=memory]').click();
 if (['#thoughts', '#contact'].includes(location.hash)) {
   document.querySelector('[data-view=thoughts]').click();
