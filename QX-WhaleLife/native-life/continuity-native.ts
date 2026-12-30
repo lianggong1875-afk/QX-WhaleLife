@@ -12,7 +12,7 @@ import {openCacheDashboard} from './continuity/cache-dashboard.mjs';
 import {openModelBudgets} from './continuity/model-budgets.mjs';
 import {sendJson as send,readBoundedJson,sameOrigin} from './life-routes.ts';
 
-const actions:Record<string,string[]>={read:[],setup:['policy'],setFullFirst:['enabled'],refresh:[],importExamples:['name','text','source'],retractExamples:['sourceId'],importQuoteArchive:['name','text','source'],importWorldHome:['directory','confirmed'],quote:['query','id','role','engineering','source','sourceId','archiveSession'],quoteSessions:['source','sourceId'],revokeQuote:['id','source','sourceId','archiveSession'],hipRead:[],hipRun:[],hipExplain:['id'],hipRevise:['id','change'],hipReflect:['thought'],hipConfig:['config'],hipModels:[],hipPlan:['modelId','revision','confirmed'],cacheView:['period','activity','model'],cachePolicy:['policy'],select:['ids','scene','preference'],
+const actions:Record<string,string[]>={read:[],setup:['policy'],setFullFirst:['enabled'],refresh:[],importExamples:['name','text','source'],retractExamples:['sourceId'],importQuoteArchive:['name','text','source'],importWorldHome:['directory','confirmed'],quote:['query','id','role','engineering','source','sourceId','archiveSession'],quoteSessions:['source','sourceId'],revokeQuote:['id','source','sourceId','archiveSession'],hipRead:[],hipRun:[],hipExplain:['id'],hipRevise:['id','change'],hipReflect:['thought'],hipConfig:['config'],hipModels:[],hipPlan:['modelId','revision','confirmed'],cacheView:['period','activity','model','page','pageSize'],cachePolicy:['policy'],select:['ids','scene','preference'],
   removeSample:['id'],preview:[],revokeHandoff:['id'],restoreHandoff:['id'],
   recordHistory:['id'],correct:['id','text','reason','expectedVersion'],retire:['id','reason','expectedVersion'],restore:['id','reason','expectedVersion']};
 
@@ -237,7 +237,7 @@ function buildHandlers(env:ContinuityEnv,hooks:ContinuityHooks):Record<string,Ha
     hipReflect:(v,_s,_sig,_o,res)=>send(res,200,{record:env.hip.reflect(v.thought)}),
     hipConfig:(v,_s,_sig,_o,res)=>{const config=env.hip.configure(v.config);hooks.refreshMeaningTool();return send(res,200,{config});},
     hipRun:async(_v,_s,_sig,_o,res)=>send(res,200,{result:await env.hip.run({manual:true,world:env.world.snapshot(),diary:env.cycle.latestDiary()})}),
-    cacheView:(v,s,_sig,_o,res)=>send(res,200,{cache:env.dashboard.view({period:v.period,nativeSessionId:s,activity:v.activity,model:v.model})}),
+    cacheView:(v,s,_sig,_o,res)=>send(res,200,{cache:env.dashboard.view({period:v.period,nativeSessionId:s,activity:v.activity,model:v.model,...(v.page!==undefined?{page:v.page}:{}),...(v.pageSize!==undefined?{pageSize:v.pageSize}:{})})}),
     cachePolicy:(v,_s,_sig,_o,res)=>send(res,200,{policy:env.dashboard.updatePolicy(v.policy)}),
     quote:(v,_s,_sig,_o,res)=>handleQuoteAction(env,v,res),
     revokeQuote:(v,_s,_sig,_o,res)=>handleQuoteAction(env,v,res),

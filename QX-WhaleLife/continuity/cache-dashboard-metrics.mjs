@@ -191,3 +191,357 @@ export function parseRow(json){
     return typeof r?.ok==='boolean'?r:null;
   }catch{return null;}
 }
+
+function cstParts(ms) {
+  const shifted = new Date(ms + ZONE);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth() + 1;
+  const date = shifted.getUTCDate();
+  const hour = shifted.getUTCHours();
+  const weekday = shifted.getUTCDay();
+  const pad = n => String(n).padStart(2, '0');
+  const day = `${year}-${pad(month)}-${pad(date)}`;
+  return { day, label: `${pad(month)}-${pad(date)}`, month, hour, weekday };
+}
+
+function rowCostEstimate(row) {
+  if (row.reported_cost?.total != null) {
+    return { amount: row.reported_cost.total, currency: row.reported_cost.currency, basis: 'reported' };
+  }
+  if (row.reference_cost?.total) {
+    const { min, max } = row.reference_cost.total;
+    if (numeric(min) !== null && numeric(max) !== null) {
+      return { amount: (min + max) / 2, currency: row.reference_cost.currency ?? 'CNY', basis: 'reference' };
+    }
+  }
+  return null;
+}
+
+const TOKEN_CATEGORY_LABELS = [
+  ['system', '系统提示词与人格'],
+  ['toolDefinitions', '工具定义'],
+  ['input', '用户消息'],
+  ['history', '历史对话'],
+  ['longTermMemory', '长期记忆'],
+  ['summary', '对话摘要'],
+  ['pluginReference', '插件参考与背景'],
+  ['toolMessages', '工具调用结果'],
+  ['reasoning', '模型思考'],
+  ['reply', '模型回复'],
+];
+
+function collectInsightUsage(rows) {
+  const uniqueSessions = new Set();
+  const uniqueTurns = new Set();
+  const turnStats = new Map();
+  const contextSums = Object.fromEntries(TOKEN_CATEGORY_LABELS.map(([key]) => [key, 0]));
+  const totals = {
+    toolRequests: 0,
+    toolDefinitionsSum: 0,
+    totalRequestMs: 0,
+    waitingMs: 0,
+    waitingCount: 0,
+    generatingMs: 0,
+    generatingCount: 0,
+    costCoveredRequests: 0,
+    hasContextBreakdown: false,
+    promptTokens: 0,
+    completionTokens: 0,
+    reasoningTokens: 0,
+    cacheHit: 0,
+    cacheMiss: 0,
+  };
+  for (const row of rows) {
+    uniqueSessions.add(row.session);
+    const turnKey = row.turnKey ?? `${row.session}:${row.at}`;
+    uniqueTurns.add(turnKey);
+    let turnEntry = turnStats.get(turnKey);
+    if (!turnEntry) {
+      turnEntry = { rounds: 0, turnMs: null, reqMs: 0 };
+      turnStats.set(turnKey, turnEntry);
+    }
+    turnEntry.rounds += 1;
+    if (numeric(row.turn_ms) !== null) turnEntry.turnMs = Math.max(turnEntry.turnMs ?? 0, row.turn_ms);
+    if (numeric(row.total_ms) !== null) {
+      turnEntry.reqMs += row.total_ms;
+      totals.totalRequestMs += row.total_ms;
+    }
+    if (count(row.tool_count) > 0) {
+      totals.toolRequests += 1;
+      totals.toolDefinitionsSum += row.tool_count;
+    }
+    if (rowCostEstimate(row)) totals.costCoveredRequests += 1;
+    accumulateRowTokens(row, totals, contextSums);
+    accumulateRowTiming(row, totals);
+  }
+  return { uniqueSessions, uniqueTurns, turnStats, contextSums, ...totals };
+}
+
+function accumulateRowTokens(row, totals, contextSums) {
+  const prompt = count(row.prompt_tokens) ?? 0;
+  const completion = count(row.completion_tokens) ?? 0;
+  const reasoning = count(row.reasoning_tokens) ?? 0;
+  totals.promptTokens += prompt;
+  totals.completionTokens += completion;
+  totals.reasoningTokens += reasoning;
+  if (count(row.prompt_cache_hit_tokens) !== null) totals.cacheHit += row.prompt_cache_hit_tokens;
+  if (count(row.prompt_cache_miss_tokens) !== null) totals.cacheMiss += row.prompt_cache_miss_tokens;
+  contextSums.reasoning += reasoning;
+  contextSums.reply += Math.max(0, completion - reasoning);
+  if (!row.context?.tokens) return;
+  totals.hasContextBreakdown = true;
+  const t = row.context.tokens;
+  contextSums.system += t.system ?? 0;
+  contextSums.toolDefinitions += t.toolDefinitions ?? 0;
+  contextSums.input += t.input ?? 0;
+  contextSums.history += t.history ?? 0;
+  contextSums.longTermMemory += t.longTermMemory ?? 0;
+  contextSums.summary += t.summary ?? 0;
+  contextSums.pluginReference += (t.pluginReference ?? 0) + (t.hostTime ?? 0) + (t.unattributed ?? 0);
+  contextSums.toolMessages += t.toolMessages ?? 0;
+}
+
+function accumulateRowTiming(row, totals) {
+  const wait = numeric(row.ttft_ms) ?? numeric(row.first_visible_ms);
+  const total = numeric(row.total_ms);
+  if (wait !== null) {
+    totals.waitingMs += wait;
+    totals.waitingCount += 1;
+  }
+  if (total !== null) {
+    totals.generatingMs += wait !== null ? Math.max(0, total - wait) : total;
+    totals.generatingCount += 1;
+  }
+}
+
+function summarizeTurnOverheads(turnStats) {
+  let multiRoundTurns = 0;
+  let turnOverheadMs = 0;
+  let turnOverheadCount = 0;
+  let turnTotalMs = 0;
+  for (const entry of turnStats.values()) {
+    if (entry.rounds > 1) multiRoundTurns += 1;
+    if (entry.turnMs === null) continue;
+    turnTotalMs += entry.turnMs;
+    const extra = Math.max(0, entry.turnMs - entry.reqMs);
+    if (extra > 0) {
+      turnOverheadMs += extra;
+      turnOverheadCount += 1;
+    }
+  }
+  return { multiRoundTurns, turnOverheadMs, turnOverheadCount, turnTotalMs };
+}
+
+function buildUsageSeries(rows, period, day) {
+  const periodDays = period === 'today' ? 1 : period === '7d' ? 7 : 30;
+  const dailyMap = new Map();
+  for (let i = periodDays - 1; i >= 0; i--) {
+    const parts = cstParts(day - i * DAY);
+    dailyMap.set(parts.day, {
+      day: parts.day,
+      label: parts.label,
+      requests: 0,
+      turns: new Set(),
+      sessions: new Set(),
+      tokens: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      cacheHitTokens: 0,
+      cost: 0,
+      costHits: 0,
+      costBasis: null,
+    });
+  }
+  const hourlyMap = period === 'today'
+    ? new Map(Array.from({ length: 24 }, (_, hour) => [
+      hour,
+      { hour, label: String(hour).padStart(2, '0') + ':00', requests: 0, tokens: 0, cost: 0, costHits: 0 },
+    ]))
+    : null;
+  for (const row of rows) {
+    const parts = cstParts(row.at);
+    const prompt = count(row.prompt_tokens) ?? 0;
+    const completion = count(row.completion_tokens) ?? 0;
+    const rowTokens = prompt + completion;
+    const costInfo = rowCostEstimate(row);
+    const bucket = dailyMap.get(parts.day);
+    if (bucket) {
+      bucket.requests += 1;
+      bucket.turns.add(row.turnKey ?? `${row.session}:${row.at}`);
+      bucket.sessions.add(row.session);
+      bucket.tokens += rowTokens;
+      bucket.promptTokens += prompt;
+      bucket.completionTokens += completion;
+      bucket.cacheHitTokens += count(row.prompt_cache_hit_tokens) ?? 0;
+      if (costInfo) {
+        bucket.cost += costInfo.amount;
+        bucket.costHits += 1;
+        bucket.costBasis = bucket.costBasis === 'reported' || costInfo.basis === 'reported' ? 'reported' : 'reference';
+      }
+    }
+    const hBucket = hourlyMap?.get(parts.hour);
+    if (hBucket) {
+      hBucket.requests += 1;
+      hBucket.tokens += rowTokens;
+      if (costInfo) {
+        hBucket.cost += costInfo.amount;
+        hBucket.costHits += 1;
+      }
+    }
+  }
+  const daily = [...dailyMap.values()].map(item => ({
+    day: item.day,
+    label: item.label,
+    requests: item.requests,
+    turns: item.turns.size,
+    sessions: item.sessions.size,
+    tokens: item.tokens,
+    promptTokens: item.promptTokens,
+    completionTokens: item.completionTokens,
+    cacheHitTokens: item.cacheHitTokens,
+    cost: item.costHits > 0 ? Number(item.cost.toFixed(6)) : null,
+    costBasis: item.costBasis,
+  }));
+  const hourly = hourlyMap
+    ? [...hourlyMap.values()].map(item => ({
+      hour: item.hour,
+      label: item.label,
+      requests: item.requests,
+      tokens: item.tokens,
+      cost: item.costHits > 0 ? Number(item.cost.toFixed(6)) : null,
+    }))
+    : [];
+  return { daily, hourly };
+}
+
+function buildActivityHeatmap(heatmapRows, day) {
+  const heatMap = new Map();
+  for (let i = 29; i >= 0; i--) {
+    const parts = cstParts(day - i * DAY);
+    heatMap.set(parts.day, {
+      day: parts.day,
+      month: parts.month,
+      weekday: parts.weekday,
+      requests: 0,
+      turns: new Set(),
+      sessions: new Set(),
+      tokens: 0,
+    });
+  }
+  for (const row of heatmapRows) {
+    const cell = heatMap.get(cstParts(row.at).day);
+    if (!cell) continue;
+    cell.requests += 1;
+    cell.turns.add(row.turnKey ?? `${row.session}:${row.at}`);
+    cell.sessions.add(row.session);
+    cell.tokens += (count(row.prompt_tokens) ?? 0) + (count(row.completion_tokens) ?? 0);
+  }
+  return [...heatMap.values()].map(cell => ({
+    day: cell.day,
+    month: cell.month,
+    weekday: cell.weekday,
+    requests: cell.requests,
+    turns: cell.turns.size,
+    sessions: cell.sessions.size,
+    tokens: cell.tokens,
+  }));
+}
+
+function buildInsightBreakdowns(usage, overhead) {
+  const rawTokenSlices = usage.hasContextBreakdown
+    ? TOKEN_CATEGORY_LABELS.map(([key, label]) => ({ key, label, tokens: usage.contextSums[key] }))
+    : [
+      { key: 'cacheHit', label: '缓存命中输入', tokens: usage.cacheHit },
+      { key: 'cacheMiss', label: '非缓存输入', tokens: usage.cacheMiss || Math.max(0, usage.promptTokens - usage.cacheHit) },
+      { key: 'reasoning', label: '模型思考', tokens: usage.reasoningTokens },
+      { key: 'reply', label: '模型回复', tokens: Math.max(0, usage.completionTokens - usage.reasoningTokens) },
+    ];
+  const tokenSliceSum = rawTokenSlices.reduce((acc, item) => acc + item.tokens, 0);
+  const tokenBreakdown = rawTokenSlices
+    .filter(item => item.tokens > 0)
+    .map(item => ({ ...item, share: tokenSliceSum > 0 ? item.tokens / tokenSliceSum : 0 }));
+
+  const timingTotalMs = usage.waitingMs + usage.generatingMs + overhead.turnOverheadMs;
+  const timingBreakdown = [
+    { key: 'waiting', label: '首字与模型等待', ms: usage.waitingMs, count: usage.waitingCount },
+    { key: 'generating', label: '模型生成输出', ms: usage.generatingMs, count: usage.generatingCount },
+    { key: 'overhead', label: '工具与轮次衔接', ms: overhead.turnOverheadMs, count: overhead.turnOverheadCount },
+  ]
+    .filter(item => item.ms > 0)
+    .map(item => ({ ...item, share: timingTotalMs > 0 ? item.ms / timingTotalMs : 0 }));
+
+  return {
+    tokenBreakdown,
+    tokenBreakdownBasis: usage.hasContextBreakdown ? 'context+usage' : 'usage-only',
+    timingBreakdown,
+  };
+}
+
+export function buildInsights({
+  rows,
+  heatmapRows,
+  period,
+  from,
+  at,
+  day,
+  page = 1,
+  pageSize = 12,
+  availableModels = [],
+  availableActivities = [],
+}) {
+  const summary = rollup(rows);
+  const usage = collectInsightUsage(rows);
+  const overhead = summarizeTurnOverheads(usage.turnStats);
+  const { daily, hourly } = buildUsageSeries(rows, period, day);
+  const heatmap = buildActivityHeatmap(heatmapRows, day);
+  const breakdowns = buildInsightBreakdowns(usage, overhead);
+  const avgTps = summary.generated_tokens_per_second
+    ?? (usage.generatingMs > 0 && usage.completionTokens > 0
+      ? (usage.completionTokens * 1000) / usage.generatingMs
+      : null);
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+
+  return {
+    range: { from, to: at, fromDay: cstParts(from).day, toDay: cstParts(at).day },
+    totals: {
+      sessions: usage.uniqueSessions.size,
+      turns: usage.uniqueTurns.size,
+      requests: rows.length,
+      failures: summary.failures,
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      reasoningTokens: usage.reasoningTokens,
+      totalTokens: usage.promptTokens + usage.completionTokens,
+      cacheHitTokens: usage.cacheHit,
+      cacheMissTokens: usage.cacheMiss,
+      cacheHitRatio: summary.cache_hit_ratio,
+      cacheCoveredRequests: summary.cache_requests,
+      toolRequests: usage.toolRequests,
+      avgToolDefinitions: usage.toolRequests > 0 ? Math.round(usage.toolDefinitionsSum / usage.toolRequests) : 0,
+      multiRoundTurns: overhead.multiRoundTurns,
+      totalMs: overhead.turnTotalMs || usage.totalRequestMs,
+      requestTotalMs: usage.totalRequestMs,
+      ttftAvgMs: summary.ttft_ms ?? summary.first_visible_ms,
+      avgTps,
+      reportedCost: summary.reported_cost,
+      referenceCost: summary.reference_cost,
+      cacheSavings: summary.cache_savings,
+      costCoveredRequests: usage.costCoveredRequests,
+    },
+    daily,
+    hourly,
+    heatmap,
+    ...breakdowns,
+    pagination: {
+      page: safePage,
+      pageSize,
+      total: rows.length,
+      totalPages,
+      items: rows.slice(start, start + pageSize).map(({ turnKey, context, ...rest }) => rest),
+    },
+    availableModels,
+    availableActivities,
+  };
+}

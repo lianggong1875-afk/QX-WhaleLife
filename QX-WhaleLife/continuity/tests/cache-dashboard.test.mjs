@@ -391,3 +391,49 @@ test('finished private turn keeps normalized memory evidence, exposes anonymous 
   assert.equal(snapshot.turns[0].diagnostics.anonymous.findings.some(f=>f.code==='recall-timeout'),true);
   assert.equal(reopened.contextView(other).turns.length,0);
 });
+
+test('insights aggregates daily series, 30-day heatmap, token/timing breakdowns, and paginated request rows', t => {
+  const { dash, clock } = fixture(t);
+  const richMeta = {
+    ...meta,
+    wire: { attempts: 1, messageCount: 6, toolCount: 11, serializedBytes: 14000, local_token_estimate: 3200 },
+    context: {
+      version: 1,
+      tokens: {
+        system: 400, pluginReference: 300, history: 1200, longTermMemory: 250,
+        summary: 100, input: 150, toolMessages: 200, toolDefinitions: 1800,
+        hostTime: 50, unattributed: 0,
+      },
+      images: 0, messageCount: 6, toolCount: 11,
+    },
+  };
+  for (let i = 1; i <= 5; i++) {
+    clock.value = first + i * 3_600_000;
+    const ev = desktop(i, {
+      prompt: 2000 + i * 100,
+      hit: 1500,
+      completion: 240,
+      reasoning: 80,
+      more: { ttft_ms: 420, total_ms: 1920, generated_tokens_per_second: 160 },
+    });
+    assert.equal(dash.record(ev, richMeta), true);
+    assert.equal(dash.finish({ stage: 'private-turn', turn: i, ok: true, total_ms: 2300, rounds: 1 }), true);
+  }
+  const page1 = dash.view({ period: '7d', page: 1, pageSize: 2 });
+  const page3 = dash.view({ period: '7d', page: 3, pageSize: 2 });
+  assert.equal(page1.insights.totals.requests, 5);
+  assert.equal(page1.insights.totals.turns, 5);
+  assert.equal(page1.insights.totals.sessions, 1);
+  assert.equal(page1.insights.totals.toolRequests, 5);
+  assert.equal(page1.insights.daily.length, 7);
+  assert.equal(page1.insights.heatmap.length, 30);
+  assert.equal(page1.insights.tokenBreakdownBasis, 'context+usage');
+  assert.ok(page1.insights.tokenBreakdown.some(item => item.key === 'toolDefinitions' && item.tokens === 9000));
+  assert.ok(page1.insights.tokenBreakdown.some(item => item.key === 'reasoning' && item.tokens === 400));
+  assert.ok(page1.insights.timingBreakdown.some(item => item.key === 'waiting' && item.ms === 2100));
+  assert.ok(page1.insights.timingBreakdown.some(item => item.key === 'overhead' && item.ms === 1900));
+  assert.equal(page1.insights.pagination.page, 1);
+  assert.equal(page1.insights.pagination.totalPages, 3);
+  assert.equal(page1.insights.pagination.items.length, 2);
+  assert.equal(page3.insights.pagination.items.length, 1);
+});
