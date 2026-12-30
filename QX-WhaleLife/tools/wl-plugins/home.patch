@@ -1,0 +1,103 @@
+diff --git a/home/index.ts b/home/index.ts
+index 520d793..040b5cf 100644
+--- a/home/index.ts
++++ b/home/index.ts
+@@ -138,5 +138,5 @@ export function apply(ctx:Context) {
+       }else res.end(data);
+-    },route==="studio"?{title:"家",settings:true,navigation:true}:undefined);
++    },route==="studio"?{title:"家 · 3D 空间",settings:true,navigation:true}:undefined);
+   }
+-  const life=startLife(ctx);
++  const life=startLife(ctx, { autonomous: false });
+   const guestTask=household(ctx,life.agenda.rhythm,library);
+@@ -147,3 +147,3 @@ export function apply(ctx:Context) {
+   const bridge=createBridge(ctx,guestTask);
+-  const residents=createResidents(ctx,life,guestTask,bridge,readLayout,motions);
++  const residents=createResidents(Object.create(ctx, { tools: { value: undefined } }),life,guestTask,bridge,readLayout,motions);
+   const dialogue=createDialogue(ctx,residents.read,()=>guestTask.selected?.(false)?.persona);
+diff --git a/home/life/agenda-service.mjs b/home/life/agenda-service.mjs
+index 0f6fee2..c8d079a 100644
+--- a/home/life/agenda-service.mjs
++++ b/home/life/agenda-service.mjs
+@@ -118,2 +118,3 @@ export function agendaService(dir,role='primary',rhythm=store(dir),id='primary')
+     if(cmd.op==='pulse')return reply(200,publicAgenda(pulse(cmd,load())));
++    if(id==='primary')return reply(403,{error:'请在千星生活管理约定。'});
+     const p=structuredClone(current());
+diff --git a/home/life/index.ts b/home/life/index.ts
+index 75d5e96..a28d1da 100644
+--- a/home/life/index.ts
++++ b/home/life/index.ts
+@@ -196,3 +196,3 @@ function statusFacts(){
+ }
+-export function startLife(ctx) {
++export function startLife(ctx, { autonomous = true } = {}) {
+   if(running || ctx.signal.aborted)return;
+@@ -200,3 +200,3 @@ export function startLife(ctx) {
+   ctx.effect(()=>()=>{running=false});
+-  homeSocial(ctx,DATA_DIR,agenda);
++  if (autonomous) homeSocial(ctx,DATA_DIR,agenda);
+   const log = (msg: string, extra?: unknown) => { try { ctx.logger?.info?.('[life] ' + msg, extra); } catch {} };
+@@ -206,2 +206,4 @@ export function startLife(ctx) {
+
++  if (autonomous) installAutomation();
++  function installAutomation() {
+   /** 睡前只问一次：到点说句晚安，然后安静 */
+@@ -466,2 +468,4 @@ export function startLife(ctx) {
+   // ── 页面 ────────────────────────────────────────────────────────
++  }
++
+   const sendJson = (res: any, value: unknown) => {
+diff --git a/home/plugin.yaml b/home/plugin.yaml
+index 6b8ff9b..8c1b215 100644
+--- a/home/plugin.yaml
++++ b/home/plugin.yaml
+@@ -1,4 +1,4 @@
+ id: home
+-name: 家
+-description: 3D 家居布置、生活日程、电视陪看和双人同住
++name: 家 · 3D 空间
++description: 房屋布置与住户展示，千星负责生活日程和唤醒
+ version: 0.66.49
+@@ -6,2 +6,2 @@ apiVersion: 1.0.0
+ depends: [tools, web, memory, sessions, models, llm, personas]
+-optionalDepends: [qq, qqgroup]
++optionalDepends: []
+diff --git a/home/residents.mjs b/home/residents.mjs
+index 8acb1b9..ae9f1eb 100644
+--- a/home/residents.mjs
++++ b/home/residents.mjs
+@@ -722,11 +722,4 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+  ctx.web.api('/plugins/home/residents',handler);
+- let busy=false;
+- ctx.effect(()=>{
+-  const timer=setInterval(()=>{
+-   if(busy||disposed||lease&&Date.now()<lease.until)return;
+-   busy=true;void serialize(()=>background(Date.now())).finally(()=>{busy=false}).catch(()=>{});
+-  },1500);
+-  timer.unref?.();
+-  return ()=>{disposed=true;clearInterval(timer);lease=null};
+- });
++ // 千星仅在页面请求时更新场景。
++ ctx.effect(()=>()=>{disposed=true;lease=null});
+  return {ready,read,command:submit,idle:()=>Promise.all([writes,links.book.save()])};
+diff --git a/home/web/agenda-panel.mjs b/home/web/agenda-panel.mjs
+index 2ea0c6c..187fda5 100644
+--- a/home/web/agenda-panel.mjs
++++ b/home/web/agenda-panel.mjs
+@@ -124,6 +124,3 @@ export function agendaPanel(primaryResident,house){
+  for(const id of ['today','status','past'])$('life-'+id).onclick=()=>page(id);
+- $('life-open').onclick=()=>{
+-  if(dialog.open)return;
+-  $('home-atmosphere').open=false;page('today');dialog.showModal();refresh();void load();interval=setInterval(load,15000);
+- };
++ $('life-open').onclick=()=>location.assign('/plugins/qx-life/life.html#schedule-heading');
+  $('life-close').onclick=()=>dialog.close();
+diff --git a/home/web/model-panel.mjs b/home/web/model-panel.mjs
+index b8592e6..2510fa9 100644
+--- a/home/web/model-panel.mjs
++++ b/home/web/model-panel.mjs
+@@ -28,3 +28,3 @@ function guide(next){
+   ['安排今天','「生活日程」可切换自主作息、增减今日安排。进入「日程设置」调整活动时长、频率和每位住户的偏好。'],
+-  ['邀请同住者','在「住户」选择常驻或做客。关掉页面后，只要主实例和插件仍在运行，后台作息就能继续。'],
++  ['邀请同住者','在「住户」选择常驻或做客。房间仅在访问时更新，主住户的约定由千星生活管理。'],
+   ['和住户聊天','可以问“你在哪，在做什么？”住户会查看屋内情况。接通 QQ 渠道并开放工具权限后，可在「设置 → 连接与权限」管理授权。'],

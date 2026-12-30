@@ -72,6 +72,8 @@
 | 暂缓 | [WorkBuddy](https://github.com/ZweiEins/whalelife-aixi-kan) | 0.1.18 | 要求 >=0.1.35 &lt;0.2.0 | 涉及本机账号和自动签到 |
 | 手动 | [颜色便签](https://github.com/iinukami/whalelife-community-color-note) | 0.1.0 | 无 | 商店没有审核包计划，仅作示例 |
 
+家、鲸语、无头代理和自诊已另做[本地候选包配对验收](WL-PLUGINS.md)。表内版本与分组保留商店原始判定。
+
 ## 复核方法
 
 准备千星配对宿主及其依赖，另将公开上游检出至 `d5ee98d`。从 QX-WhaleLife 目录运行 [检查脚本](../tools/plugin-compat.mjs)。第二个参数仅提供目录和清单数据。脚本不读取日用实例。
