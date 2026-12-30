@@ -141,8 +141,47 @@ index 75fe79e..8b5c7ec 100644
    "渠道辅助识图失败，未生成本轮回复",
    "模型返回了原始图片数据，已停止本轮",
    "工具返回了原始图片数据，已停止本轮",
+diff --git a/core/channel-history.ts b/core/channel-history.ts
+index 4bd36bf..32b6daf 100644
+--- a/core/channel-history.ts
++++ b/core/channel-history.ts
+@@ -41,22 +41,27 @@ export function outgoingMessage(session: string, receipt: any): any | undefined
+ }
+ 
+ /** Read-only compatibility for old receipts or interrupted message projection.
+- * The first confirmed receipt fixes ordering; a materialized message wins and is
+- * emitted only once. Repeated application keeps the same IDs, contents and order.
++ * Use the first sent receipt, except when confirmedText already established
++ * the message earlier. A later receipt cannot move an already visible reply.
+  */
+ export function conversationRows(rows: any[]): any[] {
+   const messages = new Map(rows.filter(row => row.type === "message" && row.id).map(row => [row.id, row]));
+-  const projected = new Map<string, any>(), seen = new Set<string>();
++  const projected = new Map<string, { message: any; confirmedOnly: boolean }>(), seen = new Set<string>();
+   for (const row of rows) {
+     const message = outgoingMessage(row.session, row);
+-    if (message && !projected.has(message.id)) projected.set(message.id, messages.get(message.id) ?? message);
++    if (message && !projected.has(message.id))
++      projected.set(message.id, { message: messages.get(message.id) ?? message, confirmedOnly: !!row.confirmation_only });
+   }
+   const result: any[] = [];
+   for (const row of rows) {
+     const message = outgoingMessage(row.session, row);
+-    if (message) {
+-      if (!seen.has(message.id)) { seen.add(message.id); result.push(projected.get(message.id)); }
+-    } else if (!(row.type === "message" && projected.has(row.id))) result.push(row);
++    const key = message?.id ?? (row.type === "message" ? row.id : undefined);
++    const entry = projected.get(key);
++    if (!entry) result.push(row);
++    else if ((message || (entry.confirmedOnly && row === entry.message)) && !seen.has(key)) {
++      seen.add(key);
++      result.push(entry.message);
++    }
+   }
+   return result;
+ }
 diff --git a/core/channels.ts b/core/channels.ts
-index 8e6ac32..3d6e1e9 100644
+index 8e6ac32..d56f796 100644
 --- a/core/channels.ts
 +++ b/core/channels.ts
 @@ -20,6 +20,8 @@ import { inspectDeliveryBatch } from "./channel-inspection.ts";
@@ -154,7 +193,294 @@ index 8e6ac32..3d6e1e9 100644
  export type ChannelRoute = {
    channel: string;
    account: string;
-@@ -754,7 +756,7 @@ export class Channels {
+@@ -96,6 +98,12 @@ type Registration = {
+   controller: AbortController;
+   handle: ChannelHandle;
+ };
++type InputTurnEntry = {
++  fingerprint: string;
++  promise: Promise<ChannelTurn>;
++  /** Only set on the entry that actually started generation and delivery. */
++  completion?: Promise<ChannelResult>;
++};
+ type Receipt = {
+   type: "channel_receipt";
+   channel_key: string;
+@@ -161,7 +169,7 @@ export class Channels {
+   config: any;
+   private registrations = new Map<string, Registration>();
+   private flights = new Map<string, { fingerprint?: string; promise: Promise<ChannelResult> }>();
+-  private inputTurns = new Map<Registration, Map<string, { fingerprint: string; promise: Promise<ChannelTurn> }>>();
++  private inputTurns = new Map<Registration, Map<string, InputTurnEntry>>();
+   private transportQueues = new Map<string, Promise<unknown>>();
+   private bindingQueue: Promise<unknown> = Promise.resolve();
+   private routeOperations = new Map<string, number>();
+@@ -403,7 +411,7 @@ export class Channels {
+         group_message_id: own.receipt.group_message_id } } };
+     });
+   }
+-  private async save(id: string, route: ChannelRoute, receipt: Receipt, mode: "update" | "reserve" | "delivery" = "update"): Promise<StoredReceipt | undefined> {
++  private async commitReceipt(id: string, receipt: Receipt, mode: "update" | "reserve" | "delivery" | "unclaimed" = "update") {
+     // Keep the delivery id/status for deduplication, never the temporary reply or echoed error.
+     if (receipt.transient) receipt = { ...receipt, text: undefined,
+       ...(receipt.error ? { error: "临时回复处理失败，原文及原始错误未保存；请核对实际投递状态。" } : {}) };
+@@ -411,19 +419,55 @@ export class Channels {
+       if (!state || state.sessionId !== id) throw Error("渠道绑定已改变，不能保存旧会话回执");
+       const key = this.receiptKey(receipt.external_message_id, receipt.direction);
+       const stored = state.receipts[key];
+-      if (mode === "reserve" && stored) return { result: stored };
+-      if (mode === "delivery" && (!stored || !["generated", "delivery_failed"].includes(stored.receipt.status))) {
++      // A queued attempt may still hold a generated snapshot after another attempt completed.
++      // Check under the same index transaction, including on cancellation before claiming delivery.
++      if (stored && (mode === "reserve" || stored.receipt.status === "sent")) return { result: stored };
++      if (mode === "delivery" || mode === "unclaimed") {
+         if (!stored) throw Error("待发送消息回执不存在");
+-        return { result: stored };
++        // Only an actual new attempt can supersede an earlier transport failure.
++        if (stored.receipt.status !== "generated" && !(mode === "delivery" && stored.receipt.status === "delivery_failed"))
++          return { result: stored };
+       }
+       return { route: { ...state, receipts: {
+         ...state.receipts, [key]: { sessionId: id, receipt: routingReceipt(receipt) },
+       } }, result: undefined as StoredReceipt | undefined };
+     });
+-    if (previous) return previous;
+-    await this.memory.appendEvent({
++    return { previous, receipt };
++  }
++  private archiveReceipt(id: string, route: ChannelRoute, receipt: Receipt, deferNotification?: (notify: () => void) => void) {
++    return this.memory.appendEvent({
+       ...receipt, session: id, channel: route.channel, account: route.account, peer: route.peer,
+-    });
++    }, { deferNotification });
++  }
++  private async save(id: string, route: ChannelRoute, receipt: Receipt, mode: "update" | "reserve" | "unclaimed" = "update",
++    deferNotification?: (notify: () => void) => void): Promise<StoredReceipt | undefined> {
++    const committed = await this.commitReceipt(id, receipt, mode);
++    if (committed.previous) return committed.previous;
++    await this.archiveReceipt(id, route, committed.receipt, deferNotification);
++  }
++  private async saveSent(id: string, route: ChannelRoute, sent: Receipt) {
++    if (sent.confirmed_text === undefined) return this.save(id, route, sent);
++    // The deduplication index deliberately contains only the descriptor. Commit the
++    // confirmed body in the original session before switching that index to sent.
++    // The receipt is written last but announced first, then the reply and any
++    // intervening commits from this session. Never await subscribers here.
++    const notifications = this.memory.deliveryNotifications(id);
++    const deferNotification = notifications.prepend;
++    try {
++      try {
++        const message = outgoingMessage(id, sent);
++        if (!message) throw Error("确认送达的聊天正文无效");
++        await this.memory.appendEvent(message, { once: true, deferNotification });
++      } catch {
++        // The sent receipt itself can project the original message. If both writes
++        // fail, leave delivering in place: no replay and no descriptor-only success.
++        this.sessions.services.logger.warn("渠道发送已确认，聊天记录保存失败；改用成功回执保留正文", { deliveryId: sent.delivery_id });
++        await this.archiveReceipt(id, route, sent, deferNotification);
++        await this.commitReceipt(id, sent);
++        return;
++      }
++      return await this.save(id, route, sent, "update", deferNotification);
++    } finally { notifications.flush(); }
+   }
+   private single(reg: Registration, peer: string, messageId: string, direction: "in" | "out", fingerprint: string | undefined, fn: () => Promise<ChannelResult>) {
+     const key = JSON.stringify([reg.owner, this.key(reg, peer), messageId, direction]);
+@@ -469,13 +513,15 @@ export class Channels {
+     let privateErrors = receipt.transient || receipt.private_errors || receipt.confirmation_only;
+     if (this.sessions.blockedSessions.has(id))
+       throw Error("会话正在处理，请稍后重试发送");
+-    let called = false;
++    let acquired = false, called = false;
+     try {
+       const meta = await this.memory.serial(() => this.memory.sessionMeta(id));
+       if (meta?.deleted) throw Error("会话已删除");
+       this.alive(reg, signal);
+-      const claimed = await this.save(id, route, { ...receipt, status: "delivering" }, "delivery");
+-      if (claimed) return this.duplicate(claimed);
++      const claim = await this.commitReceipt(id, { ...receipt, status: "delivering" }, "delivery");
++      if (claim.previous) return this.duplicate(claim.previous);
++      acquired = true;
++      await this.archiveReceipt(id, route, claim.receipt);
+       this.alive(reg, signal);
+       const reasoning = route.includeFinalReasoning && this.config.channel_reasoning_visible === true && !turn?.transient
+         ? turn?.finalReasoning : undefined;
+@@ -489,30 +535,6 @@ export class Channels {
+         ...(receipt.transient ? { transient: true } : {}),
+         ...(receipt.direction === "in" ? { replyTo: receipt.external_message_id } : {}),
+       }, { signal });
+-      // A confirmed transport completion is recorded even if disposal happened meanwhile.
+-      const sent: Receipt = { ...receipt, status: "sent", error: undefined, sent_at: new Date().toISOString(),
+-        ...(receipt.direction === "out" && !receipt.transient && confirmedText !== undefined && { confirmed_text: confirmedText }) };
+-      try {
+-        await this.save(id, route, sent);
+-      } catch (error: any) {
+-        // The transport already confirmed success. Storage failure cannot undo it.
+-        sent.error = "发送已确认，但回执保存失败：" + (privateErrors ? "回执记录异常，原始错误未保存" : error.message);
+-        this.sessions.services.logger.warn("渠道发送已确认，回执保存失败", { error: privateErrors ? sent.error : error });
+-      }
+-      if (receipt.direction === "out") {
+-        await this.recordSent(id, sent);
+-        try {
+-          await this.sessions.services.memoryEngine?.experience(id, "channel:" + reg.owner, {
+-            event_id: receipt.delivery_id, outcome: "succeeded",
+-            origin: { ...route.origin, action: "发送消息" },
+-            text: Array.from("已通过 " + route.channel + " 向 " + route.peer + " 发送文本：" + (sent.confirmed_text ?? sent.text!)).slice(0, 500).join(""),
+-          });
+-        } catch (error: any) {
+-          // Projection failure must never turn a confirmed delivery into a resend.
+-          this.sessions.services.logger.warn("渠道发送已确认，经历投影失败", { error });
+-        }
+-      }
+-      return this.result(id, sent);
+     } catch (error: any) {
+       // Preserve opt-in segment counts for recovery, never raw provider or storage errors.
+       const summary = confirmedText !== undefined && sanitizedErrors && called && error instanceof Error &&
+@@ -524,13 +546,39 @@ export class Channels {
+           (summary ?? (receipt.transient ? "临时回复未保存，不能重试原文" : privateErrors ? "投递失败，原始错误未保存" : error.message)),
+       };
+       try {
+-        await this.save(id, route, failed);
++        // A failure before acquiring the delivery cannot release a previous
++        // attempt's delivering marker, even when its sent commit failed.
++        const current = await this.save(id, route, failed, acquired ? "update" : "unclaimed");
++        if (current) return this.duplicate(current);
+       } catch (storageError: any) {
+         failed.status = "uncertain";
+         failed.error += "；投递回执保存失败：" + (privateErrors ? "回执记录异常，原始错误未保存" : storageError.message);
+       }
+       return this.result(id, failed);
+     }
++    // Once the adapter confirms, no storage or projection error may re-enter
++    // the delivery_failed path. This also covers cancellation during send().
++    const sent: Receipt = { ...receipt, status: "sent", error: undefined, sent_at: new Date().toISOString(),
++      ...(receipt.direction === "out" && !receipt.transient && confirmedText !== undefined && { confirmed_text: confirmedText }) };
++    try {
++      await this.saveSent(id, route, sent);
++    } catch (error: any) {
++      sent.error = "发送已确认，但回执保存失败：" + (privateErrors ? "回执记录异常，原始错误未保存" : error.message);
++      this.sessions.services.logger.warn("渠道发送已确认，回执保存失败", { error: privateErrors ? sent.error : error });
++    }
++    if (receipt.direction === "out") {
++      if (sent.confirmed_text === undefined) await this.recordSent(id, sent);
++      try {
++        await this.sessions.services.memoryEngine?.experience(id, "channel:" + reg.owner, {
++          event_id: receipt.delivery_id, outcome: "succeeded",
++          origin: { ...route.origin, action: "发送消息" },
++          text: Array.from("已通过 " + route.channel + " 向 " + route.peer + " 发送文本：" + (sent.confirmed_text ?? sent.text!)).slice(0, 500).join(""),
++        });
++      } catch (error: any) {
++        this.sessions.services.logger.warn("渠道发送已确认，经历投影失败", privateErrors ? { deliveryId: receipt.delivery_id } : { error });
++      }
++    }
++    return this.result(id, sent);
+     });
+   }
+   private incoming(reg: Registration, input: IncomingMessage | SendMessage, options: ChannelSendOptions, direction: "in" | "out") {
+@@ -614,7 +662,7 @@ export class Channels {
+     const message = this.turnMessage(input);
+     const key = this.key(reg, message.peer), groupKey = hash([key, message.messageId, "in"]);
+     const fingerprint = inputFingerprint(message.sender, message.text, message.images);
+-    const groups = this.inputTurns.get(reg) ?? new Map<string, { fingerprint: string; promise: Promise<ChannelTurn> }>();
++    const groups = this.inputTurns.get(reg) ?? new Map<string, InputTurnEntry>();
+     this.inputTurns.set(reg, groups);
+     const existing = groups.get(groupKey);
+     if (existing) {
+@@ -633,28 +681,34 @@ export class Channels {
+       if (next.peer !== message.peer || next.sender !== message.sender) throw Error("追加输入必须来自同一渠道对象和发送者");
+       return next;
+     };
+-    const closed = (saved: StoredReceipt): ChannelTurn => ({
+-      id: saved.receipt.group_id ?? "turn_" + hash([key, message.messageId]), sessionId: saved.sessionId, duplicate: true,
+-      append: async value => {
+-        const next = checkMember(value);
+-        if (signal.aborted) return { status: "cancelled", messageId: next.messageId };
+-        this.alive(reg);
+-        const previous = await this.receipt(key, next.messageId, "in");
+-        if (previous && previous.receipt.fingerprint !== inputFingerprint(next.sender, next.text, next.images)) throw Error("相同消息 ID 的内容不一致");
+-        const same = next.messageId === message.messageId || (saved.receipt.group_id && saved.receipt.group_id === previous?.receipt.group_id);
+-        return { status: previous && same ? "duplicate" : "closed", messageId: next.messageId };
+-      },
+-      closeInput: async () => {}, result: async () => this.result(saved.sessionId, saved.receipt, true),
+-    });
+-    let launched = false;
++    const closed = (saved: StoredReceipt): ChannelTurn => {
++      if (saved.receipt.fingerprint !== fingerprint) throw Error("相同消息 ID 的内容不一致");
++      // Pin only the leader's result when the member is reopened. Its first result()
++      // may come after cleanup. A stored group with no live leader is never replayed.
++      const leader = saved.receipt.group_message_id;
++      const completion = leader && groups.get(hash([key, leader, "in"]))?.completion;
++      return {
++        id: saved.receipt.group_id ?? "turn_" + hash([key, message.messageId]), sessionId: saved.sessionId, duplicate: true,
++        append: async value => {
++          const next = checkMember(value);
++          if (signal.aborted) return { status: "cancelled", messageId: next.messageId };
++          this.alive(reg);
++          const previous = await this.receipt(key, next.messageId, "in");
++          if (previous && previous.receipt.fingerprint !== inputFingerprint(next.sender, next.text, next.images)) throw Error("相同消息 ID 的内容不一致");
++          const same = next.messageId === message.messageId || (saved.receipt.group_id && saved.receipt.group_id === previous?.receipt.group_id);
++          return { status: previous && same ? "duplicate" : "closed", messageId: next.messageId };
++        },
++        closeInput: async () => {},
++        result: async () => completion
++          ? { ...await completion, messageId: message.messageId, duplicate: true }
++          : this.result(saved.sessionId, saved.receipt, true),
++      };
++    };
+     const opening = this.operation(reg, signal, () => this.lease(reg, message.peer, async () => {
+       const id = await this.resolve(reg, message.peer);
+       return this.tracked(id, async () => {
+         const previous = await this.receipt(key, message.messageId, "in");
+-        if (previous) {
+-          if (previous.receipt.fingerprint !== fingerprint) throw Error("相同消息 ID 的内容不一致");
+-          return closed(previous);
+-        }
++        if (previous) return closed(previous);
+         this.alive(reg, signal);
+         const groupId = "turn_" + hash([key, message.messageId]);
+         let receipt: Receipt = { type: "channel_receipt", channel_key: key, external_message_id: message.messageId,
+@@ -664,8 +718,12 @@ export class Channels {
+           ...(message.senderProfile && { input_sender_profile: message.senderProfile }), received_at: route.receivedAt };
+         const reserved = await this.save(id, route, receipt, "reserve");
+         if (reserved) {
+-          if (reserved.receipt.fingerprint !== fingerprint) throw Error("相同消息 ID 的内容不一致");
+-          return closed(reserved);
++          if (!reserved.receipt.group_message_id) return closed(reserved);
++          // An append won the reservation race. Its raw receipt stays pending
++          // forever, so consult the linked leader just as on the initial read.
++          const linked = await this.receipt(key, message.messageId, "in");
++          if (!linked) throw Error("组回复回执缺失，不能重放");
++          return closed(linked);
+         }
+         const inbox = new TurnInput({ messageId: message.messageId, text: message.text, images: route.images, senderProfile: message.senderProfile,
+           receivedAt: route.receivedAt!, timezone: route.timezone! }, route.signal!);
+@@ -699,7 +757,7 @@ export class Channels {
+           });
+         // The host owns the flight even when the caller has not invoked result() yet.
+         void completion.catch(() => {});
+-        launched = true;
++        entry.completion = completion;
+         return {
+           id: groupId, sessionId: id,
+           append: async (value: IncomingMessage): Promise<TurnAppendResult> => {
+@@ -734,13 +792,14 @@ export class Channels {
+       });
+     }));
+     const promise = opening.finally(() => {
+-      if (!launched) {
++      if (!entry.completion) {
+         delete route.images;
+         groups.delete(groupKey);
+         if (!groups.size) this.inputTurns.delete(reg);
+       }
+     });
+-    groups.set(groupKey, { fingerprint, promise });
++    const entry: InputTurnEntry = { fingerprint, promise };
++    groups.set(groupKey, entry);
+     return promise;
+   }
+   private generate(id: string, text: string, route: ChannelRoute, onChunk: (text: string) => void = () => {}, onContext?: (value: any) => void, expectedPersona?: string, images?: { mimeType: string; data: Uint8Array }[], input?: TurnInput) {
+@@ -754,7 +813,7 @@ export class Channels {
      safeId(id);
      const signal = input ? AbortSignal.any([this.controller.signal, input.signal]) : this.controller.signal;
      return this.watch(this.generate(id, text, { channel: "web", account: "local", peer: id, signal, onReasoning,
@@ -2390,7 +2716,7 @@ index 4fd8e3e..b1759a8 100644
 +  return { diary, activeDiariesForTurn, recent, diaryCheck, memoryNotice, trimmedHistory };
 +}
 diff --git a/core/memory-engine.ts b/core/memory-engine.ts
-index 89cb620..a7a0028 100644
+index 89cb620..b3f3151 100644
 --- a/core/memory-engine.ts
 +++ b/core/memory-engine.ts
 @@ -14,11 +14,13 @@ import { TRANSIENT_REPLY } from "./tool-retention.ts";
@@ -2409,7 +2735,7 @@ index 89cb620..a7a0028 100644
  export type MemoryReservation = Readonly<{ id: string; day: string; reserved: number }>;
  type SearchOptions = {
    manual?: boolean;
-@@ -30,8 +32,10 @@ type SearchOptions = {
+@@ -30,12 +32,46 @@ type SearchOptions = {
  };
  type MemoryInspection = { session: string; routes?: Map<string, ChannelDeliveryRef> };
  export function estimateTokens(text: string) {
@@ -2422,7 +2748,43 @@ index 89cb620..a7a0028 100644
  }
  const cut = (text: string, n: number) => Array.from(text).slice(0, n).join("");
  const hash = (value: string) =>
-@@ -63,7 +67,10 @@ export function legacyToolPreviews(row: any, session: string) {
+   createHash("sha256").update(value).digest("hex");
++// Event IDs are stable within a session, not globally unique. Bind a preview to
++// its source and complete text without changing stored IDs or shared references.
++const recordRevision = (item: any) =>
++  hash(JSON.stringify([item.session, item.id, item.kind, item.ts, item.text]));
++function inspectionPreview(item: any, query: string) {
++  if (item.kind === "plugin_context") return item;
++  const text = cut(item.text, 1500);
++  const preview = { ...item, text, record_revision: recordRevision(item) };
++  if (text === item.text) return preview;
++  const needle = query.trim();
++  let hit = needle && !text.includes(needle) ? item.text.indexOf(needle) : -1;
++  if (needle && hit < 0 && !item.text.includes(needle)) {
++    // Multi-word queries, aliases and case folding can match without a literal substring.
++    // Use the original segment offsets so normalization never shifts the displayed text.
++    const terms = new Set(words(needle));
++    for (const part of segmenter.segment(item.text)) {
++      if (!part.isWordLike) continue;
++      const value = part.segment.toLowerCase().normalize("NFKC");
++      if (terms.has(aliases[value] || value)) {
++        if (part.index + part.segment.length > text.length) hit = part.index;
++        break;
++      }
++    }
++  }
++  if (hit >= 0) {
++    const before = Array.from(item.text.slice(0, hit)).slice(-48).join("");
++    const after = cut(item.text.slice(hit), 132);
++    preview.match_excerpt = (before.length < hit ? "…" : "") + before + after +
++      (hit + after.length < item.text.length ? "…" : "");
++  }
++  return { ...preview, truncated: true };
++}
+ const temporaryPlaceholder = (row: any) => row.type === "message" && row.role === "assistant" &&
+   row.transient === true && row.text === TRANSIENT_REPLY;
+ const excludedInputs = (state: { records: any[] }) => new Set<string>(
+@@ -63,7 +99,10 @@ export function legacyToolPreviews(row: any, session: string) {
      },
    };
  }
@@ -2434,7 +2796,7 @@ index 89cb620..a7a0028 100644
    const events = new Map(state.records.filter(x => x.kind === "event-state").map(x => [x.id, x]));
    return conversationRows(rows).filter(row => !events.get(row.id)?.context_excluded && !temporaryPlaceholder(row))
      .map(row => {
-@@ -73,6 +80,11 @@ function effectiveRows(session: string, rows: any[], state: { records: any[] })
+@@ -73,6 +112,11 @@ function effectiveRows(session: string, rows: any[], state: { records: any[] })
        return projection ? { ...row, text: projection.text } : row;
      });
  }
@@ -2446,7 +2808,7 @@ index 89cb620..a7a0028 100644
  const inputVersions = (state: { records: any[] }) => {
    const ids = [...excludedInputs(state)].sort();
    const exclusions = ids.length ? hash(JSON.stringify(ids)) : undefined;
-@@ -96,9 +108,10 @@ const initial = () => ({
+@@ -96,9 +140,10 @@ const initial = () => ({
      enabled: true,
      half_life_days: 30,
      recall_tokens: 800,
@@ -2459,7 +2821,7 @@ index 89cb620..a7a0028 100644
    usage: {
      chat: {
        input_tokens: 0,
-@@ -153,6 +166,11 @@ export function validateMemoryState(s: any) {
+@@ -153,6 +198,11 @@ export function validateMemoryState(s: any) {
        s.settings.daily_memory_tokens > MAX_DAILY_MEMORY_TOKENS)
    )
      throw Error("整理预算损坏");
@@ -2471,7 +2833,7 @@ index 89cb620..a7a0028 100644
    if (
      s.memberships.some(
        (x: any) => typeof x !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(x),
-@@ -242,7 +260,7 @@ export function validateMemoryState(s: any) {
+@@ -242,7 +292,7 @@ export function validateMemoryState(s: any) {
      s.daily &&
      (!object(s.daily) ||
        typeof s.daily.day !== "string" ||
@@ -2480,7 +2842,7 @@ index 89cb620..a7a0028 100644
    )
      throw Error("每日整理额度损坏");
  }
-@@ -295,9 +313,14 @@ export class MemoryEngine {
+@@ -295,9 +345,14 @@ export class MemoryEngine {
    }>();
    types = new Map<string, { owner: string; version: number }>();
    maintenance: (id?: string) => boolean = () => false;
@@ -2495,7 +2857,7 @@ index 89cb620..a7a0028 100644
    }
    // Every managed path rejects links, including the root and existing target.
    private async path(...parts: string[]) {
-@@ -330,7 +353,9 @@ export class MemoryEngine {
+@@ -330,7 +385,9 @@ export class MemoryEngine {
    private async valid(id: string) {
      safeId(id);
      if (this.maintenance(id)) throw Error("记忆维护中，请稍后重试");
@@ -2506,7 +2868,7 @@ index 89cb620..a7a0028 100644
    }
    private async documentFile(id: string, owner: string, key: string) {
      await this.valid(id);
-@@ -385,10 +410,20 @@ export class MemoryEngine {
+@@ -385,10 +442,20 @@ export class MemoryEngine {
        return next;
      });
    }
@@ -2528,11 +2890,24 @@ index 89cb620..a7a0028 100644
      return s as ReturnType<typeof initial>;
    }
    private async update(
-@@ -421,26 +456,27 @@ export class MemoryEngine {
+@@ -412,8 +479,7 @@ export class MemoryEngine {
+       return result;
+     });
+   }
+-  async localFacts(id: string) {
+-    const s = await this.state(id);
++  private factsSnapshot(s: ReturnType<typeof initial>) {
+     return {
+       ...s.facts,
+       chars: charCount(s.facts.text),
+@@ -421,26 +487,30 @@ export class MemoryEngine {
        history: s.history,
      };
    }
 -  async contextRevision(id: string, rows?: any[]) {
++  async localFacts(id: string) {
++    return this.factsSnapshot(await this.state(id));
++  }
 +  async contextRevision(id: string, rows?: any[], nativeFacts = true) {
      const s = await this.state(id);
      const background = (rows ?? await this.memory.readSession(id)).filter(row => row.type === "plugin_context");
@@ -2560,7 +2935,7 @@ index 89cb620..a7a0028 100644
    }
    async setToolProjection(id: string, recordId: string, revision: string, enabled: boolean) {
      if (typeof recordId !== "string" || !recordId || recordId.length > 200 ||
-@@ -474,6 +510,62 @@ export class MemoryEngine {
+@@ -474,6 +544,62 @@ export class MemoryEngine {
        });
      } finally { release(); }
    }
@@ -2623,33 +2998,242 @@ index 89cb620..a7a0028 100644
    private async excludeInputs(id: string, owner: string, messageIds: string[], check: () => void) {
      if (!Array.isArray(messageIds) || !messageIds.length || messageIds.length > 100 ||
          messageIds.some(x => typeof x !== "string" || !x || x.length > 200)) throw Error("每次需要1–100个明确的消息ID");
-@@ -591,7 +683,7 @@ export class MemoryEngine {
+@@ -515,21 +641,25 @@ export class MemoryEngine {
+   async saveLocalFacts(
+     id: string,
+     text: unknown,
+-    revision?: string,
++    revision?: string | null,
+     append = false,
+     actor: "user" | "assistant" = "user",
+-  ) {
++  ): ReturnType<MemoryEngine["localFacts"]> {
+     if (typeof text !== "string") throw Error("事实必须是文字");
+-    await this.update(id, (s) => {
+-      if (revision !== undefined && revision !== s.facts.revision)
+-        throw Object.assign(Error("事实已变更，请重新读取后编辑"), {
++    // Return the revision committed by this queue entry, even if a second writer
++    // is already waiting. A separate localFacts() read could adopt their revision.
++    return this.update(id, (s) => {
++      if (revision !== undefined && revision !== (s.facts.revision ?? null))
++        throw Object.assign(Error(actor === "assistant"
++          ? "独立事实在本轮对话中已变更，本次写入未执行。请保留最新内容，勿重试。"
++          : "事实已变更，请重新读取后编辑"), {
+           status: 409,
+         });
+       const next = append && s.facts.text ? s.facts.text + "\n" + text : text;
+-      if (append && s.facts.text.split("\n").includes(text)) return;
++      if (append && s.facts.text.split("\n").includes(text)) return this.factsSnapshot(s);
+       if (charCount(next) > 100)
+         throw Error("独立事实合计不能超过100个字符，请精简已有内容后再保存");
+-      if (next === s.facts.text) return;
++      if (next === s.facts.text) return this.factsSnapshot(s);
+       s.history = [
+         { ...s.facts, at: new Date().toISOString() },
+         ...s.history,
+@@ -540,8 +670,8 @@ export class MemoryEngine {
+         updated_by: actor,
+         updated_at: new Date().toISOString(),
+       };
++      return this.factsSnapshot(s);
+     });
+-    return this.localFacts(id);
+   }
+   private async spaceData() {
+     return this.json(await this.path("shared", "spaces.json"), {
+@@ -576,7 +706,20 @@ export class MemoryEngine {
+       return { id: item.id, name: item.name };
+     });
+   }
+-  async settings(id: string, settings: any, memberships: any) {
++  async setMembership(id: string, spaceId: unknown, joined: unknown) {
++    if (typeof spaceId !== "string" || !spaceId || typeof joined !== "boolean")
++      throw Error("共享空间操作无效");
++    await this.update(id, async (s) => {
++      if (!(await this.spaceData()).spaces.some((space: any) => space.id === spaceId))
++        throw Error("共享空间不存在");
++      // Apply the requested state to this space only, using the latest queued state.
++      if (joined) {
++        if (!s.memberships.includes(spaceId)) s.memberships.push(spaceId);
++      } else s.memberships = s.memberships.filter(item => item !== spaceId);
++    });
++    return this.inspect(id);
++  }
++  async settings(id: string, settings: any, memberships?: string[], membershipMode: "replace" | "verify" = "replace") {
+     if (
+       !settings ||
+       typeof settings.enabled !== "boolean" ||
+@@ -586,24 +729,34 @@ export class MemoryEngine {
+       !Number.isInteger(settings.recall_tokens) ||
+       settings.recall_tokens < 0 ||
+       settings.recall_tokens > 4000 ||
+-      !Array.isArray(memberships) ||
+-      memberships.some((x) => typeof x !== "string")
++      (memberships !== undefined &&
++        (!Array.isArray(memberships) || memberships.some((x) => typeof x !== "string")))
      )
        throw Error("记忆设置无效");
-     const available = (await this.spaceData()).spaces.map((x: any) => x.id);
+-    const available = (await this.spaceData()).spaces.map((x: any) => x.id);
 -    const daily = settings.daily_memory_tokens ?? 20000;
 +    const daily = settings.daily_memory_tokens ?? DEFAULT_DAILY_MEMORY_TOKENS;
      if (!Number.isInteger(daily) || daily < 0 || daily > MAX_DAILY_MEMORY_TOKENS)
        throw Error(`每日整理预算需为0–${MAX_DAILY_MEMORY_TOKENS}`);
-     if (memberships.some((x) => !available.includes(x)))
-@@ -602,6 +694,7 @@ export class MemoryEngine {
+-    if (memberships.some((x) => !available.includes(x)))
+-      throw Error("共享空间不存在");
+-    await this.update(id, (s) => {
++    await this.update(id, async (s) => {
++      if (memberships !== undefined) {
++        const requested = new Set(memberships);
++        if (membershipMode === "verify") {
++          // An old console sends the same payload for an ordinary save and a membership edit.
++          // Check the snapshot inside the write queue, but never apply it as a grant or revoke.
++          if (requested.size !== new Set(s.memberships).size || s.memberships.some(item => !requested.has(item)))
++            throw Object.assign(Error("共享空间成员与当前状态不一致，本次未保存。请刷新整个控制台后重试。社区测试版请切回经典版操作。"), { status: 409 });
++        } else {
++          const available = new Set((await this.spaceData()).spaces.map((x: any) => x.id));
++          if (memberships.some((x) => !available.has(x))) throw Error("共享空间不存在");
++          s.memberships = [...requested];
++        }
++      }
+       s.settings = {
+         enabled: settings.enabled,
          half_life_days: settings.half_life_days,
          recall_tokens: settings.recall_tokens,
          daily_memory_tokens: daily,
 +        memory_budget_selected: settings.daily_memory_tokens !== undefined ? true : s.settings.memory_budget_selected === true,
        };
-       s.memberships = [...new Set<string>(memberships)];
+-      s.memberships = [...new Set<string>(memberships)];
      });
-@@ -678,7 +771,7 @@ export class MemoryEngine {
+     return this.inspect(id);
    }
-   private async candidates(id: string, inspection?: MemoryInspection) {
-     const s = await this.state(id),
+@@ -676,9 +829,10 @@ export class MemoryEngine {
+       event_id: input.event_id + ":" + input.outcome,
+     }, options);
+   }
+-  private async candidates(id: string, inspection?: MemoryInspection) {
+-    const s = await this.state(id),
 -      rows = effectiveRows(id, await this.memory.readSession(id), s);
++  private async candidates(id: string, inspection?: MemoryInspection, historyRevision?: string,
++    state?: ReturnType<typeof initial>) {
++    const s = state ?? await this.state(id),
 +      rows = await effectiveRows(id, await this.memory.readSession(id), s, dirname(this.memory.root), (this as any).qxSessionNoteRows);
      // Keep legacy experience records on disk, but do not recall the shortened
      // delivery summary again when the same communication has complete history.
      const outgoing = rows.filter(row => row.type === "message" && row.delivery_id);
-@@ -1015,7 +1108,7 @@ export class MemoryEngine {
+@@ -711,6 +865,9 @@ export class MemoryEngine {
+         continue;
+       }
+       if (row.type !== "message" || !row.text) continue;
++      // A legacy conversation row with no known author version cannot establish
++      // membership in a persona's history. Non-chat records keep their own scope.
++      if (historyRevision && row.persona_revision !== historyRevision) continue;
+       const rid = row.id || hash(JSON.stringify(row)).slice(0, 32);
+       const speaker = speakerOf(row);
+       // Older channels submitted a standalone fingerprint notice as the retained text.
+@@ -744,10 +901,10 @@ export class MemoryEngine {
+       .filter((x) => x.kind !== "event-state" && !x.context_excluded)
+       .map((x) => ({ ...x, session: id }));
+   }
+-  private async visible(id: string, inspectBackground = false, routes?: Map<string, ChannelDeliveryRef>) {
++  private async visible(id: string, inspectBackground = false, routes?: Map<string, ChannelDeliveryRef>, historyRevision?: string) {
+     const inspection = inspectBackground ? { session: id, routes } : undefined;
+     const s = await this.state(id),
+-      items = await this.candidates(id, inspection),
++      items = await this.candidates(id, inspection, historyRevision),
+       data = await this.spaceData();
+     const seen = new Set(items.map((x) => x.session + ":" + x.id));
+     const sources = new Map<string, any[]>();
+@@ -755,6 +912,8 @@ export class MemoryEngine {
+       s.memberships.includes(x.id),
+     )) {
+       for (const ref of space.refs) {
++        // Local rows were already considered under this turn's history scope.
++        if (ref.session === id) continue;
+         if ((await this.memory.sessionMeta(ref.session))?.deleted) continue;
+         const key = ref.session + ":" + ref.record;
+         if (seen.has(key)) continue;
+@@ -807,7 +966,7 @@ export class MemoryEngine {
+   private async searchRecords(id: string, query: string, opts: SearchOptions, inspectBackground: boolean) {
+     if (typeof query !== "string" || query.length > 16000)
+       throw Error("检索文字无效");
+-    const s = await this.state(id), all = await this.visible(id, inspectBackground);
++    const s = await this.state(id), all = await this.visible(id, inspectBackground, undefined, opts.revision);
+     if (!opts.manual && !s.settings.enabled)
+       return {
+         items: [],
+@@ -927,7 +1086,7 @@ export class MemoryEngine {
+             .map(item => ({ ...item, freshness: this.freshness(item, s.settings.half_life_days) }));
+     }
+     return {
+-      items: items.map(x => pagination && x.kind === "plugin_context" ? x : { ...x, text: cut(x.text, 1500) }),
++      items: items.map(x => pagination ? inspectionPreview(x, query) : { ...x, text: cut(x.text, 1500) }),
+       ...pagination,
+       trace: s.trace,
+       usage: s.usage,
+@@ -936,16 +1095,45 @@ export class MemoryEngine {
+       memberships: s.memberships,
+     };
+   }
+-  async change(id: string, recordId: string, action: string, spaceId?: string) {
++  async inspectRecord(id: string, source: string, recordId: string, revision: string) {
++    // Never look up the supplied source directly. Leaving a space revokes access.
++    const matches = (await this.visible(id)).filter(item => item.session === source && item.id === recordId);
++    if (matches.length !== 1 || recordRevision(matches[0]) !== revision)
++      throw Error("记忆已变化或不可见，请刷新后重试");
++    return { text: matches[0].text };
++  }
++  async change(id: string, recordId: string, action: string, spaceId?: string,
++    target?: { source_session?: string; record_revision?: string }) {
+     if (!["pin", "unpin", "archive", "restore", "share", "undo"].includes(action))
+       throw Error("记忆操作无效");
+-    const record = (await this.candidates(id)).find((x) => x.id === recordId);
+-    if (!record) throw Error("记录不属于当前会话");
++    const { source_session: source, record_revision: revision } = target ?? {};
++    // The console always supplies a preview object, even for an old tab.
++    // Restoring a backup can remove all evidence of a previous same-ID share.
++    // Only direct host operations without a UI selection omit the object.
++    if (target !== undefined && (!source || !revision))
++      throw Error("无法确认所选记忆，请刷新整个控制台页面，重新选择后再操作。");
++    if (source !== undefined && source !== id) throw Error("共享记录只读，请在原会话中操作");
++    const checkTarget = async (s: ReturnType<typeof initial>, spaces?: any[]) => {
++      const records = (await this.candidates(id, undefined, undefined, s)).filter(x => x.id === recordId);
++      if (!records.length) throw Error("记录不属于当前会话");
++      if (records.length !== 1) throw Error("记忆编号重复，无法确定操作对象");
++      if (source !== undefined || revision !== undefined) {
++        if (source !== id || revision !== recordRevision(records[0]))
++          throw Error("记忆已变化，请刷新后重试");
++      } else {
++        // Direct host calls without a preview still reject ambiguous references,
++        // including those in a space the session has since left.
++        const allSpaces = spaces ?? (await this.spaceData()).spaces;
++        if (allSpaces.some((space: any) =>
++          space.refs.some((ref: any) => ref.session !== id && ref.record === recordId)))
++          throw Error("共享记忆与本地记录编号相同，请刷新控制台后在原会话操作");
++      }
++    };
+     if (action === "share")
+       return this.memory.serial(async () => {
+-        await this.valid(id);
+         const s = await this.state(id),
+           data = await this.spaceData();
++        await checkTarget(s, data.spaces);
+         const space = data.spaces.find(
+           (x: any) => x.id === spaceId && s.memberships.includes(x.id),
+         );
+@@ -962,7 +1150,11 @@ export class MemoryEngine {
+         );
+         return { ok: true };
+       });
+-    await this.update(id, (s) => {
++    // A legacy session may have history but no index entry. Reject an unknown
++    // target before update() would create metadata, and recheck in the write queue.
++    if (!(await this.memory.sessionMeta(id))) await checkTarget(await this.state(id));
++    await this.update(id, async (s) => {
++      await checkTarget(s);
+       let item = s.records.find((x) => x.id === recordId);
+       if (!item) {
+         item = {
+@@ -1015,7 +1207,7 @@ export class MemoryEngine {
      const accepted = await this.update(id, (s) => {
        const day = new Date().toISOString().slice(0, 10);
        if (s.daily?.day !== day) s.daily = { day, reserved: 0 };
@@ -2658,7 +3242,7 @@ index 89cb620..a7a0028 100644
        if (s.daily.reserved + tokens > budget) return false;
        s.daily.reserved += tokens;
        reservedDay = day;
-@@ -1050,14 +1143,15 @@ export class MemoryEngine {
+@@ -1050,14 +1242,15 @@ export class MemoryEngine {
      return entry.settlement;
    }
    /** Text, exact source coverage and source version are committed as one atomic state write. */
@@ -2676,7 +3260,7 @@ index 89cb620..a7a0028 100644
        if (!validDiarySources(entry, id, entry.scope, rows)) throw Error("日记来源已变更，请重新读取原文");
        const sources = new Set(entry.source_ids);
        const expectedTimes = collectTimes(undefined, rows.filter(row => sources.has(row.id))).time_range;
-@@ -1070,30 +1164,40 @@ export class MemoryEngine {
+@@ -1070,30 +1263,40 @@ export class MemoryEngine {
          if (JSON.stringify(duplicate) === JSON.stringify(entry)) return duplicate;
          throw Error("日记ID已存在，不能覆盖旧日记");
        }
@@ -2725,7 +3309,7 @@ index 89cb620..a7a0028 100644
      });
    }
    async summaryState(id: string, key: string, value?: any) {
-@@ -1214,6 +1318,102 @@ export class MemoryEngine {
+@@ -1214,6 +1417,102 @@ export class MemoryEngine {
        if (!alive) throw Error("插件已停用");
      };
      return Object.freeze({
@@ -2828,7 +3412,7 @@ index 89cb620..a7a0028 100644
        readDocument: <Data = unknown>(id: string, key: string) => {
          check();
          return this.readDocument<Data>(id, owner, key, check);
-@@ -1222,10 +1422,14 @@ export class MemoryEngine {
+@@ -1222,10 +1521,14 @@ export class MemoryEngine {
          check();
          return this.saveDocument(id, owner, input, check);
        },
@@ -2844,7 +3428,7 @@ index 89cb620..a7a0028 100644
          if (beforeId === undefined) return this.memory.readSession(id, count);
          const rows = await this.memory.readSession(id), before = rows.findIndex((row: any) => row.id === beforeId);
          if (typeof beforeId !== "string" || before < 0) throw Error("历史分页消息ID不存在");
-@@ -1239,8 +1443,15 @@ export class MemoryEngine {
+@@ -1239,8 +1542,15 @@ export class MemoryEngine {
          check();
          return this.memory.readFacts();
        },
@@ -2953,8 +3537,83 @@ index 495a9c6..80f694b 100644
    } catch {
      options.signal?.throwIfAborted();
      options.services.logger.warn("长期整理预检失败，继续当前对话", { error: "准备失败，未请求模型或推进长期进度" });
+diff --git a/core/memory-tools.ts b/core/memory-tools.ts
+index 0c73d02..a5842ad 100644
+--- a/core/memory-tools.ts
++++ b/core/memory-tools.ts
+@@ -5,15 +5,26 @@
+ import type { MemoryEngine } from "./memory-engine.ts";
+ import { attribution } from "./provenance.ts";
+ 
++// Per model turn, carried only by the host. Neither revision is a model argument.
++export const memoryTurn = Symbol("memoryTurn");
++type MemorySession = {
++  id: string;
++  transientContext?: boolean;
++  [memoryTurn]?: { historyRevision?: string; factsRevision: string | null };
++};
++
+ export function registerMemoryTools(tools: any, engine: MemoryEngine) {
+-  const save = async (id: string, text: string, append = false) => {
++  const save = async (session: MemorySession, text: string, append = false) => {
++    const snapshot = session[memoryTurn];
+     const value = await engine.saveLocalFacts(
+-      id,
++      session.id,
+       text,
+-      undefined,
++      snapshot?.factsRevision,
+       append,
+       "assistant",
+     );
++    // A later call in this turn may build on this write, never on a concurrent edit.
++    if (snapshot) snapshot.factsRevision = value.revision ?? null;
+     return { text: value.text, chars: value.chars, max: value.max };
+   };
+   const textArgs = (args: any) => {
+@@ -32,9 +43,9 @@ export function registerMemoryTools(tools: any, engine: MemoryEngine) {
+         "在当前会话独立事实中追加值得长期保留的稳定资料，如称呼和长期偏好；整份最多100字符。临时活动、当日安排留在会话经历，不自行写成常驻事实或督促任务。共享事实只读，满额时用edit_facts精简。",
+       schema: { text: { type: "string", maxLength: 100 } },
+       danger: "safe",
+-      run: (args: any, session: any) => {
++      run: (args: any, session: MemorySession) => {
+         if (session.transientContext) throw Error("本轮含临时资料，不能写入独立事实");
+-        return save(session.id, textArgs(args), true);
++        return save(session, textArgs(args), true);
+       },
+     }),
+     tools.register({
+@@ -43,9 +54,9 @@ export function registerMemoryTools(tools: any, engine: MemoryEngine) {
+         "替换当前会话整份独立事实以更正、精简或删除，保留仍有效的稳定资料和用户明确要求保留的内容，不用临时安排反复覆盖。最多100字符，空文字表示清空；不可改共享事实，保存事实不等于设置提醒。",
+       schema: { text: { type: "string", maxLength: 100 } },
+       danger: "safe",
+-      run: (args: any, session: any) => {
++      run: (args: any, session: MemorySession) => {
+         if (session.transientContext) throw Error("本轮含临时资料，不能写入独立事实");
+-        return save(session.id, textArgs(args));
++        return save(session, textArgs(args));
+       },
+     }),
+     tools.register({
+@@ -54,7 +65,7 @@ export function registerMemoryTools(tools: any, engine: MemoryEngine) {
+         "按关键词检索当前会话及已加入共享空间中的旧事；返回少量带来源的片段。",
+       schema: { query: { type: "string", maxLength: 300 } },
+       danger: "safe",
+-      run: async (args: any, session: any) => {
++      run: async (args: any, session: MemorySession) => {
+         if (
+           !args ||
+           typeof args.query !== "string" ||
+@@ -64,6 +75,7 @@ export function registerMemoryTools(tools: any, engine: MemoryEngine) {
+           throw Error("检索参数无效");
+         const found = await engine.search(session.id, args.query, {
+           manual: true,
++          revision: session[memoryTurn]?.historyRevision,
+           ...(session.transientContext ? { persistTrace: false } : {}),
+         });
+         return found.items.map((x) => ({
 diff --git a/core/memory.ts b/core/memory.ts
-index 8b20794..ed7fb1e 100644
+index 8b20794..72248ac 100644
 --- a/core/memory.ts
 +++ b/core/memory.ts
 @@ -10,16 +10,17 @@ import {
@@ -2986,7 +3645,7 @@ index 8b20794..ed7fb1e 100644
  export async function atomic(file: string, data: string) {
    const temp = file + "." + randomUUID() + ".tmp", started = performance.now();
    const retryDelays = [20, 40, 80, 160, 320, 640, 1000];
-@@ -123,16 +126,68 @@ async function exists(file: string) {
+@@ -123,22 +126,74 @@ async function exists(file: string) {
      throw error;
    }
  }
@@ -3062,7 +3721,61 @@ index 8b20794..ed7fb1e 100644
      if (info.isDirectory()) result.push(...(await regularTree(path)));
      else result.push(path);
    }
-@@ -222,6 +277,7 @@ export class Memory {
+   return result;
+ }
+-type DeliveryLines = { receipt?: number; message?: number };
++type DeliveryLines = { receipt?: number; confirmedOnly?: boolean; message?: number };
+ type EpisodeIndex = {
+   size: number; ino: number; dev: number; mtimeMs: number; ctimeMs: number; terminated: boolean;
+   lines: number; marks: number[]; deliveries: Map<string, DeliveryLines>;
+@@ -176,9 +231,45 @@ export class Memory {
+   logger: Logger;
+   queue: Promise<any> = Promise.resolve();
+   onChange?: (name: string, payload: any) => void;
++  private readonly pendingNotifications = new Map<string, { ready: boolean; events: (() => void)[] }[]>();
+   notify(name: string, payload: any) {
++    this.afterDelivery(payload?.session, () => this.publish(name, payload));
++  }
++  private afterDelivery(session: string, notify: () => void) {
++    const pending = this.pendingNotifications.get(session)?.at(-1);
++    if (pending) pending.events.push(notify);
++    else notify();
++  }
++  private publish(name: string, payload: any) {
+     try { this.onChange?.(name, payload); }
+-    catch (error) { this.logger.warn("记忆通知失败", { error }); }
++    catch (error) {
++      try { this.logger.warn("记忆通知失败", { error }); }
++      catch { /* A broken logger must not suppress later committed notifications. */ }
++    }
++  }
++  // Reserve the position only when the first append commits inside serial().
++  // Two channel instances sharing this memory can finish in reverse order.
++  deliveryNotifications(session: string) {
++    const group = { ready: false, events: [] as (() => void)[] };
++    return {
++      prepend: (notify: () => void) => {
++        if (!group.events.length) {
++          const pending = this.pendingNotifications.get(session) ?? [];
++          pending.push(group);
++          this.pendingNotifications.set(session, pending);
++        }
++        group.events.unshift(notify);
++      },
++      flush: () => {
++        group.ready = true;
++        const pending = this.pendingNotifications.get(session);
++        if (!pending) return;
++        while (pending[0]?.ready) {
++          for (const notify of pending.shift()!.events) notify();
++        }
++        if (!pending.length) this.pendingNotifications.delete(session);
++      },
++    };
+   }
+   constructor(root: string, logger: Logger) {
+     this.root = root;
+@@ -222,6 +313,7 @@ export class Memory {
      return join(this.root, "summaries", id + ".md");
    }
    async init() {
@@ -3070,7 +3783,7 @@ index 8b20794..ed7fb1e 100644
      for (const dir of ["sessions", "summaries", "personas"])
        await directory(join(this.root, dir));
      try {
-@@ -397,6 +453,13 @@ export class Memory {
+@@ -397,6 +489,13 @@ export class Memory {
      });
      return next;
    }
@@ -3084,7 +3797,7 @@ index 8b20794..ed7fb1e 100644
    private async sessionIndex(): Promise<SessionIndex> {
      try {
        return parseSessionIndex(
-@@ -476,13 +539,13 @@ export class Memory {
+@@ -476,13 +575,13 @@ export class Memory {
          if (other === id || !meta?.channel_bindings?.[key]) continue;
          const bindings = { ...meta.channel_bindings };
          delete bindings[key];
@@ -3100,7 +3813,7 @@ index 8b20794..ed7fb1e 100644
          mirrors.add(id);
        }
        for (const sessionId of mirrors) await directory(this.sessionDir(sessionId));
-@@ -547,7 +610,8 @@ export class Memory {
+@@ -547,7 +646,8 @@ export class Memory {
        return "已记下：" + text;
      });
    }
@@ -3110,7 +3823,7 @@ index 8b20794..ed7fb1e 100644
      const result: any[] = [];
      for (const file of await this.episodePaths(id)) {
        const info = await lstat(file);
-@@ -564,7 +628,13 @@ export class Memory {
+@@ -564,7 +664,13 @@ export class Memory {
          }
        }
      }
@@ -3125,15 +3838,31 @@ index 8b20794..ed7fb1e 100644
    }
    private episodeIndexes = new Map<string, EpisodeIndex>();
    private async indexEpisode(file: string) {
-@@ -635,6 +705,7 @@ export class Memory {
+@@ -592,9 +698,9 @@ export class Memory {
+           row.id.startsWith("sent_") ? row.id : undefined);
+         if (key) {
+           const refs = index.deliveries.get(key);
+-          index.deliveries.set(key, projected
+-            ? { ...refs, receipt: refs?.receipt ?? index.lines }
+-            : { ...refs, message: index.lines });
++          if (!projected) index.deliveries.set(key, { ...refs, message: index.lines });
++          else if (refs?.receipt === undefined)
++            index.deliveries.set(key, { ...refs, receipt: index.lines, confirmedOnly: !!row.confirmation_only });
+         }
+       }
+       index.lines += 1;
+@@ -633,8 +739,9 @@ export class Memory {
+       if (++at >= end) break;
+     }
    }
-   /** Project at the first sent receipt, using the last materialized message when present. */
+-  /** Project at the first sent receipt, using the last materialized message when present. */
++  /** Match conversationRows even when the confirmed text arrived before its receipt. */
    async readConversationPage(id: string, limit: number, before?: number) {
 +    const rewound = await this.qxReadRewound?.(id);
      const { files, total } = await this.indexedEpisodes(id);
      const until = Math.min(before ?? total, total);
      const newest: { at: number; row: any }[] = [];
-@@ -649,6 +720,7 @@ export class Memory {
+@@ -649,17 +756,21 @@ export class Memory {
            const projected = outgoingMessage(row.session, row);
            if (!projected && row.type !== "message") continue;
            const key = projected?.id ?? row.id;
@@ -3141,7 +3870,25 @@ index 8b20794..ed7fb1e 100644
            let message = row;
            if (typeof key === "string" && key.startsWith("sent_")) {
              const first = files.find(part => part.index.deliveries.get(key)?.receipt !== undefined);
-@@ -673,6 +745,7 @@ export class Memory {
+             if (first) {
+-              if (!projected || first !== files[i] || first.index.deliveries.get(key)!.receipt !== at) continue;
+-              message = projected;
++              const refs = first.index.deliveries.get(key)!;
+               const last = files.findLast(part => part.index.deliveries.get(key)?.message !== undefined);
+-              if (last) {
++              const receiptAt = first.base + refs.receipt!;
++              const messageAt = last && last.base + last.index.deliveries.get(key)!.message!;
++              const anchor = refs.confirmedOnly && messageAt !== undefined ? Math.min(receiptAt, messageAt) : receiptAt;
++              if (base + at !== anchor) continue;
++              if (last && projected) {
+                 const line = last.index.deliveries.get(key)!.message!;
+                 for await (const entry of this.readEpisodeRows(last.file, last.index, line, line + 1)) message = entry.row;
+-              }
++              } else message = projected ?? row;
+             }
+           }
+           newest.push({ at: base + at, row: message });
+@@ -673,6 +784,7 @@ export class Memory {
      newest.reverse();
      return {
        items: newest.map(entry => entry.row), positions: newest.map(entry => entry.at), total,
@@ -3149,18 +3896,19 @@ index 8b20794..ed7fb1e 100644
        start: newest[0]?.at ?? 0, end: newest.length ? newest[newest.length - 1].at + 1 : 0, hasMore,
      };
    }
-@@ -712,8 +785,9 @@ export class Memory {
+@@ -712,8 +824,10 @@ export class Memory {
        return { id: input.id, recordIds: [...input.recordIds], duplicate: false };
      });
    }
 -  appendEvent(line: any, options: { once?: boolean } = {}) {
-+  appendEvent(line: any, options: { once?: boolean; beforeLifeWrite?:()=>Promise<void> } = {}) {
++  appendEvent(line: any, options: { once?: boolean; beforeLifeWrite?: () => Promise<void>;
++    deferNotification?: (notify: () => void) => void } = {}) {
      return this.serial(async () => {
 +      if(options.beforeLifeWrite) await options.beforeLifeWrite();
        // Check under the same write queue: a previous append may have committed
        // before a later metadata write failed. Never repeat that message/event.
        if (options.once) {
-@@ -741,11 +815,18 @@ export class Memory {
+@@ -741,11 +855,18 @@ export class Memory {
          if (e.code !== "ENOENT") throw e;
        }
        if (raw && !raw.endsWith("\n")) {
@@ -3183,7 +3931,22 @@ index 8b20794..ed7fb1e 100644
            this.logger.warn("修复 JSONL 尾部", { file });
          }
        }
-@@ -811,18 +892,29 @@ export class Memory {
+@@ -769,8 +890,12 @@ export class Memory {
+         JSON.stringify(index.sessions[line.session], null, 2),
+       );
+       this.logger.info("记忆写入", { file, count: 1 });
+-      this.notify("memory/recorded", saved);
+-      if (saved.type === "message") this.notify(saved.role === "user" ? "channel/message" : "channel/reply", saved);
++      const notify = () => {
++        this.publish("memory/recorded", saved);
++        if (saved.type === "message") this.publish(saved.role === "user" ? "channel/message" : "channel/reply", saved);
++      };
++      if (options.deferNotification) options.deferNotification(notify);
++      else this.afterDelivery(saved.session, notify);
+     });
+   }
+   writeSummary(id: string, md: string, sessionId?: string) {
+@@ -811,18 +936,29 @@ export class Memory {
      }
    }
    async status() {
@@ -4853,10 +5616,66 @@ index 4bd8cc3..6b51054 100644
    if (value.request_field !== undefined) result.request_field = field(value.request_field, false);
    if (value.fill_missing !== undefined && typeof value.fill_missing !== "boolean")
 diff --git a/core/runtime.ts b/core/runtime.ts
-index c0fdfdb..22790e6 100644
+index c0fdfdb..9e8b1a5 100644
 --- a/core/runtime.ts
 +++ b/core/runtime.ts
-@@ -317,7 +317,10 @@ export class Runtime {
+@@ -84,11 +84,11 @@ export class Runtime {
+   }
+   async scan() {
+     return this.serial(async () => {
+-      await mkdir(join(this.root, "plugins"), { recursive: true });
+-      for (const dir of await readdir(join(this.root, "plugins"), {
+-        withFileTypes: true,
+-      }))
+-        if (dir.isDirectory() && await this.discoverable(join(this.root, "plugins", dir.name))) await this.loadPath(dir.name);
++      const root = join(this.root, "plugins");
++      await mkdir(root, { recursive: true });
++      for (const dir of await readdir(root, { withFileTypes: true })) {
++        if (dir.isDirectory()) await this.scanDirectory(dir.name, join(root, dir.name));
++      }
+       await this.resumeBlocked();
+     });
+   }
+@@ -97,10 +97,16 @@ export class Runtime {
+     this.actions = result.catch(() => {});
+     return result;
+   }
+-  /** Uninstall keeps the data directory. Only a directory with a program is a plugin. */
+-  private async discoverable(dir: string) {
+-    const entries = await readdir(dir);
+-    return entries.includes("plugin.yaml") || entries.includes("index.ts");
++  private async scanDirectory(id: string, dir: string) {
++    try {
++      // Uninstall keeps the data directory. Only a directory with a program is a plugin.
++      const entries = await readdir(dir);
++      if (entries.includes("plugin.yaml") || entries.includes("index.ts")) await this.loadPath(id);
++    } catch (error) {
++      // Shutdown and a package transaction must still see failures and stop or roll back.
++      if (this.closing || this.packageCommit) throw error;
++      this.logger.error("插件目录加载失败，已跳过", { id, error });
++    }
+   }
+   // Inspect only the files of previously active plugins. Importing even a module's
+   // top level could perform an irreversible external action during a reversible trial.
+@@ -163,7 +169,7 @@ export class Runtime {
+     for (const child of dirs) {
+       if (!child.isDirectory() || (Array.isArray(record.manifest.sub) && !record.manifest.sub.includes(child.name))) continue;
+       const id = record.id + "/" + child.name;
+-      if (this.records.get(id)?.parent !== record && await this.discoverable(join(record.dir, "sub", child.name))) await this.loadPath(id);
++      if (this.records.get(id)?.parent !== record) await this.scanDirectory(id, join(record.dir, "sub", child.name));
+     }
+   }
+   async resumeBlocked() {
+@@ -199,7 +205,7 @@ export class Runtime {
+       this.validateManifest(manifest, dir, id);
+       const enabled = this.pluginState.enabled(id);
+       const missing = (manifest.depends ?? []).filter((name: string) => this.lookup({ parent }, name) === undefined);
+-      const blocked = parts.length > 1 && !["active", "loading"].includes(parent?.status)
++      const blocked = parts.length > 1 && (parent?.controller?.signal.aborted || !["active", "loading"].includes(parent?.status))
+         ? "父插件未启用：" + parts.slice(0, -1).join("/")
+         : missing.length ? "等待依赖：" + missing.join("、") : undefined;
+       if (!enabled || blocked) {
+@@ -317,7 +323,10 @@ export class Runtime {
            };
            if (name === "llm") facade = { chat: (options: any) => {
              alive();
@@ -4868,13 +5687,29 @@ index c0fdfdb..22790e6 100644
              return value.diagnostics?.enabled ? value.diagnostics.run({ plugin_id: id, purpose: "plugin_chat" }, run) : run();
            } };
            if (name === "models" || name === "personas") facade = { list: (...args: any[]) => { alive(); return value.list(...args); },
+@@ -491,6 +500,13 @@ export class Runtime {
+           },
+         });
+       try {
++        // Revoke the whole instance tree synchronously. Process cleanup still runs
++        // in order, and stopping a child first detaches it from this parent.
++        const parentSignal: AbortSignal | undefined = parent?.controller?.signal;
++        if (parentSignal?.aborted) throw Error("父插件已停用");
++        parentSignal?.addEventListener("abort", () => controller.abort(Error("父插件已停用")), {
++          once: true, signal: controller.signal,
++        });
+         for (const name of manifest.depends ?? []) get(name);
+         if (isolated) {
+           const execution = new PluginProcess(id, ctx, this.processOptions, (error) => {
 diff --git a/core/session.ts b/core/session.ts
-index f520e96..8eee4f2 100644
+index f520e96..0ccfb37 100644
 --- a/core/session.ts
 +++ b/core/session.ts
-@@ -3,35 +3,42 @@
+@@ -2,36 +2,44 @@
+  * SPDX-License-Identifier: AGPL-3.0-only
   * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
   */
++import { memoryTurn } from "./memory-tools.ts";
  import { persona, personaIdentity } from "./persona.ts";
 +import { dailyAllowance, useStablePrivateClock } from "./qx-bridge.ts";
 +import { desktopModel, modelBackground, modelSelection } from "./dialogue-model.ts";
@@ -4923,7 +5758,7 @@ index f520e96..8eee4f2 100644
  import {
    contextPolicy,
    validateContext,
-@@ -42,11 +49,54 @@ import {
+@@ -42,11 +50,54 @@ import {
  /** 本轮图片总量上下限：超过 soft 降 detail，超过 total 直接拒。 */
  const IMAGE_LIMITS = Object.freeze({ softBytes: 8 * 1024 * 1024, totalBytes: 16 * 1024 * 1024 });
  const FACT_WRITE_TOOLS = new Set(["remember_fact", "edit_facts"]);
@@ -4980,7 +5815,7 @@ index f520e96..8eee4f2 100644
    readonly contextProviders: SessionContextProviders;
    memoryMaintenance = false;
    blockedSessions = new Set<string>();
-@@ -72,6 +122,7 @@ export class Sessions {
+@@ -72,6 +123,7 @@ export class Sessions {
    async close() {
      this.beginClose();
      await Promise.allSettled([...this.flights]);
@@ -4988,7 +5823,7 @@ index f520e96..8eee4f2 100644
    }
    private async operation<T>(externalSignal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
      const signal = AbortSignal.any([this.controller.signal, ...(externalSignal ? [externalSignal] : [])]);
-@@ -123,15 +174,51 @@ export class Sessions {
+@@ -123,15 +175,51 @@ export class Sessions {
        return this.services.memory.appendContext(prepared, identity, check);
      });
    }
@@ -5047,7 +5882,7 @@ index f520e96..8eee4f2 100644
      signal.throwIfAborted();
      safeId(id);
      const meta = await this.services.memory.sessionMeta(id);
-@@ -148,7 +235,8 @@ export class Sessions {
+@@ -148,7 +236,8 @@ export class Sessions {
        (row: any) => row.type !== "channel_receipt",
      );
      const engine = this.services.memoryEngine;
@@ -5057,7 +5892,7 @@ index f520e96..8eee4f2 100644
      signal.throwIfAborted();
      const history = matchingHistory(rows, p.revision, policy.history_scope);
      // Scoped technical replies are excluded from memory, but their actual usage still belongs here.
-@@ -158,66 +246,107 @@ export class Sessions {
+@@ -158,66 +247,107 @@ export class Sessions {
        (visibleRows.has(row.id) || (row.transient === true && row.text === TRANSIENT_REPLY &&
          (row.context_scope === "task" || row.context_scope === "isolated"))));
      const usage = last?.request_usage;
@@ -5190,7 +6025,7 @@ index f520e96..8eee4f2 100644
        memory_window: {
          short_term_messages: window.short.filter((row: any) => row.type === "message").length,
          long_term_messages: window.long.filter((row: any) => row.type === "message").length,
-@@ -235,14 +364,13 @@ export class Sessions {
+@@ -235,14 +365,13 @@ export class Sessions {
          .length,
        stored_messages: storedRows.filter((row: any) => row.type === "message").length,
        consumption: engine ? (await engine.state(id)).usage : undefined,
@@ -5209,7 +6044,7 @@ index f520e96..8eee4f2 100644
                last.context_scope === "isolated" || last.context_scope === "task" ||
                JSON.stringify(last.context_policy) !== JSON.stringify(policy) ||
                (!!engine && last.memory_revision !== memoryRevision),
-@@ -283,7 +411,7 @@ export class Sessions {
+@@ -283,7 +412,7 @@ export class Sessions {
        if (!meta || meta.deleted) throw Error("会话不存在或已删除");
        const policy = contextPolicy(this.config.memory, meta.context);
        if (!policy.diary_enabled) throw Error("请先启用该会话的自动日记整理");
@@ -5218,7 +6053,7 @@ index f520e96..8eee4f2 100644
      } finally { this.locks.delete(id); }
      return this.contextStatus(id);
    }
-@@ -415,6 +543,16 @@ export class Sessions {
+@@ -415,6 +544,16 @@ export class Sessions {
        };
        signal.throwIfAborted();
        const p = await persona(this.root, this.config, channel.persona);
@@ -5235,7 +6070,7 @@ index f520e96..8eee4f2 100644
        const contextScope = isolated ? "isolated" as const : task ? "task" as const : undefined;
        this.identities.set(id, { persona_id: p.id, persona_name: p.name, persona_revision: p.revision, timezone: zone });
        const policy = contextPolicy(this.config.memory, meta?.context);
-@@ -434,7 +572,11 @@ export class Sessions {
+@@ -434,7 +573,11 @@ export class Sessions {
            )
            .digest("hex")
            .slice(0, 40);
@@ -5247,7 +6082,7 @@ index f520e96..8eee4f2 100644
          persona_id: p.id,
          timezone: zone,
          persona_name: p.name,
-@@ -447,17 +589,18 @@ export class Sessions {
+@@ -447,17 +590,18 @@ export class Sessions {
          id,
          ...source,
          personaId: p.id,
@@ -5268,7 +6103,7 @@ index f520e96..8eee4f2 100644
          const existing = engine
            ? await engine.summaryState(id, summaryId)
            : null;
-@@ -507,7 +650,6 @@ export class Sessions {
+@@ -507,7 +651,6 @@ export class Sessions {
        });
        // appendEvent 不是原子的：JSONL 追加成功、随后的 index/session 元数据写失败也会抛。
        // 用固定 id 才能在该情况下回读核对——「不确定」按已落库处理，宁可留孤儿图也不断链。
@@ -5276,7 +6111,7 @@ index f520e96..8eee4f2 100644
        const userRow = {
          id: userEventId,
          type: "message",
-@@ -519,6 +661,7 @@ export class Sessions {
+@@ -519,6 +662,7 @@ export class Sessions {
          text,
          ts: receivedAt,
          ...(input?.messageId ? { external_message_id: input.messageId } : {}),
@@ -5284,7 +6119,7 @@ index f520e96..8eee4f2 100644
          ...context,
        };
        if (!transient) {
-@@ -540,20 +683,20 @@ export class Sessions {
+@@ -540,20 +684,24 @@ export class Sessions {
            throw error;
          }
        }
@@ -5296,6 +6131,10 @@ index f520e96..8eee4f2 100644
        const facts = allFacts.slice(-(cfg.facts_max_lines ?? 100));
 -      const local = engine && !isolated ? await engine.localFacts(id) : { text: "" };
 +      const local = engine && !isolated && p.id !== "qx" ? await engine.localFacts(id) : { text: "" };
++      const memorySnapshot = {
++        historyRevision: policy.history_scope === "persona" ? p.revision : undefined,
++        factsRevision: local.revision ?? null,
++      };
        const legacy = !isolated && policy.memory_mode === "legacy";
 -      let summary = policy.history_enabled && legacy
 +      let summary = p.id !== "qx" && policy.history_enabled && legacy
@@ -5311,7 +6150,7 @@ index f520e96..8eee4f2 100644
          : { checkpoint: { covered: 0 }, text: "", remaining: shortRows };
        let shortSummary = short.text;
        const scope = policy.history_scope === "persona" ? "persona:" + p.revision : "session";
-@@ -561,7 +704,9 @@ export class Sessions {
+@@ -561,7 +709,9 @@ export class Sessions {
          : { entries: [], remaining: shortRows, invalid: 0, paused: undefined };
        const diaryApplied = !isolated && !legacy && policy.history_enabled;
        const diaryEnabled = !isolated && !task && !!policy.diary_enabled && policy.history_enabled;
@@ -5322,7 +6161,7 @@ index f520e96..8eee4f2 100644
        const budget = cfg.budget_tokens ?? 6000;
        // Pin registrations for this execution; reload must never substitute another handler.
        const toolScope = isolated ? tools.openIsolatedContext(id, isolated.tools!.filter(name => !task?.excludeTools.includes(name)))
-@@ -571,13 +716,23 @@ export class Sessions {
+@@ -571,30 +721,42 @@ export class Sessions {
          session.allowedTools = Object.freeze([...toolScope.entries.keys()]);
        }
        const allowed: Map<string, any> | undefined = toolScope?.entries;
@@ -5349,8 +6188,10 @@ index f520e96..8eee4f2 100644
 +      const recalled = engine && !isolated && p.id !== "qx" ? await engine.search(id, text, {
          persistTrace: !transient,
          exclude: [...provisional.map((x: any) => x.content), text, ...facts],
-         revision: policy.history_scope === "persona" ? p.revision : undefined,
-@@ -586,15 +741,17 @@ export class Sessions {
+-        revision: policy.history_scope === "persona" ? p.revision : undefined,
++        revision: memorySnapshot.historyRevision,
+         budget: Math.min((await engine.state(id)).settings.recall_tokens, Math.floor(budget / 3)),
+       }) : { items: [] };
        const snippets = recalledMaterial(recalled.items, zone);
        const plainChat = !transient && !isolated && !task && policy.memory_mode === "full" &&
          policy.history_enabled && shortRows.every((row: any) => row.type === "message");
@@ -5373,7 +6214,7 @@ index f520e96..8eee4f2 100644
        const temporaryInput = transient ? "【本轮插件临时输入，不是真人发言，不作为经历保存】\n来源：" +
          JSON.stringify(source.origin) + "\n" + text + (task ? taskReference(task) : "") : "";
        // 图片只在真正发请求时展开；估算与预算一路走占位文本，不会被 base64 撑爆。
-@@ -602,16 +759,20 @@ export class Sessions {
+@@ -602,16 +764,20 @@ export class Sessions {
        if (imageBytes > IMAGE_LIMITS.totalBytes)
          throw Error("本轮图片合计 " + (imageBytes / 1048576).toFixed(1) + "MiB，超过 16MiB 上限，请分几次发或先压缩");
        const imageDetail: "auto" | "low" = imageBytes > IMAGE_LIMITS.softBytes ? "low" : "auto";
@@ -5398,7 +6239,7 @@ index f520e96..8eee4f2 100644
        const capacity = (compressed = shortSummary) => Math.min(
          budget - estimateTokens(summary + compressed + (summary ? originNote(summaryOrigin) + summaryTime(summaryOrigin, zone) : "") +
            (compressed ? originNote(short.checkpoint) + summaryTime(short.checkpoint, zone) : "") + facts.join("\n") + JSON.stringify(snippets)),
-@@ -622,80 +783,258 @@ export class Sessions {
+@@ -622,80 +788,258 @@ export class Sessions {
        let shortAttempted = false;
        // Short-term classification never changes because its prompt representation is compressed.
        if (!task && legacy && engine && policy.include_summary && policy.history_enabled && overBudget() && recent.length > 1 &&
@@ -5706,7 +6547,7 @@ index f520e96..8eee4f2 100644
        };
        if (route?.messageId) attachPictures(messages[messages.length - 1], route.messageId, route.images);
        // 网页本轮带进来的图：跟渠道图走同一条保护链，模型侧拿图、历史与工具档案只留占位。
-@@ -714,13 +1053,20 @@ export class Sessions {
+@@ -714,13 +1058,20 @@ export class Sessions {
        let originalProtocolReply: string | undefined;
        let literalExample = requestsProtocolExample(text);
        const offeredNames = new Set<string>(toolList.map((item: any) => item.function.name));
@@ -5729,7 +6570,7 @@ index f520e96..8eee4f2 100644
          : undefined;
        // A real person's additions remain history even after transient tools.
        const inputRow = (message: TurnMessage) => ({ type: "message", ...source, ...context,
-@@ -735,6 +1081,7 @@ export class Sessions {
+@@ -735,6 +1086,7 @@ export class Sessions {
          if (!input) return;
          for (const message of await input.take()) {
            signal.throwIfAborted();
@@ -5737,7 +6578,7 @@ index f520e96..8eee4f2 100644
            literalExample ||= requestsProtocolExample(message.text);
            const row = inputRow(message);
            // 接收时就落过盘的，这里不再写一遍；排队中的轮次还没挂 persister，由这里补
-@@ -751,56 +1098,73 @@ export class Sessions {
+@@ -751,56 +1103,73 @@ export class Sessions {
        // Completion is the model's decision; cancellation, permissions and context capacity still apply.
        for (let round = 0; ; round++) {
          turn.round = round + 1;
@@ -5839,7 +6680,7 @@ index f520e96..8eee4f2 100644
              await execution?.write("channel_image_fallback", { round: turn.round, messages: channelPictures.length });
              continue;
            }
-@@ -823,13 +1187,36 @@ export class Sessions {
+@@ -823,13 +1192,36 @@ export class Sessions {
          }
          // Structured calls are authoritative, even when the provider also
          // supplied literal markup in content. Never construct calls from text.
@@ -5877,7 +6718,7 @@ index f520e96..8eee4f2 100644
          if (!reply.toolCalls.length) {
            // Seal synchronously after the last await. Unsent candidates never enter history.
            if (input && !input.tryFinish()) {
-@@ -839,9 +1226,20 @@ export class Sessions {
+@@ -839,9 +1231,20 @@ export class Sessions {
              continue;
            }
            final = reply.text;
@@ -5899,7 +6740,7 @@ index f520e96..8eee4f2 100644
            if (stream) {
              final = stream.finish(reply.text, offeredNames);
              if (final !== reply.text) {
-@@ -853,13 +1251,20 @@ export class Sessions {
+@@ -853,13 +1256,20 @@ export class Sessions {
              turn.finalReasoning = reply.reasoning_content;
            break;
          }
@@ -5923,7 +6764,7 @@ index f520e96..8eee4f2 100644
            tool_calls: reply.toolCalls.map((c: any) => ({
              id: c.id,
              type: "function",
-@@ -869,19 +1274,20 @@ export class Sessions {
+@@ -869,19 +1279,20 @@ export class Sessions {
          });
          diagnostics?.event("context.change", { operation: "append", source: "model_tool_calls", after: messages.at(-1) });
          // Protect the entire batch before any call can log parameters or fail.
@@ -5949,7 +6790,7 @@ index f520e96..8eee4f2 100644
              result = superseded
                ? { ok: false, executed: false, reason: "user_input_appended",
                    result: "未执行：用户补充了消息，请结合补充内容重新判断是否仍需调用此工具。" }
-@@ -892,16 +1298,37 @@ export class Sessions {
+@@ -892,16 +1303,39 @@ export class Sessions {
              await execution?.write("tool_skipped", { round: turn.round, ...(!turn.transient && { tool_call_id: call.id }),
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, reason: result.reason });
            } else try {
@@ -5974,6 +6815,8 @@ index f520e96..8eee4f2 100644
 -              call.id,
 -              turn,
 -            );
++            const toolSession = factWrite || call.name === "recall_memory"
++              ? { ...session, [memoryTurn]: memorySnapshot } : session;
 +            const runTool = async () => {
 +              const args = toolArgs[index];
 +              const entry = tools.entries?.get(call.name);
@@ -5985,7 +6828,7 @@ index f520e96..8eee4f2 100644
 +              let status: "completed" | "failed" = "failed";
 +              try {
 +                const receipt = await tools.call(call.name, args,
-+                  mediaSignals.length ? { ...session, signal: toolSignal } : session, call.id, turn);
++                  mediaSignals.length ? { ...toolSession, signal: toolSignal } : toolSession, call.id, turn);
 +                const organizerIncomplete = call.name === qxMeaningTool?.function.name &&
 +                  (qxMeaningRejected(receipt) || receipt.result?.status === "unconfirmed");
 +                status = receipt.ok && !organizerIncomplete ? "completed" : "failed";
@@ -5995,7 +6838,7 @@ index f520e96..8eee4f2 100644
              result = await (channelPictures.length ? withPrivateChannelImages(runTool, channelPictures.flatMap(row => row.images)) : runTool());
            } catch (error: any) {
              if (channelPictures.length && echoesPictures(String(error?.message ?? error)))
-@@ -913,10 +1340,28 @@ export class Sessions {
+@@ -913,10 +1347,28 @@ export class Sessions {
                tool: turn.transient && !toolOrigin ? "[未注册工具]" : call.name, error: result.result,
                ...(turn.transient ? {} : { arguments: call.arguments }) });
            }
@@ -6026,7 +6869,7 @@ index f520e96..8eee4f2 100644
            }
            const media = tools.multimodal?.(result);
            const storedResult = tools.stored?.(result) ?? (turn.transient ? { ok: result.ok, result: null, transient: true } : result);
-@@ -947,11 +1392,17 @@ export class Sessions {
+@@ -947,11 +1399,17 @@ export class Sessions {
            messages.push({
              role: "tool",
              tool_call_id: call.id,
@@ -6045,7 +6888,7 @@ index f520e96..8eee4f2 100644
          if (attachments.length && diagnostics?.enabled) {
            // The diagnostic sink saves data URLs as files, including copies returned by ordinary tools.
            const images = channelPictures.flatMap(row => row.images);
-@@ -963,23 +1414,34 @@ export class Sessions {
+@@ -963,23 +1421,34 @@ export class Sessions {
          }
        }
        if (!final) throw new EmptyModelResponseError(undefined);
@@ -6103,7 +6946,7 @@ index 97a9b8a..be6756a 100644
    readonly messageId: string;
  
 diff --git a/core/web.ts b/core/web.ts
-index 54347d3..fd2b0ef 100644
+index 54347d3..43f2c8c 100644
 --- a/core/web.ts
 +++ b/core/web.ts
 @@ -12,6 +12,7 @@ import { WebSocketServer, WebSocket } from "ws";
@@ -6207,7 +7050,52 @@ index 54347d3..fd2b0ef 100644
        if (memoryUrl.pathname === "/api/session/list" && req.method === "GET") {
          const entries = await memory.listSessionMeta();
          return send(200, { items: Object.entries<any>(entries).filter(([, meta]) => !meta.deleted)
-@@ -468,7 +534,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -418,6 +484,12 @@ export async function startWeb(config: any, services: any, runtime: any) {
+           );
+         }
+       }
++      if (req.method === "GET" && memoryUrl.pathname === "/api/memory/knowledge/record") {
++        const params = memoryUrl.searchParams;
++        return send(200, await services.memoryEngine.inspectRecord(
++          params.get("id"), params.get("source_session"), params.get("record_id"), params.get("record_revision"),
++        ));
++      }
+       if (memoryUrl.pathname === "/api/memory/knowledge") {
+         if (req.method === "GET")
+           return send(
+@@ -442,6 +514,8 @@ export async function startWeb(config: any, services: any, runtime: any) {
+               input.record_id,
+               input.action,
+               input.space_id,
++              // Keep an explicit preview even when an older page omitted both fields.
++              { source_session: input.source_session, record_revision: input.record_revision },
+             ),
+           );
+         }
+@@ -451,14 +525,14 @@ export async function startWeb(config: any, services: any, runtime: any) {
+         memoryUrl.pathname === "/api/memory/settings"
+       ) {
+         const input = await body(req);
+-        return send(
+-          200,
+-          await services.memoryEngine.settings(
+-            input.id,
+-            input.settings,
+-            input.memberships,
+-          ),
+-        );
++        if (input.membership !== undefined) {
++          if (input.settings !== undefined || input.memberships !== undefined)
++            throw Error("请分开修改检索设置和共享空间成员");
++          return send(200, await services.memoryEngine.setMembership(
++            input.id, input.membership?.space_id, input.membership?.joined,
++          ));
++        }
++        return send(200, await services.memoryEngine.settings(input.id, input.settings, input.memberships, "verify"));
+       }
+       if (req.method === "POST" && memoryUrl.pathname === "/api/memory/spaces")
+         return send(
+@@ -468,7 +542,7 @@ export async function startWeb(config: any, services: any, runtime: any) {
        if (req.method === "GET" && memoryUrl.pathname === "/api/session/context")
          return send(
            200,
@@ -6216,7 +7104,7 @@ index 54347d3..fd2b0ef 100644
          );
        if (req.method === "POST" && memoryUrl.pathname === "/api/memory/diary/retry")
          return send(200, await sessions.retryDiary((await body(req, 4096)).id));
-@@ -590,6 +656,11 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -590,6 +664,11 @@ export async function startWeb(config: any, services: any, runtime: any) {
            return;
          } finally { res.off("close", cancel); }
        }
@@ -6228,7 +7116,7 @@ index 54347d3..fd2b0ef 100644
        if (req.url === "/api/model-config" && req.method === "POST") {
          const value = await services.modelConfig.save(await body(req));
          services.llm.providers = config.providers;
-@@ -723,6 +794,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -723,6 +802,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
          await runtime.action(data.id, data.action);
          return send(200, { ok: true });
        }
@@ -6245,7 +7133,7 @@ index 54347d3..fd2b0ef 100644
        if (await routes.serve(req.method!, memoryUrl.pathname, req, res)) return;
        send(404, { error: "接口不存在" });
      } catch (error: any) {
-@@ -746,6 +827,14 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -746,6 +835,14 @@ export async function startWeb(config: any, services: any, runtime: any) {
      }
    };
    const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
@@ -6260,7 +7148,7 @@ index 54347d3..fd2b0ef 100644
    const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
      if (
        services.hostStarting?.() || !access.allows(req) ||
-@@ -764,19 +853,44 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -764,19 +861,44 @@ export async function startWeb(config: any, services: any, runtime: any) {
        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
      };
      if (req.url === "/ws/logs") {
@@ -6308,7 +7196,7 @@ index 54347d3..fd2b0ef 100644
      ws.on("message", async (raw) => {
        let data: any;
        try {
-@@ -785,8 +899,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -785,8 +907,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
          send({ type: "error", error: "请求不是合法 JSON" });
          return;
        }
@@ -6326,7 +7214,7 @@ index 54347d3..fd2b0ef 100644
        if (data.append) {
          // 只认发起时那一轮的 id。以前没有就退回「本会话当前轮」，
          // 结果是另一个窗口排队时它的补充被塞进别人的回合。
-@@ -826,13 +949,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -826,13 +957,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
          return;
        }
        busy = true;
@@ -6350,7 +7238,7 @@ index 54347d3..fd2b0ef 100644
          const images = await saveUploads(data.session, data.images);
          // 图落盘了，但这一轮还没算真正开始。清理的界是「用户消息有没有落库」，
          // 见下面 catch：落库之后不许擦。
-@@ -843,10 +974,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -843,10 +982,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
              })),
            );
          };
@@ -6362,7 +7250,7 @@ index 54347d3..fd2b0ef 100644
            // 图片既落盘，也把路径写进本条文本：历史重开时仍看得到图，模型那头另有 image_url。
            const marked = images.length
              ? [typed.trim(), ...images.map((image) => "[[img:" + image.path + "]]")].filter(Boolean).join("\n")
-@@ -858,13 +988,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -858,13 +996,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
              text: marked,
              receivedAt: new Date().toISOString(),
              timezone: timezone(config.timezone),
@@ -6385,7 +7273,7 @@ index 54347d3..fd2b0ef 100644
            await channels.web(
              data.session,
              marked,
-@@ -888,8 +1025,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -888,8 +1033,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
            inbox?.closeInput();
            if (turnId) webInboxes.delete(turnId);
          }
@@ -6397,7 +7285,7 @@ index 54347d3..fd2b0ef 100644
          logger.error("聊天失败", { error, entered });
          send({
            type: "error",
-@@ -899,9 +1038,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -899,9 +1046,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
            entered,
          });
        } finally {
@@ -6414,7 +7302,7 @@ index 54347d3..fd2b0ef 100644
      ws.on("error", (error) => logger.warn("WebSocket 错误", { error }));
    });
    const access = new ConsoleAccess(config.web, services.modelConfig,
-@@ -921,6 +1067,8 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -921,6 +1075,8 @@ export async function startWeb(config: any, services: any, runtime: any) {
      pages: () => routes.pages(),
      async close() {
        lifetime.abort(Error("核心正在关闭"));

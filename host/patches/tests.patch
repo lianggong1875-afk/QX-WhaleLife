@@ -396,6 +396,524 @@ index edb1afc..9f677e8 100644
    await f.handle.receive(incoming("second", "continue"));
    assert.equal(imageMessages(f.requests[1]).length, 0);
    assert.deepEqual(f.descriptions, []);
+diff --git a/tests/channel-outgoing-memory.test.ts b/tests/channel-outgoing-memory.test.ts
+index aa136e5..795d2f7 100644
+--- a/tests/channel-outgoing-memory.test.ts
++++ b/tests/channel-outgoing-memory.test.ts
+@@ -4,7 +4,7 @@
+  */
+ import { test, type TestContext } from "node:test";
+ import assert from "node:assert/strict";
+-import { readFile, writeFile } from "node:fs/promises";
++import { appendFile, cp, readFile, writeFile } from "node:fs/promises";
+ import { join } from "node:path";
+ import { Channels, type OutgoingMessage } from "../core/channels.ts";
+ import { Sessions } from "../core/session.ts";
+@@ -13,6 +13,7 @@ import { MemoryAdmin } from "../core/memory-admin.ts";
+ import { MemoryEngine } from "../core/memory-engine.ts";
+ import { shortContext } from "../core/memory-lifecycle.ts";
+ import { persona } from "../core/persona.ts";
++import { PluginEvents } from "../core/plugin-events.ts";
+ import { temporaryDirectory } from "./temporary-directory.ts";
+ 
+ const answer = (text = "下一轮回答") => ({ text, toolCalls: [],
+@@ -51,8 +52,8 @@ async function fixture(t: TestContext) {
+   t.after(close);
+   await writeFile(join(root, "a.md"), "虚构人格甲。根据实际提供的历史交流。");
+   await writeFile(join(root, "b.md"), "虚构人格乙。根据实际提供的历史交流。");
+-  const open = async () => {
+-    memory = new Memory(join(root, "memory"), logger);
++  const open = async (directory = join(root, "memory")) => {
++    memory = new Memory(directory, logger);
+     await memory.init();
+     engine = new MemoryEngine(memory);
+     services = { memory, memoryEngine: engine, logger,
+@@ -79,7 +80,7 @@ async function fixture(t: TestContext) {
+     get memory() { return memory; }, get engine() { return engine; }, get sessions() { return sessions; },
+     get channels() { return channels; }, get services() { return services; }, get api() { return api; }, get handle() { return handle; },
+     setModel: (value: typeof model) => { model = value; }, setTransport: (value: typeof transport) => { transport = value; },
+-    restart: async () => { await close(); await open(); },
++    restart: async (directory?: string) => { await close(); await open(directory); },
+     web: (text = "继续吧", id = "shared") => channels.web(id, text, () => {}),
+   };
+ }
+@@ -365,6 +366,235 @@ test("a proactive tool send keeps just the confirmed conversation across restart
+   for (const secret of [trigger, research, final, descriptor]) assert.ok(!prompt.includes(secret));
+ });
+ 
++for (const torn of [false, true]) test(`confirmed text survives a restart with a ${torn ? "torn" : "missing"} sent receipt line`, async t => {
++  const f = await fixture(t), body = "已确认的完整原文🐳。\n" + "海风。".repeat(300);
++  const message = outgoing("opaque-id"), snapshot = join(f.root, "interrupted");
++  const append = f.memory.appendEvent.bind(f.memory);
++  const events: string[] = [];
++  f.memory.onChange = (kind, row) => {
++    if (kind === "memory/recorded" && row.status === "sent") events.push("sent");
++    if (kind === "channel/reply") events.push("reply");
++  };
++  // Keep only files present at this exact cut, before the receipt append, projection or experience can finish.
++  f.memory.appendEvent = async (row, options) => {
++    if (row.type === "channel_receipt" && row.status === "sent") {
++      await cp(f.memory.root, snapshot, { recursive: true });
++      if (torn) {
++        const copy = new Memory(snapshot, f.services.logger);
++        const file = (await copy.episodePaths("shared")).at(-1)!;
++        await appendFile(file, JSON.stringify(row).slice(0, 43));
++      }
++    }
++    return append(row, options);
++  };
++  const first = await f.handle.send(message, { confirmedText: body });
++  assert.equal(first.status, "sent");
++  assert.deepEqual(events, ["sent", "reply"]);
++  const index = await readFile(join(snapshot, "index.json"), "utf8");
++  assert.ok(!index.includes("已确认的完整原文"));
++  await f.restart(snapshot);
++  const check = async () => {
++    const rows = (await f.memory.readConversationPage("shared", 20)).items;
++    assert.deepEqual(rows.filter(row => row.delivery_id === first.deliveryId).map(row => row.text), [body]);
++    const context = await f.engine.contextRows("shared");
++    assert.equal(context.filter(row => row.type === "message" && row.text === body).length, 1);
++  };
++  await check();
++  const again = await f.handle.send(message, { confirmedText: "不能从重提的参数补写" });
++  const retry = await f.handle.retry("friend", message.messageId, { direction: "out" });
++  for (const result of [again, retry]) {
++    assert.equal(result.status, "sent");
++    assert.equal(result.deliveryId, first.deliveryId);
++    assert.equal(result.text, message.text);
++    assert.equal(result.duplicate, true);
++  }
++  await f.web();
++  await check();
++  assert.equal(requestText(f.requests.at(-1)!).split(body).length, 2);
++  assert.equal(f.sends.length, 1);
++});
++
++test("a concurrent user message cannot move an already visible confirmed reply past a paging cursor", async t => {
++  const f = await fixture(t), body = "主动发出的正文", input = "在回执写入前到达的消息";
++  const append = f.memory.appendEvent.bind(f.memory);
++  let cursor: number | undefined;
++  f.memory.appendEvent = async (row, options) => {
++    if (row.type === "channel_receipt" && row.status === "sent") {
++      await append({ type: "message", role: "user", session: "shared", text: input });
++      const latest = await f.memory.readConversationPage("shared", 1);
++      assert.equal(latest.items[0].text, input);
++      cursor = latest.start;
++    }
++    return append(row, options);
++  };
++  const sent = await f.handle.send(outgoing("opaque"), { confirmedText: body });
++  assert.equal(sent.error, undefined);
++  assert.ok(cursor !== undefined);
++  const earlier = await f.memory.readConversationPage("shared", 1, cursor);
++  assert.deepEqual(earlier.items.map(row => row.text), [body]);
++  assert.deepEqual((await f.memory.readConversationPage("shared", 10)).items.map(row => row.text), [body, input]);
++  assert.deepEqual((await f.engine.contextRows("shared")).filter(row => row.type === "message")
++    .map(row => row.text), [body, input]);
++});
++
++test("confirmed reply notifications precede a whole concurrent web turn without blocking writes or subscribers", { timeout: 10000 }, async t => {
++  const f = await fixture(t), body = "主动消息", input = "收到后的追问";
++  const append = f.memory.appendEvent.bind(f.memory), bus = new PluginEvents(f.services.logger);
++  const saved = deferred(), resume = deferred(), subscriber = deferred();
++  const events: string[] = [];
++  f.memory.onChange = (name, row) => bus.emit(name, row);
++  bus.on("memory/recorded", async row => {
++    if (row.status === "sent") { events.push("sent"); await subscriber.promise; }
++    if (row.type === "message") events.push("recorded " + row.text);
++  });
++  for (const name of ["channel/message", "channel/reply"])
++    bus.on(name, row => { events.push(name + " " + row.text); });
++  f.memory.appendEvent = async (row, options) => {
++    await append(row, options);
++    if (row.type === "message" && row.delivery_id) { saved.resolve(); await resume.promise; }
++  };
++  const pending = f.handle.send(outgoing("opaque"), { confirmedText: body });
++  try {
++    await saved.promise;
++    await f.web(input);
++    assert.ok(requestText(f.requests.at(-1)!).includes(body));
++    await append({ type: "message", session: "other", role: "user", text: "独立会话" });
++    await new Promise<void>(resolve => setImmediate(resolve));
++    assert.deepEqual(events, ["recorded 独立会话", "channel/message 独立会话"]);
++    resume.resolve();
++    assert.equal((await pending).status, "sent");
++    await new Promise<void>(resolve => setImmediate(resolve));
++    const history = (await f.memory.readConversationPage("shared", 5)).items;
++    assert.deepEqual(history.map(row => row.text), [body, input, "下一轮回答"]);
++    assert.deepEqual(events.slice(2), ["sent", ...history.flatMap(row =>
++      ["recorded " + row.text, (row.role === "user" ? "channel/message " : "channel/reply ") + row.text])]);
++  } finally {
++    resume.resolve();
++    subscriber.resolve();
++    await pending;
++    await bus.drain();
++  }
++});
++
++for (const mode of ["success", "fallback", "post-append failure", "receipt failure"] as const)
++test(`confirmed notifications keep the next queued input in order after ${mode}`, async t => {
++  const f = await fixture(t), append = f.memory.appendEvent.bind(f.memory);
++  const events: string[] = [], message = outgoing("opaque"), body = "确认正文";
++  f.memory.onChange = (name, row) => {
++    if (name === "memory/recorded" && row.status === "sent") events.push("sent");
++    if (name === "channel/reply" || name === "channel/message") events.push(row.text);
++  };
++  let next: Promise<void> | undefined;
++  f.memory.appendEvent = (row, options) => {
++    const reply = row.type === "message" && row.delivery_id;
++    const receipt = row.type === "channel_receipt" && row.status === "sent";
++    if ((reply && mode === "fallback") || (receipt && mode === "receipt failure"))
++      return Promise.reject(Error("synthetic write failure"));
++    const written = append(row, options);
++    if (reply || (receipt && mode === "fallback"))
++      next = append({ session: "shared", type: "message", role: "user", text: "紧接着的输入" });
++    if (reply && mode === "post-append failure") return written.then(() => { throw Error("synthetic failure after commit"); });
++    return written;
++  };
++  const sent = await f.handle.send(message, { confirmedText: body });
++  assert.equal(sent.status, "sent");
++  assert.equal(!!sent.error, mode === "receipt failure");
++  await next;
++  await append({ session: "shared", type: "message", role: "user", text: "后续输入" });
++  assert.equal((await f.handle.send(message, { confirmedText: "不能补写" })).duplicate, true);
++  assert.equal(f.sends.length, 1);
++  assert.deepEqual((await f.memory.readConversationPage("shared", 5)).items.map(row => row.text),
++    [body, "紧接着的输入", "后续输入"]);
++  assert.deepEqual(events, [...(mode === "receipt failure" ? [] : ["sent"]), ...(mode === "fallback" ? [] : [body]),
++    "紧接着的输入", "后续输入"]);
++});
++
++test("overlapping channel instances keep both confirmed replies in history order when the second finishes first", { timeout: 10000 }, async t => {
++  const f = await fixture(t), append = f.memory.appendEvent.bind(f.memory);
++  const replacement = new Channels(f.memory, f.sessions, f.config);
++  t.after(() => replacement.close());
++  const other = replacement.plugin("adapter", () => {}).register({ id: "mock", name: "星港交流", account: "one", send: async () => {} });
++  const saved = deferred(), resume = deferred(), events: string[] = [];
++  f.memory.onChange = (name, row) => {
++    if (name === "memory/recorded" && row.status === "sent") events.push("sent " + row.confirmed_text);
++    if (name === "channel/reply" || name === "channel/message") events.push(row.text);
++  };
++  f.memory.appendEvent = async (row, options) => {
++    await append(row, options);
++    if (row.type === "message" && row.text === "第一条") { saved.resolve(); await resume.promise; }
++  };
++  const first = f.handle.send(outgoing("opaque"), { confirmedText: "第一条" });
++  try {
++    await saved.promise;
++    await append({ session: "shared", type: "message", role: "user", text: "中间输入" });
++    const second = await other.send(outgoing("opaque", "other"), { confirmedText: "第二条" });
++    assert.equal(second.status, "sent");
++  } finally { resume.resolve(); }
++  assert.equal((await first).status, "sent");
++  assert.deepEqual((await f.memory.readConversationPage("shared", 5)).items.map(row => row.text),
++    ["第一条", "中间输入", "第二条"]);
++  assert.deepEqual(events, ["sent 第一条", "第一条", "中间输入", "sent 第二条", "第二条"]);
++});
++
++test("a failed delivering receipt append can be retried when transport was never called", async t => {
++  const f = await fixture(t), message = outgoing("normal");
++  const append = f.memory.appendEvent.bind(f.memory);
++  f.memory.appendEvent = async (row, options) => {
++    if (row.type === "channel_receipt" && row.status === "delivering") throw Error("synthetic write failure");
++    return append(row, options);
++  };
++  const first = await f.handle.send(message);
++  assert.equal(first.status, "delivery_failed");
++  assert.match(first.error!, /尚未调用发送/);
++  assert.equal(f.sends.length, 0);
++  f.memory.appendEvent = append;
++  const retry = await f.handle.retry("friend", message.messageId, { direction: "out" });
++  assert.equal(retry.status, "sent");
++  assert.equal(retry.deliveryId, first.deliveryId);
++  assert.equal(f.sends.length, 1);
++});
++
++test("failure of both confirmed body writes leaves the delivery non-replayable", async t => {
++  const f = await fixture(t), body = "已确认正文，不可写入索引或异常", message = outgoing("opaque");
++  const events: any[] = [];
++  f.memory.onChange = (name, row) => { events.push([name, row]); };
++  const append = f.memory.appendEvent.bind(f.memory);
++  f.memory.appendEvent = async (row, options) => {
++    if ((row.type === "message" && row.delivery_id) || (row.type === "channel_receipt" && row.status === "sent"))
++      throw Error(body);
++    return append(row, options);
++  };
++  const first = await f.handle.send(message, { confirmedText: body });
++  assert.equal(first.status, "sent");
++  assert.match(first.error!, /回执保存失败/);
++  assert.ok(!JSON.stringify([first, f.warnings]).includes(body));
++  assert.ok(!(await readFile(join(f.root, "memory/index.json"), "utf8")).includes(body));
++  await append({ type: "message", session: "shared", role: "user", text: "下一条" });
++  assert.ok(!JSON.stringify(events).includes(body));
++  assert.deepEqual(events.filter(([name]) => name.startsWith("channel/")).map(([name, row]) => [name, row.text]),
++    [["channel/message", "下一条"]]);
++  await f.restart();
++  const duplicate = await f.handle.send(message, { confirmedText: "重试不能补写" });
++  assert.equal(duplicate.status, "uncertain");
++  await assert.rejects(() => f.handle.retry("friend", message.messageId, { direction: "out" }), /不能重放/);
++  assert.equal(f.sends.length, 1);
++  assert.equal((await delivered(f.memory)).length, 0);
++});
++
++test("a descriptor-only historical sent index cannot take its missing original from a new request", async t => {
++  const f = await fixture(t), message = outgoing("opaque");
++  f.setTransport(async () => { throw Error("simulated failure"); });
++  await f.handle.send(message, { confirmedText: "未确认的旧草稿" });
++  await replaceReceipt(f, { status: "sent", sent_at: new Date().toISOString(), error: undefined });
++  await f.restart();
++  const duplicate = await f.handle.send(message, { confirmedText: "伪造的补写原文" });
++  assert.equal(duplicate.status, "sent");
++  assert.equal((await f.handle.retry("friend", message.messageId, { direction: "out" })).status, "sent");
++  assert.equal(f.sends.length, 1);
++  assert.equal((await delivered(f.memory)).length, 0);
++  assert.ok(!JSON.stringify(await f.memory.readSession("shared")).includes("伪造的补写原文"));
++});
++
+ test("unconfirmed outbound conversation stays out of receipts, errors and history", async t => {
+   const f = await fixture(t), body = "未确认的私密草稿";
+   const entered = deferred(), release = deferred();
+diff --git a/tests/channel-turn.test.ts b/tests/channel-turn.test.ts
+index 9f058dd..711788f 100644
+--- a/tests/channel-turn.test.ts
++++ b/tests/channel-turn.test.ts
+@@ -4,7 +4,7 @@
+  */
+ import { test, type TestContext } from "node:test";
+ import assert from "node:assert/strict";
+-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
++import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+ import { join } from "node:path";
+ import { Channels, type ChannelHandle } from "../core/channels.ts";
+ import type { ChannelTurn, IncomingMessageData } from "../core/plugin-api.ts";
+@@ -61,8 +61,8 @@ async function fixture(t: TestContext) {
+   let runTool: (...args: any[]) => any = async () => ({ ok: true, result: "动作已完成" });
+   let transport: (...args: any[]) => any = async () => {};
+   const llm: any = { chat: async (input: any) => { requests.push(structuredClone(input.messages)); return respond(input); } };
+-  const create = async () => {
+-    const memory = new Memory(join(root, "memory"), logger);
++  const create = async (directory = "memory") => {
++    const memory = new Memory(join(root, directory), logger);
+     await memory.init();
+     const engine = new MemoryEngine(memory);
+     const services: any = { memory, memoryEngine: engine, logger, llm, tools: {
+@@ -82,9 +82,9 @@ async function fixture(t: TestContext) {
+   return { root, config, ...state, requests, calls, deliveries, handle,
+     respond: (fn: typeof respond) => { respond = fn; }, tool: (fn: typeof runTool) => { runTool = fn; }, send: (fn: typeof transport) => { transport = fn; },
+     gate: () => { const gate = deferred(); releases.push(gate.resolve); return gate; },
+-    restart: async () => {
++    restart: async (directory?: string) => {
+       handle.dispose();
+-      const next = await create();
++      const next = await create(directory);
+       return { ...next, handle: next.channels.register(adapter, "turn-test") };
+     },
+   };
+@@ -321,9 +321,12 @@ test("input during a tool preserves the completed action and closes every tool-c
+   ] } : answer("已保留第一步，按补充结束"));
+   f.tool(async () => { entered.resolve(); await gate.promise; return { ok: true, result: "第一步已确认成功" }; });
+   const turn = await open(f.handle, message("tool", "执行两步")); await entered.promise;
+-  assert.equal((await turn.append(message("tool-more", "不要执行第二步"))).status, "accepted");
++  const member = message("tool-more", "不要执行第二步");
++  assert.equal((await turn.append(member)).status, "accepted");
++  const repeated = await open(f.handle, member);
+   gate.resolve();
+   assert.equal((await turn.result()).status, "sent");
++  assert.deepEqual(await repeated.result(), { ...await turn.result(), messageId: member.messageId, duplicate: true });
+   assert.deepEqual(f.calls.map(call => call[0]), ["first_action"]);
+   assert.equal(f.requests.length, 2);
+   const next = f.requests[1], results = next.filter(row => row.role === "tool");
+@@ -354,6 +357,96 @@ test("closeInput retains accepted additions and automatic finalization closes in
+   assert.equal(rows.some(row => ["late", "too-late", "after-final", "旧候选"].includes(row.text)), false);
+ });
+ 
++// Two 1×1 PNGs with the same size and different pixels.
++const picture = (alternate = false) => ({
++  type: "image" as const, mimeType: "image/png" as const,
++  data: Buffer.from(alternate
++    ? "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
++    : "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
++});
++
++for (const stage of ["generation", "delivery"]) test(`reopening an accepted member during ${stage} follows only the live result`, { timeout: 10000 }, async t => {
++  const f = await fixture(t), model = f.gate(), send = f.gate(), sending = deferred();
++  f.respond(async () => {
++    if (f.requests.length === 1) { await model.promise; return answer("旧候选"); }
++    return answer();
++  });
++  f.send(async () => { sending.resolve(); await send.promise; });
++  const turn = await open(f.handle, message("leader"));
++  await until(() => f.requests.length === 1);
++  const member = { ...message("member", "按这条补充"), images: [picture()] };
++  assert.equal((await turn.append(member)).status, "accepted");
++  if (stage === "delivery") { model.resolve(); await sending.promise; }
++  await cp(join(f.root, "memory"), join(f.root, "interrupted"), { recursive: true });
++  const [immediate, delayed] = await Promise.all([open(f.handle, member), open(f.handle, member)]);
++  for (const duplicate of [immediate, delayed]) {
++    assert.equal(duplicate.id, turn.id);
++    assert.equal(duplicate.sessionId, turn.sessionId);
++    assert.equal(duplicate.duplicate, true);
++  }
++  assert.equal((await immediate.append(member)).status, "duplicate");
++  assert.equal((await immediate.append(message("unrelated"))).status, "closed");
++  for (const change of [{ sender: "other" }, { text: "不同正文" }, { images: [picture(true)] }])
++    await rejects(() => open(f.handle, { ...member, ...change }), /内容不一致/);
++
++  let settled = false;
++  const waiting = immediate.result().finally(() => { settled = true; });
++  model.resolve(); await sending.promise; await tick();
++  assert.equal(settled, false, "the adapter has not confirmed delivery");
++  const closing = stage === "delivery" ? f.channels.close() : undefined;
++  send.resolve();
++  const sent = await turn.result();
++  await closing;
++  assert.equal(sent.status, "sent");
++  const expected = { ...sent, messageId: member.messageId, duplicate: true };
++  assert.deepEqual(await waiting, expected);
++  assert.deepEqual(await immediate.result(), expected);
++  assert.deepEqual(await delayed.result(), expected);
++  assert.equal(f.channels["inputTurns"].size, 0);
++  assert.deepEqual(f.deliveries.map(row => row.replyTo), ["leader"]);
++  assert.deepEqual((await f.memory.readSession(turn.sessionId)).filter(row => row.type === "message")
++    .map(row => row.text), ["leader", member.text, "最终答案"]);
++
++  // With the same receipts but no running turn, the host must still refuse replay.
++  const fresh = await f.restart("interrupted");
++  const recovered = await (await open(fresh.handle, member)).result();
++  assert.equal(recovered.status, "uncertain");
++  assert.match(recovered.error!, stage === "generation" ? /生成被中断/ : /发送结果未确认/);
++  assert.equal(recovered.deliveryId, sent.deliveryId);
++  assert.equal(f.requests.length, 2);
++  assert.equal(f.deliveries.length, 1);
++});
++
++test("an append winning the reservation race still resolves through its leader after completion", { timeout: 10000 }, async t => {
++  const f = await fixture(t), model = f.gate(), read = deferred(), resume = f.gate();
++  f.respond(async () => { await model.promise; return answer(); });
++  const turn = await open(f.handle, message("leader"));
++  await until(() => f.requests.length === 1);
++  const member = message("member");
++  const channelRoute = f.memory.channelRoute.bind(f.memory);
++  let pause = true;
++  f.memory.channelRoute = (async (key, update) => {
++    const result = await channelRoute(key, update);
++    if (pause && result === undefined) {
++      pause = false; read.resolve(); await resume.promise;
++    }
++    return result;
++  }) as Memory["channelRoute"];
++  const opening = open(f.handle, member);
++  await read.promise;
++  assert.equal((await turn.append(member)).status, "accepted");
++  model.resolve();
++  const sent = await turn.result();
++  assert.equal(sent.status, "sent");
++  resume.resolve();
++  const duplicate = await opening;
++  assert.equal(duplicate.id, turn.id);
++  assert.deepEqual(await duplicate.result(), { ...sent, messageId: member.messageId, duplicate: true });
++  assert.equal(f.requests.length, 2);
++  assert.equal(f.deliveries.length, 1);
++  assert.equal(f.channels["inputTurns"].size, 0);
++});
++
+ test("leader and member duplicates share one result and stay linked after a fresh memory/channel instance", { timeout: 10000 }, async t => {
+   const f = await fixture(t), entered = deferred(), gate = f.gate();
+   f.respond(async () => { if (f.requests.length === 1) { entered.resolve(); await gate.promise; } return answer(); });
+@@ -383,6 +476,60 @@ test("leader and member duplicates share one result and stay linked after a fres
+   assert.equal(f.requests.length, before); assert.equal(f.deliveries.length, 1);
+ });
+ 
++for (const scenario of ["normal", "cancel", "cancel after failed sent commit"]) test(`a queued retry cannot overwrite a confirmed reply (${scenario})`, { timeout: 10000 }, async t => {
++  const f = await fixture(t), entered = deferred(), gate = f.gate();
++  const leader = message("queued-leader");
++  const failedCommit = scenario === "cancel after failed sent commit";
++  if (failedCommit) {
++    const mutate = f.memory.channelRoute.bind(f.memory);
++    f.memory.channelRoute = ((key, update) => mutate(key, async (route, sessions) => {
++      const next = await update(route, sessions);
++      if (next.route && Object.values<any>(next.route.receipts).some(({ receipt }) =>
++        receipt.external_message_id === leader.messageId && receipt.status === "sent")) throw Error("synthetic sent commit failure");
++      return next;
++    })) as Memory["channelRoute"];
++  }
++  f.send(async row => {
++    if (row.text === "barrier") { entered.resolve(); await gate.promise; }
++  });
++  const barrier = f.handle.send({ peer: leader.peer, messageId: "barrier", text: "barrier" });
++  await entered.promise;
++  // Observe admission to the real queue. Neither attempt can run until both are waiting.
++  const admission = t.mock.method(f.channels as any, "deliver");
++  const turn = await open(f.handle, leader);
++  await until(() => admission.mock.callCount() === 1);
++  const controller = new AbortController();
++  const retry = f.handle.retry(leader.peer, leader.messageId, { signal: controller.signal });
++  await until(() => admission.mock.callCount() === 2);
++  if (scenario !== "normal") controller.abort();
++  gate.resolve();
++  await barrier;
++  const [first, second] = await Promise.all([turn.result(), retry]);
++  assert.equal(first.status, "sent");
++  const restarted = await f.restart();
++  const read = await restarted.handle.receive(leader);
++  if (failedCommit) {
++    assert.match(first.error!, /回执保存失败/);
++    await assert.rejects(() => restarted.handle.retry(leader.peer, leader.messageId), /不能重放/);
++    assert.equal(second.status, "uncertain");
++    assert.equal(read.status, "uncertain");
++    assert.equal(f.deliveries.filter(row => row.deliveryId === first.deliveryId).length, 1);
++    assert.equal(f.requests.length, 1);
++    return;
++  }
++  const last = await restarted.handle.retry(leader.peer, leader.messageId);
++  assert.equal(f.requests.length, 1);
++  assert.equal(f.deliveries.filter(row => row.deliveryId === first.deliveryId).length, 1);
++  for (const result of [second, read, last]) {
++    assert.equal(result.deliveryId, first.deliveryId);
++    assert.equal(result.status, "sent");
++    assert.equal(result.duplicate, true);
++  }
++  const rows = (await restarted.memory.readSession(turn.sessionId))
++    .filter(row => row.type === "channel_receipt" && row.delivery_id === first.deliveryId);
++  assert.deepEqual(rows.map(row => row.status), ["pending", "generated", "delivering", "sent"]);
++});
++
+ test("retrying a member retries only its leader's failed delivery with the same delivery ID", { timeout: 10000 }, async t => {
+   const f = await fixture(t), entered = deferred(), gate = f.gate();
+   f.respond(async () => { if (f.requests.length === 1) { entered.resolve(); await gate.promise; } return answer(); });
+@@ -470,12 +617,16 @@ test("caller cancellation and adapter disposal reject additions and suppress lat
+       return { text: "不能留下的候选", toolCalls: [{ id: "late", name: "first_action", arguments: "{}" }] };
+     });
+     const turn = await open(f.handle, message(mode), controller.signal); await entered.promise;
+-    await turn.append(message(mode + "-accepted", "取消前已接纳"));
++    const accepted = message(mode + "-accepted", "取消前已接纳");
++    await turn.append(accepted);
++    const repeated = await open(f.handle, accepted);
+     if (mode === "signal") controller.abort(Error("synthetic cancel")); else f.handle.dispose();
+     assert.equal(requestSignal!.aborted, true);
+     assert.equal((await turn.append(message(mode + "-late"))).status, "cancelled");
+     gate.resolve();
+     assert.equal((await turn.result()).status, "generation_failed");
++    assert.deepEqual(await repeated.result(), { ...await turn.result(), messageId: accepted.messageId, duplicate: true });
++    assert.equal(f.channels["inputTurns"].size, 0);
+     const rows = await f.memory.readSession(turn.sessionId);
+     assert.equal(rows.some(row => row.type === "message" && row.role === "assistant"), false);
+     assert.equal(JSON.stringify(rows).includes("不能留下的候选"), false);
+@@ -546,11 +697,14 @@ test("an isolated installed plugin uses open, append, close and result through t
+   const turn = await f.api.open("one", message("rpc-first", "RPC原始输入")); await entered.promise;
+   assert.equal(typeof turn.id, "string"); assert.equal(typeof turn.sessionId, "string");
+   assert.equal((await f.api.append("one", message("rpc-second", "RPC追加输入"))).status, "accepted");
++  const repeated = await f.api.open("member", message("rpc-second", "RPC追加输入"));
++  assert.equal(repeated.id, turn.id); assert.equal(repeated.duplicate, true);
+   await f.api.close("one");
+   assert.equal((await f.api.append("one", message("rpc-closed"))).status, "closed");
+   gate.resolve();
+   const result = await f.api.result("one");
+   assert.equal(result.status, "sent"); assert.equal(result.text, "RPC最终回复");
++  assert.deepEqual(await f.api.result("member"), { ...result, duplicate: true, messageId: "rpc-second" });
+   assert.equal((await f.api.result("one")).deliveryId, result.deliveryId);
+   assert.equal(f.requests.length, 2); assert.match(JSON.stringify(f.requests[1]), /RPC追加输入/);
+   const delivered = await f.api.deliveries();
 diff --git a/tests/chat-reasoning-ui.test.ts b/tests/chat-reasoning-ui.test.ts
 index c9d248c..f099433 100644
 --- a/tests/chat-reasoning-ui.test.ts
@@ -1892,6 +2410,23 @@ index 0000000..ad09b0f
 +  assert.match(result.entry!.text, /【记录于 2026-12-19】用户在深夜提了第一段约定。/);
 +  assert.equal(result.entry!.source_ids.length, 2);
 +});
+diff --git a/tests/current-session.test.ts b/tests/current-session.test.ts
+index 29df789..be00a37 100644
+--- a/tests/current-session.test.ts
++++ b/tests/current-session.test.ts
+@@ -64,10 +64,10 @@ async function fixture(t: TestContext) {
+       .replace(/^import[\s\S]*?;\r?\n/gm, "")
+       .replace("const app = new ConsoleApp();\napp.start();", "globalThis.consoleApp = new ConsoleApp();")
+       .replace("const app = new ConsoleApp();\r\napp.start();", "globalThis.consoleApp = new ConsoleApp();");
+-    const node = { addEventListener() {}, querySelector: () => ({}) };
++    const node = { dataset: {}, addEventListener() {}, querySelector: () => ({}), querySelectorAll: () => [] };
+     const { escapeHTML } = await import(new URL("../core/ui/api.js", import.meta.url).href);
+     const { extensionActiveKey } = await import(new URL("../core/ui/extensions.js", import.meta.url).href);
+-    const sandbox: any = { api: browserApi, e: escapeHTML, extensionActiveKey,
++    const sandbox: any = { WebSocket, api: browserApi, e: escapeHTML, extensionActiveKey,
+       localStorage: { whaleSession: legacyId }, location: { hash: "#chat" },
+       document: { getElementById: () => node, querySelectorAll: () => [], addEventListener() {} },
+       window: { addEventListener() {} } };
 diff --git a/tests/diary-context.test.ts b/tests/diary-context.test.ts
 index 3ae11a3..4c04f28 100644
 --- a/tests/diary-context.test.ts
@@ -3067,6 +3602,230 @@ index 41c6af3..05fbc29 100644
    assert.equal(JSON.parse(extraction.messages[1].content).previous, legacy);
    assert.ok(Array.from(await f.engine.readSummary("one", key)).length <= 200);
  });
+diff --git a/tests/memory-pagination-ui.test.ts b/tests/memory-pagination-ui.test.ts
+index ed66de2..b958a2e 100644
+--- a/tests/memory-pagination-ui.test.ts
++++ b/tests/memory-pagination-ui.test.ts
+@@ -171,10 +171,59 @@ test("late pages and errors cannot overwrite a newer search or another viewed se
+   assert.equal(app.state.knowledgeOffset, 0); assert.equal(app.state.session, "active");
+ });
+ 
++test("foreign same-ID knowledge stays read-only, a share shows the escaped whole record and ignores a late read", async t => {
++  const app = fixture(), dialogs: any[][] = [];
++  const row = { id: "same", kind: "episode", text: "开头", status: "active", truncated: true };
++  app.state.memoryDetails = { ...page(0, 2), memberships: ["book"], spaces: [{ id: "book", name: "读书" }],
++    items: [
++      { ...row, session: "river", record_revision: "foreign", shared_space: "自然<观察>", match_excerpt: "…白鹭…" },
++      { ...row, session: "viewed", record_revision: "own", match_excerpt: "…吉他…" },
++    ] };
++  const button = (index: number) => ({ closest: () => ({ dataset: { knowledgeIndex: String(index) } }) }) as any;
++  const full = button(0), share = button(1);
++  const all = app.content.querySelectorAll;
++  app.content.querySelectorAll = (key: string) => key === "[data-knowledge-full]" ? [full] :
++    key === "[data-knowledge-share]" ? [share] : all(key);
++  app.dialog = (...args: any[]) => { dialogs.push(args); };
++  app.render();
++  const [, foreign, own] = app.html.split('<article class="memory-knowledge-item"');
++  assert.match(foreign, /白鹭/);
++  assert.match(foreign, /来自共享空间「自然&lt;观察&gt;」 · 只读/);
++  assert.match(foreign, /data-knowledge-full/);
++  assert.doesNotMatch(foreign, /data-knowledge-(action|share)/);
++  assert.match(own, /吉他/);
++  assert.match(own, /data-knowledge-share="same"/);
++  const pending = deferred<Response>(), requests: URL[] = [];
++  const text = "开头" + "🐋".repeat(1600) + "<吉他>";
++  t.mock.method(globalThis, "fetch", async (path: any, init: any) => {
++    assert.equal(init?.method || "GET", "GET");
++    requests.push(new URL(path, "http://test.invalid"));
++    return requests.length === 1 ? json({ text }) : pending.promise;
++  });
++  await share.onclick();
++  assert.equal(requests[0].pathname, "/api/memory/knowledge/record");
++  assert.deepEqual(Object.fromEntries(requests[0].searchParams), {
++    id: "viewed", source_session: "viewed", record_id: "same", record_revision: "own",
++  });
++  assert.match(dialogs[0][1], /整条记忆/);
++  assert.ok(dialogs[0][1].includes("开头" + "🐋".repeat(1600) + "&lt;吉他&gt;"));
++  const late = full.onclick();
++  assert.equal(requests[1].searchParams.get("source_session"), "river");
++  assert.equal(requests[1].searchParams.get("record_revision"), "foreign");
++  app.state.memorySession = "other";
++  app.state.memoryDetails = page(0);
++  pending.resolve(json({ text: "旧会话原文" }));
++  await late;
++  assert.equal(dialogs.length, 1);
++  assert.deepEqual(app.errors, []);
++});
++
+ test("archiving on the last page reloads its server offset and adopts the server's corrected last page", async t => {
+   const app = fixture(), calls: { url: URL; method: string; body?: any }[] = [];
+   app.state.memoryDetails = page(50, 51); app.state.knowledgeOffset = 50;
+-  app.actions.push({ disabled: false, dataset: { recordId: "last-item", knowledgeAction: "archive" } });
++  Object.assign(app.state.memoryDetails.items[0], { id: "last-item", session: "viewed", record_revision: "revision" });
++  app.actions.push({ disabled: false, dataset: { recordId: "last-item", knowledgeAction: "archive" },
++    closest: () => ({ dataset: { knowledgeIndex: "0" } }) });
+   app.render();
+   t.mock.method(globalThis, "fetch", async (path: any, init: any) => {
+     const call = { url: new URL(String(path), "http://test.invalid"), method: init?.method || "GET",
+@@ -184,7 +233,8 @@ test("archiving on the last page reloads its server offset and adopts the server
+   });
+   await app.actions[0].onclick();
+   assert.equal(calls.length, 2);
+-  assert.deepEqual(calls[0].body, { id: "viewed", record_id: "last-item", action: "archive" });
++  assert.deepEqual(calls[0].body, { id: "viewed", record_id: "last-item", action: "archive",
++    source_session: "viewed", record_revision: "revision" });
+   assert.equal(calls[1].method, "GET"); assert.equal(calls[1].url.searchParams.get("offset"), "50");
+   assert.equal(calls[1].url.searchParams.get("limit"), "25");
+   assert.equal(app.state.knowledgeOffset, 25); assert.equal(app.state.memoryDetails.offset, 25);
+diff --git a/tests/memory-pagination-web.test.ts b/tests/memory-pagination-web.test.ts
+index e682dc5..ff04825 100644
+--- a/tests/memory-pagination-web.test.ts
++++ b/tests/memory-pagination-web.test.ts
+@@ -24,6 +24,144 @@ async function knowledgeHost(t: TestContext) {
+   return app;
+ }
+ 
++test("knowledge actions bind the displayed source and text even when plugin event IDs collide", async t => {
++  const app = await knowledgeHost(t), engine = app.memoryEngine;
++  const notes = engine.plugin("daily-note", () => {});
++  const event = { event_id: "summary-20261227", outcome: "succeeded" };
++  const bird = await notes.recordExperience("one", { ...event, text: "河湾观察到一只白鹭。" });
++  const music = await notes.recordExperience("two", { ...event, text: "明天去学吉他。" });
++  assert.equal(bird.id, music.id);
++  const river = await engine.createSpace("自然观察"), book = await engine.createSpace("读书交流");
++  await engine.settings("one", (await engine.state("one")).settings, [river.id]);
++  await engine.settings("two", (await engine.state("two")).settings, [river.id, book.id]);
++  await engine.settings("three", (await engine.state("three")).settings, [book.id]);
++  await engine.change("one", bird.id, "share", river.id);
++
++  const base = "http://127.0.0.1:" + (app.web.server.address() as any).port;
++  const login = await fetch(base + "/api/login", { method: "POST", body: "{}" });
++  const headers = { Cookie: login.headers.get("set-cookie")!.split(";")[0], "Content-Type": "application/json" };
++  const path = base + "/api/memory/knowledge";
++  const list = async (id: string) => (await (await fetch(path + "?id=" + id, { headers })).json()).items;
++  const post = async (action: string, target: object) => (await fetch(path, { method: "POST", headers,
++    body: JSON.stringify({ id: "two", record_id: bird.id, space_id: book.id, action, ...target }) })).status;
++  const both = await list("two");
++  const foreign = both.find((row: any) => row.session === "one");
++  const own = both.find((row: any) => row.session === "two");
++  assert.equal(foreign.shared_space, river.name);
++  assert.notEqual(foreign.record_revision, own.record_revision);
++  const original = await engine.state("two");
++  for (const action of ["pin", "unpin", "archive", "restore", "share", "undo"]) {
++    assert.equal(await post(action, { source_session: "one", record_revision: foreign.record_revision }), 400);
++    assert.equal(await post(action, {}), 400);
++  }
++  assert.equal(await post("share", { source_session: "two", record_revision: foreign.record_revision }), 400);
++  assert.equal(await post("share", { source_session: "two" }), 400);
++  assert.deepEqual(await engine.state("two"), original);
++  // The old tab can outlive both its host version and its membership in the source space.
++  await engine.settings("two", original.settings, [book.id]);
++  assert.equal(await post("share", {}), 400);
++  assert.equal(await post("archive", {}), 400);
++  assert.deepEqual((await engine.state("two")).records, original.records);
++  assert.deepEqual(await list("three"), []);
++  await engine.settings("two", original.settings, []);
++  assert.equal(await post("pin", {}), 400);
++  await engine.settings("two", original.settings, [book.id]);
++  const selected = { source_session: "two", record_revision: own.record_revision };
++  assert.equal(await post("pin", selected), 200);
++  assert.equal((await engine.state("two")).records[0].pinned, true);
++  assert.equal((await engine.state("one")).records[0].pinned, false);
++  assert.equal(await post("share", selected), 200);
++  assert.equal(await post("share", selected), 200);
++  assert.deepEqual((await list("three")).map((row: any) => row.text), [music.text]);
++});
++
++test("restoring a pre-share backup cannot redirect an old tab's actions to a local same-ID record", async t => {
++  const app = await knowledgeHost(t), engine = app.memoryEngine;
++  const base = "http://127.0.0.1:" + (app.web.server.address() as any).port;
++  const login = await fetch(base + "/api/login", { method: "POST", body: "{}" });
++  const headers = { Cookie: login.headers.get("set-cookie")!.split(";")[0], "Content-Type": "application/json" };
++  const post = (path: string, input: object) => fetch(base + "/api/memory/" + path, {
++    method: "POST", headers, body: JSON.stringify(input),
++  });
++  const first = await engine.createSpace("自然观察"), second = await engine.createSpace("读书交流");
++  const rooms = { a: [first.id], b: [first.id, second.id], c: [second.id] };
++  for (const [id, spaces] of Object.entries(rooms))
++    await engine.settings(id, (await engine.state(id)).settings, spaces);
++  const notes = engine.plugin("daily-note", () => {});
++  const event = { event_id: "summary-20261227", outcome: "succeeded" };
++  const bird = await notes.recordExperience("a", { ...event, text: "河岸飞来一只白鹭。" });
++  const music = await notes.recordExperience("b", { ...event, text: "周五的私人安排是弹吉他。" });
++  assert.equal(bird.id, music.id);
++  const backup = await post("backup", {});
++  assert.equal(backup.status, 200);
++  await engine.change("a", bird.id, "share", first.id);
++  const [selected] = (await engine.inspect("b", "白鹭", false, { limit: 25 })).items;
++  assert.equal(selected.session, "a");
++  assert.equal((await post("restore", { id: (await backup.json()).id })).status, 200);
++  const local = (await engine.inspect("b", "", false, { limit: 25 })).items;
++  assert.deepEqual(local.map((row: { text: string }) => row.text), [music.text]);
++  const old = { id: "b", record_id: selected.id, action: "share", space_id: second.id };
++  const before = await Promise.all([engine.state("a"), engine.state("b")]);
++  for (const action of ["share", "archive", "pin", "restore", "unpin", "undo"]) {
++    const stale = await post("knowledge", { ...old, action });
++    assert.equal(stale.status, 400, action);
++    assert.match((await stale.json()).error, /刷新/);
++    for (const fields of [
++      { source_session: "b" }, { record_revision: local[0].record_revision },
++      { source_session: "a", record_revision: selected.record_revision },
++      { source_session: "b", record_revision: selected.record_revision },
++    ]) assert.equal((await post("knowledge", { ...old, action, ...fields })).status, 400, action);
++  }
++  assert.deepEqual(await Promise.all([engine.state("a"), engine.state("b")]), before);
++  const recall = async () => (await engine.search("b", "吉他", { persistTrace: false })).items;
++  assert.equal((await recall())[0].text, music.text);
++  assert.deepEqual((await engine.inspect("c")).items, []);
++  assert.deepEqual((await engine.search("c", "吉他", { persistTrace: false })).items, []);
++  const own = { ...old, source_session: "b", record_revision: local[0].record_revision };
++  for (const action of ["pin", "unpin", "archive", "restore", "share"]) {
++    assert.equal((await post("knowledge", { ...own, action })).status, 200, action);
++    const record = (await engine.state("b")).records.find((row: { id: string }) => row.id === music.id)!;
++    assert.equal(record.pinned, action === "pin");
++    assert.equal(record.status, action === "archive" ? "archived" : "active");
++    if (action === "archive") assert.deepEqual(await recall(), []);
++    if (action === "restore") assert.equal((await recall())[0].text, music.text);
++  }
++  assert.deepEqual((await engine.inspect("c")).items.map((row: { text: string }) => row.text), [music.text]);
++});
++
++test("long knowledge previews locate tail hits and only return complete visible records at the requested revision", async t => {
++  const app = await knowledgeHost(t), engine = app.memoryEngine;
++  const shared = await engine.createSpace("观鸟");
++  for (const id of ["one", "two"]) await engine.settings(id, (await engine.state(id)).settings, [shared.id]);
++  const text = "🐋".repeat(1500) + " 隔开的文字。".repeat(35) + " 紫藤花园的小岛蓝灯 BirdNotes";
++  await app.memory.appendEvent({ session: "one", type: "message", role: "user", id: "long",
++    text, ts: "2026-12-27T03:00:00Z" });
++  const original = await app.memory.readSession("one");
++  const base = "http://127.0.0.1:" + (app.web.server.address() as any).port;
++  const login = await fetch(base + "/api/login", { method: "POST", body: "{}" });
++  const headers = { Cookie: login.headers.get("set-cookie")!.split(";")[0] };
++  const path = base + "/api/memory/knowledge";
++  const find = async (query: string) => (await (await fetch(path + "?id=one&query=" + encodeURIComponent(query),
++    { headers })).json()).items[0];
++  const item = await find("紫藤花园");
++  assert.equal(item.text, "🐋".repeat(1500));
++  assert.equal(item.truncated, true);
++  assert.match(item.match_excerpt, /紫藤花园/);
++  assert.match((await find("birdnotes")).match_excerpt, /BirdNotes/);
++  const target = { record_id: "long", source_session: "one", record_revision: item.record_revision };
++  const url = (id: string, revision = item.record_revision) =>
++    path + "/record?" + new URLSearchParams({ ...target, id, record_revision: revision });
++  assert.equal((await fetch(url("one"))).status, 401);
++  assert.equal((await fetch(url("one", "outdated"), { headers })).status, 400);
++  assert.equal((await fetch(url("two"), { headers })).status, 400);
++  assert.deepEqual(await (await fetch(url("one"), { headers })).json(), { text });
++  await engine.change("one", item.id, "share", shared.id, target);
++  assert.deepEqual(await (await fetch(url("two"), { headers })).json(), { text });
++  await engine.settings("two", (await engine.state("two")).settings, []);
++  assert.equal((await fetch(url("two"), { headers })).status, 400);
++  assert.deepEqual(await app.memory.readSession("one"), original);
++});
++
+ test("knowledge HTTP returns only requested pages, filters on the server and rejects invalid bounds", async t => {
+   const app = await knowledgeHost(t);
+   app.llm.chat = async () => { throw Error("Pagination must never call a model"); };
 diff --git a/tests/memory-restore-interruption.test.ts b/tests/memory-restore-interruption.test.ts
 new file mode 100644
 index 0000000..4b171dc
@@ -3423,6 +4182,174 @@ index 2558473..58c3062 100644
    assert.equal(f.requests.slice(before).filter(x => x.max_tokens === undefined).length, 1);
    assert.equal((await f.memory.readSession("one")).at(-1).text, "收到。");
    assert.equal((await f.engine.summaryState("one", longKey)).covered, 0);
+diff --git a/tests/memory-turn.test.ts b/tests/memory-turn.test.ts
+new file mode 100644
+index 0000000..693f876
+--- /dev/null
++++ b/tests/memory-turn.test.ts
+@@ -0,0 +1,162 @@
++/*! Copyright (c) 2026 iinukami and contributors.
++ * SPDX-License-Identifier: AGPL-3.0-only
++ * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
++ */
++import { test, type TestContext } from "node:test";
++import assert from "node:assert/strict";
++import { writeFile } from "node:fs/promises";
++import { join } from "node:path";
++import { outgoingMessage } from "../core/channel-history.ts";
++import { Memory } from "../core/memory.ts";
++import { MemoryEngine } from "../core/memory-engine.ts";
++import { registerMemoryTools } from "../core/memory-tools.ts";
++import { Sessions } from "../core/session.ts";
++import { Tools } from "../core/tools.ts";
++import { temporaryDirectory } from "./temporary-directory.ts";
++
++const call = (id: string, name: string, args: object) => ({ id, name, arguments: JSON.stringify(args) });
++const result = (request: any, id: string) =>
++  JSON.parse(request.messages.find((m: any) => m.role === "tool" && m.tool_call_id === id).content);
++
++async function fixture(t: TestContext) {
++  const root = await temporaryDirectory("whale-memory-turn-");
++  const logger: any = { info() {}, warn() {}, error() {} };
++  const memory = new Memory(join(root, "memory"), logger);
++  const engine = new MemoryEngine(memory);
++  const tools = new Tools(logger);
++  const config = {
++    providers: [{ id: "local", model: "chat", base_url: "https://offline.invalid/v1" }],
++    personas: {
++      a: { name: "甲", file: "a.md", provider: "local", permission: "full" },
++      b: { name: "乙", file: "b.md", provider: "local", permission: "full" },
++    },
++    channels: { web: { persona: "a", permission: "full" } },
++    memory: { diary_enabled: false },
++  };
++  const steps: ((request: any) => any)[] = [];
++  const llm = { chat: async (request: any) => {
++    const toolCalls = await steps.shift()?.(request) ?? [];
++    return { text: toolCalls.length ? "" : "收到", toolCalls };
++  } };
++  const sessions = new Sessions(root, config, { memory, memoryEngine: engine, tools, llm, logger });
++  t.after(async () => { await sessions.close(); await memory.queue; });
++  t.after(registerMemoryTools(tools, engine));
++  await memory.init();
++  await writeFile(join(root, "a.md"), "我是甲。");
++  await writeFile(join(root, "b.md"), "我是乙。");
++  await memory.saveSessionMeta("one", {});
++  const chat = async (text: string) => {
++    await sessions.chat("one", text, () => {});
++    assert.equal(steps.length, 0);
++  };
++  return { root, memory, engine, config, sessions, steps, chat };
++}
++
++test("tool recall follows the turn's exact persona version, preserving session and explicit shared access", async t => {
++  const { root, memory, engine, config, sessions, steps, chat } = await fixture(t);
++  const old = "海星邮局有一枚鱼尾邮票";
++  await memory.appendEvent({ id: "legacy", session: "one", role: "user", type: "message",
++    text: "海星邮局旧信", ts: new Date().toISOString() });
++  await chat(old);
++  const previous = (await memory.readSession("one")).find(row => row.text === old);
++  const sent = { session: "one", type: "channel_receipt", direction: "out", status: "sent",
++    delivery_id: "first", text: "主动私信描述", confirmation_only: true, confirmed_text: "海星邮局的新邮票到了",
++    ts: new Date().toISOString(), conversation: { persona_revision: previous.persona_revision, peer: "direct:1" } };
++  await memory.appendEvent(sent);
++  const sentId = outgoingMessage("one", sent).id;
++  await memory.saveSessionMeta("two", {});
++  const shared = await engine.record("two", { kind: "episode", source: "user", text: "海星邮局共享营业时间" });
++  const space = await engine.createSpace("邮局");
++  for (const id of ["one", "two"]) await engine.settings(id, (await engine.state(id)).settings, [space.id]);
++  await engine.change("two", shared.id, "share", space.id);
++  await engine.change("one", previous.id, "share", space.id);
++  const scope = async (history_scope: string) =>
++    sessions.updateContext("one", { ...(await sessions.contextStatus("one")).policy, history_scope });
++  const check = async (seeOld: boolean, seeLegacy: boolean) => {
++    steps.push(req => {
++      assert.equal(JSON.stringify(req.messages).includes(old), seeOld);
++      return [call("lookup", "recall_memory", { query: "海星邮局" })];
++    }, req => {
++      const answer = result(req, "lookup");
++      assert.equal(answer.ok, true);
++      const ids = answer.result.map((item: any) => item.id);
++      assert.equal(ids.includes(previous.id), seeOld);
++      assert.equal(ids.includes(sentId), seeOld);
++      assert.equal(ids.includes("legacy"), seeLegacy);
++      assert.ok(ids.includes(shared.id));
++    });
++    await chat("查一下以前的地址");
++  };
++  await scope("persona");
++  await check(true, false);
++  config.channels.web.persona = "b";
++  await check(false, false);
++  config.channels.web.persona = "a";
++  await writeFile(join(root, "a.md"), "我还是甲，设定已修改。");
++  await check(false, false);
++  await scope("session");
++  await check(true, true);
++});
++
++test("after a successful tool write the next batch still detects intervening edits", async t => {
++  const { steps, chat, engine } = await fixture(t);
++  steps.push(() => [call("first", "remember_fact", { text: "喜欢音乐" })], async req => {
++    assert.equal(result(req, "first").ok, true);
++    await engine.saveLocalFacts("one", "喜欢民乐");
++    return [call("second", "edit_facts", { text: "爱音乐" })];
++  }, req => { assert.equal(result(req, "second").ok, false); });
++  await chat("请记下我的爱好");
++  assert.equal((await engine.localFacts("one")).text, "喜欢民乐");
++});
++
++for (const name of ["edit_facts", "remember_fact"]) {
++  test(name + " preserves a concurrent user edit and stops only this turn's remaining writes", async t => {
++    const { engine, steps, chat } = await fixture(t);
++    const old = await engine.saveLocalFacts("one", "喜欢青梨");
++    steps.push(async req => {
++      assert.match(JSON.stringify(req.messages), /喜欢青梨/);
++      await engine.saveLocalFacts("one", "喜欢红苹果", old.revision);
++      return [
++        call("stale", name, { text: "偏好梨" }),
++        call("repeat", "edit_facts", { text: "" }),
++        call("read", "recall_memory", { query: "过去" }),
++      ];
++    }, req => {
++      const stale = result(req, "stale");
++      assert.equal(stale.ok, false);
++      assert.match(stale.result, /已变更/);
++      assert.doesNotMatch(stale.result, /红苹果/);
++      assert.equal(result(req, "repeat").executed, false);
++      assert.equal(result(req, "read").ok, true);
++      assert.deepEqual(req.tools.map((tool: any) => tool.function.name), ["recall_memory"]);
++    });
++    await chat("整理一下偏好");
++    const current = await engine.localFacts("one");
++    assert.equal(current.text, "喜欢红苹果");
++    assert.equal(current.updated_by, "user");
++    assert.equal(current.history[0].text, old.text);
++    steps.push(req => {
++      assert.match(JSON.stringify(req.messages), /喜欢红苹果/);
++      return [call("fresh", "edit_facts", { text: "偏好红苹果" })];
++    });
++    await chat("请再精简一下");
++    assert.equal((await engine.localFacts("one")).text, "偏好红苹果");
++  });
++}
++
++test("same-turn fact writes advance only their own revision across batches and duplicate appends", async t => {
++  const { steps, chat, engine } = await fixture(t);
++  steps.push(() => [
++    call("write", "remember_fact", { text: "喜欢蓝色" }),
++    call("again", "remember_fact", { text: "喜欢蓝色" }),
++  ], req => {
++    for (const id of ["write", "again"]) {
++      assert.deepEqual(result(req, id), { ok: true, result: { text: "喜欢蓝色", chars: 4, max: 100 } });
++    }
++    return [call("edit", "edit_facts", { text: "偏好蓝色" })];
++  }, req => { assert.equal(result(req, "edit").ok, true); });
++  await chat("记下并精简我的偏好");
++  const saved = await engine.localFacts("one");
++  assert.equal(saved.text, "偏好蓝色");
++  assert.deepEqual(saved.history.map(entry => entry.text), ["喜欢蓝色", ""]);
++});
 diff --git a/tests/memory-v2-integration.test.ts b/tests/memory-v2-integration.test.ts
 index af44d32..910aefe 100644
 --- a/tests/memory-v2-integration.test.ts
@@ -3452,10 +4379,10 @@ index 881a9d7..64c4898 100644
            extractions.push(input);
            return {
 diff --git a/tests/memory-v2-ui.test.ts b/tests/memory-v2-ui.test.ts
-index 43d2d91..1cb2682 100644
+index 43d2d91..c8b3ed4 100644
 --- a/tests/memory-v2-ui.test.ts
 +++ b/tests/memory-v2-ui.test.ts
-@@ -252,7 +252,7 @@ test("knowledge view escapes sources and separates measured cumulative usage fro
+@@ -252,12 +252,12 @@ test("knowledge view escapes sources and separates measured cumulative usage fro
    assert.match(html, /含 1 次未报告用量请求/);
    assert.match(
      html,
@@ -3464,6 +4391,171 @@ index 43d2d91..1cb2682 100644
    );
    assert.match(html, /0 会停止后续整理。已有有效日记仍可使用/);
  });
+ 
+-test("daily memory budget can be set to zero independently from retrieval settings", async (t) => {
++test("saving a zero daily budget never submits a membership snapshot", async (t) => {
+   const app = fixture("knowledge");
+   delete app.nodes["#memory-local-facts"];
+   const submit = { disabled: false };
+@@ -292,12 +292,33 @@ test("daily memory budget can be set to zero independently from retrieval settin
+         recall_tokens: 800,
+         daily_memory_tokens: 0,
+       },
+-      memberships: ["team"],
+     },
+   ]);
+   assert.deepEqual(app.errors, []);
+ });
+ 
++test("joining or leaving sends only the selected space without replaying settings or other memberships", async t => {
++  const app: any = fixture("spaces");
++  const toggle: any = { dataset: { spaceJoined: "false", spaceToggle: "team" } };
++  app.content.querySelectorAll = (selector: string) => selector === "[data-space-toggle]" ? [toggle] : [];
++  const retrieval = { enabled: true, half_life_days: 30, recall_tokens: 800 };
++  const posts: any[] = [];
++  t.mock.method(globalThis, "fetch", async (_path: any, init: any) => {
++    if (init.method === "POST") posts.push(JSON.parse(init.body));
++    return new Response(JSON.stringify({}));
++  });
++  for (const budget of [{ daily_memory_tokens: 20000 }, { daily_memory_tokens: 0, unlimited_memory_tokens: true }]) {
++    for (const joined of [true, false]) {
++      toggle.dataset.spaceJoined = String(!joined);
++      app.state.memoryDetails = { settings: { ...retrieval, ...budget }, memberships: joined ? ["other"] : ["other", "team"] };
++      bindMemory(app);
++      await toggle.onclick();
++      assert.deepEqual(posts.at(-1), { id: "one", membership: { space_id: "team", joined } });
++    }
++  }
++  assert.deepEqual(app.errors, []);
++});
++
+ test("shared spaces show explicit membership without implying local facts are shared", () => {
+   const app = fixture("spaces");
+   app.state.memoryDetails = {
+diff --git a/tests/memory-v2-web.test.ts b/tests/memory-v2-web.test.ts
+index aacdd79..fae4cbc 100644
+--- a/tests/memory-v2-web.test.ts
++++ b/tests/memory-v2-web.test.ts
+@@ -14,7 +14,7 @@ test("memory V2 routes enforce login, local-fact limits and revisions, and expli
+   await writeFile(
+     join(root, "config/config.json"),
+     JSON.stringify({
+-      web: { host: "127.0.0.1", port: 0 },
++      web: { host: "127.0.0.1", port: 0, open_browser_on_start: false },
+       providers: [],
+       personas: {},
+       channels: { web: { persona: "none" } },
+@@ -102,11 +102,24 @@ test("memory V2 routes enforce login, local-fact limits and revisions, and expli
+       recall_tokens: 800,
+       daily_memory_tokens: 0,
+     };
+-    const configured = await post("/api/memory/settings", {
++    const spaceConflict = await post("/api/memory/settings", {
+       id: "one",
+       settings,
+       memberships: [space.id],
+     });
++    assert.equal(spaceConflict.status, 409);
++    assert.match((await spaceConflict.json()).error, /刷新/);
++    const unchanged = await (await get("/api/memory/knowledge?id=one")).json();
++    assert.deepEqual(unchanged.memberships, []);
++    assert.notEqual(unchanged.settings.daily_memory_tokens, 0);
++    const joined = await post("/api/memory/settings", {
++      id: "one", membership: { space_id: space.id, joined: true },
++    });
++    assert.equal(joined.status, 200);
++    // A matching legacy snapshot still permits a settings-only update.
++    const configured = await post("/api/memory/settings", {
++      id: "one", settings, memberships: [space.id],
++    });
+     assert.equal(configured.status, 200);
+     const knowledgeResponse = await get("/api/memory/knowledge?id=one");
+     assert.equal(knowledgeResponse.status, 200);
+@@ -128,3 +141,84 @@ test("memory V2 routes enforce login, local-fact limits and revisions, and expli
+     await app.close();
+   }
+ });
++
++test("shared recall follows explicit membership across stale saves, concurrent tabs, restore and restart", async t => {
++  const root = await temporaryDirectory("whale-shared-settings-");
++  await mkdir(join(root, "config"));
++  await writeFile(join(root, "config/config.json"), JSON.stringify({
++    web: { host: "127.0.0.1", port: 0, open_browser_on_start: false },
++    providers: [], personas: {}, channels: { web: { persona: "none" } },
++    memory: { root: "memory" }, log: { level: "error" },
++  }));
++  let app = await boot(root);
++  t.after(() => app.close());
++  const open = async () => {
++    const base = "http://127.0.0.1:" + app.web.server.address().port;
++    const auth = await fetch(base + "/api/login", { method: "POST", body: "{}" });
++    assert.equal(auth.status, 200);
++    const headers = { Cookie: auth.headers.get("set-cookie")!.split(";")[0], "Content-Type": "application/json" };
++    return (data: object) => fetch(base + "/api/memory/settings", {
++      method: "POST", headers, body: JSON.stringify({ id: "reader", ...data }),
++    });
++  };
++  const editor = await open(), old = await open();
++  const engine = app.memoryEngine;
++  const shared = await engine.createSpace("共享"), other = await engine.createSpace("其他");
++  const membership = (space_id: string, joined: boolean) => ({ membership: { space_id, joined } });
++  const note = await engine.record("writer", { kind: "episode", source: "user", text: "蓝莓热茶只在这里" });
++  await engine.setMembership("writer", shared.id, true);
++  await engine.change("writer", note.id, "share", shared.id);
++  const disk = async () => JSON.parse(await readFile(join(root, "memory/sessions/reader/knowledge/state.json"), "utf8"));
++  const verify = async (ids: string[], tokens: number) => {
++    const state = await disk();
++    assert.deepEqual(state.memberships, ids);
++    assert.equal(state.settings.recall_tokens, tokens);
++    const result = await app.memoryEngine.search("reader", "蓝莓热茶", { manual: true, persistTrace: false });
++    assert.equal(result.items.some((row: any) => row.id === note.id && row.text === note.text), ids.includes(shared.id));
++  };
++  const settings = { enabled: true, half_life_days: 30, recall_tokens: 800 };
++  const changed = { ...settings, recall_tokens: 850 };
++  const joinSpace = membership(shared.id, true), leave = membership(shared.id, false);
++  assert.equal((await editor(joinSpace)).status, 200);
++  await verify([shared.id], 800);
++  assert.equal((await editor(leave)).status, 200);
++  await verify([], 800);
++  const before = await disk();
++  for (const stale of [changed, settings, { ...changed, unlimited_memory_tokens: true }, changed]) {
++    const response = await old({ settings: stale, memberships: [shared.id] });
++    assert.equal(response.status, 409);
++    assert.match((await response.json()).error, /刷新/);
++    assert.deepEqual(await disk(), before);
++  }
++  assert.equal((await old({ settings: changed })).status, 200);
++  await verify([], 850);
++  const backup = await app.memoryAdmin.backup();
++  assert.equal((await editor(joinSpace)).status, 200);
++  assert.equal((await old({ settings, memberships: [] })).status, 409);
++  await verify([shared.id], 850);
++  // Neither tab can replay stale settings or affect an unrelated space.
++  const results = await Promise.all([
++    editor(leave), old(membership(other.id, true)), old({ settings: { ...settings, daily_memory_tokens: 0 } }),
++  ]);
++  assert.deepEqual(results.map(r => r.status), [200, 200, 200]);
++  await verify([other.id], 800);
++  assert.equal((await disk()).settings.daily_memory_tokens, 0);
++  for (const invalid of [
++    { ...joinSpace, settings }, { ...leave, memberships: [] }, { membership: null },
++    { membership: { space_id: shared.id, joined: "false" } }, membership("unknown", true), { settings, memberships: null },
++  ]) {
++    assert.equal((await old(invalid)).status, 400);
++  }
++  await verify([other.id], 800);
++  await app.memoryAdmin.restore({ id: backup.id });
++  await verify([], 850);
++  assert.equal((await old({ settings: changed, memberships: [shared.id] })).status, 409);
++  await app.close();
++  app = await boot(root);
++  await verify([], 850);
++  const fresh = await open();
++  assert.equal((await fresh(joinSpace)).status, 200);
++  await verify([shared.id], 850);
++  assert.equal((await fresh(leave)).status, 200);
++  await verify([], 850);
++});
 diff --git a/tests/model-compatibility-config.test.ts b/tests/model-compatibility-config.test.ts
 index 27b865e..cae2aa1 100644
 --- a/tests/model-compatibility-config.test.ts
@@ -5488,6 +6580,230 @@ index 0000000..c5db902
 +  assert.deepEqual(pulses, [200, 400]);
 +  assert.equal(faults.length, 1);
 +});
+diff --git a/tests/plugin-scan.test.ts b/tests/plugin-scan.test.ts
+new file mode 100644
+index 0000000..ef21e8a
+--- /dev/null
++++ b/tests/plugin-scan.test.ts
+@@ -0,0 +1,87 @@
++/*! Copyright (c) 2026 iinukami and contributors.
++ * SPDX-License-Identifier: AGPL-3.0-only
++ * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
++ */
++import assert from "node:assert/strict";
++import fs from "node:fs/promises";
++import { syncBuiltinESMExports } from "node:module";
++import { basename, join } from "node:path";
++import { test, type TestContext } from "node:test";
++import { Logger } from "../core/logger.ts";
++import { Runtime } from "../core/runtime.ts";
++import { temporaryDirectory } from "./temporary-directory.ts";
++
++async function fixture(t: TestContext) {
++  const root = await temporaryDirectory("whale-plugin-scan-");
++  const plugins = join(root, "plugins");
++  const runtime = new Runtime(root, new Logger(join(root, "logs")));
++  t.after(() => runtime.bus.stop());
++  await runtime.bus.start();
++  async function plugin(relative: string, id = basename(relative)) {
++    const dir = join(plugins, relative);
++    await fs.mkdir(dir, { recursive: true });
++    await fs.writeFile(join(dir, "plugin.yaml"), JSON.stringify({ id, name: id, version: "1.0.0", description: "fixture" }));
++    await fs.writeFile(join(dir, "index.ts"), "export function apply() {}");
++  }
++  return { runtime, plugins, plugin };
++}
++
++test("a bad plugin directory cannot prevent the next plugin or its children from starting", async t => {
++  const { runtime, plugins, plugin } = await fixture(t);
++  await plugin("bad.backup");
++  await plugin("broken", "wrong");
++  await fs.mkdir(join(plugins, "data.only", "data"), { recursive: true });
++  await plugin("parent");
++  await plugin("parent/sub/bad.backup");
++  await plugin("parent/sub/healthy");
++
++  await runtime.scan();
++  assert.equal(runtime.records.get("parent")?.status, "active");
++  assert.equal(runtime.records.get("parent/healthy")?.status, "active");
++  assert.equal(runtime.records.get("broken")?.status, "failed");
++  assert.match(runtime.records.get("broken").error, /manifest ID 必须匹配目录/);
++  for (const id of ["bad.backup", "parent/bad.backup"]) {
++    assert.equal(runtime.records.has(id), false);
++    assert.ok(runtime.logger.lines.some(line => line.includes(JSON.stringify(id)) && line.includes("插件 ID 无效")));
++  }
++  assert.equal(runtime.records.has("data.only"), false);
++  assert.ok(!runtime.logger.lines.some(line => line.includes("data.only")));
++  await assert.rejects(runtime.loadPath("bad.backup"), /插件 ID 无效/);
++  await assert.rejects(runtime.checkInstalledPlugins(["broken"]), /预检失败/);
++});
++
++test("scan isolates a directory read error but still reports root errors and shutdown", async t => {
++  const { runtime, plugins, plugin } = await fixture(t);
++  await plugin("unreadable");
++  await plugin("working");
++  const { readdir } = fs;
++  let denied = plugins;
++  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
++  t.mock.method(fs, "readdir", async (path: string, options: any) => {
++    if (path === denied) throw Error("EACCES");
++    return readdir(path, options);
++  });
++  syncBuiltinESMExports();
++  await assert.rejects(runtime.scan(), /EACCES/);
++  denied = join(plugins, "unreadable");
++  await runtime.scan();
++  assert.ok(runtime.logger.lines.some(line => line.includes("unreadable") && line.includes("EACCES")));
++  assert.equal(runtime.records.get("working")?.status, "active");
++  denied = "";
++  runtime.beginClose();
++  await assert.rejects(runtime.scan(), /核心正在关闭/);
++});
++
++test("a failed child discovery during package commit still fails the parent load", async t => {
++  const { runtime, plugin } = await fixture(t);
++  await plugin("parent");
++  await plugin("parent/sub/bad.backup");
++  const finish = runtime.beginPackageCommit();
++  try {
++    const record = await runtime.loadPath("parent");
++    assert.equal(record.status, "failed");
++    assert.match(record.error, /插件 ID 无效/);
++  } finally {
++    finish();
++  }
++});
+diff --git a/tests/plugin-state.test.ts b/tests/plugin-state.test.ts
+index db83577..6f027a7 100644
+--- a/tests/plugin-state.test.ts
++++ b/tests/plugin-state.test.ts
+@@ -1,9 +1,12 @@
+ import { test, type TestContext } from "node:test";
+ import assert from "node:assert/strict";
++import { getEventListeners } from "node:events";
+ import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+ import { tmpdir } from "node:os";
+ import { dirname, join, resolve } from "node:path";
+ import { Runtime } from "../core/runtime.ts";
++import { boot } from "../core/index.ts";
++import { temporaryDirectory } from "./temporary-directory.ts";
+ import { startWeb } from "../core/web.ts";
+ import { execFile } from "node:child_process";
+ import { promisify } from "node:util";
+@@ -82,6 +85,113 @@ test("parent off blocks children; child choices survive explicit loading, parent
+   assert.equal(f.hits.filter(x => x === "qq/manual").length, 1);
+ });
+ 
++for (const action of ["stop", "reload"]) {
++  test(`parent ${action} immediately revokes resident child routes and tools before sibling cleanup finishes`, async t => {
++    const root = await temporaryDirectory("whale-resident-");
++    let host: Awaited<ReturnType<typeof boot>> | undefined;
++    t.after(async () => { await host?.close(); });
++    await mkdir(join(root, "config"));
++    await writeFile(join(root, "config/config.json"), JSON.stringify({
++      log: { level: "error" }, web: { port: 0, open_browser_on_start: false },
++      providers: [], models: [], model_bindings: {}, personas: { a: { name: "A", file: "a.md" } },
++      channels: { web: { persona: "a", permission: "full" } }, memory: { root: "memory", budget_tokens: 6000 },
++    }));
++    async function plugin(id: string, body: string) {
++      const dir = join(root, "plugins", id.split("/").join("/sub/"));
++      await mkdir(join(dir, "data"), { recursive: true });
++      await writeFile(join(dir, "plugin.yaml"), JSON.stringify({
++        id: id.split("/").at(-1), name: id, description: "fixture", version: "1.0.0",
++      }));
++      await writeFile(join(dir, "index.ts"), `import { appendFileSync } from "node:fs";
++        export async function apply(ctx) { ${body} }`);
++      return dir;
++    }
++    await plugin("tray", 'await ctx.plugin({ id: "archiver" });');
++    await plugin("tray/archiver", "");
++    const item = await plugin("tray/item", `
++      const save = value => appendFileSync(new URL("./data/writes", import.meta.url), value + "\\n");
++      ctx.web.api("/plugins/tray/item/save", async (req, res) => {
++        let body = "";
++        for await (const chunk of req) body += chunk;
++        save("http:" + body); res.end("saved");
++      });
++      ctx.tools.register({ name: "item_save", description: "fixture", danger: "safe",
++        schema: { type: "object", properties: { value: { type: "string" } } },
++        async run({ value }) { save("tool:" + value); return "saved"; } });
++    `);
++    host = await boot(root);
++    const { runtime, tools, web } = host;
++    const url = `http://127.0.0.1:${web.server.address().port}`;
++    const login = await fetch(url + "/api/login", { method: "POST", body: "{}" });
++    const cookie = login.headers.get("set-cookie")!.split(";")[0];
++    await login.text();
++    async function save(value: string) {
++      const response = await fetch(url + "/plugins/tray/item/save", {
++        method: "POST", headers: { cookie }, body: value, signal: AbortSignal.timeout(10000),
++      });
++      await response.text();
++      const tool = await tools.call("item_save", { value }, { permission: "full" });
++      return [response.ok, tool.ok];
++    }
++    assert.deepEqual(await save("before"), [true, true]);
++    const parent = runtime.records.get("tray"), child = runtime.records.get("tray/item");
++    const archiver = runtime.records.get("tray/archiver").execution;
++    // Hold the first cleanup open without racing a timer or delaying the requests.
++    let entered!: () => void, release!: () => void;
++    const cleaning = new Promise<void>(resolve => { entered = resolve; });
++    const drained = new Promise<void>(resolve => { release = resolve; });
++    const close = archiver.close.bind(archiver);
++    t.mock.method(archiver, "close", async () => { entered(); await drained; await close(); });
++    const change = runtime.action("tray", action);
++    try {
++      await Promise.race([cleaning, change.then(() => assert.fail("expected sibling cleanup"))]);
++      assert.ok(parent.controller.signal.aborted);
++      assert.deepEqual(await save("during"), [false, false]);
++      assert.ok(child.controller.signal.aborted);
++      await plugin("tray/late", "");
++      assert.equal((await runtime.loadPath("tray/late")).status, "blocked");
++    } finally {
++      release();
++      await change;
++    }
++    const reload = action === "reload";
++    assert.deepEqual(await save("after"), [reload, reload]);
++    assert.equal(runtime.records.get("tray/late").status, reload ? "active" : "blocked");
++    if (reload) assert.notEqual(runtime.records.get("tray/item").execution, child.execution);
++    assert.deepEqual((await readFile(join(item, "data/writes"), "utf8")).trim().split("\n"),
++      ["http:before", "tool:before", ...(reload ? ["http:after", "tool:after"] : [])]);
++  });
++}
++
++test("child stops detach from the parent and ancestor cancellation reaches only its current subtree", async t => {
++  const root = await temporaryDirectory("whale-subtree-");
++  const runtime = new Runtime(root, { info() {}, warn() {}, error() {} } as any);
++  t.after(() => runtime.bus.stop());
++  await runtime.bus.start();
++  const load = (id: string, parent?: any) => runtime.load(id, { name: id }, () => {}, parent);
++  const parent = await load("parent"), unrelated = await load("unrelated");
++  const first = await load("parent/first", parent);
++  const listeners = () => getEventListeners(parent.controller.signal, "abort").length;
++  const initial = listeners();
++  for (let i = 0; i < 12; i++) {
++    const child = await load("parent/item", parent);
++    assert.equal(child.status, "active");
++    await runtime.stop(child.id);
++    assert.equal(listeners(), initial);
++    assert.equal(first.controller.signal.aborted, false);
++    assert.equal(parent.controller.signal.aborted, false);
++  }
++  const child = await load("parent/item", parent);
++  const leaf = await load("parent/item/leaf", child);
++  const stopping = runtime.stop(parent.id);
++  try {
++    assert.ok(leaf.controller.signal.aborted);
++    assert.equal(unrelated.controller.signal.aborted, false);
++  } finally { await stopping; }
++  assert.equal(leaf.status, "blocked");
++  assert.equal(unrelated.status, "active");
++});
++
+ test("dependency shutdown does not become a user opt-out and recovery skips explicitly disabled consumers", async (t) => {
+   const f = await fixture(t);
+   await f.plugin("a-consumer", "ctx.get('connection');", { depends: ["connection"] });
 diff --git a/tests/provenance.test.ts b/tests/provenance.test.ts
 index 23c6573..e434216 100644
 --- a/tests/provenance.test.ts
