@@ -132,13 +132,41 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(await ctx.sessions.currentPersona()!=="qx")return send(res,403,{error:"请先在原生对话里切换到千星。"});
       const session=await ctx.sessions.current();
       signal.throwIfAborted();
-      const allowed:any={read:["session"],plan:["title","dueAt","nextAction","session"],reschedule:["id","title","dueAt","rev","session"],cancel:["id","rev","session"],
+      const allowed:any={read:["session"],plan:["title","dueAt","nextAction","wakeMode","note","session"],reschedule:["id","title","dueAt","wakeMode","note","rev","session"],cancel:["id","rev","session"],
         complete:["id","rev","session"],policy:["paused","quietStart","quietEnd","rev","session"],review:["session"],withdraw:["date","session"]};
       if(!Object.hasOwn(allowed,v.action)||Object.keys(v).some(k=>k!=="action"&&!allowed[v.action].includes(k)))
         return send(res,400,{error:"无效操作"});
       if(v.session!==undefined&&v.session!==session)return send(res,409,{error:"当前会话已变化，请刷新后再操作。"});
-      if(v.action==="plan")world.schedule({title:v.title,dueAt:v.dueAt,kind:"appointment",source:"owner",nextAction:v.nextAction});
-      if(v.action==="reschedule")world.reschedule(v.id,{title:v.title,dueAt:v.dueAt,rev:v.rev});
+      if(v.action==="plan"){
+        const wakeMode = v.nextAction ? "record" : (v.wakeMode ?? "record");
+        let origin: any = {};
+        if (wakeMode !== "record" && isPrivateWebId(session)) {
+          const route = await ctx.memory.localFacts(session, { scopeOnly: true });
+          signal.throwIfAborted();
+          if (typeof route?.binding === "string") {
+            origin = { channel: "web", targetSession: session, targetBinding: route.binding };
+          }
+        }
+        world.schedule({
+          title: v.title,
+          dueAt: v.dueAt,
+          kind: "appointment",
+          source: "owner",
+          nextAction: v.nextAction,
+          wakeMode,
+          note: v.note,
+          ...origin,
+        });
+      }
+      if(v.action==="reschedule"){
+        world.reschedule(v.id, {
+          title: v.title,
+          dueAt: v.dueAt,
+          rev: v.rev,
+          ...(v.wakeMode !== undefined ? { wakeMode: v.wakeMode } : {}),
+          ...(v.note !== undefined ? { note: v.note } : {}),
+        });
+      }
       if(v.action==="cancel")world.cancel(v.id,v.rev);
       let evidenceSaved:null|boolean=null;
       if(v.action==="complete"){

@@ -12,6 +12,7 @@ import { whaleLifeLocalFactFile } from './migration/whalelife-import.mjs';
 import { digest } from './migration/format.mjs';
 import { openSelfCognition } from './self-cognition.mjs';
 import { registerPrivateTools } from './private-tools.mjs';
+import { isTrustedWakeSession } from './wake-runner.mjs';
 import { openSkillLibrary } from './agent-skills.mjs';
 import { registerAgentTools } from './agent-tools.mjs';
 import { lifePermission, lifePermissionAllows } from './migration/workspace-notes.mjs';
@@ -439,6 +440,7 @@ export function mountPrivate(
     letterShelf,
     readLetter,
     notebookRead,
+    notebookWrite,
     notebookSources,
     galleryList,
     galleryRead,
@@ -563,6 +565,8 @@ export function mountPrivate(
     letterShelf,
     readLetter,
     notebookRead,
+    notebookWrite,
+    onNotebookChanged: changed,
     galleryList,
     galleryRead,
     galleryOriginal,
@@ -579,6 +583,7 @@ export function mountPrivate(
     webSession,
     letterPolicy,
     warn,
+    allowWake: isTrustedWakeSession,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
   const registerWebLookup = registerAgentTools({
@@ -668,6 +673,8 @@ export function mountPrivate(
     letterShelf,
     readLetter,
     notebookRead,
+    notebookWrite,
+    onNotebookChanged: changed,
     galleryList,
     galleryRead,
     galleryOriginal,

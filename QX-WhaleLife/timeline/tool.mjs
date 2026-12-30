@@ -66,7 +66,8 @@ function formatEventForModel(ev) {
   return out;
 }
 
-async function isTrustedPrivateSession(session, webSession, trusted) {
+async function isTrustedPrivateSession(session, webSession, trusted, allowWake) {
+  if (allowWake?.(session)) return true;
   return Boolean(
     session?.channel === 'web'
     && session.account === 'local'
@@ -285,6 +286,7 @@ export function registerTimelineTool({
   webSession,
   letterPolicy,
   warn,
+  allowWake,
 }) {
   return ctx.tools.registerTransient({
     name: 'qx_life_timeline',
@@ -294,7 +296,7 @@ export function registerTimelineTool({
     async run(args, session) {
       const signal = session?.signal;
       try {
-        if (!await isTrustedPrivateSession(session, webSession, trusted)) {
+        if (!await isTrustedPrivateSession(session, webSession, trusted, allowWake)) {
           return noExec('out-of-scope', '只在本机桌面私聊里翻看或记下自己的时间线。');
         }
         signal?.throwIfAborted();

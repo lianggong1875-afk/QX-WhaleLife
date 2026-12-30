@@ -1288,7 +1288,7 @@ index e2adca7..9d8e3b9 100644
  
  function unchanged(before: BigIntStats, after: BigIntStats) {
 diff --git a/core/index.ts b/core/index.ts
-index 3a444c8..988db32 100644
+index 3a444c8..d19011f 100644
 --- a/core/index.ts
 +++ b/core/index.ts
 @@ -30,6 +30,7 @@ import type { HostUpdates } from "./host-updates.ts";
@@ -1317,6 +1317,15 @@ index 3a444c8..988db32 100644
    const diagnostics = new Diagnostics(root, { ...config.diagnostics,
      excluded_directories: [resolve(root, config.memory.root), resolve(root, "logs")],
    }, logger, () => config.providers.map((p: any) => p.api_key).filter(Boolean));
+@@ -172,6 +184,8 @@ async function initialize(
+   await runtime.builtin("execution_archive", {}, (ctx) => registerExecutionTools(ctx.tools, executionArchive));
+   memoryEngine.maintenance = (id) =>
+     sessions.memoryMaintenance || !!(id && sessions.blockedSessions.has(id));
++  memoryEngine.sessionBusy = (id) =>
++    sessions.locks.has(id) || sessions.channelOperations.has(id);
+   memoryEngine.inputEditGuard = (id) => {
+     if (sessions.memoryMaintenance || sessions.blockedSessions.has(id) ||
+         sessions.locks.has(id) || sessions.channelOperations.has(id)) throw Error("会话正在处理，请结束后排除历史输入");
 diff --git a/core/inference-performance.ts b/core/inference-performance.ts
 new file mode 100644
 index 0000000..84e503f
@@ -2330,7 +2339,7 @@ index 4fd8e3e..b1759a8 100644
 +  return { diary, activeDiariesForTurn, recent, diaryCheck, memoryNotice, trimmedHistory };
 +}
 diff --git a/core/memory-engine.ts b/core/memory-engine.ts
-index 89cb620..a4342b4 100644
+index 89cb620..a7a0028 100644
 --- a/core/memory-engine.ts
 +++ b/core/memory-engine.ts
 @@ -14,11 +14,13 @@ import { TRANSIENT_REPLY } from "./tool-retention.ts";
@@ -2420,9 +2429,11 @@ index 89cb620..a4342b4 100644
    )
      throw Error("每日整理额度损坏");
  }
-@@ -296,8 +314,12 @@ export class MemoryEngine {
+@@ -295,9 +313,14 @@ export class MemoryEngine {
+   }>();
    types = new Map<string, { owner: string; version: number }>();
    maintenance: (id?: string) => boolean = () => false;
++  sessionBusy: (id: string) => boolean = () => false;
    inputEditGuard: (id: string) => (() => void) = () => () => {};
 +  /** QX continuity bridge extension points; absent on a plain host. */
 +  qxSessionNoteRows?: (id: string, rows: any[]) => Promise<any[]>;
@@ -2433,7 +2444,7 @@ index 89cb620..a4342b4 100644
    }
    // Every managed path rejects links, including the root and existing target.
    private async path(...parts: string[]) {
-@@ -330,7 +352,9 @@ export class MemoryEngine {
+@@ -330,7 +353,9 @@ export class MemoryEngine {
    private async valid(id: string) {
      safeId(id);
      if (this.maintenance(id)) throw Error("记忆维护中，请稍后重试");
@@ -2444,7 +2455,7 @@ index 89cb620..a4342b4 100644
    }
    private async documentFile(id: string, owner: string, key: string) {
      await this.valid(id);
-@@ -385,10 +409,20 @@ export class MemoryEngine {
+@@ -385,10 +410,20 @@ export class MemoryEngine {
        return next;
      });
    }
@@ -2466,7 +2477,7 @@ index 89cb620..a4342b4 100644
      return s as ReturnType<typeof initial>;
    }
    private async update(
-@@ -421,26 +455,27 @@ export class MemoryEngine {
+@@ -421,26 +456,27 @@ export class MemoryEngine {
        history: s.history,
      };
    }
@@ -2498,7 +2509,7 @@ index 89cb620..a4342b4 100644
    }
    async setToolProjection(id: string, recordId: string, revision: string, enabled: boolean) {
      if (typeof recordId !== "string" || !recordId || recordId.length > 200 ||
-@@ -474,6 +509,62 @@ export class MemoryEngine {
+@@ -474,6 +510,62 @@ export class MemoryEngine {
        });
      } finally { release(); }
    }
@@ -2561,7 +2572,7 @@ index 89cb620..a4342b4 100644
    private async excludeInputs(id: string, owner: string, messageIds: string[], check: () => void) {
      if (!Array.isArray(messageIds) || !messageIds.length || messageIds.length > 100 ||
          messageIds.some(x => typeof x !== "string" || !x || x.length > 200)) throw Error("每次需要1–100个明确的消息ID");
-@@ -591,7 +682,7 @@ export class MemoryEngine {
+@@ -591,7 +683,7 @@ export class MemoryEngine {
      )
        throw Error("记忆设置无效");
      const available = (await this.spaceData()).spaces.map((x: any) => x.id);
@@ -2570,7 +2581,7 @@ index 89cb620..a4342b4 100644
      if (!Number.isInteger(daily) || daily < 0 || daily > MAX_DAILY_MEMORY_TOKENS)
        throw Error(`每日整理预算需为0–${MAX_DAILY_MEMORY_TOKENS}`);
      if (memberships.some((x) => !available.includes(x)))
-@@ -602,6 +693,7 @@ export class MemoryEngine {
+@@ -602,6 +694,7 @@ export class MemoryEngine {
          half_life_days: settings.half_life_days,
          recall_tokens: settings.recall_tokens,
          daily_memory_tokens: daily,
@@ -2578,7 +2589,7 @@ index 89cb620..a4342b4 100644
        };
        s.memberships = [...new Set<string>(memberships)];
      });
-@@ -678,7 +770,7 @@ export class MemoryEngine {
+@@ -678,7 +771,7 @@ export class MemoryEngine {
    }
    private async candidates(id: string, inspection?: MemoryInspection) {
      const s = await this.state(id),
@@ -2587,7 +2598,7 @@ index 89cb620..a4342b4 100644
      // Keep legacy experience records on disk, but do not recall the shortened
      // delivery summary again when the same communication has complete history.
      const outgoing = rows.filter(row => row.type === "message" && row.delivery_id);
-@@ -1015,7 +1107,7 @@ export class MemoryEngine {
+@@ -1015,7 +1108,7 @@ export class MemoryEngine {
      const accepted = await this.update(id, (s) => {
        const day = new Date().toISOString().slice(0, 10);
        if (s.daily?.day !== day) s.daily = { day, reserved: 0 };
@@ -2596,7 +2607,7 @@ index 89cb620..a4342b4 100644
        if (s.daily.reserved + tokens > budget) return false;
        s.daily.reserved += tokens;
        reservedDay = day;
-@@ -1050,14 +1142,15 @@ export class MemoryEngine {
+@@ -1050,14 +1143,15 @@ export class MemoryEngine {
      return entry.settlement;
    }
    /** Text, exact source coverage and source version are committed as one atomic state write. */
@@ -2614,7 +2625,7 @@ index 89cb620..a4342b4 100644
        if (!validDiarySources(entry, id, entry.scope, rows)) throw Error("日记来源已变更，请重新读取原文");
        const sources = new Set(entry.source_ids);
        const expectedTimes = collectTimes(undefined, rows.filter(row => sources.has(row.id))).time_range;
-@@ -1070,30 +1163,40 @@ export class MemoryEngine {
+@@ -1070,30 +1164,40 @@ export class MemoryEngine {
          if (JSON.stringify(duplicate) === JSON.stringify(entry)) return duplicate;
          throw Error("日记ID已存在，不能覆盖旧日记");
        }
@@ -2663,7 +2674,7 @@ index 89cb620..a4342b4 100644
      });
    }
    async summaryState(id: string, key: string, value?: any) {
-@@ -1214,6 +1317,56 @@ export class MemoryEngine {
+@@ -1214,6 +1318,102 @@ export class MemoryEngine {
        if (!alive) throw Error("插件已停用");
      };
      return Object.freeze({
@@ -2716,11 +2727,57 @@ index 89cb620..a4342b4 100644
 +          }});
 +          return true;
 +        },
++        isSessionBusy: (id: string) => {
++          check();
++          return typeof id === "string" && Boolean(this.sessionBusy(id));
++        },
++        appendLifeWake: async (id: string, input: any) => {
++          check();
++          if (!input || typeof input.binding !== "string" || !/^web_[a-zA-Z0-9_-]+$/.test(id) ||
++            typeof input.text !== "string" || !input.text.trim() || input.text.trim().length > 1800 ||
++            !/^[a-f0-9-]{36}$/.test(input.turn)) return false;
++          const action = typeof input.action === "string" && input.action.trim()
++            ? input.action.trim().slice(0, 40)
++            : "自主提醒";
++          const line: any = {
++            type: "message",
++            role: "assistant",
++            qx_life_contact: true,
++            id: "wake_" + input.turn,
++            session: id,
++            channel: "web",
++            account: "local",
++            peer: id,
++            origin: { channel: "web", plugin: "qx-life", action },
++            persona_id: "qx",
++            text: input.text.trim(),
++          };
++          await this.memory.appendEvent(line, {
++            once: true,
++            beforeLifeWrite: async () => {
++              const meta = await this.memory.sessionMeta(id);
++              const route = await this.memory.qxSessionRoute(id);
++              check();
++              if (!meta || meta.deleted || route.binding !== input.binding) {
++                throw Error("原生活会话已失效或绑定变化");
++              }
++              const prior = (await this.contextRows(id)).findLast(
++                (row: any) => row.type === "message" && row.persona_id === "qx" && !row.context_scope,
++              );
++              if (prior) {
++                for (const key of ["persona_revision", "persona_name", "timezone", "summary_id", "context_policy"]) {
++                  if (prior[key] !== undefined) line[key] = prior[key];
++                }
++              }
++            },
++          });
++          return true;
++        },
 +      } : {}),
        readDocument: <Data = unknown>(id: string, key: string) => {
          check();
          return this.readDocument<Data>(id, owner, key, check);
-@@ -1222,10 +1375,14 @@ export class MemoryEngine {
+@@ -1222,10 +1422,14 @@ export class MemoryEngine {
          check();
          return this.saveDocument(id, owner, input, check);
        },
@@ -2736,7 +2793,7 @@ index 89cb620..a4342b4 100644
          if (beforeId === undefined) return this.memory.readSession(id, count);
          const rows = await this.memory.readSession(id), before = rows.findIndex((row: any) => row.id === beforeId);
          if (typeof beforeId !== "string" || before < 0) throw Error("历史分页消息ID不存在");
-@@ -1239,8 +1396,15 @@ export class MemoryEngine {
+@@ -1239,8 +1443,15 @@ export class MemoryEngine {
          check();
          return this.memory.readFacts();
        },
@@ -5916,7 +5973,7 @@ index 97a9b8a..be6756a 100644
    readonly messageId: string;
  
 diff --git a/core/web.ts b/core/web.ts
-index 54347d3..0b1efdb 100644
+index 54347d3..fd2b0ef 100644
 --- a/core/web.ts
 +++ b/core/web.ts
 @@ -12,6 +12,7 @@ import { WebSocketServer, WebSocket } from "ws";
@@ -6058,7 +6115,22 @@ index 54347d3..0b1efdb 100644
        if (await routes.serve(req.method!, memoryUrl.pathname, req, res)) return;
        send(404, { error: "接口不存在" });
      } catch (error: any) {
-@@ -764,19 +845,43 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -746,6 +827,14 @@ export async function startWeb(config: any, services: any, runtime: any) {
+     }
+   };
+   const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
++  const chatClients = new Set<WebSocket>();
++  const unsubLifePush = runtime.events?.on?.("channel/reply", (row: any) => {
++    if (!row?.qx_life_contact || typeof row.session !== "string") return;
++    const payload = JSON.stringify({ type: "session_updated", session: row.session });
++    for (const client of chatClients) {
++      if (client.readyState === WebSocket.OPEN) client.send(payload);
++    }
++  });
+   const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+     if (
+       services.hostStarting?.() || !access.allows(req) ||
+@@ -764,19 +853,44 @@ export async function startWeb(config: any, services: any, runtime: any) {
        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
      };
      if (req.url === "/ws/logs") {
@@ -6100,12 +6172,13 @@ index 54347d3..0b1efdb 100644
 -      ws.on("close", () => logger.off("line", listener));
        return;
      }
++    chatClients.add(ws);
      let busy = false;
 +    let activeStop: AbortController | undefined;
      ws.on("message", async (raw) => {
        let data: any;
        try {
-@@ -785,8 +890,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -785,8 +899,17 @@ export async function startWeb(config: any, services: any, runtime: any) {
          send({ type: "error", error: "请求不是合法 JSON" });
          return;
        }
@@ -6123,7 +6196,7 @@ index 54347d3..0b1efdb 100644
        if (data.append) {
          // 只认发起时那一轮的 id。以前没有就退回「本会话当前轮」，
          // 结果是另一个窗口排队时它的补充被塞进别人的回合。
-@@ -826,13 +940,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -826,13 +949,21 @@ export async function startWeb(config: any, services: any, runtime: any) {
          return;
        }
        busy = true;
@@ -6147,7 +6220,7 @@ index 54347d3..0b1efdb 100644
          const images = await saveUploads(data.session, data.images);
          // 图落盘了，但这一轮还没算真正开始。清理的界是「用户消息有没有落库」，
          // 见下面 catch：落库之后不许擦。
-@@ -843,10 +965,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -843,10 +974,9 @@ export async function startWeb(config: any, services: any, runtime: any) {
              })),
            );
          };
@@ -6159,7 +6232,7 @@ index 54347d3..0b1efdb 100644
            // 图片既落盘，也把路径写进本条文本：历史重开时仍看得到图，模型那头另有 image_url。
            const marked = images.length
              ? [typed.trim(), ...images.map((image) => "[[img:" + image.path + "]]")].filter(Boolean).join("\n")
-@@ -858,13 +979,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -858,13 +988,20 @@ export async function startWeb(config: any, services: any, runtime: any) {
              text: marked,
              receivedAt: new Date().toISOString(),
              timezone: timezone(config.timezone),
@@ -6182,7 +6255,7 @@ index 54347d3..0b1efdb 100644
            await channels.web(
              data.session,
              marked,
-@@ -888,8 +1016,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -888,8 +1025,10 @@ export async function startWeb(config: any, services: any, runtime: any) {
            inbox?.closeInput();
            if (turnId) webInboxes.delete(turnId);
          }
@@ -6194,7 +6267,7 @@ index 54347d3..0b1efdb 100644
          logger.error("聊天失败", { error, entered });
          send({
            type: "error",
-@@ -899,9 +1029,15 @@ export async function startWeb(config: any, services: any, runtime: any) {
+@@ -899,9 +1038,16 @@ export async function startWeb(config: any, services: any, runtime: any) {
            entered,
          });
        } finally {
@@ -6203,6 +6276,7 @@ index 54347d3..0b1efdb 100644
        }
      });
 +    ws.on("close", () => {
++      chatClients.delete(ws);
 +      // 每个窗口的断线只取消它自己正在等待或生成的回合。其他窗口、后台任务和
 +      // 已写入历史的用户消息不受影响；排队工作由 SessionQueue 自行清理。
 +      activeStop?.abort(Error("连接已断开，本轮生成已取消"));
@@ -6210,3 +6284,12 @@ index 54347d3..0b1efdb 100644
      ws.on("error", (error) => logger.warn("WebSocket 错误", { error }));
    });
    const access = new ConsoleAccess(config.web, services.modelConfig,
+@@ -921,6 +1067,8 @@ export async function startWeb(config: any, services: any, runtime: any) {
+     pages: () => routes.pages(),
+     async close() {
+       lifetime.abort(Error("核心正在关闭"));
++      unsubLifePush?.();
++      chatClients.clear();
+       const handlers = routes.close();
+       for (const ws of wss.clients) ws.terminate();
+       wss.close();

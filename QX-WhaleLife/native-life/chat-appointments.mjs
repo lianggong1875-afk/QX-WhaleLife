@@ -518,7 +518,19 @@ export function applyAppointment(world, command, allowReview = true) {
   if (!command) return null;
   const { action, title, dueAt, id } = command;
   if (action === 'schedule') {
-    return world.schedule({ id, title, dueAt, nextAction: command.nextAction, originRef: command.originRef ?? id });
+    return world.schedule({
+      id,
+      title,
+      dueAt,
+      nextAction: command.nextAction,
+      originRef: command.originRef ?? id,
+      ...(command.wakeMode ? { wakeMode: command.wakeMode } : {}),
+      ...(command.channel ? { channel: command.channel } : {}),
+      ...(command.targetSession ? { targetSession: command.targetSession } : {}),
+      ...(command.targetBinding ? { targetBinding: command.targetBinding } : {}),
+      ...(command.targetScope ? { targetScope: command.targetScope } : {}),
+      ...(command.note ? { note: command.note } : {}),
+    });
   }
   if (action === 'cancel' || action === 'reschedule') {
     return id ? world.changeById(command, allowReview) : world.changeByTitle(command, allowReview);
@@ -529,7 +541,13 @@ export function applyAppointment(world, command, allowReview = true) {
 export function commitQQAppointment(world, command, source, organize, warn) {
   const receiptId = qqAppointmentId(source.key, source.id);
   const operation = command.action === 'schedule'
-    ? withScheduleOrigin({ ...command, id: receiptId }, receiptId)
+    ? withScheduleOrigin({
+      ...command,
+      id: receiptId,
+      wakeMode: command.nextAction ? 'record' : (command.wakeMode ?? 'remind'),
+      channel: 'qq',
+      targetScope: source.key,
+    }, receiptId)
     : { ...command, receiptId };
   let saved;
   try { saved = applyAppointment(world, operation, false); }

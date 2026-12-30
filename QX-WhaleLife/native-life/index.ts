@@ -18,6 +18,7 @@ import { mountPlanner } from "./planner-native.ts";
 import { mountNovelArt } from "./novel-native.ts";
 import { openTools } from "./runtime-tools/index.mjs";
 import { createLifeEngine, createLifeScheduler } from "./world.mjs";
+import { createWakeRunner } from "./wake-runner.mjs";
 import { applyAppointment, readAppointment } from "./chat-appointments.mjs";
 import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
@@ -152,6 +153,7 @@ export function apply(ctx: QxContext) {
       letterShelf: assets.letterShelf,
       readLetter: assets.readLetter,
       notebookRead: assets.notebookRead,
+      notebookWrite: (change: any) => assets.notebook.write(change),
       notebookSources: assets.notebookSources,
       galleryList: assets.galleryList,
       galleryRead: assets.galleryRead,
@@ -191,9 +193,12 @@ export function apply(ctx: QxContext) {
       world,
     });
     const considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot, normal.taskBudget);
+    const wakeRunner = createWakeRunner({ ctx, world, qq, taskBudget: normal.taskBudget });
+    ctx.effect(() => () => wakeRunner.close());
     normal.startIdleCycle((snapshot: any) => {
       assets.tick(snapshot);
       considerContact();
+      wakeRunner.trigger();
     });
 
     ctx.on("channel/message", async (row: any) => {
@@ -202,12 +207,22 @@ export function apply(ctx: QxContext) {
       if (!command) return;
       try {
         let allowReview = false;
-        if (row.peer === row.session && (command.nextAction || command.action !== "schedule")) {
-          const route = await ctx.memory.localFacts(row.session, { scopeOnly: true });
+        let route: any = null;
+        if (row.peer === row.session) {
+          route = await ctx.memory.localFacts(row.session, { scopeOnly: true });
           allowReview = !!route?.current && typeof route.binding === "string";
         }
         if (ctx.signal.aborted || (command.nextAction && !allowReview)) return;
-        lastChatActionOutcome = applyAppointment(world, command, allowReview)
+        const enriched = command.action === "schedule" && !command.nextAction && typeof route?.binding === "string"
+          ? {
+            ...command,
+            wakeMode: "remind",
+            channel: "web",
+            targetSession: row.session,
+            targetBinding: route.binding,
+          }
+          : command;
+        lastChatActionOutcome = applyAppointment(world, enriched, allowReview)
           ? "已处理聊天中的明确约定。"
           : "没有唯一匹配的约定；未修改。";
       } catch (error) {

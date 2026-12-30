@@ -10,6 +10,7 @@ import { isPrivateWebId } from './continuity/settings.mjs';
 import { thoughtTool, webThoughtScope } from './thoughts.mjs';
 import { isOwnerChat } from './chat-appointments.mjs';
 import { lifePermission, lifePermissionAllows } from './migration/workspace-notes.mjs';
+import { isTrustedWakeSession } from './wake-runner.mjs';
 
 const CONSIDER_ITEM_ACTIONS = new Set(['edit', 'keep', 'later', 'drop', 'covered']);
 
@@ -56,7 +57,8 @@ export function mountThoughts(
     async run(op: any, session: any) {
       const declined = { content: { ok: false }, receipt: null };
       try {
-        if (
+        const wake = isTrustedWakeSession(session);
+        if (!wake && (
           session.channel !== 'web' ||
           session.account !== 'local' ||
           session.personaId !== 'qx' ||
@@ -64,19 +66,27 @@ export function mountThoughts(
           session.peer !== session.id ||
           session.origin?.plugin !== 'core' ||
           session.origin?.channel !== 'web'
-        ) {
+        )) {
           return declined;
         }
-        const rows = await ctx.memory.readSession(session.id, 16, undefined, { life: true });
-        const origin = rows.findLast(isOwnerChat);
-        const scope = (await desktop(session.id))?.scope;
-        if (!scope || !origin?.id || session.signal?.aborted) return declined;
+        let scope: string | undefined;
+        let source: { author: string; origin: string; ref: string };
+        if (wake) {
+          scope = qq.thoughtScope?.() ?? 'owner:local';
+          source = { author: 'qx', origin: 'world', ref: 'wake:' + (session.wakeRunId || 'local') };
+        } else {
+          const rows = await ctx.memory.readSession(session.id, 16, undefined, { life: true });
+          const origin = rows.findLast(isOwnerChat);
+          scope = (await desktop(session.id))?.scope;
+          if (!scope || !origin?.id || session.signal?.aborted) return declined;
+          source = { author: 'qx', origin: 'web', ref: 'web:' + origin.id };
+        }
+        if (!scope || session.signal?.aborted) return declined;
         const reading = ['get', 'list', 'ready'].includes(op?.action);
         if (!reading && dataRoot && !lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
           return { content: { ok: false, 状态: 'read-only', 说明: '当前仅可查看；未改动念头。' }, receipt: null };
         }
-        const content = reading ? thoughts.read(scope, op)
-          : thoughts.change(scope, { author: 'qx', origin: 'web', ref: 'web:' + origin.id }, op);
+        const content = reading ? thoughts.read(scope, op) : thoughts.change(scope, source, op);
         return { content, receipt: null };
       } catch {
         ctx.logger.warn('这条念头没有写入，生活资料未改。');

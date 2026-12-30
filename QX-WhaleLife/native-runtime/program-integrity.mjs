@@ -166,6 +166,7 @@ export const managedProgramFiles=Object.freeze([
   'services/novel/novel-library.mjs',
   'runtime-tools/index.mjs',
   'world.mjs',
+  'wake-runner.mjs',
   'thoughts.mjs','thought-native.ts','thought-ui.js','initiative.mjs','LICENSE-drop-by.txt',
 ]);
 const EOL_REVIEWED_PATHS=new Set(managedProgramFiles.filter(path=>!path.endsWith('.png')));

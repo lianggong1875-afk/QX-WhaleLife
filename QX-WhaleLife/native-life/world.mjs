@@ -15,6 +15,10 @@ const reviewResult = id => `review-outcome-${id}`
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
 const clockPattern = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const policyKeys = new Set(['paused', 'quietStart', 'quietEnd', 'timeZone', 'rev']);
+const WAKE_MODES = new Set(['record', 'wake', 'remind']);
+const WAKE_CHANNELS = new Set(['web', 'qq', 'none']);
+const WAKE_FINAL_STATUSES = new Set(['completed', 'quiet', 'delivered', 'failed', 'unknown', 'skipped']);
+const WAKE_NOTIFY_STATUSES = new Set(['none', 'delivered', 'failed', 'unknown']);
 
 const activityOriginSql = '(SELECT origin_ref FROM life6_origin WHERE activity_id=life6_activity.id)';
 const activityFieldsSql = [
@@ -54,6 +58,40 @@ const checkOriginRef = value => {
       /[\u0000-\u001f\u007f\u2028\u2029]/u.test(value)) fail(400, '计划来源标识无效');
   return value;
 };
+const checkWakeText = (value, maxLength, label) => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || [...value.trim()].length > maxLength ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u2028\u2029]/u.test(value)) {
+    fail(400, `${label}无效`);
+  }
+  return value.trim() || null;
+};
+function formatWakeRun(row) {
+  if (!row) return null;
+  let toolsUsed = [];
+  if (typeof row.toolsUsed === 'string' && row.toolsUsed) {
+    try {
+      const parsed = JSON.parse(row.toolsUsed);
+      if (Array.isArray(parsed)) toolsUsed = parsed;
+    } catch {
+      toolsUsed = [];
+    }
+  }
+  return {
+    id: row.id,
+    activityId: row.activityId,
+    activityRev: row.activityRev,
+    wakeMode: row.wakeMode,
+    status: row.status,
+    notifyStatus: row.notifyStatus,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt ?? null,
+    modelId: row.modelId ?? null,
+    summary: row.summary ?? null,
+    error: row.error ?? null,
+    toolsUsed,
+  };
+}
 function formatActivity(row) {
   if (!row) return null;
   const activity = { ...row };
@@ -135,6 +173,31 @@ function initializeLifeDatabase(db, timeZone) {
     CREATE TABLE IF NOT EXISTS life6_tick (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_at INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS life6_activity_meta (
+      activity_id TEXT PRIMARY KEY REFERENCES life6_activity(id),
+      wake_mode TEXT NOT NULL CHECK(wake_mode IN('record','wake','remind')),
+      channel TEXT NOT NULL CHECK(channel IN('web','qq','none')),
+      target_session TEXT,
+      target_binding TEXT,
+      target_scope TEXT,
+      note TEXT
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS life6_wake_run (
+      id TEXT PRIMARY KEY,
+      activity_id TEXT NOT NULL REFERENCES life6_activity(id),
+      activity_rev INTEGER NOT NULL,
+      wake_mode TEXT NOT NULL CHECK(wake_mode IN('wake','remind')),
+      status TEXT NOT NULL CHECK(status IN('running','completed','quiet','delivered','failed','unknown','skipped')),
+      notify_status TEXT NOT NULL CHECK(notify_status IN('none','delivered','failed','unknown')),
+      started_at INTEGER NOT NULL,
+      finished_at INTEGER,
+      model_id TEXT,
+      summary TEXT,
+      error TEXT,
+      tools_used TEXT,
+      UNIQUE(activity_id, activity_rev)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS life6_wake_run_activity ON life6_wake_run(activity_id, started_at DESC);
   `);
   const columns = db.prepare('PRAGMA table_info(life6_activity)').all();
   // 保持 life6_activity 严格 9 列结构，将旧库 origin_ref 迁移至独立表以兼容版本回退。
@@ -219,6 +282,53 @@ function prepareLifeStatements(db) {
     lastTick: db.prepare('SELECT last_at AS at FROM life6_tick WHERE singleton=1'),
     saveTick: db.prepare('INSERT INTO life6_tick VALUES(1,?) ' +
       'ON CONFLICT(singleton) DO UPDATE SET last_at=excluded.last_at'),
+    upsertMeta: db.prepare(
+      'INSERT INTO life6_activity_meta(activity_id,wake_mode,channel,target_session,target_binding,target_scope,note) ' +
+      'VALUES(?,?,?,?,?,?,?) ON CONFLICT(activity_id) DO UPDATE SET ' +
+      'wake_mode=excluded.wake_mode,channel=excluded.channel,target_session=excluded.target_session,' +
+      'target_binding=excluded.target_binding,target_scope=excluded.target_scope,note=excluded.note',
+    ),
+    getMeta: db.prepare(
+      'SELECT activity_id AS activityId,wake_mode AS wakeMode,channel,target_session AS targetSession,' +
+      'target_binding AS targetBinding,target_scope AS targetScope,note FROM life6_activity_meta WHERE activity_id=?',
+    ),
+    nextDueWake: db.prepare(
+      `SELECT ${activityFieldsSql},m.wake_mode AS wakeMode,m.channel,m.target_session AS targetSession,` +
+      'm.target_binding AS targetBinding,m.target_scope AS targetScope,m.note ' +
+      'FROM life6_activity JOIN life6_activity_meta m ON m.activity_id=life6_activity.id ' +
+      "WHERE life6_activity.state='due' AND m.wake_mode IN('wake','remind') " +
+      'AND NOT EXISTS(SELECT 1 FROM life6_wake_run r WHERE r.activity_id=life6_activity.id AND r.activity_rev=life6_activity.rev) ' +
+      'ORDER BY life6_activity.due_at,life6_activity.id LIMIT 1',
+    ),
+    insertWakeRun: db.prepare(
+      "INSERT INTO life6_wake_run(id,activity_id,activity_rev,wake_mode,status,notify_status,started_at) " +
+      "VALUES(?,?,?,?,'running','none',?)",
+    ),
+    getWakeRun: db.prepare(
+      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
+      'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
+      'summary,error,tools_used AS toolsUsed FROM life6_wake_run WHERE id=?',
+    ),
+    finishWakeRun: db.prepare(
+      'UPDATE life6_wake_run SET status=?,notify_status=?,finished_at=?,model_id=?,summary=?,error=?,tools_used=? ' +
+      "WHERE id=? AND status='running'",
+    ),
+    runningWakeRuns: db.prepare(
+      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode ' +
+      "FROM life6_wake_run WHERE status='running' ORDER BY started_at,id",
+    ),
+    latestWakeForActivity: db.prepare(
+      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
+      'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
+      'summary,error,tools_used AS toolsUsed FROM life6_wake_run WHERE activity_id=? ' +
+      'ORDER BY started_at DESC,rowid DESC LIMIT 1',
+    ),
+    latestWakeOverall: db.prepare(
+      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
+      'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
+      'summary,error,tools_used AS toolsUsed FROM life6_wake_run ' +
+      'ORDER BY started_at DESC,rowid DESC LIMIT 1',
+    ),
   };
 }
 function resolveLocal(context, at, zone) {
@@ -298,8 +408,9 @@ function describeState(
   const from = Math.max(at, last);
   let nextAt = null;
   const owesReview = Boolean(context.statements.waitingReviews.get());
-  if (owesReview || plan !== null) {
-    const due = owesReview ? from : Math.max(from, plan);
+  const pendingWakeInQuiet = state === 'quiet' && Boolean(context.statements.nextDueWake.get());
+  if (owesReview || pendingWakeInQuiet || plan !== null) {
+    const due = (owesReview || pendingWakeInQuiet) ? from : Math.max(from, plan);
     nextAt = nextAllowed(context, due, currentPolicy) ?? due + WAKE_SCAN * MINUTE;
   }
   if (nextAt !== at && !context.statements.getDiary.get(today.date) &&
@@ -343,6 +454,14 @@ function scheduleActivity(context, input) {
       (nextAction !== reviewAction || source !== 'owner' || kind !== 'appointment')) {
     fail(400, '不支持此自动安排');
   }
+  const wakeMode = nextAction ? 'record' : (input?.wakeMode ?? 'record');
+  const channel = input?.channel ?? 'none';
+  if (!WAKE_MODES.has(wakeMode)) fail(400, '唤醒方式无效');
+  if (!WAKE_CHANNELS.has(channel)) fail(400, '目标渠道无效');
+  const targetSession = checkWakeText(input?.targetSession, 120, '目标会话');
+  const targetBinding = checkWakeText(input?.targetBinding, 120, '会话绑定');
+  const targetScope = checkWakeText(input?.targetScope, 120, '目标作用域');
+  const note = checkWakeText(input?.note, 400, '计划备注');
   checkKey(id);
   const at = checkTime(context.now());
   const title = checkTitle(input?.title);
@@ -355,8 +474,10 @@ function scheduleActivity(context, input) {
     const old = statements.getActivity.get(id);
     if (old) {
       const sameAuth = Boolean(statements.getEvent.get(reviewAuthorization(id))) === Boolean(nextAction);
+      const oldMeta = statements.getMeta.get(id);
+      const sameMode = (oldMeta?.wakeMode ?? 'record') === wakeMode;
       if (old.title === title && old.dueAt === due && old.source === source &&
-          old.kind === kind && sameAuth) return formatActivity(old);
+          old.kind === kind && sameAuth && sameMode) return formatActivity(old);
       fail(409, '重复计划标识对应了不同的内容');
     }
     if (due < at - MAX_LATE || due > at + 366 * DAY) fail(400, '安排时间超出范围');
@@ -365,6 +486,9 @@ function scheduleActivity(context, input) {
     }
     statements.insertActivity.run(id, title, due, kind, source, at, at);
     if (originRef) statements.upsertOrigin.run(id, originRef);
+    if (wakeMode !== 'record' || channel !== 'none' || targetSession || targetScope || note) {
+      statements.upsertMeta.run(id, wakeMode, channel, targetSession, targetBinding, targetScope, note);
+    }
     const currentPolicy = readSettings(context);
     writeEvent(context, id, `plan-${id}`, 'owner-scheduled', 'plan',
       source === 'owner' ? 'owner' : 'local scheduler', at, currentPolicy);
@@ -401,6 +525,9 @@ function rescheduleActivity(context, id, input) {
   const at = checkTime(context.now());
   const due = checkTime(input?.dueAt);
   if (due < at - MAX_LATE || due > at + 366 * DAY) fail(400, '安排时间超出范围');
+  const nextWakeMode = input?.wakeMode === undefined ? undefined : input.wakeMode;
+  if (nextWakeMode !== undefined && !WAKE_MODES.has(nextWakeMode)) fail(400, '唤醒方式无效');
+  const nextNote = input?.note === undefined ? undefined : checkWakeText(input.note, 400, '计划备注');
   return runTransaction(context, () => {
     const { statements } = context;
     const row = statements.getActivity.get(id);
@@ -409,6 +536,18 @@ function rescheduleActivity(context, id, input) {
     const changed = Number.isSafeInteger(input?.rev) &&
       statements.editActivity.run(title, due, at, id, input.rev).changes;
     if (!changed) fail(409, '计划已变化，请刷新后重试');
+    if (nextWakeMode !== undefined || nextNote !== undefined) {
+      const prevMeta = statements.getMeta.get(id);
+      statements.upsertMeta.run(
+        id,
+        nextWakeMode ?? prevMeta?.wakeMode ?? 'record',
+        prevMeta?.channel ?? 'none',
+        prevMeta?.targetSession ?? null,
+        prevMeta?.targetBinding ?? null,
+        prevMeta?.targetScope ?? null,
+        nextNote !== undefined ? nextNote : (prevMeta?.note ?? null),
+      );
+    }
     writeEvent(context, id, `rescheduled-${id}-${row.rev + 1}`, 'owner-rescheduled', 'plan',
       'owner', at, readSettings(context));
     return formatActivity(statements.getActivity.get(id));
@@ -566,6 +705,138 @@ function runTick(context, { reviewNow = false } = {}) {
     return { changed, reviewed, nextAt, reason };
   });
 }
+function enrichActivityWithWake(statements, row) {
+  const base = formatVisibleActivity(row);
+  if (!base) return null;
+  const meta = statements.getMeta.get(base.id);
+  const lastWake = formatWakeRun(statements.latestWakeForActivity.get(base.id));
+  if (!meta && !lastWake) return base;
+  return {
+    ...base,
+    ...(meta ? {
+      wakeMode: meta.wakeMode,
+      targetChannel: meta.channel,
+      ...(meta.targetSession ? { targetSession: meta.targetSession } : {}),
+      ...(meta.note ? { note: meta.note } : {}),
+    } : {}),
+    ...(lastWake ? { lastWake } : {}),
+  };
+}
+function peekPendingWake(context) {
+  const at = checkTime(context.now());
+  return runTransaction(context, () => {
+    const currentPolicy = readSettings(context);
+    if (phase(currentPolicy, resolveLocal(context, at, currentPolicy.timeZone).minute) !== 'available') {
+      return null;
+    }
+    const row = context.statements.nextDueWake.get();
+    if (!row) return null;
+    const { wakeMode, channel, targetSession, targetBinding, targetScope, note, ...rawActivity } = row;
+    return {
+      activity: formatActivity(rawActivity),
+      meta: {
+        wakeMode,
+        channel,
+        targetSession: targetSession ?? null,
+        targetBinding: targetBinding ?? null,
+        targetScope: targetScope ?? null,
+        note: note ?? null,
+      },
+    };
+  }, false);
+}
+function claimDueWake(context, runId = randomUUID()) {
+  checkKey(runId);
+  const at = checkTime(context.now());
+  return runTransaction(context, () => {
+    const currentPolicy = readSettings(context);
+    if (phase(currentPolicy, resolveLocal(context, at, currentPolicy.timeZone).minute) !== 'available') {
+      return null;
+    }
+    const row = context.statements.nextDueWake.get();
+    if (!row) return null;
+    const { wakeMode, channel, targetSession, targetBinding, targetScope, note, ...rawActivity } = row;
+    context.statements.insertWakeRun.run(runId, row.id, row.rev, wakeMode, at);
+    return {
+      runId,
+      startedAt: at,
+      timeZone: currentPolicy.timeZone,
+      activity: formatActivity(rawActivity),
+      meta: {
+        wakeMode,
+        channel,
+        targetSession: targetSession ?? null,
+        targetBinding: targetBinding ?? null,
+        targetScope: targetScope ?? null,
+        note: note ?? null,
+      },
+    };
+  });
+}
+function finishWakeRun(context, runId, input = {}) {
+  checkKey(runId);
+  const at = checkTime(context.now());
+  const status = WAKE_FINAL_STATUSES.has(input.status) ? input.status : 'failed';
+  const notifyStatus = WAKE_NOTIFY_STATUSES.has(input.notifyStatus) ? input.notifyStatus : 'none';
+  const modelId = checkWakeText(input.modelId, 120, '模型标识');
+  const summary = checkWakeText(input.summary, 400, '唤醒摘要');
+  const error = checkWakeText(input.error, 300, '唤醒错误');
+  const toolsUsed = Array.isArray(input.toolsUsed)
+    ? JSON.stringify(input.toolsUsed.filter(name => typeof name === 'string').slice(0, 24))
+    : '[]';
+  return runTransaction(context, () => {
+    const { statements } = context;
+    const run = statements.getWakeRun.get(runId);
+    if (!run || run.status !== 'running') return formatWakeRun(run);
+    statements.finishWakeRun.run(status, notifyStatus, at, modelId, summary, error, toolsUsed, runId);
+    const currentPolicy = readSettings(context);
+    writeEvent(context, run.activityId, `wake-${runId}`, `wake-${status}`, 'observed',
+      'autonomous-wake', at, currentPolicy);
+    if (input.completeActivity === true) {
+      const current = statements.getActivity.get(run.activityId);
+      if (current && current.state === 'due' && current.rev === run.activityRev) {
+        statements.moveActivity.run('completed', at, current.id, current.rev, 'due');
+      }
+    }
+    return formatWakeRun(statements.getWakeRun.get(runId));
+  });
+}
+function recoverInterruptedWakes(context) {
+  const at = checkTime(context.now());
+  return runTransaction(context, () => {
+    const { statements } = context;
+    const stuck = statements.runningWakeRuns.all();
+    if (!stuck.length) return 0;
+    const currentPolicy = readSettings(context);
+    for (const run of stuck) {
+      const notifyStatus = run.wakeMode === 'remind' ? 'unknown' : 'none';
+      statements.finishWakeRun.run(
+        'unknown',
+        notifyStatus,
+        at,
+        null,
+        null,
+        '上次唤醒执行中断，结果未确认；未自动重发',
+        '[]',
+        run.id,
+      );
+      writeEvent(context, run.activityId, `wake-${run.id}`, 'wake-unknown', 'observed',
+        'autonomous-wake', at, currentPolicy);
+    }
+    return stuck.length;
+  });
+}
+function isWakeCurrent(context, activityId, expectedRev) {
+  const at = checkTime(context.now());
+  return runTransaction(context, () => {
+    const currentPolicy = readSettings(context);
+    if (phase(currentPolicy, resolveLocal(context, at, currentPolicy.timeZone).minute) !== 'available') {
+      return false;
+    }
+    const row = context.statements.getActivity.get(activityId);
+    return Boolean(row && row.state === 'due' && row.rev === expectedRev);
+  }, false);
+}
 function buildLifeSnapshot(context) {
   const at = checkTime(context.now());
   const { statements } = context;
@@ -574,10 +845,12 @@ function buildLifeSnapshot(context) {
     const last = statements.lastTick.get()?.at ?? null;
     const { state, nextAt } = describeState(context, at, currentPolicy,
       resolveLocal(context, at, currentPolicy.timeZone), last ?? 0);
-    const activities = [...statements.timeline.all(), ...statements.done.all()].map(formatVisibleActivity);
+    const activities = [...statements.timeline.all(), ...statements.done.all()]
+      .map(row => enrichActivityWithWake(statements, row));
+    const lastWake = formatWakeRun(statements.latestWakeOverall.get());
     return {
       now: at, timeZone: currentPolicy.timeZone, policy: currentPolicy, nextAt, state,
-      pending: statements.pending.get().n, lastRunAt: last, activities,
+      pending: statements.pending.get().n, lastRunAt: last, lastWake, activities,
       diaries: statements.diaries.all().map(row => ({ ...row, receiptIds: JSON.parse(row.receiptIds) })),
       events: statements.events.all().map(row => ({ ...row })),
       budget: { executionMode: 'local-only', maxActivitiesPerWake: MAX_TICK, externalCalls: 0 },
@@ -648,6 +921,11 @@ export function createLifeEngine(path, { now = Date.now, timeZone = 'Asia/Shangh
     complete: (id, rev) => changeActivity(context, id, 'completed', rev),
     policy: input => readOrUpdatePolicy(context, input),
     tick: options => runTick(context, options),
+    hasPendingWake: () => peekPendingWake(context),
+    claimDueWake: runId => claimDueWake(context, runId),
+    finishWakeRun: (runId, input) => finishWakeRun(context, runId, input),
+    recoverInterruptedWakes: () => recoverInterruptedWakes(context),
+    isWakeCurrent: (activityId, expectedRev) => isWakeCurrent(context, activityId, expectedRev),
     revokeDiary: date => revokeDiary(context, date),
     subscribe: callback => subscribeToChanges(context, callback),
     close: () => { context.listeners.clear(); db.close(); },

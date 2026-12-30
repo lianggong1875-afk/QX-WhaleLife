@@ -10,6 +10,7 @@ import {
 } from './migration/workspace-notes.mjs';
 import { letterRestriction, letterPage, readLetterPage } from './migration/letter-access.mjs';
 import { cstMinute, readWhen } from './chat-appointments.mjs';
+import { isTrustedWakeSession } from './wake-runner.mjs';
 
 const noRead = (status, detail) => ({
   content: { 状态: '未读取', 说明: detail }, receipt: { status },
@@ -28,6 +29,7 @@ function rowText(row) {
     .map(part => part.text).join('\n');
 }
 async function isTrustedPrivateSession(session, webSession, trusted) {
+  if (isTrustedWakeSession(session)) return true;
   return session.channel === 'web' && session.account === 'local' &&
     session.personaId === 'qx' && !session.contextScope &&
     session.origin?.channel === 'web' && webSession(session.id) &&
@@ -56,19 +58,69 @@ const ITEM_STATE_TEXT = {
   completed: '已完成',
   cancelled: '已取消',
 };
+const WAKE_MODE_TEXT = {
+  wake: '到期自主唤醒',
+  remind: '到期唤醒并提醒千夏',
+  record: '仅记录日程（不自动唤醒）',
+};
+const WAKE_STATUS_TEXT = {
+  running: '正在执行唤醒',
+  completed: '已完成自主唤醒',
+  quiet: '已唤醒，自主选择保持安静',
+  delivered: '已唤醒并送达提醒',
+  failed: '唤醒执行失败',
+  unknown: '唤醒结果未确认（未知）',
+  skipped: '唤醒前状态变化，已跳过',
+};
+const NOTIFY_STATUS_TEXT = {
+  none: '未外发通知',
+  delivered: '已送达千夏',
+  failed: '通知未送达',
+  unknown: '送达未确认',
+};
+function formatWakeReceipt(wake, tz) {
+  if (!wake) return null;
+  return {
+    状态: WAKE_STATUS_TEXT[wake.status] ?? wake.status,
+    开始时间: formatLocalClock(wake.startedAt, tz),
+    ...(wake.finishedAt ? { 结束时间: formatLocalClock(wake.finishedAt, tz) } : {}),
+    通知结果: NOTIFY_STATUS_TEXT[wake.notifyStatus] ?? wake.notifyStatus,
+    ...(wake.modelId ? { 模型: wake.modelId } : {}),
+    ...(wake.toolsUsed?.length ? { 使用工具: wake.toolsUsed } : {}),
+    ...(wake.summary ? { 执行摘要: wake.summary } : {}),
+    ...(wake.error ? { 失败原因: wake.error } : {}),
+  };
+}
 function lifeWorld(world) {
   const snapshot = world.snapshot();
   const tz = snapshot.timeZone || 'Asia/Shanghai';
   return {
     当前时间: formatLocalClock(snapshot.now, tz),
+    时区: tz,
     提醒状态: WORLD_STATE_TEXT[snapshot.state] ?? snapshot.state,
-    下一次提醒: snapshot.nextAt ? formatLocalClock(snapshot.nextAt, tz) : '目前没有待提醒的安排',
-    计划: (snapshot.activities ?? []).slice(0, 80).map(row => ({
-      id: row.id, 标题: row.title, 时间文本: formatLocalClock(row.dueAt, tz),
-      状态: ITEM_STATE_TEXT[row.state] ?? row.state,
-      来源: row.source === 'owner' ? '千夏的约定' : '千星自己的计划', rev: row.rev,
-      ...(row.nextAction ? { 下一动作: row.nextAction } : {}),
-    })),
+    下一次唤醒: snapshot.nextAt ? formatLocalClock(snapshot.nextAt, tz) : '目前没有待唤醒的安排',
+    上次实际唤醒: snapshot.lastWake ? formatWakeReceipt(snapshot.lastWake, tz) : '尚无唤醒执行记录',
+    计划: (snapshot.activities ?? []).slice(0, 80).map(row => {
+      const wakeMode = row.wakeMode ?? 'record';
+      const missingReceipt = !row.lastWake && (row.state === 'due' || row.state === 'missed');
+      return {
+        id: row.id, 标题: row.title, 时间文本: formatLocalClock(row.dueAt, tz),
+        状态: ITEM_STATE_TEXT[row.state] ?? row.state,
+        来源: row.source === 'owner' ? '千夏的约定' : '千星自己的计划',
+        触发方式: WAKE_MODE_TEXT[wakeMode] ?? wakeMode,
+        ...(row.targetChannel && row.targetChannel !== 'none'
+          ? { 渠道: row.targetChannel === 'qq' ? 'QQ 主人私聊' : '桌面原私聊' }
+          : {}),
+        ...(row.note ? { 说明: row.note } : {}),
+        ...(row.lastWake
+          ? { 上次唤醒: formatWakeReceipt(row.lastWake, tz) }
+          : missingReceipt
+            ? { 上次唤醒: '无唤醒执行回执（未触发或未知）' }
+            : {}),
+        rev: row.rev,
+        ...(row.nextAction ? { 下一动作: row.nextAction } : {}),
+      };
+    }),
   };
 }
 async function readChat(ctx, sessionId, query, before, messageId, limit, signal) {
@@ -376,8 +428,14 @@ const PLAN_MUTATORS = {
   reschedule: (world, args) => {
     if (!Number.isSafeInteger(args.dueAt)) return null;
     const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
+    const note = typeof args.note === 'string' ? args.note.trim() : undefined;
+    const wakeMode = ['wake', 'remind', 'record'].includes(args.mode) ? args.mode : undefined;
     const changed = world.reschedule(args.id, {
-      ...(title ? { title } : {}), dueAt: args.dueAt, rev: args.rev,
+      ...(title ? { title } : {}),
+      ...(note !== undefined ? { note } : {}),
+      ...(wakeMode ? { wakeMode } : {}),
+      dueAt: args.dueAt,
+      rev: args.rev,
     });
     world.tick();
     return changed;
@@ -455,17 +513,24 @@ async function runReadLocalMemory(deps, args, session) {
   try {
     if (!await isTrustedPrivateSession(session, webSession, trusted)) return outOfScopeRead();
     if (session.signal?.aborted) return supersededRead();
-    const [route, persona] = await Promise.all([
-      ctx.memory.localFacts(session.id, { scopeOnly: true }),
-      ctx.sessions.currentPersona(),
-    ]);
-    if (persona !== 'qx' || !route.current || route.binding == null) return outOfScopeRead();
-    const stored = toolTurns.get(session.id);
+    const wake = isTrustedWakeSession(session);
+    let route = { current: false, binding: null };
+    if (webSession(session.id)) {
+      const [foundRoute, persona] = await Promise.all([
+        ctx.memory.localFacts(session.id, { scopeOnly: true }),
+        ctx.sessions.currentPersona(),
+      ]);
+      route = foundRoute ?? route;
+      if (!wake && (persona !== 'qx' || !route.current || route.binding == null)) return outOfScopeRead();
+    } else if (!wake) {
+      return outOfScopeRead();
+    }
+    const stored = wake ? null : toolTurns.get(session.id);
     if (stored && stored.binding !== route.binding) return supersededRead();
     // Allow model self-read even when no turn context exists; never fabricate records.
     const turn = stored ?? {
       workspace: true, explicitWorkspace: false, topic: null, letters: new Map(),
-      letterAccess: await letterPolicy.access(session.id),
+      letterAccess: webSession(session.id) ? await letterPolicy.access(session.id) : { stop: false },
       selfRead: true, messageId: session.qxMemoryTurn, binding: route.binding,
       noRecall: false,
     };
@@ -479,22 +544,47 @@ async function runReadLocalMemory(deps, args, session) {
     return noRead('failed', '读取过程失败，不能据此判断没有记录。');
   }
 }
-function recordOwnPlan(world, args) {
+async function resolveDesktopOrigin(deps, session) {
+  if (!deps.webSession(session?.id)) return { channel: 'none', targetSession: null, targetBinding: null };
+  try {
+    const route = await deps.ctx.memory.localFacts(session.id, { scopeOnly: true });
+    if (typeof route?.binding === 'string') {
+      return { channel: 'web', targetSession: session.id, targetBinding: route.binding };
+    }
+  } catch {
+    // Unbound or deleted session falls back to local-only without targetSession.
+  }
+  return { channel: 'none', targetSession: null, targetBinding: null };
+}
+async function recordOwnPlan(deps, session, args) {
+  const { world } = deps;
   const title = typeof args.title === 'string' ? args.title.trim() : '';
   const resolved = resolveAppointmentTime(args, world);
   if (!title || !Number.isSafeInteger(resolved)) {
     return noChange('invalid', '新建计划需要标题和明确时间（when 或 dueAt）。');
   }
+  const wakeMode = ['wake', 'remind', 'record'].includes(args.mode) ? args.mode : 'wake';
+  const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined;
+  const origin = await resolveDesktopOrigin(deps, session);
   const saved = world.schedule({
-    title, dueAt: resolved, kind: 'plan', source: 'local-policy',
+    title,
+    dueAt: resolved,
+    kind: 'plan',
+    source: 'local-policy',
+    wakeMode,
+    channel: origin.channel,
+    targetSession: origin.targetSession,
+    targetBinding: origin.targetBinding,
+    note,
   });
   world.tick();
   return {
     content: { 状态: '已记入千星自己的计划', 计划: saved, 当前: lifeWorld(world) },
-    receipt: { changed: true, id: saved.id },
+    receipt: { changed: true, id: saved.id, wakeMode },
   };
 }
-function recordOwnerAppointment(world, toolTurns, session, args) {
+async function recordOwnerAppointment(deps, session, args) {
+  const { world, toolTurns } = deps;
   const turn = toolTurns.get(session.id);
   const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
   if (!turn || typeof turn.userText !== 'string' || !quote || !turn.userText.includes(quote)) {
@@ -505,15 +595,28 @@ function recordOwnerAppointment(world, toolTurns, session, args) {
   if (!title || !Number.isSafeInteger(resolved)) {
     return noChange('invalid', '记入主人约定需要标题和明确时间（when 或 dueAt）。');
   }
+  const wakeMode = ['wake', 'remind', 'record'].includes(args.mode) ? args.mode : 'remind';
+  const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined;
+  const origin = await resolveDesktopOrigin(deps, session);
   const id = 'web-appt-' + digest([session.id, turn.messageId ?? '', title, resolved], 40);
   const originRef = 'web-' + digest([session.id, turn.messageId ?? ''], 48);
   const saved = world.schedule({
-    id, title, dueAt: resolved, kind: 'appointment', source: 'owner', originRef,
+    id,
+    title,
+    dueAt: resolved,
+    kind: 'appointment',
+    source: 'owner',
+    originRef,
+    wakeMode,
+    channel: origin.channel,
+    targetSession: origin.targetSession,
+    targetBinding: origin.targetBinding,
+    note,
   });
   world.tick();
   return {
     content: { 状态: '已记入主人约定', 约定: saved, 当前: lifeWorld(world) },
-    receipt: { changed: true, id: saved.id },
+    receipt: { changed: true, id: saved.id, wakeMode },
   };
 }
 function mutateOwnPlan(world, toolTurns, session, action, args) {
@@ -569,8 +672,8 @@ async function runLifePlan(deps, args, session) {
         receipt: { world: true },
       };
     }
-    if (action === 'plan') return recordOwnPlan(world, args);
-    if (action === 'appointment') return recordOwnerAppointment(world, toolTurns, session, args);
+    if (action === 'plan') return await recordOwnPlan(deps, session, args);
+    if (action === 'appointment') return await recordOwnerAppointment(deps, session, args);
     return mutateOwnPlan(world, toolTurns, session, action, args);
   } catch (error) {
     if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
@@ -584,9 +687,11 @@ const readLocalMemoryDescription =
   '按需查阅自己的记忆、旧聊天、私人信匣、日记、工作区笔记、手记愿望、相册画作、生活安排与自我目录。' +
   '读信传 view=letter、目录的 id 或 ordinal（第几封）、page（页码，只读结尾传 last）；看笔记传 view=workspace + id。';
 const lifePlanDescription =
-  '查看或管理本机生活日程与定时提醒（写入后到点会自动触发提醒）。' +
-  'action=read 看当前时间与日程；plan 记自己的计划；appointment 记千夏本轮明确提出的提醒或约定' +
-  '（传 title、when 如“明天下午三点”或 dueAt、以及千夏原话 quote，仅限真实请求）；' +
+  '查看或管理本机生活日程与自主唤醒。' +
+  'action=read 查看当前时间、时区、下一次唤醒、上次实际唤醒回执与安排列表；' +
+  'plan 记千星自己的计划（默认 mode=wake，到点自主醒来执行，不默认打扰千夏）；' +
+  'appointment 记千夏本轮明确提出的提醒或定时安排（需 title、when 如“明天下午三点”或 dueAt、以及千夏原话 quote；' +
+  '普通陈述、小说、历史引用不得创建；要到点发消息提醒选 mode=remind，要千星自己醒来做事选 mode=wake，只记日历不唤醒选 mode=record；可附 note 说明待续目的）；' +
   'reschedule/cancel/complete 调整已有安排（需 id、rev；改/取消千夏的约定需附 quote）。';
 const lifePlanSchema = {
   type: 'object', required: ['action'], additionalProperties: false,
@@ -594,9 +699,86 @@ const lifePlanSchema = {
     action: { type: 'string', enum: ['read', 'plan', 'appointment', 'reschedule', 'cancel', 'complete'] },
     id: { type: 'string', maxLength: 160 }, title: { type: 'string', maxLength: 160 },
     when: { type: 'string', maxLength: 80 }, quote: { type: 'string', maxLength: 200 },
+    mode: { type: 'string', enum: ['wake', 'remind', 'record'] },
+    note: { type: 'string', maxLength: 300 },
     dueAt: { type: 'integer', minimum: 0 }, rev: { type: 'integer', minimum: 0 },
   },
 };
+const notebookToolDescription =
+  '查阅、写下或修改千星自己的私人手记（thought 随笔手记 / wish 心愿）。' +
+  'action=list 查看最近条目；write 新建一条手记（需 title、body）；edit 修改自己写的条目（需 id、rev）。';
+const notebookToolSchema = {
+  type: 'object',
+  required: ['action'],
+  additionalProperties: false,
+  properties: {
+    action: { type: 'string', enum: ['list', 'write', 'edit'] },
+    kind: { type: 'string', enum: ['thought', 'wish'] },
+    id: { type: 'string', maxLength: 80 },
+    rev: { type: 'integer', minimum: 1 },
+    title: { type: 'string', maxLength: 160 },
+    body: { type: 'string', maxLength: 12000 },
+    limit: { type: 'integer', minimum: 1, maximum: 20 },
+    offset: { type: 'integer', minimum: 0, maximum: 200 },
+  },
+};
+async function runNotebookTool(deps, args, session) {
+  const { dataRoot, notebookRead, notebookWrite, onNotebookChanged, trusted, webSession } = deps;
+  try {
+    if (!await isTrustedPrivateSession(session, webSession, trusted)) {
+      return noChange('out-of-scope', '只允许千星在桌面私聊或自主唤醒时读写自己的手记。');
+    }
+    const action = args?.action;
+    const kind = args?.kind === 'wish' ? 'wish' : 'thought';
+    if (action === 'list') {
+      if (!notebookRead) return noRead('unavailable', '私人手记暂未接入。');
+      const page = notebookRead({ kind, offset: args.offset ?? 0, limit: args.limit ?? 10 });
+      return {
+        content: { 出处: '千星私人手记', 类型: kind, 条目: page.items, 总数: page.total },
+        receipt: { action, kind, count: page.items.length },
+      };
+    }
+    if (!notebookWrite) return noChange('unavailable', '私人手记写入暂未接入。');
+    if (!lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+      return noChange('read-only', '当前仅可查看；未写入手记。');
+    }
+    session.signal?.throwIfAborted();
+    if (action === 'write') {
+      const title = typeof args.title === 'string' ? args.title.trim() : '';
+      const body = typeof args.body === 'string' ? args.body.trim() : '';
+      if (!title || !body) return noChange('invalid', '写手记需要标题 title 和正文 body。');
+      const source = isTrustedWakeSession(session) ? '千星自主唤醒' : '千星自记';
+      const saved = notebookWrite({ action: 'create', kind, title, body, source });
+      onNotebookChanged?.();
+      return {
+        content: { 状态: '已写入千星私人手记', 条目: saved.item },
+        receipt: { action, kind, id: saved.item?.id ?? null },
+      };
+    }
+    if (action === 'edit') {
+      if (typeof args.id !== 'string' || !Number.isSafeInteger(args.rev)) {
+        return noChange('invalid', '修改手记需要提供 id 和修订号 rev。');
+      }
+      const change = {
+        action: 'edit',
+        id: args.id,
+        rev: args.rev,
+        ...(typeof args.title === 'string' ? { title: args.title } : {}),
+        ...(typeof args.body === 'string' ? { body: args.body } : {}),
+      };
+      const saved = notebookWrite(change);
+      onNotebookChanged?.();
+      return {
+        content: { 状态: '已更新千星私人手记', 条目: saved.item },
+        receipt: { action, id: saved.item?.id ?? args.id },
+      };
+    }
+    return noChange('invalid', '手记动作仅支持 list、write、edit。');
+  } catch (error) {
+    if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
+    return noChange('failed', '手记未能保存；请检查标题、正文或修订号后重试。');
+  }
+}
 export function registerPrivateTools(deps) {
   const { ctx } = deps;
   ctx.tools.registerTransient({
@@ -643,4 +825,15 @@ export function registerPrivateTools(deps) {
       return await runLifePlan(deps, args, session);
     },
   });
+  if (deps.notebookWrite || deps.notebookRead) {
+    ctx.tools.registerTransient({
+      name: 'qx_notebook',
+      description: notebookToolDescription,
+      schema: notebookToolSchema,
+      danger: 'safe',
+      async run(args, session) {
+        return await runNotebookTool(deps, args, session);
+      },
+    });
+  }
 }

@@ -5,7 +5,7 @@ import { openTide } from './qq-tide.mjs';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { selectedLocalQQ } from './qq-discovery.mjs';
-import { mountQQ, parseQQConfig, qqSavedRoomKey, readQQPictures, QQ_HISTORY_LIMIT } from './onebot.mjs';
+import { mountQQ, parseQQConfig, qqSavedRoomKey, qqVisibleText, readQQPictures, QQ_HISTORY_LIMIT } from './onebot.mjs';
 import { modelSelection, dialogueModel } from './continuity/dialogue-model.mjs';
 import { loadQQSettings, saveQQSettings } from './qq-settings.mjs';
 import { createQQContactTarget, createQQTurnRunner } from './qq-turn.mjs';
@@ -277,6 +277,32 @@ function openQQ(ctx: any, database: string, normal: any, v: any, onRevoked: (inf
     modelView: (signal: AbortSignal) => qqModelView(rt, signal),
     get owner() { return createQQContactTarget(rt); },
     get thoughtScope() { return rt.ownerScope; },
+    get isBusy() { return rt.client.status({ counts: false }).activeTurns > 0; },
+    async sendReminder(turnId: string, text: string, expectedScope?: string | null) {
+      if (!rt.owner || !rt.ownerScope) {
+        return { status: 'failed', error: '尚未绑定主人 QQ 私聊账号，未发送。' };
+      }
+      const allowedScopes = new Set(['private:' + rt.owner, rt.ownerScope, rt.pictureKey('private:' + rt.owner)]);
+      if (expectedScope && !allowedScopes.has(expectedScope)) {
+        return { status: 'failed', error: '提醒绑定的 QQ 主人会话与当前连接不匹配，未发送。' };
+      }
+      if (rt.s.paused) {
+        return { status: 'failed', error: 'QQ 回复已暂停，未发送提醒。' };
+      }
+      const target = rt.client.ownerTarget();
+      if (!target) {
+        return { status: 'failed', error: 'QQ 通道未连接或未开启私聊回复，未发送提醒。' };
+      }
+      const body = qqVisibleText(text, { plainText: true });
+      if (!body || body.length > 1800) {
+        return { status: 'failed', error: '提醒正文为空或过长，未发送。' };
+      }
+      const stamp = rt.lifeStamp(digest(['qx', 'stable']));
+      const outcome = await target.send(turnId, body, stamp, () => !rt.s.paused);
+      if (outcome === 'sent') return { status: 'delivered' };
+      if (outcome === 'unknown') return { status: 'unknown', error: 'QQ 提醒已发出但未收到送达回执（送达未确认）。' };
+      return { status: 'failed', error: 'QQ 通道繁忙或状态已变化，提醒未发送。' };
+    },
     get tide() { return rt.client.status({ counts: false }).state === 'ready' ? rt.s.tide : undefined; },
     pause() { rt.s.paused = true; rt.client.freeze(); },
     resume() { rt.s.paused = false; rt.client.resume(); },
@@ -403,5 +429,10 @@ export function mountQQConsole(ctx: any, root: string, normal: any) {
     owner: () => state.instance?.owner,
     thoughtScope: () => state.instance?.thoughtScope ??
       (state.saved?.owner ? 'owner:' + state.saved.owner : undefined),
+    isBusy: () => Boolean(state.instance?.isBusy),
+    sendReminder: (turnId: string, text: string, expectedScope?: string | null) =>
+      state.instance
+        ? state.instance.sendReminder(turnId, text, expectedScope)
+        : Promise.resolve({ status: 'failed', error: 'QQ 当前未连接，无法送达提醒。' }),
   };
 }
