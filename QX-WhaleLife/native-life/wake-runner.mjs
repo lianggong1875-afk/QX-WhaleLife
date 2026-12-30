@@ -1,6 +1,7 @@
 /** 到期计划与提醒的自主唤醒执行器：复用现有模型、工具与渠道投递，记录可追溯回执，绝不伪造用户发言或重复外发。 */
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const ACTIVE_WAKE_TOKENS = new Set();
 const WAKE_TOOL_NAMES = new Set([
@@ -15,6 +16,20 @@ const WAKE_TOOL_NAMES = new Set([
 ]);
 const MAX_WAKE_ROUNDS = 6;
 const BUSY_RETRY_MS = 5_000;
+const OVERDUE_NOTICE_MS = 5 * 60_000;
+const DEFAULT_TRANSIENT_RETRY_DELAYS_MS = [3_000, 8_000];
+const TRANSIENT_ERROR_RE = /\b(?:fetch failed|network|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|socket hang up|timeout|timed out|429|500|502|503|504)\b|超时|网络|限流|暂时不可用/iu;
+
+function isTransientWakeError(error) {
+  const status = Number(error?.status ?? error?.statusCode);
+  if ([408, 425, 429, 500, 502, 503, 504].includes(status)) return true;
+  const code = String(error?.code ?? error?.cause?.code ?? '');
+  if (['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)) {
+    return true;
+  }
+  const message = error instanceof Error ? `${error.message} ${error.cause?.message ?? ''}` : String(error ?? '');
+  return TRANSIENT_ERROR_RE.test(message);
+}
 
 const NOTIFY_OWNER_TOOL = {
   type: 'function',
@@ -120,6 +135,12 @@ function buildWakeEventMessage(claim, nowMs) {
     `绑定渠道：${channelLabel}`,
   ];
   if (meta.note) lines.push(`附带说明：${meta.note}`);
+  if (Number.isSafeInteger(nowMs) && Number.isSafeInteger(activity.dueAt) && nowMs - activity.dueAt >= OVERDUE_NOTICE_MS) {
+    const delayMinutes = Math.max(1, Math.round((nowMs - activity.dueAt) / 60_000));
+    lines.push(
+      `延迟说明：当前已晚于原定时间约 ${delayMinutes} 分钟（可能因电脑休眠、离线、勿扰或会话繁忙延后），请按现在的真实时间自然处理，不要假装刚好卡点。`,
+    );
+  }
   lines.push('');
   if (isRemind) {
     lines.push(
@@ -150,7 +171,7 @@ function summarizeWake({ wakeMode, notifyStatus, toolsUsed, replyText, error }) 
 }
 
 /**
- * @param {{ctx:any, world:any, qq?:any, taskBudget?:(task:string)=>number|null, readPersona?:(signal:AbortSignal)=>Promise<string>, now?:()=>number, busyRetryMs?:number}} options
+ * @param {{ctx:any, world:any, qq?:any, taskBudget?:(task:string)=>number|null, readPersona?:(signal:AbortSignal)=>Promise<string>, now?:()=>number, busyRetryMs?:number, transientRetryDelaysMs?:number[]}} options
  */
 export function createWakeRunner({
   ctx,
@@ -160,6 +181,7 @@ export function createWakeRunner({
   readPersona,
   now = Date.now,
   busyRetryMs = BUSY_RETRY_MS,
+  transientRetryDelaysMs = DEFAULT_TRANSIENT_RETRY_DELAYS_MS,
 }) {
   let running = false;
   let queued = false;
@@ -198,7 +220,7 @@ export function createWakeRunner({
 
   function resolveQxModel() {
     const qx = ctx.personas?.list?.().find(persona => persona.id === 'qx');
-    const modelId = qx?.model;
+    const modelId = qx?.model ?? qx?.effectiveModel ?? null;
     if (!modelId) return null;
     const callable = ctx.models?.list?.('chat')?.some(model => model.callable && model.id === modelId);
     if (!callable) return null;
@@ -358,16 +380,48 @@ export function createWakeRunner({
             });
             return;
           }
-          const reply = await ctx.llm.chat({
-            provider: resolvedModel.provider,
-            messages: messages.slice(),
-            tools,
-            tool_choice: 'auto',
-            qxPromptChannel: 'world',
-            privateTaskData: true,
-            signal,
-            ...(Number.isSafeInteger(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
-          });
+          let reply;
+          for (let attempt = 0; ; attempt++) {
+            try {
+              reply = await ctx.llm.chat({
+                provider: resolvedModel.provider,
+                messages: messages.slice(),
+                tools,
+                tool_choice: 'auto',
+                qxPromptChannel: 'world',
+                privateTaskData: true,
+                signal,
+                ...(Number.isSafeInteger(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
+              });
+              break;
+            } catch (error) {
+              const canRetry = !signal.aborted
+                && round === 0
+                && toolsUsed.length === 0
+                && !deliveryState.attempted
+                && attempt < transientRetryDelaysMs.length
+                && isTransientWakeError(error);
+              if (!canRetry) throw error;
+              const waitMs = Math.max(0, Number(transientRetryDelaysMs[attempt]) || 0);
+              ctx.logger?.warn?.('自主唤醒模型调用遇临时网络或服务波动，稍后重试', {
+                attempt: attempt + 1,
+                waitMs,
+                reason: sanitizeError(error),
+              });
+              if (waitMs > 0) await sleep(waitMs, undefined, { signal });
+              if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
+                world.finishWakeRun(runId, {
+                  status: 'skipped',
+                  notifyStatus: deliveryState.status,
+                  modelId,
+                  error: '计划在唤醒重试等待期间已取消、改期或暂停。',
+                  toolsUsed,
+                  completeActivity: false,
+                });
+                return;
+              }
+            }
+          }
           if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
             world.finishWakeRun(runId, {
               status: 'skipped',

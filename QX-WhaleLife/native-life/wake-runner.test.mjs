@@ -428,7 +428,7 @@ test('interrupted running wake recovers as unknown without blind replay; network
   const runner = createWakeRunner({ ctx: harness.ctx, world, qq: harness.qq ?? {
     isBusy: () => false,
     sendReminder: async () => ({ status: 'unknown', error: 'QQ 提醒已发出但未收到送达回执（送达未确认）。' }),
-  }, now: f.now, busyRetryMs: 20 });
+  }, now: f.now, busyRetryMs: 20, transientRetryDelaysMs: [10, 10] });
   t.after(() => runner.close());
 
   // Crash receipt immediately recovered as unknown, never replayed!
@@ -494,4 +494,87 @@ test('quiet hours hold back wake until quiet ends, and >24h overdue becomes miss
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(harness.calls.length, 1); // No new model call!
   assert.equal(world.snapshot().activities.find((a) => a.id === 'sleep-missed').state, 'missed');
+});
+
+test('effectiveModel fallback works when personas.qx.model is null, and post-sleep overdue wake retries transient reconnect once without duplicating side effects', async (t) => {
+  const f = createFixture(t, '2026-12-30T01:00:00'); // 09:00 CST
+  const world = f.openWorld();
+  world.schedule({
+    id: 'sleep-overdue-wake',
+    title: '休眠后醒来写晨间笔记',
+    dueAt: at('2026-12-30T01:05:00'), // 09:05 CST
+    kind: 'plan',
+    source: 'local-policy',
+    wakeMode: 'wake',
+  });
+  world.schedule({
+    id: 'post-tool-fail-no-retry',
+    title: '工具已调用后断网绝不重放',
+    dueAt: at('2026-12-30T01:06:00'), // 09:06 CST
+    kind: 'plan',
+    source: 'local-policy',
+    wakeMode: 'wake',
+  });
+
+  let overdueAttempts = 0;
+  let postToolAttempts = 0;
+  let capturedOverduePrompt = '';
+  const notebookWrites = [];
+  const harness = makeHarness({
+    world,
+    toolsMap: new Map([
+      ['qx_notebook', {
+        run: async (args) => {
+          notebookWrites.push({ name: 'qx_notebook', args });
+          return { content: { saved: true } };
+        },
+      }],
+    ]),
+    chat: async (req) => {
+      const prompt = req.messages[1].content;
+      if (prompt.includes('休眠后醒来写晨间笔记')) {
+        overdueAttempts++;
+        capturedOverduePrompt = prompt;
+        if (overdueAttempts === 1) {
+          throw Object.assign(Error('fetch failed'), { code: 'ENOTFOUND' });
+        }
+        return { text: '醒来晚了一会儿，已经按当前时间补记好了。', toolCalls: [] };
+      }
+      postToolAttempts++;
+      if (postToolAttempts === 1) {
+        return {
+          text: '',
+          toolCalls: [{ id: 'c_once', name: 'qx_notebook', arguments: JSON.stringify({ action: 'write', title: '仅一次', body: '只写一遍' }) }],
+        };
+      }
+      throw Object.assign(Error('fetch failed'), { code: 'ECONNRESET' });
+    },
+  });
+  // Simulate default WhaleLife config: personas.qx.model is null and global model_bindings.chat provides effectiveModel.
+  harness.ctx.personas.list = () => [{ id: 'qx', name: '千星', model: null, effectiveModel: 'deepseek-official-flash' }];
+
+  const runner = createWakeRunner({
+    ctx: harness.ctx,
+    world,
+    now: f.now,
+    busyRetryMs: 20,
+    transientRetryDelaysMs: [10, 10],
+  });
+  t.after(() => runner.close());
+
+  // Jump clock 35 minutes past dueAt (simulating OS sleep resume at 09:40 CST).
+  f.setNow('2026-12-30T01:40:00');
+  world.tick();
+
+  await waitFor(() => {
+    const acts = world.snapshot().activities;
+    return acts.find((a) => a.id === 'sleep-overdue-wake')?.lastWake?.status === 'quiet'
+      && acts.find((a) => a.id === 'post-tool-fail-no-retry')?.lastWake?.status === 'failed';
+  });
+
+  assert.equal(overdueAttempts, 2, 'transient network failure before any side effect retries once and succeeds');
+  assert.match(capturedOverduePrompt, /延迟说明：当前已晚于原定时间约 35 分钟/);
+  assert.equal(world.snapshot().activities.find((a) => a.id === 'sleep-overdue-wake').lastWake.modelId, 'deepseek-official-flash');
+  assert.equal(notebookWrites.length, 1, 'tool call executed exactly once');
+  assert.equal(postToolAttempts, 2, 'failure after tool side effect never retries round 2');
 });

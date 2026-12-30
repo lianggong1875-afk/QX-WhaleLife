@@ -307,7 +307,10 @@ function openPrivateDiaryCycle({
   const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
     models: () => ctx.models.list('chat'),
     connection: (id: string) => ctx.models.connection(id),
-    mainModel: () => ctx.personas?.list?.().find((persona: any) => persona.id === 'qx')?.model ?? null,
+    mainModel: () => {
+      const qx = ctx.personas?.list?.().find((persona: any) => persona.id === 'qx');
+      return qx?.model ?? qx?.effectiveModel ?? null;
+    },
     chat: (input: any) => ctx.llm.chat({
       ...input,
       privateTaskData: true,

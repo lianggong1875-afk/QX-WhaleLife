@@ -4021,7 +4021,7 @@ index 08bf682..4e8b4b7 100644
  }
  export function personaMemory(facts: string[], summary: string) {
 diff --git a/core/plugin-api.ts b/core/plugin-api.ts
-index 13b9e86..b804b26 100644
+index 13b9e86..57737f9 100644
 --- a/core/plugin-api.ts
 +++ b/core/plugin-api.ts
 @@ -111,6 +111,16 @@ export interface ModelUsage {
@@ -4050,7 +4050,7 @@ index 13b9e86..b804b26 100644
  }
  export interface ChatReply {
    text: string;
-@@ -126,6 +138,7 @@ export interface ChatReply {
+@@ -126,10 +138,11 @@ export interface ChatReply {
    finish_reason?: string;
    toolCalls: ({ id: string; name: string; arguments: string } & ToolProtocolExtras)[];
    usage?: ModelUsage;
@@ -4058,6 +4058,11 @@ index 13b9e86..b804b26 100644
  }
  export interface LLMAPI { chat(options: ChatOptions): Promise<ChatReply>; }
  
+-export type PersonaChoice = { id: string; name: string; model: string | null };
++export type PersonaChoice = { id: string; name: string; model: string | null; effectiveModel?: string | null };
+ export interface PersonasAPI { list(): PersonaChoice[]; }
+ export type SessionRun = {
+   sessionId?: string; persona?: string; text: string; permission?: Permission;
 @@ -208,8 +221,14 @@ export interface RequestUsage {
    context_scope?: "isolated" | "task";
  }
@@ -4524,6 +4529,25 @@ index c25cda8..95300ea 100644
 +    this.syncResults.clear(); this.callInputs.clear();
    }
  }
+diff --git a/core/plugin-services.ts b/core/plugin-services.ts
+index c20dc70..f5377a6 100644
+--- a/core/plugin-services.ts
++++ b/core/plugin-services.ts
+@@ -24,7 +24,13 @@ export function pluginServices(config: any, modelConfig: ModelConfig, sessions:
+         .map((m: any) => ({ id: m.id, name: m.name, model: m.model, type: m.type, provider: m.provider, context_window: m.context_window,
+           callable: m.type === "chat" && snapshot.providers.find((p: { id: string; protocol: string }) => p.id === m.provider)?.protocol === "openai-compatible" }));
+     }, connection(id: string) { return modelConfig.connection(id); } } satisfies ModelsAPI,
+-    personas: { list(): PersonaChoice[] { return modelConfig.snapshot().personas; } },
++    personas: { list(): PersonaChoice[] {
++      const snapshot = modelConfig.snapshot();
++      return snapshot.personas.map((persona) => ({
++        ...persona,
++        effectiveModel: persona.model ?? snapshot.bindings?.chat ?? null,
++      }));
++    } },
+     sessions: { plugin(owner: string, signal: AbortSignal): SessionAPI {
+       const queueScope = {};
+       const isolatedQueueScope = {};
 diff --git a/core/plugin-worker.ts b/core/plugin-worker.ts
 index 6978507..44a8982 100644
 --- a/core/plugin-worker.ts
