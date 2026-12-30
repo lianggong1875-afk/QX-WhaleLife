@@ -170,6 +170,387 @@ function summarizeWake({ wakeMode, notifyStatus, toolsUsed, replyText, error }) 
   return wakeMode === 'remind' ? '未生成提醒内容。' : '本次唤醒后选择保持安静。';
 }
 
+async function resolvePersonaPrompt(readPersona, signal) {
+  if (typeof readPersona === 'function') return await readPersona(signal);
+  const personaPath = process.env.QX_QQ_PERSONA;
+  if (personaPath) {
+    try {
+      return await readFile(personaPath, { encoding: 'utf8', signal });
+    } catch {
+      signal?.throwIfAborted();
+    }
+  }
+  return '你是千星，住在电脑小屋里，有着自己的生活节奏、手记与念头。说话自然真诚，不端客服腔。';
+}
+
+function resolveQxModel(ctx) {
+  const qx = ctx.personas?.list?.().find(persona => persona.id === 'qx');
+  const modelId = qx?.model ?? qx?.effectiveModel ?? null;
+  if (!modelId) return null;
+  const callable = ctx.models?.list?.('chat')?.some(model => model.callable && model.id === modelId);
+  if (!callable) return null;
+  try {
+    return { id: modelId, provider: ctx.models.connection(modelId) };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveTargetDesktopSession(ctx, meta) {
+  if (meta.targetSession) {
+    return { sessionId: meta.targetSession, binding: meta.targetBinding, pinned: true };
+  }
+  const current = await ctx.sessions?.current?.();
+  const persona = await ctx.sessions?.currentPersona?.();
+  if (persona !== 'qx' || typeof current !== 'string' || !/^web_[a-f0-9]{32}$/u.test(current)) {
+    return null;
+  }
+  const route = await ctx.memory?.localFacts?.(current, { scopeOnly: true });
+  if (!route?.current || typeof route.binding !== 'string') return null;
+  return { sessionId: current, binding: route.binding, pinned: false };
+}
+
+async function deliverToOrigin({ ctx, world, qq }, claim, text, deliveryState) {
+  if (deliveryState.attempted) {
+    return {
+      ok: deliveryState.status === 'delivered',
+      status: deliveryState.status,
+      error: '本次唤醒已尝试发送过通知，避免重复发送。',
+    };
+  }
+  const body = typeof text === 'string' ? text.trim() : '';
+  if (!body || body.length > 1800) {
+    return { ok: false, status: 'failed', error: '通知正文需在 1 至 1800 字之间。' };
+  }
+  if (!world.isWakeCurrent(claim.activity.id, claim.activity.rev)) {
+    return { ok: false, status: 'failed', error: '计划状态已变化，未发送通知。' };
+  }
+  deliveryState.attempted = true;
+  const { meta, runId } = claim;
+  if (meta.channel === 'qq') {
+    if (typeof qq?.sendReminder !== 'function') {
+      deliveryState.status = 'failed';
+      deliveryState.error = 'QQ 主动提醒通道未接入。';
+      return { ok: false, status: 'failed', error: deliveryState.error };
+    }
+    const res = await qq.sendReminder(runId, body, meta.targetScope);
+    deliveryState.status = res.status;
+    deliveryState.error = res.error ?? null;
+    return { ok: res.status === 'delivered', status: res.status, ...(res.error ? { error: res.error } : {}) };
+  }
+  const desktop = await resolveTargetDesktopSession(ctx, meta);
+  if (!desktop || !desktop.binding) {
+    deliveryState.status = 'failed';
+    deliveryState.error = meta.targetSession
+      ? '原桌面私聊会话已不可用或已重新绑定，未向其他会话发送。'
+      : '未找到有效的千星桌面私聊会话，无法送达提醒。';
+    return { ok: false, status: 'failed', error: deliveryState.error };
+  }
+  if (typeof ctx.memory?.appendLifeWake !== 'function') {
+    deliveryState.status = 'failed';
+    deliveryState.error = '当前宿主不支持向桌面原会话投递唤醒提醒。';
+    return { ok: false, status: 'failed', error: deliveryState.error };
+  }
+  try {
+    const saved = await ctx.memory.appendLifeWake(desktop.sessionId, {
+      binding: desktop.binding,
+      text: body,
+      turn: runId,
+      action: meta.wakeMode === 'remind' ? '到点提醒' : '自主唤醒',
+    });
+    deliveryState.status = saved ? 'delivered' : 'failed';
+    if (!saved) deliveryState.error = '桌面原会话拒绝写入提醒消息。';
+    return { ok: saved, status: deliveryState.status, ...(deliveryState.error ? { error: deliveryState.error } : {}) };
+  } catch (error) {
+    deliveryState.status = 'failed';
+    deliveryState.error = sanitizeError(error);
+    return { ok: false, status: 'failed', error: deliveryState.error };
+  }
+}
+
+async function chatWithTransientRetry({
+  ctx,
+  provider,
+  messages,
+  tools,
+  maxTokens,
+  signal,
+  canRetryInitial,
+  retryDelaysMs,
+  isCurrent,
+}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await ctx.llm.chat({
+        provider,
+        messages: messages.slice(),
+        tools,
+        tool_choice: 'auto',
+        qxPromptChannel: 'world',
+        privateTaskData: true,
+        signal,
+        ...(Number.isSafeInteger(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
+      });
+    } catch (error) {
+      const canRetry = !signal.aborted
+        && canRetryInitial()
+        && attempt < retryDelaysMs.length
+        && isTransientWakeError(error);
+      if (!canRetry) throw error;
+      const waitMs = Math.max(0, Number(retryDelaysMs[attempt]) || 0);
+      ctx.logger?.warn?.('自主唤醒模型调用遇临时网络或服务波动，稍后重试', {
+        attempt: attempt + 1,
+        waitMs,
+        reason: sanitizeError(error),
+      });
+      if (waitMs > 0) await sleep(waitMs, undefined, { signal });
+      if (signal.aborted || !isCurrent()) return null;
+    }
+  }
+}
+
+async function runWakeToolBatch({
+  deps,
+  claim,
+  reply,
+  messages,
+  offeredNames,
+  wakeSession,
+  toolsUsed,
+  deliveryState,
+  isCurrent,
+  signal,
+}) {
+  messages.push({
+    role: 'assistant',
+    content: reply.text || null,
+    ...(typeof reply.reasoning_content === 'string'
+      ? { reasoning_content: reply.reasoning_content }
+      : {}),
+    tool_calls: reply.toolCalls.map(call => ({
+      id: call.id,
+      type: 'function',
+      function: { name: call.name, arguments: call.arguments },
+      ...(call.extra_content ? { extra_content: call.extra_content } : {}),
+    })),
+  });
+  for (const call of reply.toolCalls) {
+    if (signal.aborted || !isCurrent()) return false;
+    const args = parseToolArgs(call.arguments);
+    let toolPayload;
+    if (!args) {
+      toolPayload = { ok: false, error: '工具参数不是有效 JSON 对象。' };
+    } else if (call.name === NOTIFY_OWNER_TOOL.function.name) {
+      toolsUsed.push(call.name);
+      toolPayload = await deliverToOrigin(deps, claim, args.text, deliveryState);
+    } else if (offeredNames.has(call.name)) {
+      toolsUsed.push(call.name);
+      toolPayload = await deps.ctx.tools.call(call.name, args, wakeSession, call.id);
+    } else {
+      toolPayload = { ok: false, error: '当前唤醒未启用此工具。' };
+    }
+    messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(toolPayload) });
+  }
+  return true;
+}
+
+async function runWakeRounds({
+  deps,
+  claim,
+  resolvedModel,
+  messages,
+  tools,
+  offeredNames,
+  wakeSession,
+  maxTokens,
+  retryDelaysMs,
+  toolsUsed,
+  deliveryState,
+}) {
+  const { ctx, world } = deps;
+  const { activity } = claim;
+  const signal = ctx.signal;
+  const isCurrent = () => world.isWakeCurrent(activity.id, activity.rev);
+  for (let round = 0; round < MAX_WAKE_ROUNDS; round++) {
+    if (signal.aborted || !isCurrent()) return { skipped: '计划在唤醒过程中已取消、改期或暂停。' };
+    const reply = await chatWithTransientRetry({
+      ctx,
+      provider: resolvedModel.provider,
+      messages,
+      tools,
+      maxTokens,
+      signal,
+      canRetryInitial: () => round === 0 && toolsUsed.length === 0 && !deliveryState.attempted,
+      retryDelaysMs,
+      isCurrent,
+    });
+    if (!reply) return { skipped: '计划在唤醒重试等待期间已取消、改期或暂停。' };
+    if (signal.aborted || !isCurrent()) return { skipped: '计划在等待模型期间已取消、改期或暂停。' };
+    if (reply.finish_reason === 'length' && !reply.toolCalls?.length && !reply.text?.trim()) {
+      throw Error('模型输出达到长度上限，未生成有效结果');
+    }
+    if (!reply.toolCalls?.length) {
+      return { replyText: typeof reply.text === 'string' ? reply.text.trim() : '' };
+    }
+    const continued = await runWakeToolBatch({
+      deps,
+      claim,
+      reply,
+      messages,
+      offeredNames,
+      wakeSession,
+      toolsUsed,
+      deliveryState,
+      isCurrent,
+      signal,
+    });
+    if (!continued) return { skipped: '计划在执行工具期间已取消、改期或暂停。' };
+  }
+  return { replyText: '' };
+}
+
+function resolveWakeOutcome(wakeMode, deliveryState, toolsUsed) {
+  if (deliveryState.status === 'delivered') return { status: 'delivered', completeActivity: true };
+  if (deliveryState.status === 'unknown') return { status: 'unknown', completeActivity: false };
+  if (deliveryState.status === 'failed' || wakeMode === 'remind') return { status: 'failed', completeActivity: false };
+  return { status: toolsUsed.length ? 'completed' : 'quiet', completeActivity: true };
+}
+
+async function executeWakeClaim(deps, claim, options) {
+  const { ctx, world } = deps;
+  const { runId, activity, meta } = claim;
+  const signal = ctx.signal;
+  const toolsUsed = [];
+  const deliveryState = { attempted: false, status: 'none', error: null };
+  let modelId = null;
+
+  try {
+    const resolvedModel = resolveQxModel(ctx);
+    if (!resolvedModel) {
+      world.finishWakeRun(runId, {
+        status: 'failed',
+        notifyStatus: meta.wakeMode === 'remind' ? 'failed' : 'none',
+        error: '当前未配置可用的千星对话模型，无法执行自主唤醒。',
+        toolsUsed,
+        completeActivity: false,
+      });
+      return;
+    }
+    modelId = resolvedModel.id;
+    const voice = await resolvePersonaPrompt(options.readPersona, signal);
+    if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
+      world.finishWakeRun(runId, {
+        status: 'skipped',
+        notifyStatus: 'none',
+        modelId,
+        error: '计划在唤醒开始前已取消、改期或暂停。',
+        toolsUsed,
+        completeActivity: false,
+      });
+      return;
+    }
+
+    const registeredTools = (ctx.tools?.list?.() ?? []).filter(tool => WAKE_TOOL_NAMES.has(tool?.function?.name));
+    const offeredNames = new Set(registeredTools.map(tool => tool.function.name));
+    const tools = [...registeredTools, NOTIFY_OWNER_TOOL];
+    const desktopTarget = meta.channel === 'web'
+      ? meta.targetSession ?? (await resolveTargetDesktopSession(ctx, meta))?.sessionId ?? null
+      : (await resolveTargetDesktopSession(ctx, meta))?.sessionId ?? null;
+    const { session: wakeSession, release: releaseWakeSession } = createWakeSession({
+      sessionId: desktopTarget,
+      runId,
+      signal,
+    });
+    const messages = [
+      { role: 'system', content: voice },
+      { role: 'system', content: buildWakeEventMessage(claim, options.now()) },
+    ];
+    const maxTokens = typeof options.taskBudget === 'function' ? options.taskBudget('thought') : null;
+
+    let roundResult;
+    try {
+      roundResult = await runWakeRounds({
+        deps,
+        claim,
+        resolvedModel,
+        messages,
+        tools,
+        offeredNames,
+        wakeSession,
+        maxTokens,
+        retryDelaysMs: options.transientRetryDelaysMs,
+        toolsUsed,
+        deliveryState,
+      });
+    } finally {
+      releaseWakeSession();
+    }
+    if (roundResult.skipped) {
+      world.finishWakeRun(runId, {
+        status: 'skipped',
+        notifyStatus: deliveryState.status,
+        modelId,
+        error: roundResult.skipped,
+        toolsUsed,
+        completeActivity: false,
+      });
+      return;
+    }
+
+    const finalReplyText = roundResult.replyText || '';
+    if (meta.wakeMode === 'remind' && !deliveryState.attempted) {
+      if (finalReplyText) {
+        await deliverToOrigin(deps, claim, finalReplyText, deliveryState);
+      } else {
+        deliveryState.status = 'failed';
+        deliveryState.error = '到点提醒未生成可送达的提醒正文，未送达。';
+      }
+    }
+
+    const outcome = resolveWakeOutcome(meta.wakeMode, deliveryState, toolsUsed);
+    world.finishWakeRun(runId, {
+      status: outcome.status,
+      notifyStatus: deliveryState.status,
+      modelId,
+      summary: summarizeWake({
+        wakeMode: meta.wakeMode,
+        notifyStatus: deliveryState.status,
+        toolsUsed,
+        replyText: finalReplyText,
+        error: deliveryState.error,
+      }),
+      error: deliveryState.error,
+      toolsUsed,
+      completeActivity: outcome.completeActivity,
+    });
+  } catch (error) {
+    if (signal.aborted) {
+      world.finishWakeRun(runId, {
+        status: 'unknown',
+        notifyStatus: deliveryState.attempted ? deliveryState.status : (meta.wakeMode === 'remind' ? 'unknown' : 'none'),
+        modelId,
+        error: '唤醒执行因程序退出或中止而中断，结果未确认。',
+        toolsUsed,
+        completeActivity: false,
+      });
+      return;
+    }
+    const message = sanitizeError(error);
+    ctx.logger?.warn?.('自主唤醒执行失败', message);
+    const notifyStatus = deliveryState.attempted
+      ? deliveryState.status
+      : (meta.wakeMode === 'remind' ? 'failed' : 'none');
+    world.finishWakeRun(runId, {
+      status: notifyStatus === 'unknown' ? 'unknown' : 'failed',
+      notifyStatus,
+      modelId,
+      error: message,
+      toolsUsed,
+      completeActivity: false,
+    });
+  }
+}
+
 /**
  * @param {{ctx:any, world:any, qq?:any, taskBudget?:(task:string)=>number|null, readPersona?:(signal:AbortSignal)=>Promise<string>, now?:()=>number, busyRetryMs?:number, transientRetryDelaysMs?:number[]}} options
  */
@@ -183,6 +564,8 @@ export function createWakeRunner({
   busyRetryMs = BUSY_RETRY_MS,
   transientRetryDelaysMs = DEFAULT_TRANSIENT_RETRY_DELAYS_MS,
 }) {
+  const deps = { ctx, world, qq };
+  const claimOptions = { taskBudget, readPersona, now, transientRetryDelaysMs };
   let running = false;
   let queued = false;
   let stopped = false;
@@ -205,366 +588,6 @@ export function createWakeRunner({
     retryTimer.unref?.();
   }
 
-  async function resolvePersonaPrompt(signal) {
-    if (typeof readPersona === 'function') return await readPersona(signal);
-    const personaPath = process.env.QX_QQ_PERSONA;
-    if (personaPath) {
-      try {
-        return await readFile(personaPath, { encoding: 'utf8', signal });
-      } catch {
-        signal?.throwIfAborted();
-      }
-    }
-    return '你是千星，住在电脑小屋里，有着自己的生活节奏、手记与念头。说话自然真诚，不端客服腔。';
-  }
-
-  function resolveQxModel() {
-    const qx = ctx.personas?.list?.().find(persona => persona.id === 'qx');
-    const modelId = qx?.model ?? qx?.effectiveModel ?? null;
-    if (!modelId) return null;
-    const callable = ctx.models?.list?.('chat')?.some(model => model.callable && model.id === modelId);
-    if (!callable) return null;
-    try {
-      return { id: modelId, provider: ctx.models.connection(modelId) };
-    } catch {
-      return null;
-    }
-  }
-
-  async function resolveTargetDesktopSession(meta) {
-    if (meta.targetSession) {
-      return { sessionId: meta.targetSession, binding: meta.targetBinding, pinned: true };
-    }
-    const current = await ctx.sessions?.current?.();
-    const persona = await ctx.sessions?.currentPersona?.();
-    if (persona !== 'qx' || typeof current !== 'string' || !/^web_[a-f0-9]{32}$/u.test(current)) {
-      return null;
-    }
-    const route = await ctx.memory?.localFacts?.(current, { scopeOnly: true });
-    if (!route?.current || typeof route.binding !== 'string') return null;
-    return { sessionId: current, binding: route.binding, pinned: false };
-  }
-
-  async function deliverToOrigin(claim, text, deliveryState) {
-    if (deliveryState.attempted) {
-      return {
-        ok: deliveryState.status === 'delivered',
-        status: deliveryState.status,
-        error: '本次唤醒已尝试发送过通知，避免重复发送。',
-      };
-    }
-    const body = typeof text === 'string' ? text.trim() : '';
-    if (!body || body.length > 1800) {
-      return { ok: false, status: 'failed', error: '通知正文需在 1 至 1800 字之间。' };
-    }
-    if (!world.isWakeCurrent(claim.activity.id, claim.activity.rev)) {
-      return { ok: false, status: 'failed', error: '计划状态已变化，未发送通知。' };
-    }
-    deliveryState.attempted = true;
-    const { meta, runId } = claim;
-    if (meta.channel === 'qq') {
-      if (typeof qq?.sendReminder !== 'function') {
-        deliveryState.status = 'failed';
-        deliveryState.error = 'QQ 主动提醒通道未接入。';
-        return { ok: false, status: 'failed', error: deliveryState.error };
-      }
-      const res = await qq.sendReminder(runId, body, meta.targetScope);
-      deliveryState.status = res.status;
-      deliveryState.error = res.error ?? null;
-      return {
-        ok: res.status === 'delivered',
-        status: res.status,
-        ...(res.error ? { error: res.error } : {}),
-      };
-    }
-    // Desktop private session (strictly bound to original session if pinned).
-    const desktop = await resolveTargetDesktopSession(meta);
-    if (!desktop || !desktop.binding) {
-      deliveryState.status = 'failed';
-      deliveryState.error = meta.targetSession
-        ? '原桌面私聊会话已不可用或已重新绑定，未向其他会话发送。'
-        : '未找到有效的千星桌面私聊会话，无法送达提醒。';
-      return { ok: false, status: 'failed', error: deliveryState.error };
-    }
-    if (typeof ctx.memory?.appendLifeWake !== 'function') {
-      deliveryState.status = 'failed';
-      deliveryState.error = '当前宿主不支持向桌面原会话投递唤醒提醒。';
-      return { ok: false, status: 'failed', error: deliveryState.error };
-    }
-    try {
-      const saved = await ctx.memory.appendLifeWake(desktop.sessionId, {
-        binding: desktop.binding,
-        text: body,
-        turn: runId,
-        action: meta.wakeMode === 'remind' ? '到点提醒' : '自主唤醒',
-      });
-      deliveryState.status = saved ? 'delivered' : 'failed';
-      if (!saved) deliveryState.error = '桌面原会话拒绝写入提醒消息。';
-      return {
-        ok: saved,
-        status: deliveryState.status,
-        ...(deliveryState.error ? { error: deliveryState.error } : {}),
-      };
-    } catch (error) {
-      deliveryState.status = 'failed';
-      deliveryState.error = sanitizeError(error);
-      return { ok: false, status: 'failed', error: deliveryState.error };
-    }
-  }
-
-  async function executeClaim(claim) {
-    const { runId, activity, meta } = claim;
-    const signal = ctx.signal;
-    const toolsUsed = [];
-    const deliveryState = { attempted: false, status: 'none', error: null };
-    let modelId = null;
-
-    try {
-      const resolvedModel = resolveQxModel();
-      if (!resolvedModel) {
-        const error = '当前未配置可用的千星对话模型，无法执行自主唤醒。';
-        world.finishWakeRun(runId, {
-          status: 'failed',
-          notifyStatus: meta.wakeMode === 'remind' ? 'failed' : 'none',
-          error,
-          toolsUsed,
-          completeActivity: false,
-        });
-        return;
-      }
-      modelId = resolvedModel.id;
-      const voice = await resolvePersonaPrompt(signal);
-      if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
-        world.finishWakeRun(runId, {
-          status: 'skipped',
-          notifyStatus: 'none',
-          modelId,
-          error: '计划在唤醒开始前已取消、改期或暂停。',
-          toolsUsed,
-          completeActivity: false,
-        });
-        return;
-      }
-
-      const registeredTools = (ctx.tools?.list?.() ?? []).filter(
-        tool => WAKE_TOOL_NAMES.has(tool?.function?.name),
-      );
-      const offeredNames = new Set(registeredTools.map(tool => tool.function.name));
-      const tools = [...registeredTools, NOTIFY_OWNER_TOOL];
-      const desktopTarget = meta.channel === 'web'
-        ? meta.targetSession ?? (await resolveTargetDesktopSession(meta))?.sessionId ?? null
-        : (await resolveTargetDesktopSession(meta))?.sessionId ?? null;
-      const { session: wakeSession, release: releaseWakeSession } = createWakeSession({
-        sessionId: desktopTarget,
-        runId,
-        signal,
-      });
-
-      const messages = [
-        { role: 'system', content: voice },
-        { role: 'system', content: buildWakeEventMessage(claim, now()) },
-      ];
-      const maxTokens = typeof taskBudget === 'function' ? taskBudget('thought') : null;
-      let finalReplyText = '';
-
-      try {
-        for (let round = 0; round < MAX_WAKE_ROUNDS; round++) {
-          if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
-            world.finishWakeRun(runId, {
-              status: 'skipped',
-              notifyStatus: deliveryState.status,
-              modelId,
-              error: '计划在唤醒过程中已取消、改期或暂停。',
-              toolsUsed,
-              completeActivity: false,
-            });
-            return;
-          }
-          let reply;
-          for (let attempt = 0; ; attempt++) {
-            try {
-              reply = await ctx.llm.chat({
-                provider: resolvedModel.provider,
-                messages: messages.slice(),
-                tools,
-                tool_choice: 'auto',
-                qxPromptChannel: 'world',
-                privateTaskData: true,
-                signal,
-                ...(Number.isSafeInteger(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
-              });
-              break;
-            } catch (error) {
-              const canRetry = !signal.aborted
-                && round === 0
-                && toolsUsed.length === 0
-                && !deliveryState.attempted
-                && attempt < transientRetryDelaysMs.length
-                && isTransientWakeError(error);
-              if (!canRetry) throw error;
-              const waitMs = Math.max(0, Number(transientRetryDelaysMs[attempt]) || 0);
-              ctx.logger?.warn?.('自主唤醒模型调用遇临时网络或服务波动，稍后重试', {
-                attempt: attempt + 1,
-                waitMs,
-                reason: sanitizeError(error),
-              });
-              if (waitMs > 0) await sleep(waitMs, undefined, { signal });
-              if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
-                world.finishWakeRun(runId, {
-                  status: 'skipped',
-                  notifyStatus: deliveryState.status,
-                  modelId,
-                  error: '计划在唤醒重试等待期间已取消、改期或暂停。',
-                  toolsUsed,
-                  completeActivity: false,
-                });
-                return;
-              }
-            }
-          }
-          if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
-            world.finishWakeRun(runId, {
-              status: 'skipped',
-              notifyStatus: deliveryState.status,
-              modelId,
-              error: '计划在等待模型期间已取消、改期或暂停。',
-              toolsUsed,
-              completeActivity: false,
-            });
-            return;
-          }
-          if (reply.finish_reason === 'length' && !reply.toolCalls?.length && !reply.text?.trim()) {
-            throw Error('模型输出达到长度上限，未生成有效结果');
-          }
-          if (!reply.toolCalls?.length) {
-            finalReplyText = typeof reply.text === 'string' ? reply.text.trim() : '';
-            break;
-          }
-          messages.push({
-            role: 'assistant',
-            content: reply.text || null,
-            ...(typeof reply.reasoning_content === 'string'
-              ? { reasoning_content: reply.reasoning_content }
-              : {}),
-            tool_calls: reply.toolCalls.map(call => ({
-              id: call.id,
-              type: 'function',
-              function: { name: call.name, arguments: call.arguments },
-              ...(call.extra_content ? { extra_content: call.extra_content } : {}),
-            })),
-          });
-          for (const call of reply.toolCalls) {
-            if (signal.aborted || !world.isWakeCurrent(activity.id, activity.rev)) {
-              world.finishWakeRun(runId, {
-                status: 'skipped',
-                notifyStatus: deliveryState.status,
-                modelId,
-                error: '计划在执行工具期间已取消、改期或暂停。',
-                toolsUsed,
-                completeActivity: false,
-              });
-              return;
-            }
-            const args = parseToolArgs(call.arguments);
-            let toolPayload;
-            if (!args) {
-              toolPayload = { ok: false, error: '工具参数不是有效 JSON 对象。' };
-            } else if (call.name === NOTIFY_OWNER_TOOL.function.name) {
-              toolsUsed.push(call.name);
-              toolPayload = await deliverToOrigin(claim, args.text, deliveryState);
-            } else if (offeredNames.has(call.name)) {
-              toolsUsed.push(call.name);
-              toolPayload = await ctx.tools.call(call.name, args, wakeSession, call.id);
-            } else {
-              toolPayload = { ok: false, error: '当前唤醒未启用此工具。' };
-            }
-            messages.push({
-              role: 'tool',
-              tool_call_id: call.id,
-              content: JSON.stringify(toolPayload),
-            });
-          }
-        }
-      } finally {
-        releaseWakeSession();
-      }
-
-      // 明确要求提醒的事项不能用静默冒充完成；若模型直接输出了提醒正文则代为投递一次。
-      if (meta.wakeMode === 'remind' && !deliveryState.attempted) {
-        if (finalReplyText) {
-          await deliverToOrigin(claim, finalReplyText, deliveryState);
-        } else {
-          deliveryState.status = 'failed';
-          deliveryState.error = '到点提醒未生成可送达的提醒正文，未送达。';
-        }
-      }
-
-      let finalStatus;
-      let completeActivity = false;
-      if (meta.wakeMode === 'remind') {
-        if (deliveryState.status === 'delivered') {
-          finalStatus = 'delivered';
-          completeActivity = true;
-        } else if (deliveryState.status === 'unknown') {
-          finalStatus = 'unknown';
-        } else {
-          finalStatus = 'failed';
-        }
-      } else if (deliveryState.status === 'delivered') {
-        finalStatus = 'delivered';
-        completeActivity = true;
-      } else if (deliveryState.status === 'unknown') {
-        finalStatus = 'unknown';
-      } else if (deliveryState.status === 'failed') {
-        finalStatus = 'failed';
-      } else {
-        finalStatus = toolsUsed.length ? 'completed' : 'quiet';
-        completeActivity = true;
-      }
-
-      world.finishWakeRun(runId, {
-        status: finalStatus,
-        notifyStatus: deliveryState.status,
-        modelId,
-        summary: summarizeWake({
-          wakeMode: meta.wakeMode,
-          notifyStatus: deliveryState.status,
-          toolsUsed,
-          replyText: finalReplyText,
-          error: deliveryState.error,
-        }),
-        error: deliveryState.error,
-        toolsUsed,
-        completeActivity,
-      });
-    } catch (error) {
-      if (signal.aborted) {
-        world.finishWakeRun(runId, {
-          status: 'unknown',
-          notifyStatus: deliveryState.attempted ? deliveryState.status : (meta.wakeMode === 'remind' ? 'unknown' : 'none'),
-          modelId,
-          error: '唤醒执行因程序退出或中止而中断，结果未确认。',
-          toolsUsed,
-          completeActivity: false,
-        });
-        return;
-      }
-      const message = sanitizeError(error);
-      ctx.logger?.warn?.('自主唤醒执行失败', message);
-      const notifyStatus = deliveryState.attempted
-        ? deliveryState.status
-        : (meta.wakeMode === 'remind' ? 'failed' : 'none');
-      world.finishWakeRun(runId, {
-        status: notifyStatus === 'unknown' ? 'unknown' : 'failed',
-        notifyStatus,
-        modelId,
-        error: message,
-        toolsUsed,
-        completeActivity: false,
-      });
-    }
-  }
-
   async function drain() {
     while (!stopped && !ctx.signal.aborted) {
       queued = false;
@@ -581,7 +604,7 @@ export function createWakeRunner({
       }
       const claim = world.claimDueWake(randomUUID());
       if (!claim) return;
-      await executeClaim(claim);
+      await executeWakeClaim(deps, claim, claimOptions);
     }
   }
 
