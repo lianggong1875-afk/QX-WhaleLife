@@ -76,6 +76,27 @@ test('生活日记按总量取整句，不把句末否定切掉或把游戏当�
     环境:'虚拟生活或游戏',依据:'有原话但未确定',日期:new Date(v.time-1000).toISOString().slice(0,10),记忆:text}]);
   assert.match(messages[0].content,/第一人称.*游戏/);
 });
+test('只有桌面原话时按上海日期读取宿主 ISO 时间，保留说话人且不重复写', async t => {
+  const { v, open, arm } = fixture(t);
+  const cycle = open();
+  arm(cycle);
+  v.transcripts = [
+    { role: 'assistant', ts: '2026-12-15T12:00:00.000Z', text: '我想试试画小屋。' },
+    { role: 'user', ts: '2026-12-14T16:00:00.000Z', text: '今天想画什么？' },
+    { role: 'user', ts: '2026-12-14T15:59:59.000Z', text: '昨天' },
+    { role: 'user', ts: '2026-12-15T14:00:00.000Z', text: '未来' },
+    { role: 'tool', ts: '2026-12-15T12:00:00.000Z', text: '工具回执' },
+  ];
+  let lines;
+  v.onChat = req => { lines = JSON.parse(req.messages[1].content).今天的原话; };
+  assert.equal((await cycle.run()).status, 'saved');
+  assert.deepEqual(lines.map(x => [x.发言者, x.原话]), [
+    ['千夏', '今天想画什么？'], ['千星', '我想试试画小屋。'],
+  ]);
+  assert.equal((await cycle.run()).status, 'daily-budget-used');
+  assert.equal(v.calls, 1);
+});
+
 test('日记收到当天原话与真实生活活动，不把调度噪声或凭据塞进材料',async t=>{
   const {v,open,arm}=fixture(t),cycle=open();arm(cycle);
   v.events=[{id:'noise',type:'became-due',class:'observed',at:v.time-20,activityId:'mint'},
