@@ -1,6 +1,7 @@
 /** 桌面私聊记忆、云端同步、日记设置与档案导入前端面板；连续性子面板委托 continuity-ui 与 continuity-tools-ui。 */
 import { mountContinuityTools } from './continuity-tools-ui.js';
 import { createContinuityPanel } from './continuity-ui.js';
+import { renderPageButtons } from './pager-ui.js';
 
 const PRIVATE_KINDS = {
   identity: '身份',
@@ -329,6 +330,16 @@ function paintMemoryView(data, ctx) {
   $('private-prev').disabled = !offset;
   $('private-next').disabled = offset + items.length >= memory.active;
   $('private-page').textContent = (offset + 1) + '–' + (offset + items.length) + ' / ' + memory.active;
+  const pageNums = $('private-page-nums');
+  if (pageNums && size > 0) {
+    renderPageButtons(pageNums, {
+      page: Math.floor(offset / size) + 1,
+      totalPages: Math.max(1, Math.ceil(memory.active / size)),
+      dotsClass: 'qx-pager-dots',
+      datasetKey: 'pageTarget',
+      valueForPage: p => String((p - 1) * size),
+    });
+  }
   ctx.say('private-page-error', '');
   batches.replaceChildren();
   hits.replaceChildren();
@@ -949,6 +960,15 @@ function mountMemoryPanel(panel) {
   });
   $('private-prev').onclick = () => showPage(state.pageOffset - state.pageSize);
   $('private-next').onclick = () => showPage(state.pageOffset + state.pageSize);
+  const pageNumsEl = $('private-page-nums');
+  if (pageNumsEl) {
+    pageNumsEl.onclick = (event) => {
+      const btn = event.target?.closest?.('button[data-page-target]');
+      if (!btn || btn.getAttribute('aria-current') === 'page') return;
+      const targetOffset = Number(btn.dataset.pageTarget);
+      if (Number.isSafeInteger(targetOffset) && targetOffset >= 0) showPage(targetOffset);
+    };
+  }
   const setWorkspace = (mode) => panel.run('workspace-feedback', async (n) => {
     const directory = $('workspace-directory').value.trim().replace(/^"(.+)"$/u, '$1');
     const extra = ['topic', 'explicit'].includes(mode) ? { directory } : {};

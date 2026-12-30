@@ -22,6 +22,7 @@
     </div>
     <div class="quick-links" aria-label="快捷入口">
       <a target="_top" href="/#chat">回到对话</a>
+      <a href="insights.html">上下文洞察</a>
       <a href="timeline/timeline.html">人生时间线</a>
       <a href="assets.html#room">小屋与菜圃</a>
       <a href="assets.html#letters">私人信匣</a>
@@ -45,7 +46,7 @@
       <div class="section-head"><h3>千星的日记</h3><button id="go-diary" type="button">日记设置</button></div>
       <p class="help">撤回后，原文仍保存在本机，不再出现在日记页和后续日记查询里。已经发出的聊天不改。</p>
       <ol id="diary-personal-entries" class="rows journal"></ol>
-      <div class="controls"><button id="diary-latest" type="button" hidden>回到最新</button><button id="diary-older" type="button" hidden>更早的日记</button></div>
+      <div class="controls qx-pager"><button id="diary-latest" type="button" hidden>回到最新</button><button id="diary-older" type="button" hidden>更早的日记</button></div>
       <p id="diary-personal-status" role="status"></p>
     </section>
     <div class="section-head"><h3>活动回顾</h3><button id="review" type="button">回顾现在</button></div>
@@ -132,8 +133,8 @@
           <section class="private-card" aria-labelledby="confirmed-title">
           <h3 id="confirmed-title">浏览已确认的记忆</h3>
           <ol id="private-records" class="rows private-scroll" tabindex="0" aria-labelledby="confirmed-title"></ol>
-          <div class="controls" id="private-pages" hidden>
-            <button type="button" id="private-prev">上一页</button><span id="private-page" aria-live="polite"></span><button type="button" id="private-next">下一页</button>
+          <div class="controls qx-pager" id="private-pages" hidden>
+            <button type="button" id="private-prev">上一页</button><span id="private-page-nums" class="qx-pager-nums" role="group" aria-label="页码"></span><button type="button" id="private-next">下一页</button><span id="private-page" class="qx-pager-meta" aria-live="polite"></span>
           </div>
           <p id="private-page-error" role="status"></p>
         </section><details id="private-sources"><summary>最近一轮准备的聊天参考</summary>

@@ -54,14 +54,20 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
     ["dispatch-ui.js", "text/javascript"], ["life-page-ui.js", "text/javascript"], ["studio-ui.js", "text/javascript"],
     ["private-ui.js","text/javascript"],["novel-ui.js","text/javascript"],["life.css","text/css"],
     ["registry-ui.js","text/javascript"],["continuity-ui.js","text/javascript"],["continuity-tools-ui.js","text/javascript"],
+    ["insights.html","text/html"],["insights.css","text/css"],["insights.js","text/javascript"],["pager-ui.js","text/javascript"],
   ];
   for(const [part,type] of assets){
+    const nav = part === "life.html"
+      ? { title: "千星生活", navigation: true }
+      : part === "insights.html"
+        ? { title: "上下文洞察", navigation: true }
+        : undefined;
     ctx.web.page(base+part, async (_req:any,res:any) => {
       const content=await readFile(new URL(part,import.meta.url));
       res.writeHead(200,{...headers,"Content-Type":type+"; charset=utf-8",
         "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(content);
-    },part==="life.html"?{title:"千星生活",navigation:true}:undefined);
+    },nav);
   }
   ctx.web.page(base + "capabilities", (_req: any, res: any) => {
     res.writeHead(302, { ...headers, Location: base + "life.html#registry-detail" }).end();
