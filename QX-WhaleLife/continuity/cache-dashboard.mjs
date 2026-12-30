@@ -325,6 +325,7 @@ function scanViewRows(ctx, { period, session, model, activity, bound, local, fro
   const availableActivities = new Set();
   const rows = [];
   const insightRows = [];
+  const turnSizes = new Map();
   const heatmapRows = [];
   let selected = session;
   let chosenTurn;
@@ -336,6 +337,10 @@ function scanViewRows(ctx, { period, session, model, activity, bound, local, fro
       if (sourceRow.stamp >= from) corrupt = true;
       continue;
     }
+    const size = turnSizes.get(sourceRow.turn) ?? { seen: 0, declared: 0 };
+    size.seen++;
+    size.declared = Math.max(size.declared, count(raw.contextRounds) ?? sourceRow.round);
+    turnSizes.set(sourceRow.turn, size);
     const modelName = requestModel(sourceRow.model, raw) ?? '未知';
     availableModels.add(modelName);
     availableActivities.add(sourceRow.activity);
@@ -379,6 +384,10 @@ function scanViewRows(ctx, { period, session, model, activity, bound, local, fro
     rows.push(row);
     insightRows.push({ ...row, turnKey: sourceRow.turn, context: cleanContext(raw.context) });
   }
+  for (const row of insightRows) {
+    const size = turnSizes.get(row.turnKey);
+    row.turnSize = Math.max(size.seen, size.declared);
+  }
   return { sessions, availableModels, availableActivities, rows, insightRows, heatmapRows, selected, corrupt };
 }
 
@@ -396,7 +405,7 @@ function view(ctx, query = {}) {
   const { evicted } = ctx.db.prepare('SELECT evicted FROM qx_cache_config WHERE owner=?').get(ctx.owner);
   const insights = buildInsights({
     rows: scanned.insightRows,
-    heatmapRows: scanned.heatmapRows,
+    heatmapRows: period === 'turn' || period === 'session' ? scanned.insightRows : scanned.heatmapRows,
     period,
     from,
     at,

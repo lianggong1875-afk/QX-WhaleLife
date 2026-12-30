@@ -45,7 +45,7 @@ const state = {
   heatMetric: 'tokens',
   rightMode: 'timing',
   latest: null,
-  loading: false,
+  requestId: 0,
 };
 
 function fmtCompact(value) {
@@ -57,7 +57,8 @@ function fmtCompact(value) {
 }
 
 function fmtDuration(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return '0s';
+  if (!Number.isFinite(ms)) return '—';
+  if (ms === 0) return '0s';
   if (ms < 1000) return Math.round(ms) + 'ms';
   const totalSec = Math.round(ms / 1000);
   const hours = Math.floor(totalSec / 3600);
@@ -159,8 +160,13 @@ function renderKpis(cache) {
   $('kpi-sessions').textContent = t.sessions.toLocaleString('zh-CN');
   $('kpi-sessions-sub').textContent = `轮次 ${fmtCompact(t.turns)} · 请求 ${fmtCompact(t.requests)}`;
 
-  $('kpi-tokens').textContent = fmtCompact(t.totalTokens);
-  $('kpi-tokens-sub').textContent = `输入 ${fmtCompact(t.promptTokens)} · 输出 ${fmtCompact(t.completionTokens)}`;
+  const coverage = cache.summary.coverage;
+  const known = coverage.prompt_tokens + coverage.completion_tokens;
+  const partial = known < t.requests * 2;
+  $('kpi-tokens').textContent = t.requests && !known ? '—' : fmtCompact(t.totalTokens);
+  const input = coverage.prompt_tokens ? fmtCompact(t.promptTokens) : '—';
+  const output = coverage.completion_tokens ? fmtCompact(t.completionTokens) : '—';
+  $('kpi-tokens-sub').textContent = (partial ? '已知用量 · ' : '') + '输入 ' + input + ' · 输出 ' + output;
 
   const costCard = $('kpi-cost');
   costCard.classList.toggle('multiple', t.costs.length > 1);
@@ -173,14 +179,21 @@ function renderKpis(cache) {
   const saveText = t.cacheSavings?.max > 0 ? ` · 约省 ${fmtMoney((t.cacheSavings.min + t.cacheSavings.max) / 2)}` : '';
   $('kpi-cache-sub').textContent = `覆盖 ${t.cacheCoveredRequests}/${t.requests} 次请求${saveText}`;
 
-  $('kpi-tools').textContent = fmtCompact(t.toolRequests);
-  $('kpi-tools-sub').textContent = `多轮续轮 ${t.multiRoundTurns} · 均 ${t.avgToolDefinitions} 项工具`;
+  $('kpi-tools').textContent = t.requests && !t.toolCoverage ? '—' : fmtCompact(t.toolRequests);
+  const average = t.toolRequests ? ' · 均 ' + t.avgToolDefinitions + ' 项工具' : '';
+  $('kpi-tools-sub').textContent = `覆盖 ${t.toolCoverage}/${t.requests} · 多轮 ${t.multiRoundTurns} 轮` + average;
 
-  $('kpi-duration').textContent = fmtDuration(t.totalMs);
+  const timed = coverage.total_ms || coverage.turn_ms;
+  $('kpi-duration').textContent = t.requests && !timed ? '—' : fmtDuration(t.totalMs);
   const tpsText = Number.isFinite(t.avgTps) ? `${Math.round(t.avgTps)} tok/s` : '—';
   const ttftText = Number.isFinite(t.ttftAvgMs) ? fmtDuration(t.ttftAvgMs) : '—';
   $('kpi-duration-sub').textContent = `速度 ${tpsText} · 首字 ${ttftText}`;
   $('ins-speed-badge').textContent = Number.isFinite(t.avgTps) ? `输出速度 ${Math.round(t.avgTps)} tok/s` : '输出速度 —';
+}
+
+function tokenLabel({ requests, tokenFields, tokens }) {
+  if (requests && !tokenFields) return '未知';
+  return (tokenFields < requests * 2 ? '已知 ' : '') + fmtCompact(tokens);
 }
 
 function renderTrendChart(cache) {
@@ -244,7 +257,7 @@ function renderTrendChart(cache) {
     const showTopVal = item.tokens > 0 && (series.length <= 10 || item.tokens === maxTok);
     const charges = item.costs.map(cost => costLabel(cost) + ' ' + costRange(cost));
     const tip = [item.day || item.label, '请求：' + item.requests + ' 次',
-      'Token：' + item.tokens.toLocaleString('zh-CN'), ...charges].join('\n');
+      'Token：' + tokenLabel(item), ...charges].join('\n');
     const safeTip = tip.replaceAll('"', '&quot;');
     return `
       <g class="ins-bar" data-tip="${safeTip}">
@@ -300,7 +313,7 @@ function renderHeatmap(cache) {
     if (!cell) return '<span class="ins-heat-cell empty" aria-hidden="true"></span>';
     const val = cell[metricKey];
     const lvl = levelOf(val);
-    const tip = `${cell.day} · 会话 ${cell.sessions} · 轮次 ${cell.turns} · 请求 ${cell.requests} · Token ${cell.tokens.toLocaleString('zh-CN')}`;
+    const tip = `${cell.day} · 会话 ${cell.sessions} · 轮次 ${cell.turns} · 请求 ${cell.requests} · Token ${tokenLabel(cell)}`;
     return `<button type="button" class="ins-heat-cell" data-level="${lvl}" data-tip="${tip.replaceAll('"', '&quot;')}" aria-label="${tip.replaceAll('"', '&quot;')}"></button>`;
   }).join('');
 
@@ -335,7 +348,7 @@ function renderDonut(container, { centerValue, centerSub, slices }) {
   let offset = 0;
   const arcs = slices.map((slice, idx) => {
     const color = SLICE_COLORS[idx % SLICE_COLORS.length];
-    const segLen = Math.max(2, slice.share * circumference);
+    const segLen = slice.share * circumference;
     const dash = `${segLen.toFixed(2)} ${circumference.toFixed(2)}`;
     const strokeOffset = (-offset).toFixed(2);
     offset += segLen;
@@ -377,8 +390,8 @@ function renderDonuts(cache) {
     share: item.share,
   }));
   renderDonut($('ins-token-donut'), {
-    centerValue: fmtCompact(ins.totals.totalTokens),
-    centerSub: '总用量',
+    centerValue: fmtCompact(ins.tokenSliceSum),
+    centerSub: ins.tokenBreakdownBasis === 'context+usage' ? '估算构成' : '已知用量',
     slices: tokenSlices,
   });
 
@@ -399,7 +412,11 @@ function renderDonuts(cache) {
     const totalReq = Math.max(1, ins.totals.requests);
     const slices = (cache.byActivity ?? []).map(item => ({
       label: ACTIVITY_LABELS[item.label] || item.label,
-      detail: `${item.requests} 次请求 · ${fmtCompact((item.prompt_tokens ?? 0) + (item.completion_tokens ?? 0))} tok`,
+      detail: item.requests + ' 次请求 · Token ' + tokenLabel({
+        requests: item.requests,
+        tokenFields: item.coverage.prompt_tokens + item.coverage.completion_tokens,
+        tokens: (item.prompt_tokens ?? 0) + (item.completion_tokens ?? 0),
+      }),
       share: item.requests / totalReq,
     }));
     renderDonut($('ins-timing-donut'), {
@@ -412,18 +429,19 @@ function renderDonuts(cache) {
 
 function renderTable(cache) {
   const pager = cache.insights.pagination;
+  state.page = pager.page;
   const tbody = $('ins-rows');
   if (!pager.items.length) {
     tbody.innerHTML = '<tr><td colspan="8" class="ins-empty">当前筛选条件下没有请求记录。</td></tr>';
   } else {
     tbody.innerHTML = pager.items.map(row => {
       const actLabel = ACTIVITY_LABELS[row.activity] || row.activity;
-      const tokensText = `${fmtCompact(row.prompt_tokens ?? 0)} / ${fmtCompact(row.completion_tokens ?? 0)}`;
+      const tokensText = `${fmtCompact(row.prompt_tokens)} / ${fmtCompact(row.completion_tokens)}`;
       const cachePct = row.cache_hit_ratio != null ? Math.round(row.cache_hit_ratio * 100) : null;
       const cacheCell = cachePct != null
         ? `<span class="ins-cache-bar"><progress class="ins-cache-meter" max="100" value="${cachePct}" aria-label="缓存命中率 ${cachePct}%"></progress><span>${(row.cache_hit_ratio * 100).toFixed(1)}%</span></span>`
         : '<span class="ins-muted">—</span>';
-      const timingCell = `${row.ttft_ms != null ? fmtDuration(row.ttft_ms) : '—'} / ${row.total_ms != null ? fmtDuration(row.total_ms) : '—'}`;
+      const timingCell = fmtDuration(row.ttft_ms) + ' / ' + fmtDuration(row.total_ms);
       let costText = '—';
       if (row.reported_cost?.total != null) {
         costText = '实报 ' + fmtMoney(row.reported_cost.total, row.reported_cost.currency);
@@ -485,11 +503,11 @@ function renderAll(cache) {
 }
 
 async function load() {
-  if (state.loading) return;
-  state.loading = true;
+  const requestId = ++state.requestId;
   setStatus('正在同步本机上下文洞察…');
   try {
     if (!state.session) await resolveSession();
+    if (requestId !== state.requestId) return;
     const payload = {
       action: 'cacheView',
       session: state.session,
@@ -500,12 +518,11 @@ async function load() {
       ...(state.model ? { model: state.model } : {}),
     };
     const { cache } = await postJson('/plugins/qx-life/continuity', payload);
+    if (requestId !== state.requestId) return;
     setStatus(cache.partial_history ? '提示：已达到 30 天或条数上限，部分较早记录已自动清理。' : '');
     renderAll(cache);
   } catch (error) {
-    setStatus(error.message || '读取上下文洞察失败，请刷新重试。', true);
-  } finally {
-    state.loading = false;
+    if (requestId === state.requestId) setStatus(error.message || '读取上下文洞察失败，请刷新重试。', true);
   }
 }
 

@@ -249,6 +249,8 @@ const TOKEN_CATEGORY_LABELS = [
   ['summary', '对话摘要'],
   ['pluginReference', '插件参考与背景'],
   ['toolMessages', '工具调用结果'],
+  ['unattributed', '未归类输入'],
+  ['outputUnknown', '未拆分输出'],
   ['reasoning', '模型思考'],
   ['reply', '模型回复'],
 ];
@@ -260,13 +262,16 @@ function collectInsightUsage(rows) {
   const contextSums = Object.fromEntries(TOKEN_CATEGORY_LABELS.map(([key]) => [key, 0]));
   const totals = {
     toolRequests: 0,
+    toolCoverage: 0,
     toolDefinitionsSum: 0,
     totalRequestMs: 0,
     waitingMs: 0,
     waitingCount: 0,
     generatingMs: 0,
     generatingCount: 0,
-    hasContextBreakdown: false,
+    unsplitMs: 0,
+    unsplitCount: 0,
+    hasContextBreakdown: rows.length > 0 && rows.every(row => row.context?.tokens),
     promptTokens: 0,
     completionTokens: 0,
     reasoningTokens: 0,
@@ -277,7 +282,7 @@ function collectInsightUsage(rows) {
     uniqueTurns.add(turnKey);
     let turnEntry = turnStats.get(turnKey);
     if (!turnEntry) {
-      turnEntry = { rounds: 0, turnMs: null, reqMs: 0 };
+      turnEntry = { rounds: 0, expected: row.turnSize, turnMs: null, reqMs: 0, missing: false };
       turnStats.set(turnKey, turnEntry);
     }
     turnEntry.rounds += 1;
@@ -285,10 +290,12 @@ function collectInsightUsage(rows) {
     if (numeric(row.total_ms) !== null) {
       turnEntry.reqMs += row.total_ms;
       totals.totalRequestMs += row.total_ms;
-    }
-    if (count(row.tool_count) > 0) {
+    } else turnEntry.missing = true;
+    const tools = count(row.tool_count) ?? count(row.context?.toolCount);
+    if (tools !== null) totals.toolCoverage++;
+    if (tools > 0) {
       totals.toolRequests += 1;
-      totals.toolDefinitionsSum += row.tool_count;
+      totals.toolDefinitionsSum += tools;
     }
     accumulateRowTokens(row, totals, contextSums);
     accumulateRowTiming(row, totals);
@@ -303,10 +310,14 @@ function accumulateRowTokens(row, totals, contextSums) {
   totals.promptTokens += prompt;
   totals.completionTokens += completion;
   totals.reasoningTokens += reasoning;
-  contextSums.reasoning += reasoning;
-  contextSums.reply += Math.max(0, completion - reasoning);
-  if (!row.context?.tokens) return;
-  totals.hasContextBreakdown = true;
+  if (count(row.completion_tokens) !== null) {
+    if (count(row.reasoning_tokens) === null) contextSums.outputUnknown += completion;
+    else {
+      contextSums.reasoning += reasoning;
+      contextSums.reply += completion - reasoning;
+    }
+  }
+  if (!totals.hasContextBreakdown) return;
   const t = row.context.tokens;
   contextSums.system += t.system ?? 0;
   contextSums.toolDefinitions += t.toolDefinitions ?? 0;
@@ -314,39 +325,50 @@ function accumulateRowTokens(row, totals, contextSums) {
   contextSums.history += t.history ?? 0;
   contextSums.longTermMemory += t.longTermMemory ?? 0;
   contextSums.summary += t.summary ?? 0;
-  contextSums.pluginReference += (t.pluginReference ?? 0) + (t.hostTime ?? 0) + (t.unattributed ?? 0);
+  contextSums.pluginReference += (t.pluginReference ?? 0) + (t.hostTime ?? 0);
+  contextSums.unattributed += t.unattributed ?? 0;
   contextSums.toolMessages += t.toolMessages ?? 0;
 }
 
 function accumulateRowTiming(row, totals) {
-  const wait = numeric(row.ttft_ms) ?? numeric(row.first_visible_ms);
   const total = numeric(row.total_ms);
-  if (wait !== null) {
-    totals.waitingMs += wait;
-    totals.waitingCount += 1;
+  if (total === null) return;
+  const wait = numeric(row.ttft_ms);
+  if (wait === null || wait > total) {
+    totals.unsplitMs += total;
+    totals.unsplitCount++;
+    return;
   }
-  if (total !== null) {
-    totals.generatingMs += wait !== null ? Math.max(0, total - wait) : total;
-    totals.generatingCount += 1;
-  }
+  totals.waitingMs += wait;
+  totals.waitingCount++;
+  totals.generatingMs += total - wait;
+  totals.generatingCount++;
 }
 
 function summarizeTurnOverheads(turnStats) {
   let multiRoundTurns = 0;
   let turnOverheadMs = 0;
   let turnOverheadCount = 0;
-  let turnTotalMs = 0;
+  let unsplitMs = 0;
+  let unsplitCount = 0;
   for (const entry of turnStats.values()) {
     if (entry.rounds > 1) multiRoundTurns += 1;
-    if (entry.turnMs === null) continue;
-    turnTotalMs += entry.turnMs;
+    // A filtered-out round must not reappear as tool overhead.
+    if (entry.turnMs === null || entry.expected > entry.rounds) continue;
     const extra = Math.max(0, entry.turnMs - entry.reqMs);
-    if (extra > 0) {
+    if (entry.missing && extra > 0) {
+      unsplitMs += extra;
+      unsplitCount++;
+    } else if (extra > 0) {
       turnOverheadMs += extra;
       turnOverheadCount += 1;
     }
   }
-  return { multiRoundTurns, turnOverheadMs, turnOverheadCount, turnTotalMs };
+  return { multiRoundTurns, turnOverheadMs, turnOverheadCount, unsplitMs, unsplitCount };
+}
+
+function knownTokenFields(row) {
+  return Number(count(row.prompt_tokens) !== null) + Number(count(row.completion_tokens) !== null);
 }
 
 function buildUsageSeries(rows, period, day) {
@@ -403,6 +425,7 @@ function buildUsageSeries(rows, period, day) {
     turns: item.turns.size,
     sessions: item.sessions.size,
     tokens: item.tokens,
+    tokenFields: item.rows.reduce((sum, row) => sum + knownTokenFields(row), 0),
     promptTokens: item.promptTokens,
     completionTokens: item.completionTokens,
     cacheHitTokens: item.cacheHitTokens,
@@ -414,6 +437,7 @@ function buildUsageSeries(rows, period, day) {
       label: item.label,
       requests: item.requests,
       tokens: item.tokens,
+      tokenFields: item.rows.reduce((sum, row) => sum + knownTokenFields(row), 0),
       ...bucketCosts(item.rows),
     }))
     : [];
@@ -427,6 +451,7 @@ function buildActivityHeatmap(heatmapRows, day) {
     heatMap.set(parts.day, {
       day: parts.day,
       month: parts.month,
+      tokenFields: 0,
       weekday: parts.weekday,
       requests: 0,
       turns: new Set(),
@@ -438,6 +463,7 @@ function buildActivityHeatmap(heatmapRows, day) {
     const cell = heatMap.get(cstParts(row.at).day);
     if (!cell) continue;
     cell.requests += 1;
+    cell.tokenFields += knownTokenFields(row);
     cell.turns.add(row.turnKey ?? `${row.session}:${row.at}`);
     cell.sessions.add(row.session);
     cell.tokens += (count(row.prompt_tokens) ?? 0) + (count(row.completion_tokens) ?? 0);
@@ -450,6 +476,7 @@ function buildActivityHeatmap(heatmapRows, day) {
     turns: cell.turns.size,
     sessions: cell.sessions.size,
     tokens: cell.tokens,
+    tokenFields: cell.tokenFields,
   }));
 }
 
@@ -460,25 +487,30 @@ function buildInsightBreakdowns(usage, overhead) {
       { key: 'cacheHit', label: '缓存命中输入', tokens: usage.cacheHit },
       { key: 'cacheMiss', label: '非缓存输入', tokens: usage.cacheMiss },
       { key: 'cacheUnknown', label: '缓存状态未知的输入', tokens: usage.cacheUnknown },
-      { key: 'reasoning', label: '模型思考', tokens: usage.reasoningTokens },
-      { key: 'reply', label: '模型回复', tokens: Math.max(0, usage.completionTokens - usage.reasoningTokens) },
+      { key: 'outputUnknown', label: '未拆分输出', tokens: usage.contextSums.outputUnknown },
+      { key: 'reasoning', label: '模型思考', tokens: usage.contextSums.reasoning },
+      { key: 'reply', label: '模型回复', tokens: usage.contextSums.reply },
     ];
   const tokenSliceSum = rawTokenSlices.reduce((acc, item) => acc + item.tokens, 0);
   const tokenBreakdown = rawTokenSlices
     .filter(item => item.tokens > 0)
     .map(item => ({ ...item, share: tokenSliceSum > 0 ? item.tokens / tokenSliceSum : 0 }));
 
-  const timingTotalMs = usage.waitingMs + usage.generatingMs + overhead.turnOverheadMs;
+  const unsplitMs = usage.unsplitMs + overhead.unsplitMs;
+  const timingTotalMs = usage.waitingMs + usage.generatingMs + overhead.turnOverheadMs + unsplitMs;
   const timingBreakdown = [
     { key: 'waiting', label: '首字与模型等待', ms: usage.waitingMs, count: usage.waitingCount },
     { key: 'generating', label: '模型生成输出', ms: usage.generatingMs, count: usage.generatingCount },
-    { key: 'overhead', label: '工具与轮次衔接', ms: overhead.turnOverheadMs, count: overhead.turnOverheadCount },
+    { key: 'unsplit', label: '未拆分耗时', ms: unsplitMs, count: usage.unsplitCount + overhead.unsplitCount },
+    { key: 'overhead', label: '轮次衔接', ms: overhead.turnOverheadMs, count: overhead.turnOverheadCount },
   ]
     .filter(item => item.ms > 0)
     .map(item => ({ ...item, share: timingTotalMs > 0 ? item.ms / timingTotalMs : 0 }));
 
   return {
     tokenBreakdown,
+    tokenSliceSum,
+    timingTotalMs,
     tokenBreakdownBasis: usage.hasContextBreakdown ? 'context+usage' : 'usage-only',
     timingBreakdown,
   };
@@ -506,10 +538,6 @@ export function buildInsights({
   const { daily, hourly } = buildUsageSeries(rows, period, day);
   const heatmap = buildActivityHeatmap(heatmapRows, day);
   const breakdowns = buildInsightBreakdowns(usage, overhead);
-  const avgTps = summary.generated_tokens_per_second
-    ?? (usage.generatingMs > 0 && usage.completionTokens > 0
-      ? (usage.completionTokens * 1000) / usage.generatingMs
-      : null);
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const start = (safePage - 1) * pageSize;
@@ -531,12 +559,13 @@ export function buildInsights({
       cacheHitRatio: summary.cache_hit_ratio,
       cacheCoveredRequests: summary.cache_requests,
       toolRequests: usage.toolRequests,
+      toolCoverage: usage.toolCoverage,
       avgToolDefinitions: usage.toolRequests > 0 ? Math.round(usage.toolDefinitionsSum / usage.toolRequests) : 0,
       multiRoundTurns: overhead.multiRoundTurns,
-      totalMs: overhead.turnTotalMs || usage.totalRequestMs,
+      totalMs: breakdowns.timingTotalMs,
       requestTotalMs: usage.totalRequestMs,
-      ttftAvgMs: summary.ttft_ms ?? summary.first_visible_ms,
-      avgTps,
+      ttftAvgMs: summary.ttft_ms,
+      avgTps: summary.generated_tokens_per_second,
       reportedCost: summary.reported_cost,
       referenceCost: summary.reference_cost,
       cacheSavings: summary.cache_savings,
@@ -552,7 +581,7 @@ export function buildInsights({
       pageSize,
       total: rows.length,
       totalPages,
-      items: rows.slice(start, start + pageSize).map(({ turnKey, context, ...rest }) => rest),
+      items: rows.slice(start, start + pageSize).map(({ turnKey, turnSize, context, ...rest }) => rest),
     },
     availableModels,
     availableActivities,

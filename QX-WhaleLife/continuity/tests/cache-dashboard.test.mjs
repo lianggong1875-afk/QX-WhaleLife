@@ -42,6 +42,7 @@ test('multiple tool rounds are one turn; no retries, cross-session fallback or r
   assert.equal(dash.finish(done(1)),true);
   assert.equal(dash.finish(done(1,9001)),false);
   const turn=dash.view({period:'turn',nativeSessionId:sid});
+  assert.equal(turn.insights.heatmap.reduce((n, cell) => n + cell.requests, 0), 2);
   assert.equal(turn.summary.requests,2);assert.equal(turn.summary.turn_ms,160);
   assert.equal(turn.summary.cache_hit_ratio,100/300);
   assert.equal(turn.summary.context_tokens,200);
@@ -445,6 +446,48 @@ test('insights prices each request once and separates currencies and sources in 
   const week = dash.view({ period: '7d' }).insights;
   assert.deepEqual(week.daily.at(-1).costs, mixed.costs);
   assert.deepEqual(week.daily[0].costs, []);
+});
+
+test('insights keeps known durations without inventing generation speed or borrowing filtered rounds', t => {
+  const { dash } = fixture(t);
+  const more = { total_ms: 100, ttft_ms: null, first_visible_ms: null, generated_tokens_per_second: null };
+  dash.record(desktop(1, { more }), meta);
+  dash.finish(done(1, 150));
+  dash.record(desktop(2, { more }), meta);
+  const { totals, timingBreakdown } = dash.view().insights;
+  assert.equal(totals.totalMs, 250);
+  assert.equal(totals.avgTps, null);
+  assert.deepEqual(timingBreakdown.map(x => [x.key, x.ms]), [['unsplit', 200], ['overhead', 50]]);
+
+  dash.record(desktop(3, { more }), meta);
+  assert(dash.record(desktop(3, { more, round: 2 }), { ...meta, publicModel: null, modelKey: 'e'.repeat(64) }));
+  dash.finish({ ...done(3, 500), rounds: 2 });
+  const filtered = dash.view({ model: dash.view().rows[0].model }).insights;
+  assert.equal(filtered.totals.totalMs, 100);
+  assert.equal(filtered.timingBreakdown.length, 1);
+  assert.equal(filtered.timingBreakdown[0].key, 'unsplit');
+  assert.equal(dash.view().insights.totals.totalMs, 750);
+});
+
+test('insights does not attribute unknown output to replies or omit inputs without context', t => {
+  const { dash } = fixture(t);
+  const context = {
+    version: 1, images: 0, messageCount: 1, toolCount: 0,
+    tokens: { system: 60, pluginReference: 0, history: 0, longTermMemory: 0, summary: 0,
+      input: 0, toolMessages: 0, toolDefinitions: 0, hostTime: 0, unattributed: 5 },
+  };
+  dash.record(desktop(1, { completion: 10, more: { reasoning_tokens: null } }), { ...meta, context });
+  const rich = dash.view().insights;
+  assert.equal(rich.tokenSliceSum, 75);
+  assert.equal(rich.totals.totalTokens, 110);
+  assert(rich.tokenBreakdown.some(x => x.key === 'unattributed' && x.tokens === 5));
+  dash.record(desktop(2, { completion: 10, more: { reasoning_tokens: null } }), meta);
+  const mixed = dash.view({ page: 99, pageSize: 1 }).insights;
+  assert.equal(mixed.tokenBreakdownBasis, 'usage-only');
+  assert.equal(mixed.tokenSliceSum, 220);
+  assert.equal(mixed.pagination.page, 2);
+  assert.deepEqual(mixed.tokenBreakdown.map(x => [x.key, x.tokens]),
+    [['cacheHit', 160], ['cacheMiss', 40], ['outputUnknown', 20]]);
 });
 
 test('insights aggregates daily series, 30-day heatmap, token/timing breakdowns, and paginated request rows', t => {
