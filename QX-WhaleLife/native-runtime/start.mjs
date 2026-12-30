@@ -395,8 +395,13 @@ async function main() {
     }
     if(!settings['life-plugin']){
       const result=runtime.runtime.list().find(p=>p.id===NAME);
-      if(!result||!["active","stopped"].includes(result.status))
+      if(!result||!["active","stopped"].includes(result.status)){
+        const reason = typeof result?.error === 'string'
+          ? result.error.replace(/[A-Za-z]:\\[^\s;:,)]+|\/(?:Users|home|var|tmp)\/[^\s;:,)]+/gu, '<path>').slice(0, 160)
+          : 'missing';
+        process.stderr.write(`QX-NATIVE-WARNING plugin=${NAME} status=${result?.status ?? 'missing'} reason=${reason}\n`);
         throw new StartError(5,'Native Life plugin did not load; restoring any verified previous program files.');
+      }
     }
     if(requested)return;
     const {port,address}=runtime.web.server.address()??{};

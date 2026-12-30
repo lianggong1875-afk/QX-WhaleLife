@@ -208,3 +208,65 @@ test('oversize, failure, paused and unobserved requests never reuse a previous s
   assert.equal(studio.capture(req,false),undefined);assert.equal(read(),null);
   assert.equal(studio.capture({qxPromptChannel:'not-a-task'}),undefined);
 });
+
+test('Purge overview evaluates each channel against its own observed model and resetChannel isolates the active channel', t => {
+  const { db, studio } = fixture(t, () => ({ lean: false }));
+  const inspect = (action, change = {}) => studio.inspect({ action, ...change }, user);
+
+  // Simulate QQ owner running on model 'other' while desktop stays on 'local'.
+  const qqReq = studio.direct({
+    qxPromptChannel: 'qq-owner',
+    provider: { id: 'other' },
+    messages: [{ role: 'system', content: 'voice' }, { role: 'user', content: 'hi' }],
+  });
+  studio.capture(qqReq)({ messages: qqReq.messages, stream: true }, 120)(200);
+
+  // Apply a model-level rule for 'other' and channel-level custom text for desktop and qq-group.
+  let [status, state] = inspect('apply', {
+    revision: 0, channel: 'desktop', scope: 'model', model: 'other', mode: 'engineering',
+  });
+  assert.equal(status, 200);
+  [status, state] = inspect('apply', {
+    revision: state.revision, channel: 'desktop', scope: 'session', mode: 'custom',
+    custom: { main: 'desktop-note' },
+  });
+  assert.equal(status, 200);
+  [status, state] = inspect('apply', {
+    revision: state.revision, channel: 'qq-group', scope: 'channel', mode: 'custom',
+    custom: { main: 'group-note' },
+  });
+  assert.equal(status, 200);
+
+  // Inspecting desktop without an explicit model override must still evaluate qq-owner with 'other'.
+  [status, state] = inspect('read', { channel: 'desktop' });
+  assert.equal(status, 200);
+  assert.deepEqual(state.overview, {
+    desktop: { mode: 'custom', source: 'session' },
+    'qq-owner': { mode: 'engineering', source: 'model' },
+    'qq-group': { mode: 'custom', source: 'channel' },
+  });
+  assert.deepEqual(state.overviewModels, {
+    desktop: 'local',
+    'qq-owner': 'other',
+    'qq-group': 'local',
+  });
+
+  // Read-only diagnostic and stale revision cannot resetChannel.
+  const reader = openPromptStudio({ db }, host, { readOnly: true });
+  assert.equal(reader.inspect({ action: 'resetChannel', channel: 'desktop', revision: state.revision }, user)[0], 403);
+  assert.equal(inspect('resetChannel', { channel: 'desktop', revision: 0 })[0], 409);
+
+  // resetChannel on desktop clears desktop session/channel/custom without touching qq-group or model override.
+  [status, state] = inspect('resetChannel', { channel: 'desktop', revision: state.revision });
+  assert.equal(status, 200);
+  assert.equal(state.mode, 'life');
+  assert.equal(state.source, 'global');
+  assert.equal(state.custom.main, '');
+  assert.deepEqual(state.overview, {
+    desktop: { mode: 'life', source: 'global' },
+    'qq-owner': { mode: 'engineering', source: 'model' },
+    'qq-group': { mode: 'custom', source: 'channel' },
+  });
+  const [, groupAfter] = inspect('read', { channel: 'qq-group' });
+  assert.equal(groupAfter.custom.main, 'group-note');
+});

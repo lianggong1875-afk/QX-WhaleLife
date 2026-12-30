@@ -48,7 +48,7 @@ export function projectPrivateHistory(request) {
     ? 'QQ 对话没有画面。看图可用桌面对话，QQ 重发也看不到。'
     : visual ? '本条消息附有图片。' : '本条消息传给你的是文字，没有画面。';
   const source = inputSource + '“我看见”要有对应的画面。回忆时以千夏自己的陈述为准。' +
-    '他问过某件事，只能说明他问过，答案仍未知。创作设定和你的猜想留在原语境，他确认哪件事就只更新那一件。';
+    '千夏问过某件事，只能说明千夏问过，答案仍未知。创作设定和你的猜想留在原语境，千夏确认哪件事就只更新那一件。';
   for (let i = 1; i < previous; i++) {
     const m = messages[i];
     if (m.role !== 'assistant' || m.tool_calls || typeof m.content !== 'string') continue;
@@ -182,6 +182,23 @@ function edit(policy,input,session){
   return next;
 }
 
+function resetChannelPolicy(policy, channel, session) {
+  const next = structuredClone(policy);
+  if (next.channels) {
+    delete next.channels[channel];
+    if (!Object.keys(next.channels).length) delete next.channels;
+  }
+  if (next.custom) {
+    delete next.custom[channel];
+    if (!Object.keys(next.custom).length) delete next.custom;
+  }
+  if (channel === 'desktop' && session && next.sessions) {
+    delete next.sessions[session];
+    if (!Object.keys(next.sessions).length) delete next.sessions;
+  }
+  return next;
+}
+
 function shareable(policy){
   // No free text, session IDs, model aliases, account numbers or upstream connection data.
   return {format:'qx-prompt-modes-1',global:policy.global??'original',channels:policy.channels??{},excluded:policy.excluded??[],
@@ -251,36 +268,65 @@ export function openPromptStudio({db,read},host,{readOnly=false}={}){
       qxPrompt.inputFromEnd = request.messages.length - request.messages.findLastIndex(m => m.role === 'user');
       return { ...request, qxPrompt };
     },
-    inspect(input,{session,model,models}){
-      const channel=input.channel??'desktop',action=input.action;
-      if(!channels.includes(channel)||input.model!==undefined&&!models.includes(input.model))
-        return [400,{error:'请选择可用的渠道与对话模型。'}];
-      const recent=receipts.get(channel);
-      model=input.model??(channel!=='desktop'&&models.includes(recent?.model)?recent.model:model);
-      let {policy,revision,oldLean}=snapshot();
-      if(action==='export')return [200,shareable(policy)];
-      if(!['read','preview','apply','reset'].includes(action))return [400,{error:'不支持的操作。'}];
-      const before=compilePrompt(host,policy,channel,model,session,placeholder,oldLean,true);
-      if(action!=='read'){
-        if(readOnly&&action!=='preview')return [403,{error:'当前为只读诊断。'}];
-        if(input.revision!==revision)return [409,{error:'其他窗口已修改，请刷新后重试。'}];
-        try{policy=action==='reset'?{global:'original'}:edit(policy,{...input,model,channel},session);}
-        catch(error){return [400,{error:error.message}];}
-        if(action!=='preview'){put.run(JSON.stringify(policy));revision++;}
+    inspect(input, { session, model: baseModel, models }) {
+      const channel = input.channel ?? 'desktop';
+      const action = input.action;
+      if (!channels.includes(channel) || (input.model !== undefined && !models.includes(input.model))) {
+        return [400, { error: '请选择可用的渠道与对话模型。' }];
       }
-      const selected=compilePrompt(host,policy,channel,model,session,placeholder,oldLean,true);
-      const hit=recent&&recent.revision===revision&&recent.model===model&&recent.legacy===selected.legacy&&
-        (channel!=='desktop'||recent.session===session)?recent.details:null;
-      const {mode,source,excluded,choices,parts,legacy}=selected;
-      const measure=plan=>Object.fromEntries(Object.entries({...plan.blocks,protocol:plan.legacyProtocol??plan.blocks.protocol}).map(([key,value])=>[key,
-        {text:value,bytes:size(value),tokens:value?host.estimateTokens(value):0}]));
-      const overview=Object.fromEntries(channels.map(key=>{
-        const {mode,source}=select(policy,key,model,session);
-        return [key,{mode,source}];
+      const resolveChannelModel = key => {
+        if (key === channel && input.model !== undefined) return input.model;
+        const observedModel = receipts.get(key)?.model;
+        if (key !== 'desktop' && models.includes(observedModel)) return observedModel;
+        return baseModel;
+      };
+      const recent = receipts.get(channel);
+      const model = resolveChannelModel(channel);
+      let { policy, revision, oldLean } = snapshot();
+      if (action === 'export') return [200, shareable(policy)];
+      if (!['read', 'preview', 'apply', 'reset', 'resetChannel'].includes(action)) {
+        return [400, { error: '不支持的操作。' }];
+      }
+      const before = compilePrompt(host, policy, channel, model, session, placeholder, oldLean, true);
+      if (action !== 'read') {
+        if (readOnly && action !== 'preview') return [403, { error: '当前为只读诊断。' }];
+        if (input.revision !== revision) return [409, { error: '其他窗口已修改，请刷新后重试。' }];
+        try {
+          if (action === 'reset') policy = { global: 'original' };
+          else if (action === 'resetChannel') policy = resetChannelPolicy(policy, channel, session);
+          else policy = edit(policy, { ...input, model, channel }, session);
+        } catch (error) {
+          return [400, { error: error.message }];
+        }
+        if (action !== 'preview') {
+          put.run(JSON.stringify(policy));
+          revision++;
+        }
+      }
+      const selected = compilePrompt(host, policy, channel, model, session, placeholder, oldLean, true);
+      const hit = recent && recent.revision === revision && recent.model === model && recent.legacy === selected.legacy
+        && (channel !== 'desktop' || recent.session === session) ? recent.details : null;
+      const { mode, source, excluded, choices, parts, legacy } = selected;
+      const measure = plan => Object.fromEntries(
+        Object.entries({ ...plan.blocks, protocol: plan.legacyProtocol ?? plan.blocks.protocol }).map(([key, value]) => [
+          key,
+          { text: value, bytes: size(value), tokens: value ? host.estimateTokens(value) : 0 },
+        ]),
+      );
+      const overviewModels = Object.fromEntries(channels.map(key => [key, resolveChannelModel(key)]));
+      const overview = Object.fromEntries(channels.map(key => {
+        const entry = select(policy, key, overviewModels[key], session);
+        return [key, { mode: entry.mode, source: entry.source }];
       }));
-      return [200,{revision,channel,model,mode,source,excluded,choices,parts,legacy,overview,previous:before.parts,before:measure(before),after:measure(selected),
-        custom:{...layers('custom',channel,host),...policy.custom?.[channel]},excludedPresets:policy.excluded??[],
-        hit:action==='preview'?null:hit,background:Object.fromEntries(purposes.flatMap(name=>receipts.has(name)?[[name,receipts.get(name).details]]:[]))}];
+      return [200, {
+        revision, channel, model, mode, source, excluded, choices, parts, legacy,
+        overview, overviewModels,
+        previous: before.parts, before: measure(before), after: measure(selected),
+        custom: { ...layers('custom', channel, host), ...policy.custom?.[channel] },
+        excludedPresets: policy.excluded ?? [],
+        hit: action === 'preview' ? null : hit,
+        background: Object.fromEntries(purposes.flatMap(name => (receipts.has(name) ? [[name, receipts.get(name).details]] : []))),
+      }];
     },
     capture(req,enabled=true){
       const plan=req?.qxPrompt;
