@@ -308,21 +308,12 @@ function openPrivateDiaryCycle({
     }),
     events: () => world.recentEvents(),
     activities: () => world.snapshot()?.activities ?? [],
-    transcripts: async ({ since, at }: any) => {
+    transcripts: async () => {
       if (typeof ctx.memory?.readSession !== 'function') return [];
       const session = await trusted();
       if (!session) return [];
       try {
-        const rows = await ctx.memory.readSession(session, 256, undefined, { life: true });
-        return rows.filter(
-          (row: any) =>
-            Number.isSafeInteger(Number(row.ts ?? row.at)) &&
-            Number(row.ts ?? row.at) >= since &&
-            Number(row.ts ?? row.at) <= at &&
-            ['user', 'assistant'].includes(row.role) &&
-            typeof row.text === 'string',
-        )
-          .map((row: any) => ({ role: row.role, text: row.text, at: Number(row.ts ?? row.at) }));
+        return await ctx.memory.readSession(session, 100, undefined, { life: true });
       } catch {
         ctx.logger?.warn('今天的聊天原话未能读取；本次日记只使用已整理的事实与生活记录。');
         return [];
