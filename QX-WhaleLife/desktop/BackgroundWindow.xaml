@@ -1,6 +1,6 @@
 <Window x:Class="QX.WhaleLife.Desktop.BackgroundWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="窗口与后台" Width="468" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Title="绐楀彛涓庡悗鍙? Width="468" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#232439" Background="#F5F5FC" ShowInTaskbar="False">
     <Window.Resources>
         <Style TargetType="CheckBox">
@@ -34,21 +34,21 @@
         </Style>
     </Window.Resources>
     <StackPanel Margin="24,20">
-        <TextBlock Margin="0,0,0,14" FontSize="19" FontWeight="SemiBold" Foreground="#25253E">千星在这台电脑上</TextBlock>
+        <TextBlock Margin="0,0,0,14" FontSize="19" FontWeight="SemiBold" Foreground="#25253E">鍗冩槦鍦ㄨ繖鍙扮數鑴戜笂</TextBlock>
         <Border CornerRadius="12" Background="White" Padding="18,16">
             <StackPanel>
-                <CheckBox x:Name="CloseChoice">关闭或最小化时留在托盘</CheckBox>
-                <TextBlock>本机提醒和已连接的 QQ 继续运行。双击托盘图标或桌面快捷方式，就能回到原窗口。</TextBlock>
+                <CheckBox x:Name="CloseChoice">鍏抽棴绐楀彛鏃剁暀鍦ㄦ墭鐩?/CheckBox>
+                <TextBlock>鐐瑰彸涓婅鍏抽棴鏃剁缉鍒板彸涓嬭鎵樼洏缁х画杩愯鏈満鎻愰啋涓?QQ锛涙渶灏忓寲鎴栫偣浠诲姟鏍忓浘鏍囦細淇濈暀涓嬫柟浠诲姟鏍忓浘鏍囥€傚崟鍑绘墭鐩樺浘鏍囨垨妗岄潰蹇嵎鏂瑰紡鍗冲彲鍥炲埌鍘熺獥鍙ｃ€?/TextBlock>
                 <Border BorderThickness="0,1,0,0" BorderBrush="#E9E9F3" Margin="0,15"/>
-                <CheckBox x:Name="LoginChoice">登录 Windows 后在后台启动</CheckBox>
-                <TextBlock>启动时只显示托盘图标，不弹出窗口。不会自动连接 QQ，也不会开启回复或主动联系。</TextBlock>
+                <CheckBox x:Name="LoginChoice">鐧诲綍 Windows 鍚庡湪鍚庡彴鍚姩</CheckBox>
+                <TextBlock>鍚姩鏃跺彧鏄剧ず鎵樼洏鍥炬爣锛屼笉寮瑰嚭绐楀彛銆備笉浼氳嚜鍔ㄨ繛鎺?QQ锛屼篃涓嶄細寮€鍚洖澶嶆垨涓诲姩鑱旂郴銆?/TextBlock>
             </StackPanel>
         </Border>
-        <TextBlock Margin="4,13,4,0">睡眠或关机时千星不运行。再回来，作物会按实际时间生长。</TextBlock>
+        <TextBlock Margin="4,13,4,0">鐫＄湢鎴栧叧鏈烘椂鍗冩槦涓嶈繍琛屻€傚啀鍥炴潵锛屼綔鐗╀細鎸夊疄闄呮椂闂寸敓闀裤€?/TextBlock>
         <TextBlock x:Name="Feedback" Margin="4,5,4,9" Foreground="#504798" MinHeight="20" AutomationProperties.LiveSetting="Polite"/>
         <DockPanel LastChildFill="False">
-            <Button x:Name="Quit" Foreground="#A83D4E" Background="#FBE9ED">退出千星并停止后台</Button>
-            <Button DockPanel.Dock="Right" IsCancel="True" Foreground="White" Background="#5549A3" MinWidth="84">完成</Button>
+            <Button x:Name="Quit" Foreground="#A83D4E" Background="#FBE9ED">閫€鍑哄崈鏄熷苟鍋滄鍚庡彴</Button>
+            <Button DockPanel.Dock="Right" IsCancel="True" Foreground="White" Background="#5549A3" MinWidth="84">瀹屾垚</Button>
         </DockPanel>
     </StackPanel>
 </Window>

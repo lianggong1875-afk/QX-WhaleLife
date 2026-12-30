@@ -128,7 +128,7 @@ try {
   $cfg=Join-Path $case 'install.json'
   Config $case $L $tool.Node $data (Join-Path $case 'webview')
   Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-  $stay='关闭或最小化时留在托盘';$login='登录 Windows 后在后台启动'
+  $stay='关闭窗口时留在托盘';$login='登录 Windows 后在后台启动'
   $facts.step='tray-preferences'
   $identity=StartOwned @('--tray')
   $dialog=Options
@@ -153,6 +153,16 @@ try {
   $null=Phase attached
   $facts.foreground=Sample $application $identity.pid
   if(!$facts.foreground.webViewProcesses){throw 'No WebView2 process sampled.'}
+  $facts.step='minimize-keeps-taskbar'
+  $mainWindow=[System.Windows.Automation.AutomationElement]::FromHandle($application.MainWindowHandle)
+  $winPattern=$mainWindow.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+  $winPattern.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
+  Start-Sleep -Milliseconds 600
+  $application.Refresh()
+  if($application.HasExited -or $application.MainWindowHandle -eq 0 -or (Test-Path -LiteralPath $parked)){throw 'Minimizing should keep the taskbar icon instead of parking to tray.'}
+  $winPattern.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
+  Start-Sleep -Milliseconds 300
+  $facts.minimizeKeepsTaskbar=$true
   $facts.step='hidden-receive-and-timer'
   Park
   $facts.trayHidden=$true
