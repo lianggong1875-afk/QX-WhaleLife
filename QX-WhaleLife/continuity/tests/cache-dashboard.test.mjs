@@ -392,6 +392,61 @@ test('finished private turn keeps normalized memory evidence, exposes anonymous 
   assert.equal(reopened.contextView(other).turns.length,0);
 });
 
+test('insights separates uncovered input from misses, including zero misses and conflicting reports', t => {
+  const { dash } = fixture(t);
+  const missing = cacheMetrics({ prompt_tokens: 100 });
+  dash.record({ ...desktop(1), ...missing }, meta);
+  const view = () => dash.view({ period: 'today' }).insights;
+  assert.equal(view().totals.cacheHitRatio, null);
+  assert.deepEqual(view().tokenBreakdown.map(x => [x.key, x.tokens]), [['cacheUnknown', 100]]);
+  dash.record(desktop(2, { hit: 100 }), meta);
+  assert.equal(view().totals.cacheHitRatio, 1);
+  assert(!view().tokenBreakdown.some(x => x.key === 'cacheMiss'));
+  dash.record(desktop(3, { hit: 60 }), meta);
+  dash.record({ ...desktop(4), ...cacheMetrics({
+    prompt_tokens: 20, prompt_cache_hit_tokens: 18, prompt_cache_miss_tokens: 3,
+  }) }, meta);
+  const { totals, tokenBreakdown } = view();
+  assert.equal(totals.cacheHitRatio, 0.8);
+  assert.equal(totals.cacheCoveredRequests, 2);
+  assert.equal(totals.cacheUnknownTokens, 120);
+  assert.deepEqual(tokenBreakdown.slice(0, 3).map(x => x.tokens), [160, 40, 120]);
+  assert.equal(tokenBreakdown.reduce((n, x) => n + x.tokens, 0), totals.totalTokens);
+});
+
+test('insights prices each request once and separates currencies and sources in hourly and daily charts', t => {
+  const { dash } = fixture(t);
+  const estimate = (min, max = min) => ({
+    basis: 'published-estimate', currency: 'CNY', price_date: '2026-12-15',
+    period: 'off_peak', total: { min, max },
+  });
+  dash.record(desktop(1, { cost: { currency: 'USD', cost: 1 } }), meta);
+  dash.record({ ...desktop(2), reference_cost: estimate(2) }, meta);
+  const view = () => dash.view({ period: 'today', pageSize: 1 }).insights;
+  const { totals, daily, hourly } = view();
+  assert.equal(totals.costCoveredRequests, 2);
+  for (const bucket of [daily[0], hourly[8]]) {
+    assert.equal(bucket.cost, null);
+    assert.equal(bucket.costBasis, null);
+    assert.deepEqual(bucket.costs, [
+      { currency: 'USD', basis: 'reported', min: 1, max: 1, requests: 1 },
+      { currency: 'CNY', basis: 'reference', min: 2, max: 2, requests: 1 },
+    ]);
+    assert.deepEqual(bucket.costs, totals.costs);
+  }
+  dash.record(desktop(3, { cost: { currency: 'CNY', cost: 0 } }), meta);
+  dash.record({ ...desktop(4), reference_cost: estimate(1, 3) }, meta);
+  dash.record({ ...desktop(5), reference_cost: null }, meta);
+  const mixed = view().totals;
+  assert.equal(mixed.costCoveredRequests, 4);
+  assert.deepEqual(mixed.costs.find(x => x.basis === 'reference'),
+    { currency: 'CNY', basis: 'reference', min: 3, max: 5, requests: 2 });
+  assert(mixed.costs.some(x => x.currency === 'CNY' && x.basis === 'reported' && x.max === 0));
+  const week = dash.view({ period: '7d' }).insights;
+  assert.deepEqual(week.daily.at(-1).costs, mixed.costs);
+  assert.deepEqual(week.daily[0].costs, []);
+});
+
 test('insights aggregates daily series, 30-day heatmap, token/timing breakdowns, and paginated request rows', t => {
   const { dash, clock } = fixture(t);
   const richMeta = {

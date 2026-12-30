@@ -70,10 +70,19 @@ function fmtDuration(ms) {
 
 function fmtMoney(amount, currency = 'CNY') {
   if (!Number.isFinite(amount) || amount < 0) return '—';
-  const sym = currency === 'USD' ? '$' : '¥';
+  const sym = { USD: '$', CNY: '¥' }[currency] ?? currency + ' ';
   if (amount === 0) return sym + '0.00';
   if (amount < 0.01) return sym + amount.toFixed(4);
   return sym + amount.toFixed(2);
+}
+
+function costLabel(cost) {
+  return (cost.basis === 'reported' ? '实报 ' : '估算 ') + cost.currency;
+}
+
+function costRange({ min, max, currency }) {
+  const low = fmtMoney(min, currency);
+  return min === max ? low : low + '–' + fmtMoney(max, currency);
 }
 
 function fmtPercent(ratio) {
@@ -153,23 +162,16 @@ function renderKpis(cache) {
   $('kpi-tokens').textContent = fmtCompact(t.totalTokens);
   $('kpi-tokens-sub').textContent = `输入 ${fmtCompact(t.promptTokens)} · 输出 ${fmtCompact(t.completionTokens)}`;
 
-  const reported = t.reportedCost?.[0];
-  const ref = t.referenceCost;
-  if (reported?.total != null) {
-    $('kpi-cost').textContent = fmtMoney(reported.total, reported.currency);
-    $('kpi-cost-sub').textContent = `服务商实报 · ${t.costCoveredRequests}/${t.requests} 次请求`;
-  } else if (ref?.total) {
-    const mid = (ref.total.min + ref.total.max) / 2;
-    $('kpi-cost').textContent = fmtMoney(mid, ref.currency);
-    $('kpi-cost-sub').textContent = `公开价参考 · ${t.costCoveredRequests}/${t.requests} 次请求`;
-  } else {
-    $('kpi-cost').textContent = '未计价';
-    $('kpi-cost-sub').textContent = `已计价 0/${t.requests} 次请求`;
-  }
+  const costCard = $('kpi-cost');
+  costCard.classList.toggle('multiple', t.costs.length > 1);
+  costCard.textContent = t.costs.map(cost => costLabel(cost) + ' ' + costRange(cost)).join('\n') || '未计价';
+  $('kpi-cost-sub').textContent = t.costs.map(cost =>
+    costLabel(cost) + ' ' + cost.requests + '/' + t.requests + ' 次'
+  ).join(' · ') || '已计价 0/' + t.requests + ' 次请求';
 
   $('kpi-cache').textContent = fmtPercent(t.cacheHitRatio);
   const saveText = t.cacheSavings?.max > 0 ? ` · 约省 ${fmtMoney((t.cacheSavings.min + t.cacheSavings.max) / 2)}` : '';
-  $('kpi-cache-sub').textContent = `含 ${t.cacheCoveredRequests} 次请求${saveText}`;
+  $('kpi-cache-sub').textContent = `覆盖 ${t.cacheCoveredRequests}/${t.requests} 次请求${saveText}`;
 
   $('kpi-tools').textContent = fmtCompact(t.toolRequests);
   $('kpi-tools-sub').textContent = `多轮续轮 ${t.multiRoundTurns} · 均 ${t.avgToolDefinitions} 项工具`;
@@ -186,15 +188,30 @@ function renderTrendChart(cache) {
   const wrap = $('ins-trend-chart');
   const titleMap = { today: '今日分时用量', '7d': '近 7 天用量', '30d': '近 30 天用量' };
   $('trend-heading-text').textContent = titleMap[state.period] || '近期用量';
-  const series = state.period === 'today' ? ins.hourly : ins.daily;
-  if (!series.length || series.every(item => item.tokens === 0 && !item.cost)) {
+  const selector = $('ins-cost-series');
+  const previous = selector.value;
+  selector.replaceChildren(...ins.totals.costs.map(cost => {
+    const option = document.createElement('option');
+    option.value = costLabel(cost);
+    option.textContent = option.value + (cost.min === cost.max ? '' : '（区间中点）');
+    option.selected = previous === option.value;
+    return option;
+  }));
+  $('ins-cost-legend').hidden = !ins.totals.costs.length;
+  const selected = ins.totals.costs.find(cost => costLabel(cost) === selector.value);
+  const buckets = state.period === 'today' ? ins.hourly : ins.daily;
+  const series = buckets.map(item => {
+    const match = item.costs.find(cost => costLabel(cost) === selector.value);
+    return { ...item, cost: match ? (match.min + match.max) / 2 : null };
+  });
+  if (!series.length || series.every(item => !item.requests)) {
     wrap.innerHTML = '<div class="ins-empty">当前筛选范围内还没有模型请求记录。发一条消息后刷新即可看到趋势。</div>';
     return;
   }
 
   const width = 920;
   const height = 196;
-  const pad = { top: 22, right: 56, bottom: 28, left: 54 };
+  const pad = { top: 22, right: 94, bottom: 28, left: 54 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const maxTok = Math.max(1, ...series.map(d => d.tokens));
@@ -207,7 +224,7 @@ function renderTrendChart(cache) {
   const gridLines = [0, 0.25, 0.5, 0.75, 1].map(frac => {
     const y = pad.top + plotH * (1 - frac);
     const leftLabel = frac === 0 ? '0' : fmtCompact(maxTok * frac);
-    const rightLabel = !hasAnyCost ? '' : frac === 0 ? '0' : fmtMoney(maxCost * frac);
+    const rightLabel = !hasAnyCost ? '' : frac === 0 ? '0' : fmtMoney(maxCost * frac, selected.currency);
     return `
       <line class="ins-grid-line" x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}"/>
       <text class="ins-axis-text" x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${leftLabel}</text>
@@ -225,7 +242,9 @@ function renderTrendChart(cache) {
     const costY = pad.top + plotH - costH;
     const showX = idx % labelEvery === 0 || idx === series.length - 1;
     const showTopVal = item.tokens > 0 && (series.length <= 10 || item.tokens === maxTok);
-    const tip = `${item.day || item.label}\n请求：${item.requests} 次\nToken：${item.tokens.toLocaleString('zh-CN')}${item.cost != null ? `\n费用：${fmtMoney(item.cost)}` : ''}`;
+    const charges = item.costs.map(cost => costLabel(cost) + ' ' + costRange(cost));
+    const tip = [item.day || item.label, '请求：' + item.requests + ' 次',
+      'Token：' + item.tokens.toLocaleString('zh-CN'), ...charges].join('\n');
     const safeTip = tip.replaceAll('"', '&quot;');
     return `
       <g class="ins-bar" data-tip="${safeTip}">
@@ -354,7 +373,7 @@ function renderDonuts(cache) {
     : '按接口缓存与输出用量';
   const tokenSlices = ins.tokenBreakdown.map(item => ({
     label: item.label,
-    detail: '≈' + fmtCompact(item.tokens) + ' tokens',
+    detail: (ins.tokenBreakdownBasis === 'context+usage' ? '≈' : '') + fmtCompact(item.tokens) + ' tokens',
     share: item.share,
   }));
   renderDonut($('ins-token-donut'), {
@@ -405,11 +424,12 @@ function renderTable(cache) {
         ? `<span class="ins-cache-bar"><progress class="ins-cache-meter" max="100" value="${cachePct}" aria-label="缓存命中率 ${cachePct}%"></progress><span>${(row.cache_hit_ratio * 100).toFixed(1)}%</span></span>`
         : '<span class="ins-muted">—</span>';
       const timingCell = `${row.ttft_ms != null ? fmtDuration(row.ttft_ms) : '—'} / ${row.total_ms != null ? fmtDuration(row.total_ms) : '—'}`;
-      const costText = row.reported_cost?.total != null
-        ? fmtMoney(row.reported_cost.total, row.reported_cost.currency)
-        : row.reference_cost?.total
-          ? fmtMoney((row.reference_cost.total.min + row.reference_cost.total.max) / 2, row.reference_cost.currency)
-          : '—';
+      let costText = '—';
+      if (row.reported_cost?.total != null) {
+        costText = '实报 ' + fmtMoney(row.reported_cost.total, row.reported_cost.currency);
+      } else if (row.reference_cost?.total) {
+        costText = '估算 ' + costRange({ ...row.reference_cost.total, currency: row.reference_cost.currency });
+      }
       const diag = row.diagnoses?.[0]
         ? `<span class="ins-tag warn" title="${row.diagnoses.join('；').replaceAll('"', '&quot;')}">${row.diagnoses[0].slice(0, 18)}</span>`
         : row.ok
@@ -504,6 +524,7 @@ function initTheme() {
 }
 
 function bindEvents() {
+  $('ins-cost-series').onchange = () => renderTrendChart(state.latest);
   for (const btn of document.querySelectorAll('[data-period]')) {
     btn.onclick = () => {
       state.period = btn.dataset.period;

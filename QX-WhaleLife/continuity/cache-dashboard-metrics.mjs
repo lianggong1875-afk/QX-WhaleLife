@@ -149,6 +149,19 @@ export const group=(rows,key)=>{
   return [...groups];
 };
 
+function reportedCosts(charges) {
+  return group(charges, item => item.currency).map(([currency, items]) => ({
+    currency, requests: items.length,
+    input: all(items, 'input'), output: all(items, 'output'), total: all(items, 'total'),
+  }));
+}
+
+function estimateRange(estimates, key) {
+  const amounts = estimates.map(item => item[key]);
+  if (!amounts.every(Boolean)) return null;
+  return { min: all(amounts, 'min'), max: all(amounts, 'max') };
+}
+
 export function rollup(rows){
   const s={requests:rows.length,failures:rows.filter(x=>!x.ok).length,coverage:{},
     model:rows[0]?.model??null,context_tokens:rows[0]?.prompt_tokens??null,turn_ms:rows[0]?.turn_ms??null};
@@ -160,22 +173,17 @@ export function rollup(rows){
     s.coverage[k]=values.length;
     s[k]=total!==null&&(k.endsWith('_ms')||k.endsWith('_per_second'))?total/values.length:total;
   }
-  const covered=rows.filter(x=>x.prompt_cache_hit_tokens!==null);
+  const covered = rows.filter(row => count(row.prompt_cache_hit_tokens) !== null);
   s.cache_requests=covered.length;
   s.cache_input_tokens=all(covered,'prompt_tokens');
   s.cache_hit_ratio=s.cache_input_tokens?s.prompt_cache_hit_tokens/s.cache_input_tokens:null;
   s.cache_derived=covered.filter(x=>x.cache_basis!=='reported').length;
-  const charged=rows.map(x=>x.reported_cost).filter(Boolean);
-  s.reported_cost=group(charged,x=>x.currency).map(([currency,items])=>({currency,requests:items.length,
-    input:all(items,'input'),output:all(items,'output'),total:all(items,'total')}));
+  s.reported_cost = reportedCosts(rows.map(row => row.reported_cost).filter(Boolean));
   const estimates=rows.map(x=>x.reference_cost).filter(Boolean);
   s.reference_cost=null;
   if(estimates.length){
     const ref={currency:'CNY',basis:'published-estimate',requests:estimates.length};
-    for(const k of ['input','output','total','saved']){
-      const amounts=estimates.map(x=>x[k]);
-      ref[k]=amounts.every(Boolean)?{min:all(amounts,'min'),max:all(amounts,'max')}:null;
-    }
+    for (const key of ['input', 'output', 'total', 'saved']) ref[key] = estimateRange(estimates, key);
     s.reference_cost=ref;
   }
   s.cache_savings=s.reference_cost?.saved?{...s.reference_cost.saved,currency:'CNY',basis:'published-estimate'}:null;
@@ -204,17 +212,32 @@ function cstParts(ms) {
   return { day, label: `${pad(month)}-${pad(date)}`, month, hour, weekday };
 }
 
-function rowCostEstimate(row) {
-  if (row.reported_cost?.total != null) {
-    return { amount: row.reported_cost.total, currency: row.reported_cost.currency, basis: 'reported' };
+// Prefer a reported total on each request, including zero. Never combine sources or currencies.
+function costGroups(rows) {
+  const charged = [];
+  const estimated = [];
+  for (const row of rows) {
+    if (row.reported_cost?.total != null) charged.push(row.reported_cost);
+    else if (row.reference_cost?.total) estimated.push(row.reference_cost);
   }
-  if (row.reference_cost?.total) {
-    const { min, max } = row.reference_cost.total;
-    if (numeric(min) !== null && numeric(max) !== null) {
-      return { amount: (min + max) / 2, currency: row.reference_cost.currency ?? 'CNY', basis: 'reference' };
-    }
+  const costs = reportedCosts(charged).map(({ currency, requests, total }) => ({
+    currency, basis: 'reported', requests, min: total, max: total,
+  }));
+  for (const [currency, items] of group(estimated, item => item.currency)) {
+    costs.push({ currency, basis: 'reference', requests: items.length, ...estimateRange(items, 'total') });
   }
-  return null;
+  return costs.filter(cost => cost.min !== null && cost.max !== null);
+}
+
+function bucketCosts(rows) {
+  const costs = costGroups(rows);
+  const only = costs.length === 1 ? costs[0] : null;
+  return {
+    costs,
+    cost: only ? (only.min + only.max) / 2 : null,
+    costBasis: only?.basis ?? null,
+    costCurrency: only?.currency ?? null,
+  };
 }
 
 const TOKEN_CATEGORY_LABELS = [
@@ -243,13 +266,10 @@ function collectInsightUsage(rows) {
     waitingCount: 0,
     generatingMs: 0,
     generatingCount: 0,
-    costCoveredRequests: 0,
     hasContextBreakdown: false,
     promptTokens: 0,
     completionTokens: 0,
     reasoningTokens: 0,
-    cacheHit: 0,
-    cacheMiss: 0,
   };
   for (const row of rows) {
     uniqueSessions.add(row.session);
@@ -270,7 +290,6 @@ function collectInsightUsage(rows) {
       totals.toolRequests += 1;
       totals.toolDefinitionsSum += row.tool_count;
     }
-    if (rowCostEstimate(row)) totals.costCoveredRequests += 1;
     accumulateRowTokens(row, totals, contextSums);
     accumulateRowTiming(row, totals);
   }
@@ -284,8 +303,6 @@ function accumulateRowTokens(row, totals, contextSums) {
   totals.promptTokens += prompt;
   totals.completionTokens += completion;
   totals.reasoningTokens += reasoning;
-  if (count(row.prompt_cache_hit_tokens) !== null) totals.cacheHit += row.prompt_cache_hit_tokens;
-  if (count(row.prompt_cache_miss_tokens) !== null) totals.cacheMiss += row.prompt_cache_miss_tokens;
   contextSums.reasoning += reasoning;
   contextSums.reply += Math.max(0, completion - reasoning);
   if (!row.context?.tokens) return;
@@ -347,15 +364,13 @@ function buildUsageSeries(rows, period, day) {
       promptTokens: 0,
       completionTokens: 0,
       cacheHitTokens: 0,
-      cost: 0,
-      costHits: 0,
-      costBasis: null,
+      rows: [],
     });
   }
   const hourlyMap = period === 'today'
     ? new Map(Array.from({ length: 24 }, (_, hour) => [
       hour,
-      { hour, label: String(hour).padStart(2, '0') + ':00', requests: 0, tokens: 0, cost: 0, costHits: 0 },
+      { hour, label: String(hour).padStart(2, '0') + ':00', requests: 0, tokens: 0, rows: [] },
     ]))
     : null;
   for (const row of rows) {
@@ -363,7 +378,6 @@ function buildUsageSeries(rows, period, day) {
     const prompt = count(row.prompt_tokens) ?? 0;
     const completion = count(row.completion_tokens) ?? 0;
     const rowTokens = prompt + completion;
-    const costInfo = rowCostEstimate(row);
     const bucket = dailyMap.get(parts.day);
     if (bucket) {
       bucket.requests += 1;
@@ -373,20 +387,13 @@ function buildUsageSeries(rows, period, day) {
       bucket.promptTokens += prompt;
       bucket.completionTokens += completion;
       bucket.cacheHitTokens += count(row.prompt_cache_hit_tokens) ?? 0;
-      if (costInfo) {
-        bucket.cost += costInfo.amount;
-        bucket.costHits += 1;
-        bucket.costBasis = bucket.costBasis === 'reported' || costInfo.basis === 'reported' ? 'reported' : 'reference';
-      }
+      bucket.rows.push(row);
     }
     const hBucket = hourlyMap?.get(parts.hour);
     if (hBucket) {
       hBucket.requests += 1;
       hBucket.tokens += rowTokens;
-      if (costInfo) {
-        hBucket.cost += costInfo.amount;
-        hBucket.costHits += 1;
-      }
+      hBucket.rows.push(row);
     }
   }
   const daily = [...dailyMap.values()].map(item => ({
@@ -399,8 +406,7 @@ function buildUsageSeries(rows, period, day) {
     promptTokens: item.promptTokens,
     completionTokens: item.completionTokens,
     cacheHitTokens: item.cacheHitTokens,
-    cost: item.costHits > 0 ? Number(item.cost.toFixed(6)) : null,
-    costBasis: item.costBasis,
+    ...bucketCosts(item.rows),
   }));
   const hourly = hourlyMap
     ? [...hourlyMap.values()].map(item => ({
@@ -408,7 +414,7 @@ function buildUsageSeries(rows, period, day) {
       label: item.label,
       requests: item.requests,
       tokens: item.tokens,
-      cost: item.costHits > 0 ? Number(item.cost.toFixed(6)) : null,
+      ...bucketCosts(item.rows),
     }))
     : [];
   return { daily, hourly };
@@ -452,7 +458,8 @@ function buildInsightBreakdowns(usage, overhead) {
     ? TOKEN_CATEGORY_LABELS.map(([key, label]) => ({ key, label, tokens: usage.contextSums[key] }))
     : [
       { key: 'cacheHit', label: '缓存命中输入', tokens: usage.cacheHit },
-      { key: 'cacheMiss', label: '非缓存输入', tokens: usage.cacheMiss || Math.max(0, usage.promptTokens - usage.cacheHit) },
+      { key: 'cacheMiss', label: '非缓存输入', tokens: usage.cacheMiss },
+      { key: 'cacheUnknown', label: '缓存状态未知的输入', tokens: usage.cacheUnknown },
       { key: 'reasoning', label: '模型思考', tokens: usage.reasoningTokens },
       { key: 'reply', label: '模型回复', tokens: Math.max(0, usage.completionTokens - usage.reasoningTokens) },
     ];
@@ -491,6 +498,10 @@ export function buildInsights({
 }) {
   const summary = rollup(rows);
   const usage = collectInsightUsage(rows);
+  usage.cacheHit = summary.prompt_cache_hit_tokens ?? 0;
+  usage.cacheMiss = summary.prompt_cache_miss_tokens ?? 0;
+  usage.cacheUnknown = usage.promptTokens - (summary.cache_input_tokens ?? 0);
+  const costs = costGroups(rows);
   const overhead = summarizeTurnOverheads(usage.turnStats);
   const { daily, hourly } = buildUsageSeries(rows, period, day);
   const heatmap = buildActivityHeatmap(heatmapRows, day);
@@ -516,6 +527,7 @@ export function buildInsights({
       totalTokens: usage.promptTokens + usage.completionTokens,
       cacheHitTokens: usage.cacheHit,
       cacheMissTokens: usage.cacheMiss,
+      cacheUnknownTokens: usage.cacheUnknown,
       cacheHitRatio: summary.cache_hit_ratio,
       cacheCoveredRequests: summary.cache_requests,
       toolRequests: usage.toolRequests,
@@ -528,7 +540,8 @@ export function buildInsights({
       reportedCost: summary.reported_cost,
       referenceCost: summary.reference_cost,
       cacheSavings: summary.cache_savings,
-      costCoveredRequests: usage.costCoveredRequests,
+      costs,
+      costCoveredRequests: costs.reduce((total, cost) => total + cost.requests, 0),
     },
     daily,
     hourly,
