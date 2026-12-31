@@ -56,7 +56,7 @@ async function verify(host) {
   assert.equal(scene.completed, false);
   assert.equal(typeof scene.recallPaused, 'boolean');
   assert.deepEqual(Object.keys(scene).sort(),
-    ['completed', 'due', 'plannedAt', 'recallPaused', 'reviewed', 'rhythm', 'state', 'timeZone']);
+    ['completed', 'due', 'garden', 'plannedAt', 'recallPaused', 'reviewed', 'rhythm', 'state', 'timeZone']);
   await request('home/life/agenda', 'POST', { op: 'edit' }, 403);
 
   await request('whale-call/settings');

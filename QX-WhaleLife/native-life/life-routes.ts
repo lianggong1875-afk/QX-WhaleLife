@@ -77,7 +77,26 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
   },{title:"千星·私人记忆"});
 }
 
+// Only callers holding a committed local operation supply these fixed descriptions.
+export function worldReceiptWriter(ctx: any, ledger: any, normal: any) {
+  return (session: string, id: string, at: number, description: string) => {
+    const when = new Date(at).toISOString().slice(0, 16);
+    const source = { type: 'activity-completed', id: 'world-' + id };
+    try {
+      ledger.record({ kind: 'private', scopeId: session, persona: 'qx' }, {
+        id, text: description + '（' + when + ' UTC）。', occurredAt: at,
+        tier: 'daily', classification: 'experience', importance: 2,
+      }, source);
+      return Boolean(normal?.registerWorldReceipt(source.id));
+    } catch (error) {
+      ctx.logger?.warn?.('保存生活凭据失败', error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+}
+
 export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,normal,isolatedMove,scheduler,getWorldMeta,considerContact}:any){
+  const recordActivity = worldReceiptWriter(ctx, ledger, normal);
   ctx.web.api(base+"memory",async (req:any,res:any,{signal}:any)=>{
     try {
       const v=await readBoundedJson(req,res,signal,8192);
@@ -108,7 +127,8 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(v.action==="read"){
         const derived=ledger.snapshot({kind:"private",id:session,persona}).records
           .filter((row:any)=>row.state==="approved"&&row.text)
-          .map((row:any)=>({...row,origin:"本机约定完成凭据",derived:true}));
+          .map((row:any)=>({...row, derived: true,
+            origin: row.id.startsWith('garden-') ? '菜圃操作凭据' : '本机约定完成凭据'}));
         const archive=review.list(spec);
         const notes=normal?normal.sessionNotes(session,archive):archive;
         return send(res,200,{...room,notes:[...notes,...derived]});
@@ -178,19 +198,7 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(v.action==="complete"){
         if(!validId(session)||v.session!==session)return send(res,409,{error:"当前会话已变化，请刷新后再确认完成。"});
         const entry=world.complete(v.id,v.rev);
-        // Persist only the confirmed fact of completion, not a freeform subject that
-        // could contain sensitive details. Never promote model text to real evidence.
-        const proof="completion-"+entry.id;
-        const when=new Date(entry.updatedAt).toISOString().slice(0,16);
-        try{
-          ledger.record({kind:"private",scopeId:session,persona:"qx"},
-            {id:proof,text:"你确认完成了一项本机约定（"+when+" UTC）。",occurredAt:entry.updatedAt,tier:"daily",classification:"experience",importance:2},
-            {type:"activity-completed",id:"world-"+proof});
-          evidenceSaved=Boolean(normal?.registerWorldReceipt("world-"+proof));
-        } catch (error) {
-          ctx.logger?.warn?.("保存约定完成凭据失败", error instanceof Error ? error.message : String(error));
-          evidenceSaved = false;
-        }
+        evidenceSaved = recordActivity(session, 'completion-' + entry.id, entry.updatedAt, '你确认完成了一项本机约定');
       }
       if(v.action==="policy")world.policy({paused:v.paused,quietStart:v.quietStart,quietEnd:v.quietEnd,rev:v.rev});
       if(v.action==="review")world.tick({reviewNow:true});

@@ -151,6 +151,10 @@
       </div>
       <progress id="crop-progress" max="48" value="0" aria-label="生长时数（共 48 小时）"></progress>
       <p id="crop-growth"></p><p id="crop-help" aria-live="polite"></p>
+      <label id="garden-consent" hidden>
+        <input id="garden-remember" type="checkbox" autocomplete="off">
+        将本次操作记入当前私聊（不含作物名称）
+      </label>
       <div class="actions garden-actions">
         <button type="button" class="primary" data-world-destination="garden" hidden>去菜圃</button>
         <button data-world="water" type="button" class="primary">浇水</button>

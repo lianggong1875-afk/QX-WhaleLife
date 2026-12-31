@@ -38,8 +38,13 @@ async function readBytes(req:any,signal:AbortSignal,limit:number){
   return Buffer.concat(chunks,n);
 }
 const routes:Record<string,string[]>={read:['view','worldId','offset'],begin:['sourceId','batchId'],seal:['batchId','ids','partial'],confirm:['batchId','digest','ids','confirmed'],
-  cancel:['batchId'],retract:['batchId','confirmed'],world:['worldId','offset'],worldWrite:['change'],
+  cancel:['batchId'],retract:['batchId','confirmed'],world:['worldId','offset'],worldWrite:['change','remember'],
   notebook:['query'],notebookSources:['query'],notebookWrite:['change'],inherit:['change'],rhythmWrite:['change']};
+const gardenActions = new Map([
+  ['sow', '你在虚拟菜圃里播了种'],
+  ['water', '你给虚拟菜圃浇了水'],
+  ['harvest', '你收获了虚拟菜圃里的作物'],
+]);
 const plain=(v:unknown)=>v!=null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
 
 export function openLifeAssets({dataRoot,world}:any){
@@ -109,13 +114,20 @@ export function openLifeAssets({dataRoot,world}:any){
     galleryList:(query:any={})=>gallery.list(query),
     galleryRead:(id:string)=>gallery.get(id),
     galleryOriginal:(id:string,ref:any)=>gallery.original({id,ref}),
+    gardenStatus() {
+      const { cottage, worlds } = readWorld(vault, { db, owner, roomOnly: true });
+      if (worlds.length !== 1 || !cottage || cottage.clockBehind) return null;
+      const { crop } = cottage;
+      if (!crop) return 'empty';
+      return crop.thirsty ? 'thirsty' : crop.stage;
+    },
     cottageSnapshot,rhythm:()=>rhythm.view(),tick(info=world.snapshot()){
       if(closed)return;
       return rhythm.tick({available:info.state==='available',pending:info.activities.filter((x:any)=>x.state==='due').length});
     }};
 }
 
-export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIdeas,starReview,onChanged}:any){
+export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIdeas,starReview,onChanged,recordActivity}:any){
   const {vault,db,notebook,rhythmStore:rhythm,findLabel,addLabel,gallery,wallpapers,nativeState,batches,shelf,
     chatSummary,cottageSnapshot,tick}=assets;
   const trusted=()=>ownerSession(ctx);
@@ -142,6 +154,9 @@ export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIde
       if(v.session!==session&&(v.action!=='read'||selected))
         return respond(res,409,{error:'会话已切换，请刷新页面。',...(v.action==='read'?{reason:'session-changed'}:{})});
       if(v.action==='read'){
+        if (v.view === 'garden') {
+          return respond(res, 200, { session, world: nativeState(v.worldId, v.offset ?? 0, true) });
+        }
         if(v.view==='batches'&&!selected)return respond(res,200,{session,batches:batches()});
         if(v.view!==undefined)throw new ClientFault(400,'读取范围无效。');
         const brain=ownerMemory?.();
@@ -181,9 +196,17 @@ export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIde
         }
         case 'world':return respond(res,200,{world:nativeState(v.worldId,v.offset??0)});
         case 'worldWrite':{
-          const next=writeWorld(vault,v.change,{db,owner,now:Date.now()});
+          const description = gardenActions.get(v.change?.action);
+          if (v.remember !== undefined && (v.remember !== true || !description)) {
+            throw new ClientFault(400, '仅支持记住本次播种、浇水或收获。');
+          }
+          const now = Date.now();
+          const next = writeWorld(vault, v.change, { db, owner, now });
+          const evidenceSaved = v.remember
+            ? recordActivity(session, 'garden-' + next.revision, now, description)
+            : undefined;
           onChanged?.();
-          return respond(res,200,{world:next});
+          return respond(res, 200, { world: next, evidenceSaved });
         }
         case 'notebook':return respond(res,200,notebook.view(v.query));
         case 'notebookSources':return respond(res,200,notebook.sources(v.query));
@@ -250,6 +273,6 @@ export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIde
       res.writeHead(200,{...headers,'Content-Type':mime==='image/png'?mime:mime+'; charset=utf-8',
         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src blob:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(content);
-    },name==='assets.html'?{navigation:true,title:'我的家'}:undefined);
+    },name==='assets.html'?{navigation:true,title:'生活资产'}:undefined);
   }
 }

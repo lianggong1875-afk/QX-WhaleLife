@@ -33,6 +33,15 @@ test('rhythm follows existing activity state and preserves due notices during re
   assert.match(rest.summary, /休息中 · 有约定待确认/u);
 });
 
+test('garden uses World growth stages without displacing rest or appointments', () => {
+  const ripe = { ...idle, garden: 'ripe' };
+  assert.equal(scenePresence(ripe).activityKind, 'garden');
+  assert.match(scenePresence({ ...idle, garden: 'thirsty' }).summary, /浇水/u);
+  assert.equal(scenePresence({ ...ripe, due: true }).activityKind, 'desk');
+  assert.equal(scenePresence({ ...ripe, rhythm: 'resting' }).activityKind, 'sofa');
+  assert.equal(scenePresence({ ...idle, garden: 'growing' }).activityKind, 'living');
+});
+
 test('the view presents recall status without using private text to choose an activity', () => {
   const scene = scenePresence({ ...idle, recallPaused: true, note: 'private-note', title: 'private-title' });
   assert.equal(scene.activityKind, 'living');

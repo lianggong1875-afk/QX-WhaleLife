@@ -3,8 +3,69 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { withNativeEdge } from '../../acceptance/starmap-edge.mjs';
+import { openAssetVault } from '../../assets/vault.mjs';
+import { writeWorld } from '../../assets/world-import.mjs';
 
-export async function browser({ url, cookie, api, session }, upstream, profile, edge) {
+function ripeGarden(root) {
+  const vault = openAssetVault(root);
+  const start = Date.now() - 49 * 3600000;
+  try {
+    let world = writeWorld(vault, { action: 'create', revision: 0 }, { now: start });
+    for (const [action, value, hours] of [['go', 'garden', 0], ['sow', 'private-crop', 0], ['water', undefined, 24]]) {
+      const { worldId, revision } = world;
+      world = writeWorld(vault, { action, value, worldId, revision }, { now: start + hours * 3600000 });
+    }
+    return world;
+  } finally {
+    vault.close();
+  }
+}
+
+async function checkGarden({ root, api, session, assets, pose, evaluate, expect }) {
+  const privateCrop = /private-crop/;
+  const { worldId, revision } = ripeGarden(root);
+  await pose('garden');
+  const scene = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
+  assert.equal(scene.garden, 'ripe');
+  assert.doesNotMatch(JSON.stringify(scene), privateCrop);
+  const memories = async () => {
+    const { notes } = await api('/plugins/qx-life/memory', { action: 'read' });
+    return notes.filter(note => note.origin === '菜圃操作凭据');
+  };
+  const changeRequest = { action: 'worldWrite', remember: true };
+  const harvest = { ...changeRequest, change: { worldId, revision, action: 'harvest' } };
+  const conflict = error => error.actual === 409;
+  await assert.rejects(assets({ ...harvest, session: 'web_' + '0'.repeat(32) }), conflict);
+  await assert.rejects(assets({
+    ...changeRequest, change: { worldId, revision, action: 'go', value: 'room' },
+  }), error => error.actual === 400);
+  assert.equal((await memories()).length, 0);
+  await evaluate("document.getElementById('qx-garden').click()");
+  const garden = "document.querySelector('dialog[open] iframe[title=菜圃与存档]')?.contentDocument";
+  const element = selector => garden + "?.querySelector('" + selector + "')";
+  await expect(element('[data-world=harvest]') + '?.getClientRects().length > 0');
+  assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
+  await evaluate(element('#garden-remember') + '.click()');
+  await evaluate(element('[data-world=harvest]') + '.click()');
+  await expect(element('#status') + "?.textContent.includes('已记入当前私聊')");
+  assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
+  await expect(element('#world-inventory') + "?.textContent.includes('private-crop')");
+  await evaluate(element('[data-world=sow]') + '.click()');
+  await expect(element('#crop-name') + "?.textContent === '番茄'");
+  await evaluate("document.querySelector('dialog[open] iframe[title=菜圃与存档]').closest('dialog').close()");
+  await assert.rejects(assets(harvest), conflict);
+  const notes = await memories();
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].text, /收获/);
+  assert.doesNotMatch(notes[0].text, privateCrop);
+  const { id, rev } = notes[0];
+  await api('/plugins/qx-life/memory', { action: 'forgetEvidence', session, id, rev });
+  assert.equal((await memories()).length, 0);
+  assert.equal((await assets({ action: 'read', view: 'garden' })).world.cottage.crop.name, '番茄');
+  console.log('Garden, opt-in evidence, session isolation and withdrawal verified');
+}
+
+export async function browser({ url, cookie, api, session, root }, upstream, profile, edge) {
   const WebSocket = createRequire(join(upstream, 'package.json'))('ws');
   // Software WebGL can block script evaluation while preparing the 3D scene.
   const options = { url, cookie, profile, edge, WebSocket, evaluationTimeout: 45000 };
@@ -101,12 +162,13 @@ export async function browser({ url, cookie, api, session }, upstream, profile, 
     await pose(confirmed.world.diaries.length ? 'window' : 'sofa');
     assert.equal((await world('read')).world.events.filter(row => row.type === 'owner-completed').length, 1);
     console.log('World and rhythm poses verified');
+    await checkGarden({ root, api, session, assets, pose, evaluate, expect });
+    await pose(confirmed.world.diaries.length ? 'window' : 'sofa');
     await evaluate("document.getElementById('qx-activity').click()");
     await expect("location.hash === '#rhythm-heading' && document.getElementById('rhythm-heading')");
     await expect("!document.querySelector('[data-tab=room]').disabled");
     await evaluate("document.querySelector('[data-tab=room]').click()");
     await expect("document.querySelector('[data-panel=room]').classList.contains('home-active')");
-    await evaluate("document.querySelector('[data-world=create]').click()");
     await expect("document.getElementById('cupboard').getClientRects().length > 0");
     assert.equal(await evaluate("document.querySelector('[data-world=decorate]').getClientRects().length"), 0);
     assert.equal(await evaluate("!!document.querySelector('#asset-room-frame iframe')"), false);

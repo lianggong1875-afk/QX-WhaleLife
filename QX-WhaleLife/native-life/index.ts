@@ -22,7 +22,7 @@ import { createWakeRunner } from "./wake-runner.mjs";
 import { applyAppointment, readAppointment } from "./chat-appointments.mjs";
 import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
-import { registerLifeApis, registerLifePages } from "./life-routes.ts";
+import { registerLifeApis, registerLifePages, worldReceiptWriter } from "./life-routes.ts";
 import { openArbiter } from "./continuity/arbiter.mjs";
 import { QX_OWNER as owner } from "./continuity/settings.mjs";
 import type { QxContext } from "./host-types.ts";
@@ -161,6 +161,7 @@ export function apply(ctx: QxContext) {
     });
 
     mountLifeAssetRoutes(ctx, assets, {
+      recordActivity: worldReceiptWriter(ctx, ledger, normal),
       ownerMemory: () => normal.memoryOverview(),
       starReview: () => normal.starReview(),
       onChanged: () => normal.invalidateSelf(),
@@ -183,6 +184,7 @@ export function apply(ctx: QxContext) {
       () => ({
         recallPaused: normal.recallPaused(),
         rhythm: assets.rhythmStore.presence(),
+        garden: assets.gardenStatus(),
       }),
     );
     mountNovelArt(ctx, dataRoot, localSwitches);

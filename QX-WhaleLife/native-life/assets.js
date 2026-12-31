@@ -39,6 +39,8 @@ async function response(res) {
   return reply;
 }
 
+const garden = location.hash === '#garden';
+if (garden) document.body.dataset.garden = 'true';
 const op = (action, rest = {}) => api('assets-state', { action, ...rest });
 const gallery = mountGalleryPanel(api);
 const sessionReady = () => !!session;
@@ -181,15 +183,16 @@ function showInitialReadFailure() {
 }
 
 async function readSnapshot(current, selected) {
+  const read = (query = {}) => op('read', garden ? { ...query, view: 'garden' } : query);
   try {
-    return { snapshot: await op('read', selected.query), offset: selected.query.offset ?? 0 };
+    return { snapshot: await read(selected.query), offset: selected.query.offset ?? 0 };
   } catch (error) {
     if (selected.query.worldId === undefined || error.cause !== 'session-changed') throw error;
     if (current !== readNumber || !selected.current()) return null;
     session = null;
     cottage.show({ worlds: [], canCreate: false });
     status('');
-    return { snapshot: await op('read'), offset: 0 };
+    return { snapshot: await read(), offset: 0 };
   }
 }
 
@@ -211,6 +214,7 @@ async function refresh() {
   if (s.world && selected.current()) {
     cottage.show(s.world, s.world.worldId ? offset : 0);
   }
+  if (garden) return;
   if (s.rhythm && rev === rhythmRevision && !rhythm.inert) showRhythm(s.rhythm);
   $('today-state').textContent = lifeStateText(s.life?.state);
   $('memory-state').textContent = s.memory
@@ -690,7 +694,7 @@ $('art-receipt').onsubmit = event => {
 };
 
 const openHomeHash = () => {
-  const target = location.hash.slice(1) || 'today';
+  const target = garden ? 'room' : location.hash.slice(1) || 'today';
   const ticket = /^chat-art=([0-9a-f]{32})$/u.exec(target)?.[1];
   if (ticket) {
     gallery.reset();

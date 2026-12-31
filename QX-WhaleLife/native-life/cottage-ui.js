@@ -262,6 +262,7 @@ function syncRoomControls(view) {
   if (!c) return;
   const crop = c.crop;
   const atGarden = c.at === 'garden';
+  $('garden-consent').hidden = !atGarden || c.clockBehind;
   const ripe = crop?.stage === 'ripe';
   const rain = c.weather.kind === 'rain';
   const itemName = $('world-item').value.trim();
@@ -291,12 +292,19 @@ function syncRoomControls(view) {
   }
 }
 
+function showSaveStatus(harvested, evidenceSaved) {
+  const message = harvested ? harvested + ' 已收入物品柜。' : '存档已更新。';
+  if (evidenceSaved === false) return status(message + '未能确认记忆凭据，请在记忆页核对。');
+  status(message + (evidenceSaved ? '已记入当前私聊。' : ''), true);
+}
+
 export function mountCottage({ op, sessionReady, refresh }) {
   let space = null;
   let worldPage = 0;
   let selectionRevision = 0;
 
   function show(view, offset = 0) {
+    $('garden-remember').checked = false;
     space = view;
     worldPage = offset;
     paintWorld(view, offset);
@@ -313,7 +321,7 @@ export function mountCottage({ op, sessionReady, refresh }) {
   }
 
   async function open() {
-    const active = await hasHome();
+    const active = location.hash === '#garden' || await hasHome();
     if (room.hidden) return;
     room.classList.toggle('home-active', active);
     room.classList.toggle('legacy-room', !active);
@@ -333,12 +341,13 @@ export function mountCottage({ op, sessionReady, refresh }) {
     room.inert = true;
     selectionRevision++;
     try {
-      const saved = (await op(request.change ? 'worldWrite' : 'world', request)).world;
+      const result = await op(request.change ? 'worldWrite' : 'world', request);
+      const saved = result.world;
       const harvested = request.change?.action === 'harvest' && space?.cottage?.crop?.name;
       show(saved, offset);
       if (request.change && !room.hidden) {
         if (request.change.action === 'cook') $('world-dish').value = '';
-        status(harvested ? '已保存，' + harvested + ' 已收入物品柜。' : '存档已更新。', true);
+        showSaveStatus(harvested, result.evidenceSaved);
       }
     } finally {
       $('world-select').value = space?.worldId ?? '';
@@ -357,7 +366,10 @@ export function mountCottage({ op, sessionReady, refresh }) {
   }
 
   function changeWorld(action, value) {
+    const remember = $('garden-remember').checked && ['sow', 'water', 'harvest'].includes(action);
+    $('garden-remember').checked = false;
     return updateWorld({
+      ...(remember ? { remember: true } : {}),
       change: {
         action,
         revision: space?.revision ?? 0,

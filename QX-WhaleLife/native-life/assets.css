@@ -177,4 +177,6 @@ dialog::backdrop{background:#0e193d77}
 @media (max-width:640px) { .files-layout { grid-template-columns:minmax(0, 1fr); } }
 
 .home-active #world-scene, .home-active .room-controls, .home-active #cupboard .room-row { display: none }
+body[data-garden] .mast, body[data-garden] [data-tab=move] { display: none }
+body[data-garden] main { padding-top: .5rem }
 .home-active .courtyard { grid-template-columns: 1fr }
