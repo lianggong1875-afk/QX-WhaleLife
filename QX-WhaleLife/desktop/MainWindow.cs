@@ -25,7 +25,7 @@ internal sealed class MainWindow : Window
     private readonly Grid root = new();
     private readonly StackPanel notice = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock status = new() { Margin = new Thickness(0, 6, 0, 12), TextWrapping = TextWrapping.Wrap, MaxWidth = 400 };
-    private readonly Button reload = new() { Content = "閲嶆柊杩炴帴", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Button reload = new() { Content = "重新连接", Padding = new Thickness(10, 4, 10, 4), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer smokeTimeout = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly bool smoke;
@@ -51,7 +51,7 @@ internal sealed class MainWindow : Window
         this.preferences = preferences;
         closeToTray = !smoke && (trayEnabled || preferences?.CloseToTray == true);
         if (closeToTray || background) EnsureTray();
-        Title = "鍗冩槦";
+        Title = "千星";
         var icon = new DrawingGroup();
         icon.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(38, 35, 68)), null,
             new RectangleGeometry(new Rect(0, 0, 32, 32), 7, 7)));
@@ -64,7 +64,7 @@ internal sealed class MainWindow : Window
         notice.Children.Add(reload);
         root.Children.Add(notice);
         Content = root;
-        status.Text = "姝ｅ湪鎵撳紑鍗冩槦鈥?;
+        status.Text = "正在打开千星…";
         smokeTimeout.Tick += (_, _) => FinishSmoke(5);
         Loaded += async (_, _) =>
         {
@@ -192,7 +192,7 @@ internal sealed class MainWindow : Window
         catch (Exception ex) when (ex is InvalidOperationException or COMException)
         {
             diagnostics?.Write(LifecycleEvent.WebViewVisibilityFailed, ex.HResult);
-            BrowserUnavailable("椤甸潰鏈兘鎭㈠銆傝閲嶆柊杩炴帴銆?);
+            BrowserUnavailable("页面未能恢复。请重新连接。");
         }
     }
 
@@ -224,7 +224,7 @@ internal sealed class MainWindow : Window
             if (closed || canClose) return;
             exitReason = 0;
             if (!IsVisible) RestoreView(++visibilityGeneration);
-            ShowNotice("灏氭湭纭鍚庡彴宸插叧闂€傝绋嶅悗閲嶈瘯閫€鍑恒€?);
+            ShowNotice("尚未确认后台已关闭。请稍后重试退出。");
             timer.Start();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException)
@@ -232,7 +232,7 @@ internal sealed class MainWindow : Window
             if (closed || canClose) return;
             exitReason = 0;
             if (!IsVisible) RestoreView(++visibilityGeneration);
-            ShowNotice("灏氭湭纭鍚庡彴宸插叧闂€傝绋嶅悗閲嶈瘯閫€鍑恒€?);
+            ShowNotice("尚未确认后台已关闭。请稍后重试退出。");
             timer.Start();
         }
         finally { if (!canClose) closing = false; }
@@ -259,7 +259,7 @@ internal sealed class MainWindow : Window
         {
             if (Finishing || !ReferenceEquals(gateway, ended)) return;
             verified = false;
-            ShowNotice("鍗冩槦鐨勫悗鍙板凡缁撴潫銆傚彲浠ラ噸鏂拌繛鎺ャ€?);
+            ShowNotice("千星的后台已结束。可以重新连接。");
             FinishSmoke(3);
         });
     }
@@ -298,14 +298,14 @@ internal sealed class MainWindow : Window
         connection = attempt;
         try
         {
-            if (!loaded) status.Text = "姝ｅ湪鎵撳紑鍗冩槦鈥?;
+            if (!loaded) status.Text = "正在打开千星…";
             var target = host is not null ? await host.ConnectAsync(attempt.Token) :
                 diagnosticGateway is { } legacy && await legacy.IsReadyAsync(attempt.Token) ? legacy : null;
             if (Finishing || attempt.IsCancellationRequested) return;
             if (target is null)
             {
                 verified = false;
-                ShowNotice("鏆傛椂杩炰笉涓婂崈鏄熴€傚彲浠ラ噸璇曪紝鎴栧叧闂悗鍐嶆墦寮€銆?);
+                ShowNotice("暂时连不上千星。可以重试，或关闭后再打开。");
                 FinishSmoke(3);
                 return;
             }
@@ -342,7 +342,7 @@ internal sealed class MainWindow : Window
             if (!Finishing)
             {
                 diagnostics?.Write(LifecycleEvent.WebViewInitializationFailed, ex.HResult);
-                BrowserUnavailable("缂哄皯 Microsoft Edge WebView2 Runtime銆?);
+                BrowserUnavailable("缺少 Microsoft Edge WebView2 Runtime。");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
@@ -351,7 +351,7 @@ internal sealed class MainWindow : Window
             if (!Finishing)
             {
                 diagnostics?.Write(LifecycleEvent.DesktopStartupFailed, ex.HResult);
-                BrowserUnavailable("鎵撲笉寮€鍗冩槦銆傝妫€鏌ュ畨瑁咃紝鎴栭噸鏂拌繛鎺ュ悗鍐嶈瘯銆?);
+                BrowserUnavailable("打不开千星。请检查安装，或重新连接后再试。");
             }
         }
         finally { connection = null; busy = false; if (!closed) reload.IsEnabled = true; }
@@ -394,7 +394,7 @@ internal sealed class MainWindow : Window
                 try
                 {
                     if (!CurrentDocument() || !IsVisible) return;
-                    var dialog = new OpenFolderDialog { Title = "閫夋嫨鏈満鐩綍" };
+                    var dialog = new OpenFolderDialog { Title = "选择本机目录" };
                     if (dialog.ShowDialog(this) == true) directory = dialog.FolderName;
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or COMException or Win32Exception) { failed = true; }
@@ -444,17 +444,17 @@ internal sealed class MainWindow : Window
         openingNovelOperator = true;
         try
         {
-            var picker = new OpenFileDialog { Title = "閫夋嫨涓€寮?V5 瑙掕壊鍙傝€?PNG", Filter = "PNG 鍥剧墖 (*.png)|*.png" };
+            var picker = new OpenFileDialog { Title = "选择一张 V5 角色参考 PNG", Filter = "PNG 图片 (*.png)|*.png" };
             if (picker.ShowDialog(this) == true && currentDocument())
                 await host.OpenNovelOperatorAsync(draft, lifetime.Token, picker.FileName);
         }
         catch (InvalidDataException ex)
         {
-            if (currentDocument()) MessageBox.Show(this, ex.Message, "鍗冩槦缁樺浘");
+            if (currentDocument()) MessageBox.Show(this, ex.Message, "千星绘图");
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or COMException or Win32Exception or OperationCanceledException)
         {
-            if (currentDocument()) MessageBox.Show(this, "鍑哄浘绐楀彛鏈甯稿畬鎴愩€傝嫢宸茬‘璁ゅ彂閫侊紝璇峰厛鏍稿鍥炴墽銆?, "鍗冩槦缁樺浘");
+            if (currentDocument()) MessageBox.Show(this, "出图窗口未正常完成。若已确认发送，请先核对回执。", "千星绘图");
         }
         finally { Array.Clear(draft); openingNovelOperator = false; }
     }
@@ -473,7 +473,7 @@ internal sealed class MainWindow : Window
             if (Finishing || !verified || !ReferenceEquals(gateway, current) || !ReferenceEquals(view, browser)) return;
             if (draft is null)
             {
-                MessageBox.Show(this, "杩欎唤鑽夋涓嶅湪褰撳墠瀵硅瘽銆傚凡缁忔彁浜よ繃鐨勮瘽锛屽厛鏍稿鍥炴墽锛涙湭鎻愪氦鍙互鍥炲師瀵硅瘽閲嶆柊鍑嗗銆?, "鍗冩槦缁樺浘", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, "这份草案不在当前对话。已经提交过的话，先核对回执；未提交可以回原对话重新准备。", "千星绘图", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             await host.OpenNovelOperatorAsync(draft, lifetime.Token);
@@ -481,8 +481,8 @@ internal sealed class MainWindow : Window
         catch (Exception ex) when (ex is IOException or System.Net.Http.HttpRequestException or JsonException
             or InvalidOperationException or COMException or Win32Exception or OperationCanceledException)
         {
-            if (!Finishing) MessageBox.Show(this, "鏈兘纭鏈満鍑哄浘绐楀彛鐘舵€併€傝嫢宸插湪鐙珛绐楀彛鎻愪氦锛屽厛鏍稿鍥炴墽锛屼笉瑕侀噸鍙戙€?,
-                "鍗冩槦缁樺浘", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (!Finishing) MessageBox.Show(this, "未能确认本机出图窗口状态。若已在独立窗口提交，先核对回执，不要重发。",
+                "千星绘图", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         finally { if (draft is not null) Array.Clear(draft); openingNovelOperator = false; }
     }
@@ -564,7 +564,7 @@ internal sealed class MainWindow : Window
             if (!rendered)
             {
                 diagnostics?.Write(LifecycleEvent.WebViewNavigationFailed, e.HttpStatusCode, (int)e.WebErrorStatus);
-                ShowNotice("椤甸潰娌℃湁鎵撳紑锛岃閲嶈瘯銆?);
+                ShowNotice("页面没有打开，请重试。");
                 FinishSmoke(4);
                 return;
             }
@@ -606,7 +606,7 @@ internal sealed class MainWindow : Window
             // GPU/utility processes can restart independently and do not invalidate the chat view.
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited
                 or CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
-                BrowserUnavailable("椤甸潰杩涚▼宸插仠姝㈠搷搴斻€傝閲嶆柊杩炴帴銆?);
+                BrowserUnavailable("页面进程已停止响应。请重新连接。");
         };
         initialized = true;
     }

@@ -5,3 +5,4 @@
 # Windows scripts and desktop C# sources may retain CRLF; do not count the terminator as trailing space.
 *.ps1 whitespace=cr-at-eol
 *.cs whitespace=cr-at-eol
+*.xaml whitespace=cr-at-eol
