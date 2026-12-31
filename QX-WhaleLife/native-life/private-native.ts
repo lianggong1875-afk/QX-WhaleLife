@@ -292,6 +292,98 @@ function createArchivePreview({ ctx, trusted }: any) {
   };
 }
 
+type DiaryRange = { since: number; at: number };
+
+async function readDiaryTranscripts({ ctx, dataRoot, trusted }: any, { since, at }: DiaryRange) {
+  const combined: any[] = [];
+  if (typeof ctx.memory?.readSession === 'function') {
+    const session = await trusted();
+    if (session) {
+      try {
+        const rows = await ctx.memory.readSession(session, 100, undefined, { life: true });
+        if (Array.isArray(rows)) combined.push(...rows);
+      } catch {
+        ctx.logger?.warn('今天的桌面聊天原话未能读取；本次日记继续使用其他已授权生活材料。');
+      }
+    }
+  }
+  if (existsSync(join(dataRoot, 'qx-qq-settings.json'))) {
+    try {
+      const qqSettings = await loadQQSettings(dataRoot);
+      if (qqSettings?.keepHistory === true && qqSettings?.recall === true && qqSettings?.owner) {
+        const qqLines = readConsentedQQOwnerDay(join(dataRoot, 'qx-qq-receipts.sqlite'), {
+          owner: qqSettings.owner,
+          since,
+          at,
+        });
+        combined.push(...qqLines);
+      }
+    } catch {
+      ctx.logger?.warn('今天的获准 QQ 私聊记录未能读取；本次日记继续使用其他生活材料。');
+    }
+  }
+  return combined;
+}
+
+async function readDiaryMaterials({ ctx, dataRoot, world, notebookRead, galleryList }: any, { since, at }: DiaryRange) {
+  const inDay = (stamp: number) => Number.isSafeInteger(stamp) && stamp >= since && stamp <= at;
+  const wakes = typeof world.wakeRunsInRange === 'function'
+    ? world.wakeRunsInRange(since, at)
+    : [];
+  const notebooks: any[] = [];
+  if (typeof notebookRead === 'function') {
+    for (const kind of ['thought', 'wish']) {
+      try {
+        const page = notebookRead({ kind, offset: 0, limit: 12 });
+        for (const item of page?.items ?? []) {
+          if (item.readOnly || item.status === 'unavailable') continue;
+          const stamp = item.updatedAt ?? item.createdAt;
+          if (inDay(stamp)) {
+            notebooks.push({ kind: item.kind, title: item.title, body: item.body, at: stamp });
+          }
+        }
+      } catch {
+        ctx.logger?.warn('本次日记未能读取部分手记或愿望。');
+      }
+    }
+  }
+  const thoughts: any[] = [];
+  try {
+    const qqSettings = existsSync(join(dataRoot, 'qx-qq-settings.json'))
+      ? await loadQQSettings(dataRoot).catch(() => {
+        ctx.logger?.warn('无法核对 QQ 主人，本次日记只读取本机念头。');
+        return null;
+      })
+      : null;
+    const scopes = new Set(['owner:local', ...(qqSettings?.owner ? ['owner:' + qqSettings.owner] : [])]);
+    for (const scope of scopes) {
+      for (const item of world.thoughts?.view?.(scope) ?? []) {
+        if (item.status === 'withdrawn' || !item.text) continue;
+        if (inDay(item.updated)) {
+          thoughts.push({ author: item.author, text: item.text, at: item.updated });
+        }
+      }
+    }
+  } catch {
+    ctx.logger?.warn('本次日记未能读取部分念头。');
+  }
+  const works: any[] = [];
+  if (typeof galleryList === 'function') {
+    try {
+      const result = galleryList({ offset: 0, limit: 8 });
+      for (const item of result?.items ?? []) {
+        const stamp = item.createdAt ?? item.updatedAt;
+        if (inDay(stamp)) {
+          works.push({ title: item.title || item.name || '未命名作品', at: stamp });
+        }
+      }
+    } catch {
+      ctx.logger?.warn('本次日记未能读取作品列表。');
+    }
+  }
+  return { wakes, notebooks, thoughts, works };
+}
+
 function openPrivateDiaryCycle({
   ctx,
   dataRoot,
@@ -303,7 +395,6 @@ function openPrivateDiaryCycle({
   notebookRead,
   galleryList,
 }: any) {
-  const qqDatabase = join(dataRoot, 'qx-qq-receipts.sqlite');
   const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
     models: () => ctx.models.list('chat'),
     connection: (id: string) => ctx.models.connection(id),
@@ -318,90 +409,8 @@ function openPrivateDiaryCycle({
     }),
     events: () => world.recentEvents(),
     activities: () => world.snapshot()?.activities ?? [],
-    transcripts: async ({ since, at }: { since: number; at: number }) => {
-      const combined: any[] = [];
-      if (typeof ctx.memory?.readSession === 'function') {
-        const session = await trusted();
-        if (session) {
-          try {
-            const rows = await ctx.memory.readSession(session, 100, undefined, { life: true });
-            if (Array.isArray(rows)) combined.push(...rows);
-          } catch {
-            ctx.logger?.warn('今天的桌面聊天原话未能读取；本次日记继续使用其他已授权生活材料。');
-          }
-        }
-      }
-      if (existsSync(join(dataRoot, 'qx-qq-settings.json'))) {
-        try {
-          const qqSettings = await loadQQSettings(dataRoot);
-          if (qqSettings?.keepHistory === true && qqSettings?.recall === true && qqSettings?.owner) {
-            const qqLines = readConsentedQQOwnerDay(qqDatabase, {
-              owner: qqSettings.owner,
-              since,
-              at,
-            });
-            combined.push(...qqLines);
-          }
-        } catch {
-          ctx.logger?.warn('今天的获准 QQ 私聊记录未能读取；本次日记继续使用其他生活材料。');
-        }
-      }
-      return combined;
-    },
-    lifeMaterials: async ({ since, at }: { since: number; at: number }) => {
-      const wakes = typeof world.wakeRunsInRange === 'function'
-        ? world.wakeRunsInRange(since, at)
-        : [];
-      const notebooks: any[] = [];
-      if (typeof notebookRead === 'function') {
-        for (const kind of ['thought', 'wish']) {
-          try {
-            const page = notebookRead({ kind, offset: 0, limit: 12 });
-            for (const item of page?.items ?? []) {
-              if (item.readOnly || item.status === 'unavailable') continue;
-              const stamp = item.updatedAt ?? item.createdAt;
-              if (Number.isSafeInteger(stamp) && stamp >= since && stamp <= at) {
-                notebooks.push({ kind: item.kind, title: item.title, body: item.body, at: stamp });
-              }
-            }
-          } catch {
-            // Unreadable notebook shelf must not block other daily materials.
-          }
-        }
-      }
-      const thoughts: any[] = [];
-      try {
-        const qqSettings = existsSync(join(dataRoot, 'qx-qq-settings.json'))
-          ? await loadQQSettings(dataRoot).catch(() => null)
-          : null;
-        const scopes = new Set(['owner:local', ...(qqSettings?.owner ? ['owner:' + qqSettings.owner] : [])]);
-        for (const scope of scopes) {
-          for (const item of world.thoughts?.view?.(scope) ?? []) {
-            if (item.status === 'withdrawn' || !item.text) continue;
-            if (Number.isSafeInteger(item.updated) && item.updated >= since && item.updated <= at) {
-              thoughts.push({ author: item.author, text: item.text, at: item.updated });
-            }
-          }
-        }
-      } catch {
-        // Unreadable thoughts must not block diary generation.
-      }
-      const works: any[] = [];
-      if (typeof galleryList === 'function') {
-        try {
-          const result = galleryList({ offset: 0, limit: 8 });
-          for (const item of result?.items ?? []) {
-            const stamp = item.createdAt ?? item.updatedAt;
-            if (Number.isSafeInteger(stamp) && stamp >= since && stamp <= at) {
-              works.push({ title: item.title || item.name || '未命名作品', at: stamp });
-            }
-          }
-        } catch {
-          // Unreadable gallery must not block diary generation.
-        }
-      }
-      return { wakes, notebooks, thoughts, works };
-    },
+    transcripts: (range: DiaryRange) => readDiaryTranscripts({ ctx, dataRoot, trusted }, range),
+    lifeMaterials: (range: DiaryRange) => readDiaryMaterials({ ctx, dataRoot, world, notebookRead, galleryList }, range),
     memories: () => memory.records().filter((row: any) => String(row.batchId).startsWith('event-')),
     onSaved: (day: string) => record('diary', 'private-diary-' + day, 'diary'),
     outputBudget,

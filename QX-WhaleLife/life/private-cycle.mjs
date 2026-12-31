@@ -529,6 +529,88 @@ function safeLifeText(value, limit = 240) {
   return [...text].slice(0, limit).join('');
 }
 
+function diaryTranscript(transcript, since, until) {
+  let transcriptRemaining = 12_000;
+  const recent = [];
+  // 先取最近说过的完整消息，再恢复时间顺序；单条太长就跳过，不截断否定也不挡住更早的短消息。
+  const conversation = transcript.map(({ role, text, ts, at: msgAt, channel }) => {
+    const stamp = ts ?? msgAt;
+    return { role, text, channel, at: typeof stamp === 'string' ? Date.parse(stamp) : stamp };
+  });
+  for (const row of conversation.sort((a, b) => b.at - a.at)) {
+    if (
+      !Number.isSafeInteger(row?.at) ||
+      row.at < since ||
+      row.at > until ||
+      !['user', 'assistant'].includes(row.role) ||
+      typeof row.text !== 'string' ||
+      !row.text.trim() ||
+      secret.test(row.text) ||
+      risky.test(row.text)
+    ) {
+      continue;
+    }
+    const text = row.text.trim();
+    const size = [...text].length;
+    if (size > transcriptRemaining) continue;
+    transcriptRemaining -= size;
+    recent.push({
+      发言者: row.role === 'user' ? '千夏' : '千星',
+      ...(row.channel === 'qq' ? { 渠道: 'QQ 主人私聊' } : {}),
+      时间: cstClock(row.at),
+      原话: text,
+    });
+    if (recent.length === 32) break;
+  }
+  return recent.reverse();
+}
+
+function diaryLifeMaterials(lifeMaterials, since, until) {
+  const inDay = stamp => Number.isSafeInteger(stamp) && stamp >= since && stamp <= until;
+  const wakes = (lifeMaterials?.wakes ?? [])
+    .filter(row => inDay(row?.finishedAt))
+    .map(row => ({
+      时间: cstClock(row.finishedAt),
+      事项: safeLifeText(row.title, 120),
+      结果: row.status === 'delivered' ? '已醒来并送达提醒' : row.status === 'quiet' ? '醒来后保持安静' : '已自主完成',
+      ...(safeLifeText(row.summary, 220) ? { 摘要: safeLifeText(row.summary, 220) } : {}),
+    }))
+    .filter(row => row.事项)
+    .slice(0, 12);
+
+  const notebooks = (lifeMaterials?.notebooks ?? [])
+    .filter(row => inDay(row?.at))
+    .map(row => ({
+      时间: cstClock(row.at),
+      类型: row.kind === 'wish' ? '愿望' : '手记',
+      标题: safeLifeText(row.title, 100),
+      内容: safeLifeText(row.body, 400),
+    }))
+    .filter(row => row.标题 || row.内容)
+    .slice(0, 8);
+
+  const thoughts = (lifeMaterials?.thoughts ?? [])
+    .filter(row => inDay(row?.at))
+    .map(row => ({
+      时间: cstClock(row.at),
+      作者: row.author === 'owner' ? '千夏留言' : '千星念头',
+      内容: safeLifeText(row.text, 200),
+    }))
+    .filter(row => row.内容)
+    .slice(0, 8);
+
+  const works = (lifeMaterials?.works ?? [])
+    .filter(row => inDay(row?.at))
+    .map(row => ({
+      时间: cstClock(row.at),
+      作品: safeLifeText(row.title, 120),
+    }))
+    .filter(row => row.作品)
+    .slice(0, 6);
+
+  return { wakes, notebooks, thoughts, works };
+}
+
 function collectDailyEvidence(ctx, day, at, transcript = [], lifeMaterials = null) {
   const since = Date.parse(day + 'T00:00:00+08:00');
   const until = Math.min(at, Date.parse(day + 'T23:59:59.999+08:00'));
@@ -580,82 +662,8 @@ function collectDailyEvidence(ctx, day, at, transcript = [], lifeMaterials = nul
       变化: String(event.type).replace(/[^a-z_-]/gu, ''),
     }];
   }).slice(0, 16);
-  const lines = [];
-  let transcriptRemaining = 12_000;
-  const recent = [];
-  // 先取最近说过的完整消息，再恢复时间顺序；单条太长就跳过，不截断否定也不挡住更早的短消息。
-  const conversation = transcript.map(({ role, text, ts, at: msgAt, channel }) => {
-    const stamp = ts ?? msgAt;
-    return { role, text, channel, at: typeof stamp === 'string' ? Date.parse(stamp) : stamp };
-  });
-  for (const row of conversation.sort((a, b) => b.at - a.at)) {
-    if (
-      !Number.isSafeInteger(row?.at) ||
-      row.at < since ||
-      row.at > until ||
-      !['user', 'assistant'].includes(row.role) ||
-      typeof row.text !== 'string' ||
-      !row.text.trim() ||
-      secret.test(row.text) ||
-      risky.test(row.text)
-    ) {
-      continue;
-    }
-    const text = row.text.trim();
-    const size = [...text].length;
-    if (size > transcriptRemaining) continue;
-    transcriptRemaining -= size;
-    recent.push({
-      发言者: row.role === 'user' ? '千夏' : '千星',
-      ...(row.channel === 'qq' ? { 渠道: 'QQ 主人私聊' } : {}),
-      时间: cstClock(row.at),
-      原话: text,
-    });
-    if (recent.length === 32) break;
-  }
-  lines.push(...recent.reverse());
-
-  const wakes = (lifeMaterials?.wakes ?? [])
-    .filter(row => Number.isSafeInteger(row?.finishedAt) && row.finishedAt >= since && row.finishedAt <= until)
-    .map(row => ({
-      时间: cstClock(row.finishedAt),
-      事项: safeLifeText(row.title, 120),
-      结果: row.status === 'delivered' ? '已醒来并送达提醒' : row.status === 'quiet' ? '醒来后保持安静' : '已自主完成',
-      ...(safeLifeText(row.summary, 220) ? { 摘要: safeLifeText(row.summary, 220) } : {}),
-    }))
-    .filter(row => row.事项)
-    .slice(0, 12);
-
-  const notebooks = (lifeMaterials?.notebooks ?? [])
-    .filter(row => Number.isSafeInteger(row?.at) && row.at >= since && row.at <= until)
-    .map(row => ({
-      时间: cstClock(row.at),
-      类型: row.kind === 'wish' ? '愿望' : '手记',
-      标题: safeLifeText(row.title, 100),
-      内容: safeLifeText(row.body, 400),
-    }))
-    .filter(row => row.标题 || row.内容)
-    .slice(0, 8);
-
-  const thoughts = (lifeMaterials?.thoughts ?? [])
-    .filter(row => Number.isSafeInteger(row?.at) && row.at >= since && row.at <= until)
-    .map(row => ({
-      时间: cstClock(row.at),
-      作者: row.author === 'owner' ? '千夏留言' : '千星念头',
-      内容: safeLifeText(row.text, 200),
-    }))
-    .filter(row => row.内容)
-    .slice(0, 8);
-
-  const works = (lifeMaterials?.works ?? [])
-    .filter(row => Number.isSafeInteger(row?.at) && row.at >= since && row.at <= until)
-    .map(row => ({
-      时间: cstClock(row.at),
-      作品: safeLifeText(row.title, 120),
-    }))
-    .filter(row => row.作品)
-    .slice(0, 6);
-
+  const lines = diaryTranscript(transcript, since, until);
+  const materials = diaryLifeMaterials(lifeMaterials, since, until);
   const dayNotes = ctx.stmts.notesByDay.all(day)
     .filter(row => row.at >= since && row.at <= until)
     .map(row => ({
@@ -664,7 +672,7 @@ function collectDailyEvidence(ctx, day, at, transcript = [], lifeMaterials = nul
     }))
     .filter(row => row.内容);
 
-  return { captured, facts, traces, activities, transcript: lines, wakes, notebooks, thoughts, works, dayNotes };
+  return { captured, facts, traces, activities, transcript: lines, ...materials, dayNotes };
 }
 
 function tokenCount(value) {
