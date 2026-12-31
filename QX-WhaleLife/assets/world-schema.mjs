@@ -120,6 +120,30 @@ export function parseCottage(value,issue){
   return out;
 }
 
+// Only the visual parameters cross into Home. Names stay in the private World view.
+const varieties = [
+  ['tomato', '番茄', ['西红柿', '樱桃番茄', '圣女果'], 'vine', 0xe94c30, 1, 1],
+  ['pepper', '辣椒', ['红辣椒', '小米椒'], 'vine', 0xe53322, .84, 2.8],
+  ['green-pepper', '青椒', ['甜椒'], 'vine', 0x86b632, .85, 1.4],
+  ['aubergine', '茄子', ['紫茄'], 'vine', 0x763d99, .94, 2.1],
+  ['cucumber', '黄瓜', ['小黄瓜'], 'vine', 0x4a9b45, 1.1, 3.8],
+  ['lettuce', '生菜', ['白菜', '小白菜', '青菜'], 'rosette', 0xa5ce58, .36, 1],
+  ['carrot', '胡萝卜', ['红萝卜'], 'root', 0xf18427, .55, 1.8],
+  ['radish', '樱桃萝卜', ['水萝卜'], 'root', 0xd9345b, .42, 1],
+  ['strawberry', '草莓', [], 'berry', 0xe63847, .46, 1.2],
+  ['sunflower', '向日葵', ['葵花'], 'flower', 0xffb822, 1.2, 1],
+  ['herb', '香草', ['薄荷', '罗勒'], 'herb', 0x629b48, .69, 1],
+];
+export const cropOptions = Object.fromEntries(varieties.map(([id, name]) => [id, name]));
+
+function appearance(crop) {
+  const variety = varieties.find(([id, name, aliases]) => crop.style
+    ? crop.style === id : crop.name === name || aliases.includes(crop.name));
+  if (!variety) return { form: 'herb', tone: 0x81ab55, height: .76, aspect: 1 };
+  const [, , , form, tone, height, aspect] = variety;
+  return { form, tone, height, aspect };
+}
+
 export function grownHours(state,now){
   const crop=state.crop;
   const end=state.weather.kind==='rain'?now:Math.min(now,utcMs(crop.wateredUntil));
@@ -137,7 +161,7 @@ export function viewCottage(state,now){
   if(crop){
     const growth=grownHours(state,now);
     const ageHours=Math.max(0,now-utcMs(crop.sownAt))/HOUR;
-    view.crop={...crop,growth,ageHours,ageDays:ageHours/24,growthDays:growth/24,
+    view.crop={...crop,appearance:appearance(crop),growth,ageHours,ageDays:ageHours/24,growthDays:growth/24,
       storedGrowth:crop.growth,storedCountedAt:crop.countedAt,
       countedAt:new Date(Math.max(now,utcMs(crop.countedAt))).toISOString(),sownBeijing:beijing(utcMs(crop.sownAt)),
       stage:growth>=48?'ripe':growth>=8?'growing':'sprout',

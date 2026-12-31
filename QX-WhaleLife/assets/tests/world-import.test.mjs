@@ -47,6 +47,24 @@ function load(v,map,label='test-home'){
 function change(v,view,action,value,time=now){
   return writeWorld(v,{worldId:view.worldId,revision:view.revision,action,value},{now:time});
 }
+test('World: appearance is a validated sowing choice independent of crop name and growth', t => {
+  const {v,start} = setup(t);
+  const w = change(v, writeWorld(v, {action:'create',revision:0}, {now}), 'go', 'garden');
+  const sow = {action:'sow',worldId:w.worldId,revision:w.revision,value:'私人品种'};
+  assert.throws(() => writeWorld(v, {...sow,style:'__proto__'}, {now}), /bad-input/);
+  assert.throws(() => writeWorld(v, {...sow,action:'water',style:'carrot'}, {now}), /bad-input/);
+  const seed = writeWorld(v, {...sow,style:'carrot'}, {now});
+  assert.equal(seed.cottage.crop.appearance.form, 'root');
+  change(v,seed,'water',undefined,now+24*HOUR);
+  const ripe = readWorld(start(), {now:now+48*HOUR});
+  assert.equal(ripe.cottage.crop.stage, 'ripe');
+  assert.equal(ripe.cottage.crop.style, 'carrot');
+  assert.equal(ripe.cottage.crop.name, sow.value);
+  const cleared = change(v,ripe,'harvest',undefined,now+48*HOUR);
+  const next = change(v,cleared,'sow','新品种',now+48*HOUR);
+  assert.equal(next.cottage.crop.appearance.form, 'herb');
+});
+
 test('World: 48 watered hours carry across, with original crop, location, diary and activity; no duplicate on repeat',t=>{
   const {v,start}=setup(t);
   const data={'worlds/房间 ✨/cottage.json':cottage(),'worlds/房间 ✨/life.json':{version:1,alarm},

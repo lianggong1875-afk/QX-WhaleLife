@@ -18,7 +18,8 @@ function ripeGarden(root) {
     ];
     for (const [action, value, hours] of operations) {
       const { worldId, revision } = world;
-      world = writeWorld(vault, { action, value, worldId, revision }, { now: start + hours * 3600000 });
+      world = writeWorld(vault, { action, value, worldId, revision,
+        ...(action === 'sow' ? { style: 'sunflower' } : {}) }, { now: start + hours * 3600000 });
     }
     return world;
   } finally {
@@ -41,7 +42,7 @@ async function checkFurniture({ evaluate, expect, pose, api }) {
     await evaluate(element(selector) + '.click()');
   }
   const close = () => evaluate(frame + ".closest('dialog').close()");
-  await open('placed-0022', '阅读与进度');
+  await open('placed-0010', '阅读与进度');
   await click('#begin-reading');
   await pose('desk');
   await expect("document.getElementById('resident-status').title.includes('正在阅读')");
@@ -89,6 +90,7 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   const scene = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
   assert.equal(scene.garden, 'ripe');
   assert.equal(scene.plant.growth, 2880);
+  assert.equal(scene.plant.appearance.form, 'flower');
   const crop = "document.getElementById('stage').dataset.crop";
   await expect(crop + " === 'ripe'");
   await evaluate("document.getElementById('qx-garden').click()");
@@ -122,10 +124,13 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
   await expect(element('#world-inventory') + "?.textContent.includes('private-crop')");
   await expect(crop + " === 'empty'");
+  await evaluate("Object.assign(" + element('#crop-style') + ", {value:'carrot'});true");
   await evaluate(element('[data-world=sow]') + '.click()');
   await expect(element('#crop-name') + "?.textContent === '番茄'");
   await evaluate("document.querySelector('dialog[open] iframe[title=菜圃与存档]').closest('dialog').close()");
   await expect(crop + " === 'sprout'");
+  const sprout = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
+  assert.equal(sprout.plant.appearance.form, 'root');
   await assert.rejects(assets(harvest), conflict);
   const notes = await memories();
   assert.equal(notes.length, 1);

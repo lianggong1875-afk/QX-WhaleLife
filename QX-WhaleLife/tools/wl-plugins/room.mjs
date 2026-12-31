@@ -51,7 +51,7 @@ export function scenePresence({
     timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
   return {
-    activityKind: kind, activity, sleep: 'awake', reading: rhythm === 'reading',
+    home: true, activityKind: kind, activity, sleep: 'awake', reading: rhythm === 'reading',
     location: ({ garden: '庭院', cook: '厨房', meal: '餐厅', desk: '书房' })[kind] ?? '客厅',
     waitMeal: kind === 'meal',
     plot: garden ? { ...plant, thirsty: garden === 'thirsty' } : null,
@@ -73,12 +73,16 @@ export async function readPresence(signal) {
   return scenePresence(await response.json());
 }
 
-// IDs belong to the pinned starter layout. Sofas use Home's existing seat classifier.
-export function furnitureAction(assetId, seat) {
-  if (seat === 'sofa') return ['rest', '休息与继续'];
-  if (['material-0021', 'material-0026', 'material-0031'].includes(assetId)) return ['kitchen', '做饭与用餐'];
-  if (['material-0037', 'material-0039'].includes(assetId)) return ['reading', '阅读与进度'];
-  return null;
+// The same keys drive the Home editor, its set-device validation and resident destinations.
+export const furnitureRoles = {
+  desk: ['reading', '阅读与进度', '阅读'],
+  cook: ['kitchen', '做饭与用餐', '做饭'],
+  meal: ['kitchen', '做饭与用餐', '用餐'],
+  sofa: ['rest', '休息与继续', '休息'],
+};
+
+export function furnitureAction(role) {
+  return Object.hasOwn(furnitureRoles, role) ? furnitureRoles[role].slice(0, 2) : null;
 }
 
 export function openGarden(locate) {

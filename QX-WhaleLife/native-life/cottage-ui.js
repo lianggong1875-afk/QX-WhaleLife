@@ -205,6 +205,10 @@ function paintWorldCottage(view, c, crop) {
   $('room-spot').textContent = '位置：' + c.placeName;
   $('room-since').textContent = '记录于 ' + nice(c.since);
   $('room-weather').textContent = lightNames[c.light] + ' · ' + weatherNames[c.weather.kind];
+  const styles = $('crop-style');
+  if (styles.options.length === 1 && view.cropOptions) {
+    for (const [id, label] of Object.entries(view.cropOptions)) styles.add(new Option(label, id));
+  }
   $('crop-name').textContent = crop?.name ?? '暂无植物';
   plant.textContent = crop ? growthPhases[crop.stage] : '空地';
   $('crop-start').textContent = crop ? '原种植时间 · ' + nice(crop.sownAt) : '';
@@ -384,6 +388,7 @@ export function mountCottage({ op, sessionReady, refresh }) {
       const harvested = request.change?.action === 'harvest' && space?.cottage?.crop?.name;
       show(saved, offset);
       if (request.change && !room.hidden) {
+        if (request.change.action === 'sow') $('crop-style').value = '';
         if (request.change.action === 'cook') $('world-dish').value = '';
         showSaveStatus(harvested, result.evidenceSaved);
       }
@@ -411,6 +416,7 @@ export function mountCottage({ op, sessionReady, refresh }) {
       change: {
         action,
         revision: space?.revision ?? 0,
+        ...(action === 'sow' && $('crop-style').value ? { style: $('crop-style').value } : {}),
         ...(space?.worldId ? { worldId: space.worldId } : {}),
         ...(value === undefined ? {} : { value }),
       },

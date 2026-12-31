@@ -6,6 +6,31 @@ index e03bb38..4173027 100644
   function log(i,text,now,type='activity'){
 +  if (!i) return;
    const rows=roll(now).rows[i],row={time:hhmm(now),at:now,text:plain(text,128),type};
+diff --git a/home/furniture.ts b/home/furniture.ts
+index a44ac97..b634a45 100644
+--- a/home/furniture.ts
++++ b/home/furniture.ts
+@@ -16,2 +16,3 @@ import {changeRoom,roomOf,type Room,type Changed} from "./room.ts";
+ import {insertionPoint,obstruction,validSupport} from "./web/collision.mjs";
++import {furnitureRoles} from "./web/qx-room.mjs";
+ import {isTelevision,videoSource} from "./web/device.mjs";
+@@ -34,3 +35,3 @@ async function openModel(path:URL){
+ type Asset={model?:{hash:string,width:number,height:number,depth:number,triangles?:number},id:string,name:string,category:string,views:{front:View}&Partial<Record<string,View>>};
+-type Item={id:string,assetId:string,x:number,z:number,y?:number,size:number,rotation?:number,pitch?:number,roll?:number,locked?:boolean,supportId?:string,device?:"tv"|"none",video?:string};
++type Item={id:string,assetId:string,x:number,z:number,y?:number,size:number,rotation?:number,pitch?:number,roll?:number,locked?:boolean,supportId?:string,device?:"tv"|"none"|keyof typeof furnitureRoles,video?:string};
+ type Layout={roomOps?:string[],room?:Room,version:number,revision:number,categories:{id:string,name:string}[],assets:Asset[],items:Item[]};
+@@ -269,4 +270,9 @@ export function furnitureRoutes(ctx:Context,changed:Changed){
+    case "set-device":
+-    requireValue(item&&(c.device==="tv"||c.device==="none"),"请选择有效的家具互动。");
+-    item.device=c.device;if(item.device==="none")delete item.video;break;
++    requireValue(item && typeof c.device === "string" &&
++      (["auto", "tv", "none"].includes(c.device) || Object.hasOwn(furnitureRoles, c.device)),
++      "请选择有效的家具互动。");
++    if (c.device === "auto") delete item.device;
++    else item.device = c.device as Item["device"];
++    if (!isTelevision(item, state.assets.find(a => a.id === item.assetId))) delete item.video;
++    break;
+    case "set-video":{
 diff --git a/home/home-links.mjs b/home/home-links.mjs
 index ff18b32..bc6a523 100644
 --- a/home/home-links.mjs
@@ -205,17 +230,46 @@ index a1645c7..63a1224 100644
 - await scene.prepare(async()=>{await Promise.all([primaryResident.initial,house.ready]);applyLayout();await stateSync.start();return primaryResident.arrivalWear()});
 + await scene.prepare(async()=>{await Promise.all([primaryResident.initial,house.ready]);applyLayout();await stateSync.start();scene.setPlot(primaryResident.info().life?.plot);return primaryResident.arrivalWear()});
  }catch(error){
+diff --git a/home/web/courtyard.mjs b/home/web/courtyard.mjs
+index bf686ea..9f0fdc4 100644
+--- a/home/web/courtyard.mjs
++++ b/home/web/courtyard.mjs
+@@ -348,3 +348,3 @@ export function buildCourtyard(palette){
+  }
+- return {group,dispose:foliage.dispose,wind,daylight(day,sky='sun',border,eye=0){
++ return {group,atlas:foliage.atlas,dispose:foliage.dispose,wind,daylight(day,sky='sun',border,eye=0){
+   snow.value=sky.snow??+(sky==='snow');
+diff --git a/home/web/foliage.mjs b/home/web/foliage.mjs
+index b1a0709..fc4e348 100644
+--- a/home/web/foliage.mjs
++++ b/home/web/foliage.mjs
+@@ -331,3 +331,3 @@ export function plantings(seed=891){
+   let released=false;
+-  return {dispose(){
++  return {atlas,dispose(){
+    if(released)return;
 diff --git a/home/web/furniture.mjs b/home/web/furniture.mjs
-index 6c8c089..4286bb3 100644
+index 6c8c089..59ac43d 100644
 --- a/home/web/furniture.mjs
 +++ b/home/web/furniture.mjs
 @@ -1,2 +1,3 @@
  /*! Copyright (c) 2026 WhaleLife Home contributors. SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
-+import {furnitureAction, openPanel} from './qx-room.mjs';
++import {furnitureAction, furnitureRoles, openPanel} from './qx-room.mjs';
  import {shelf} from './studio-shelf.mjs';
-@@ -101,2 +102,10 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
+@@ -6,3 +7,3 @@ import {weightHint,triangleCount,highFaceCount} from './model-weight.mjs';
+ import {playerTable} from './player-seat.mjs';
+-import {seatType} from './resident-activity.mjs';
++import {seatType, homeRole} from './resident-activity.mjs';
+ import {closets} from './wardrobe.mjs';
+@@ -33,2 +34,5 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
+  const inRoom=(item,other)=>roomAt(item.x,item.z)===roomAt(other.x,other.z);
++ const device = $('item-device');
++ device.prepend(new Option('自动识别', 'auto'));
++ for (const [role, [, , label]] of Object.entries(furnitureRoles)) device.add(new Option(label, role));
+  const assetFor=i=>layout.assets.find(a=>a.id===i.assetId);
+@@ -101,2 +105,10 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
    const table=playerTable(asset.name);
-+  const action = editing ? null : furnitureAction(asset.id, seatType(asset.name));
++  const action = editing || isTelevision(i, asset) ? null : furnitureAction(homeRole(i, asset.name));
 +  const button = $('qx-furniture');
 +  button.hidden = !action;
 +  button.disabled = busy || !ready;
@@ -224,6 +278,12 @@ index 6c8c089..4286bb3 100644
 +   button.onclick = () => { dismiss(); openPanel(...action); };
 +  }
    seat.hidden=editing||!table&&!seatType(asset.name)||isTelevision(i,asset);
+@@ -117,3 +129,4 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
+   $('quick-remove').disabled=!!i.locked||busy||!ready;
+-  $('item-device').value=isTelevision(i,asset)?'tv':'none';$('item-device').disabled=busy||!ready;
++  device.value = i.device ?? 'auto';
++  device.disabled = busy || !ready;
+   $('quick-tv').hidden=$('drawer-tv').hidden=!isTelevision(i,asset);
 diff --git a/home/web/garden-life.mjs b/home/web/garden-life.mjs
 index 43de6e1..9d470d4 100644
 --- a/home/web/garden-life.mjs
@@ -265,14 +325,37 @@ index b8592e6..8cb7c81 100644
 +  ['邀请同住者','在「住户」选择常驻或做客。房间仅在访问时更新，主住户的约定由千星生活管理。'],
    ['和住户聊天','可以问“你在哪，在做什么？”住户会查看屋内情况。接通 QQ 渠道并开放工具权限后，可在「设置 → 连接与权限」管理授权。'],
 diff --git a/home/web/resident-activity.mjs b/home/web/resident-activity.mjs
-index 1cc46e6..407fcf7 100644
+index 1cc46e6..caf0a4b 100644
 --- a/home/web/resident-activity.mjs
 +++ b/home/web/resident-activity.mjs
 @@ -1,2 +1,3 @@
  /*! SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
 +import {plot} from './qx-plot.mjs';
  import {sofaMode} from './routine-items.mjs';
-@@ -62,2 +63,7 @@ export function activityTarget(life,objects){
+@@ -28,5 +29,20 @@ const areaFor={stroll:'living',away:'foyer',window:'living',wardrobe:'main',meal
+ const placeName={away:'外出',window:'窗边',desk:'书桌旁',wardrobe:'衣柜旁',meal:'餐桌旁',cook:'厨房',bed:'主卧',sofa:'客厅'};
++const diningTable = /餐桌(?!蕾丝|垫|布)/;
++const workstation = /笔记本电脑|电脑显示器/;
++const deskTop = /书桌|电脑桌/;
++const stove = /灶台|灶具/;
++const counter = /半岛台|料理台/;
++
++export function homeRole(item, name = item.name) {
++ if (item.device !== undefined) return item.device;
++ if (seatType(name) === 'sofa' || /休闲椅/.test(name)) return 'sofa';
++ if (diningTable.test(name)) return 'meal';
++ if (workstation.test(name) || deskTop.test(name)) return 'desk';
++ if (stove.test(name) || counter.test(name)) return 'cook';
++ return null;
++}
++
+ // Advertise a meal only if an actual dining pair is present.
+-export function diningPlace(objects){
+- for(const table of objects.filter(o=>/餐桌(?!蕾丝|垫|布)/.test(o.name))){
++export function diningPlace(objects, tables = objects.filter(o => diningTable.test(o.name))){
++ for(const table of tables){
+   const dist=o=>Math.hypot(o.x-table.x,o.z-table.z);
+@@ -62,2 +78,7 @@ export function activityTarget(life,objects){
   const garden=gardenKind(life.activityKind)?life.activityKind:life.customId?null:/露台.*(?:长凳|休息|坐)|庭院长凳/.test(life.activity)?'terrace':/(?:庭院|院子).*(?:散步|走走|溜达)/.test(life.activity)?'garden':null;
 + if (garden === 'garden' && life.plot && !life.movedDuringActivity) {
 +  const stop = gardenTarget(garden, life.activity);
@@ -280,11 +363,62 @@ index 1cc46e6..407fcf7 100644
 +  return stop;
 + }
   if(garden&&!life.movedDuringActivity&&life.sleep!=='asleep')return {...gardenTarget(garden,life.activity,life.bedroom==='guest'),...(life.motionId?{motionId:life.motionId}:{}),activityToken:life.activityToken};
-@@ -118,3 +124,3 @@ export function activityTarget(life,objects){
+@@ -74,3 +95,7 @@ export function activityTarget(life,objects){
+  if(!kind)kind='foyer';
+- const desk=objects.find(o=>/笔记本电脑|电脑显示器/.test(o.name))||objects.find(o=>/书桌|电脑桌/.test(o.name));
++ const targets = life.home ? objects.filter(o => homeRole(o) === kind && roomAt(o.x, o.z))
++  .sort((a,b) => Number(!!b.device) - Number(!!a.device)) : null;
++ const desks = kind === 'desk' && targets ? targets : objects;
++ const desk = (targets && desks.find(o => o.device === 'desk')) || desks.find(o => workstation.test(o.name))
++  || desks.find(o => deskTop.test(o.name));
+  const deskRoom=desk?roomAt(desk.x,desk.z)||'guest':'guest';
+@@ -85,3 +110,3 @@ export function activityTarget(life,objects){
+  const centerOf=r=>{const [x,z]=center(rooms.find(o=>o.id===r));return {x,z}};
+- const near=(ref,rx,range,r)=>objects.filter(o=>rx.test(o.name)&&(!r||inRoom(o,r))).map(o=>[o,Math.hypot(ref.x-o.x,ref.z-o.z)]).filter(([,d])=>d<range).sort((a,b)=>a[1]-b[1])[0]?.[0];
++ const near=(ref,rx,range,r)=>objects.filter(o=>o!==ref&&rx.test(o.name)&&(!r||inRoom(o,r))).map(o=>[o,Math.hypot(ref.x-o.x,ref.z-o.z)]).filter(([,d])=>d<range).sort((a,b)=>a[1]-b[1])[0]?.[0];
+  function chair(seat,look){
+@@ -95,4 +120,13 @@ export function activityTarget(life,objects){
+  if(kind==='desk'&&desk){point=desk;chair(near(desk,/座椅|椅|凳/,2.2,room),desk)}
+- if(kind==='meal'){const place=diningPlace(objects);if(place)chair(place.seat,place.table)}
+- if(kind==='sofa')chair(find(/沙发(?!垫|巾|靠)/,'living')||find(/休闲椅/,'living'),objects.find(o=>o.id===life.televisionId)||find(/平板电视|电视机/,'living'));
++ if (kind === 'meal') {
++  const tables = targets?.[0]?.device ? targets.filter(o => o.device === 'meal') : targets;
++  const place = diningPlace(objects, tables ?? undefined);
++  if (place) chair(place.seat, place.table);
++  else if (targets?.length) { point = targets[0]; room = roomAt(point.x, point.z); }
++ }
++ if (kind === 'sofa') {
++  const seat = targets ? targets.find(o => o.w >= .30 && o.d >= .27 && o.h >= .24 && o.y <= .46)
++   : find(/沙发(?!垫|巾|靠)/,'living') || find(/休闲椅/,'living');
++  chair(seat, objects.find(o=>o.id===life.televisionId)||find(/平板电视|电视机/,'living'));
++ }
+  if(kind==='bed'){
+@@ -108,4 +142,9 @@ export function activityTarget(life,objects){
+  if(kind==='cook'){
+-  if(/半岛台|料理台|台面/.test(life.activity))point=find(/半岛台|料理台/,'kitchen');
+-  point=point||find(/灶台|灶具/,'kitchen')||find(/半岛台|料理台/,'kitchen');
++  if (targets) {
++   point = targets.find(o => o.device === kind) || targets.find(o => stove.test(o.name)) || targets[0];
++   if (point) room = roomAt(point.x, point.z);
++  } else {
++   if(/半岛台|料理台|台面/.test(life.activity))point=find(counter,'kitchen');
++   point=point||find(stove,'kitchen')||find(counter,'kitchen');
++  }
+  }
+@@ -118,3 +157,3 @@ export function activityTarget(life,objects){
   // A compact reference survives seat reservation and the itinerary.
 - const keyboard=kind==='desk'&&desk&&/笔记本/.test(desk.name)?
 + const keyboard=!life.reading&&kind==='desk'&&desk&&/笔记本/.test(desk.name)?
    {id:desk.id,x:desk.x,z:desk.z,y:desk.y+.033,d:Math.min(desk.d,desk.w)}:null;
+diff --git a/home/web/resident-path.mjs b/home/web/resident-path.mjs
+index 6c6ef93..598935c 100644
+--- a/home/web/resident-path.mjs
++++ b/home/web/resident-path.mjs
+@@ -9,3 +9,3 @@ export function furnishingsForResident(layout){
+   const {w,d,h}=extents(asset,i.size,i.pitch,i.roll),a=radians(i.rotation??0);
+-  return [{id:i.id,name:asset.name,model:asset.model?.hash,x:i.x,z:i.z,y:i.y??0,w,d,h,c:Math.cos(a),s:Math.sin(a),yaw:-a}];
++  return [{id:i.id,device:i.device,name:asset.name,model:asset.model?.hash,x:i.x,z:i.z,y:i.y??0,w,d,h,c:Math.cos(a),s:Math.sin(a),yaw:-a}];
+  });
 diff --git a/home/web/resident.mjs b/home/web/resident.mjs
 index 0679b0a..f208bc5 100644
 --- a/home/web/resident.mjs
@@ -325,7 +459,7 @@ index 0679b0a..f208bc5 100644
 +  }
    finally{
 diff --git a/home/web/scene.mjs b/home/web/scene.mjs
-index 94123f1..d392ee1 100644
+index 94123f1..d99f596 100644
 --- a/home/web/scene.mjs
 +++ b/home/web/scene.mjs
 @@ -18,2 +18,3 @@ import {residentModel} from './resident-model.mjs';
@@ -334,7 +468,7 @@ index 94123f1..d392ee1 100644
  import {buildCourtyard,shadowCatcher,yard} from './courtyard.mjs';
 @@ -125,2 +126,3 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
   const art=finishes(),courtyard=buildCourtyard(palette);sc.add(courtyard.group);
-+ const updatePlot = createPlot(T, courtyard.group, yard.y);
++ const updatePlot = createPlot(T, courtyard.group, yard.y, courtyard.atlas);
   const garden=patio(sc,look.windows),bubbles=greetings(stage,T.Vector3);
 @@ -828,2 +830,10 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
   return {

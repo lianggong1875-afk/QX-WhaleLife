@@ -118,7 +118,7 @@ export function openLifeAssets({dataRoot,world}:any){
       const { cottage, worlds } = readWorld(vault, { db, owner, roomOnly: true });
       const status = { garden: null, plant: null, kitchen: null } as {
         garden: string | null;
-        plant: { stage: string; growth: number } | null;
+        plant: { stage: string; growth: number; appearance: object } | null;
         kitchen: string | null;
       };
       if (worlds.length !== 1 || !cottage || cottage.clockBehind) return status;
@@ -126,7 +126,7 @@ export function openLifeAssets({dataRoot,world}:any){
       status.garden = 'empty';
       if (crop) {
         status.garden = crop.thirsty ? 'thirsty' : crop.stage;
-        status.plant = { stage: crop.stage, growth: Math.floor(crop.growth * 60) };
+        status.plant = { stage: crop.stage, growth: Math.floor(crop.growth * 60), appearance: crop.appearance };
       }
       if (pot) status.kitchen = pot.ready ? 'ready' : 'cooking';
       return status;

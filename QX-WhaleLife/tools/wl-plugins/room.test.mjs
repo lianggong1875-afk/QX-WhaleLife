@@ -43,10 +43,12 @@ test('garden uses World growth stages without displacing rest or appointments', 
 });
 
 test('furniture bindings are explicit and a ready dish still waits for confirmation', () => {
-  assert.equal(furnitureAction('material-0026')[0], 'kitchen');
-  assert.equal(furnitureAction('material-0021')[0], 'kitchen');
-  assert.equal(furnitureAction('material-0037')[0], 'reading');
-  assert.equal(furnitureAction('custom', 'sofa')[0], 'rest');
+  assert.equal(furnitureAction('cook')[0], 'kitchen');
+  assert.equal(furnitureAction('meal')[0], 'kitchen');
+  assert.equal(furnitureAction('desk')[0], 'reading');
+  assert.equal(furnitureAction('sofa')[0], 'rest');
+  assert.equal(furnitureAction('none'), null);
+  assert.equal(furnitureAction('tv'), null);
   assert.equal(furnitureAction('custom'), null);
   const meal = scenePresence({ ...idle, kitchen: 'ready' });
   assert.equal(meal.activityKind, 'meal');

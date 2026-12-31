@@ -7,12 +7,31 @@ import { pathToFileURL } from 'node:url';
 import { startNativeChatHost } from '../../acceptance/native-chat-host.mjs';
 import { stage } from './stage.mjs';
 
+async function verifyFurniture(root) {
+  const module = join(root, 'plugins', 'home', 'web', 'resident-activity.mjs');
+  const { homeRole, activityTarget } = await import(pathToFileURL(module).href);
+  const item = { id: 'custom', name: '脚凳', x: 12, z: 9, device: 'desk', w: .6, h: .5, d: .6, y: 0, yaw: 0 };
+  const builtin = { ...item, id: 'builtin', name: '书桌', device: undefined, x: 13 };
+  assert.equal(homeRole(builtin), 'desk');
+  assert.equal(homeRole({ ...builtin, device: 'none' }), 'none');
+  assert.equal(homeRole({ ...builtin, device: 'tv' }), 'tv');
+  for (const kind of ['desk', 'cook', 'meal', 'sofa']) {
+    const custom = { ...item, device: kind };
+    const life = { home: true, activityKind: kind, activity: '', location: '客厅' };
+    const target = activityTarget(life, [builtin, custom]);
+    assert.equal(target.x, custom.x);
+    if (kind === 'sofa') assert.equal(target.support.id, custom.id);
+    else assert.equal(target.support, null);
+  }
+}
+
 async function verifyPlot(root) {
   const web = join(root, 'plugins', 'home', 'web');
   const T = await import(pathToFileURL(join(web, 'vendor', 'three.mjs')).href);
   const { createPlot } = await import(pathToFileURL(join(web, 'qx-plot.mjs')).href);
   const yard = new T.Group();
-  const update = createPlot(T, yard, -.2);
+  const atlas = new T.Texture();
+  const update = createPlot(T, yard, -.2, atlas);
   const bed = yard.getObjectByName('qx-vegetable-bed');
   const plants = bed.children.filter(child => child.isGroup);
   assert.equal(plants.length, 3);
@@ -30,6 +49,17 @@ async function verifyPlot(root) {
   update(ripe);
   assert.equal(update(ripe), false);
   assert(plants.every(item => item.children[3].children[1].visible));
+  const plant = plants[0];
+  for (const form of ['flower', 'root', 'herb', 'berry', 'rosette', 'vine']) {
+    const appearance = { form, tone: 0x456712, height: .7, aspect: 1.2 };
+    assert(update({ ...ripe, appearance }));
+    assert.equal(plant.getObjectByName('bloom').visible, form === 'flower');
+    assert.equal(plant.getObjectByName('root').visible, form === 'root');
+    const greens = plant.getObjectByName('fronds');
+    assert.equal(greens.visible, form === 'herb' || form === 'root');
+    assert.equal(greens.children[0].material.map, atlas);
+    assert.equal(plant.children[3].children[1].visible, form === 'vine' || form === 'berry');
+  }
   update(null);
   assert(!bed.visible);
 }
@@ -75,6 +105,19 @@ async function verify(host) {
   await request('qx-life/life.html');
   await request('home/studio');
   assert.match(await (await request('home/qx-room.mjs')).text(), /room-snapshot/u);
+  const furniture = '/plugins/home/furniture';
+  const layout = await host.api(furniture);
+  const command = { type: 'set-device', id: 'placed-0010', device: 'desk', revision: layout.revision, editing: true };
+  await request('home/furniture', 'POST', { ...command, editing: false }, 403);
+  await request('home/furniture', 'POST', { ...command, device: '__proto__' }, 400);
+  const saved = await host.api(furniture, command);
+  await request('home/furniture', 'POST', command, 409);
+  const stool = saved.items.find(i => i.id === command.id);
+  assert.equal(stool.device, 'desk');
+  assert(saved.items.some(i => i.assetId === stool.assetId && !i.device));
+  const reset = await host.api(furniture, { ...command, revision: saved.revision, device: 'auto' });
+  assert.equal(reset.items.find(i => i.id === command.id).device, undefined);
+  await host.api(furniture, { ...command, revision: reset.revision });
   const settings = await host.api('/plugins/home/settings');
   assert.equal((await host.api('/plugins/home/settings', settings)).revision, settings.revision + 1);
   await request('home/settings', 'POST', settings, 409);
@@ -117,6 +160,7 @@ const dir = join(root, 'instance');
 const boot = () => startNativeChatHost(project, upstream, dir);
 try {
   await stage(upstream, resolve(process.argv[2]), root);
+  await verifyFurniture(root);
   await verifyPlot(root);
   const base = await boot();
   try {

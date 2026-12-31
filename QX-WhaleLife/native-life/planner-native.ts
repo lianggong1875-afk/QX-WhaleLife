@@ -71,7 +71,7 @@ type HomeStatus = () => {
   recallPaused: boolean;
   rhythm: string | null;
   garden: string | null;
-  plant: { stage: string; growth: number } | null;
+  plant: { stage: string; growth: number; appearance: object } | null;
   kitchen: string | null;
 };
 
