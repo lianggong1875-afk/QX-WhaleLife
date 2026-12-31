@@ -12,22 +12,24 @@ function createFixture(t, startIso = '2026-12-30T04:00:00', zone = 'Asia/Shangha
   const dir = mkdtempSync(join(tmpdir(), 'qx-wake-test-'));
   const dbPath = join(dir, 'world.sqlite');
   let now = at(startIso);
-  const handles = [];
+  const handles = new Set();
   const openWorld = () => {
     const engine = createLifeEngine(dbPath, { now: () => now, timeZone: zone });
-    handles.push(engine);
+    handles.add(engine);
     return engine;
   };
   t.after(() => {
-    for (const h of handles) {
-      try { h.close(); } catch {}
-    }
+    for (const h of handles) h.close();
     rmSync(dir, { recursive: true, force: true });
   });
   return {
     dir,
     dbPath,
     openWorld,
+    closeWorld(engine) {
+      engine.close();
+      handles.delete(engine);
+    },
     now: () => now,
     setNow: (iso) => { now = at(iso); },
     advanceMs: (ms) => { now += ms; },
@@ -174,7 +176,7 @@ test('autonomous plan wakes once, writes notebook with trusted wake session, and
 
   // Restart on the same database: never replays!
   await runner.close();
-  world.close();
+  f.closeWorld(world);
   const reopened = f.openWorld();
   const harness2 = makeHarness({ world: reopened, chat: async () => { throw Error('should not replay'); } });
   const runner2 = createWakeRunner({ ctx: harness2.ctx, world: reopened, now: f.now, busyRetryMs: 20 });
