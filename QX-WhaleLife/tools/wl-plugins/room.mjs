@@ -4,7 +4,7 @@ const crops = {
 };
 
 export function scenePresence({
-  state, due, plannedAt, timeZone, reviewed, completed, recallPaused, rhythm, garden,
+  state, due, plannedAt, timeZone, reviewed, completed, recallPaused, rhythm, garden, plant, kitchen,
 }) {
   let kind = 'living';
   let activity = '空闲';
@@ -19,9 +19,15 @@ export function scenePresence({
   } else if (due) {
     kind = 'desk';
     activity = '有约定到期，等待确认';
+  } else if (rhythm === 'reading') {
+    kind = 'desk';
+    activity = '正在阅读';
   } else if (rhythm === 'active' || rhythm === 'due') {
     kind = 'desk';
     activity = rhythm === 'active' ? '正在进行生活活动' : '生活活动已到时间';
+  } else if (kitchen === 'cooking' || kitchen === 'ready') {
+    kind = kitchen === 'ready' ? 'meal' : 'cook';
+    activity = kitchen === 'ready' ? '饭菜已好，等待用餐' : '正在做饭';
   } else if (rhythm === 'paused') {
     kind = 'sofa';
     activity = '活动已暂停';
@@ -45,9 +51,14 @@ export function scenePresence({
     timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
   return {
-    activityKind: kind, location: kind === 'garden' ? '庭院' : '客厅', activity, sleep: 'awake',
+    activityKind: kind, activity, sleep: 'awake', reading: rhythm === 'reading',
+    location: ({ garden: '庭院', cook: '厨房', meal: '餐厅', desk: '书房' })[kind] ?? '客厅',
+    waitMeal: kind === 'meal',
+    plot: garden ? { ...plant, thirsty: garden === 'thirsty' } : null,
     summary: [
       activity, crops[garden], due && kind !== 'desk' && '有约定待确认',
+      kitchen === 'ready' && kind !== 'meal' && '饭菜已好',
+      kitchen === 'cooking' && kind !== 'cook' && '锅里正在烹饪',
       time && '下次约定 ' + time, reviewed && '日记可查看', recallPaused && '记忆召回已暂停',
     ].filter(Boolean).join(' · '),
   };
@@ -62,21 +73,41 @@ export async function readPresence(signal) {
   return scenePresence(await response.json());
 }
 
-export function openGarden() {
+// IDs belong to the pinned starter layout. Sofas use Home's existing seat classifier.
+export function furnitureAction(assetId, seat) {
+  if (seat === 'sofa') return ['rest', '休息与继续'];
+  if (['material-0021', 'material-0026', 'material-0031'].includes(assetId)) return ['kitchen', '做饭与用餐'];
+  if (['material-0037', 'material-0039'].includes(assetId)) return ['reading', '阅读与进度'];
+  return null;
+}
+
+export function openGarden(locate) {
+  openPanel('garden', '菜圃与存档', locate);
+}
+
+export function openPanel(view, name, locate) {
   const panel = document.createElement('dialog');
   panel.className = 'ui-sheet';
-  panel.setAttribute('aria-label', '千星菜圃');
+  panel.setAttribute('aria-label', name);
   const header = document.createElement('header');
   const title = document.createElement('h2');
-  title.textContent = '千星菜圃';
+  title.textContent = name;
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '回到房间';
   close.onclick = () => panel.close();
-  header.append(title, close);
+  header.append(title);
+  if (locate) {
+    const focus = document.createElement('button');
+    focus.id = 'qx-locate-plot';
+    focus.textContent = '查看庭院';
+    focus.onclick = () => { panel.close(); locate(); };
+    header.append(focus);
+  }
+  header.append(close);
   const frame = document.createElement('iframe');
-  frame.title = '菜圃与存档';
-  frame.src = '/plugins/qx-life/assets.html#garden';
+  frame.title = name;
+  frame.src = '/plugins/qx-life/assets.html#' + view;
   frame.style.cssText = 'width:100%;height:65dvh;border:0;display:block';
   panel.append(header, frame);
   document.body.append(panel);

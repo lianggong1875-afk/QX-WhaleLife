@@ -184,7 +184,7 @@ export function apply(ctx: QxContext) {
       () => ({
         recallPaused: normal.recallPaused(),
         rhythm: assets.rhythmStore.presence(),
-        garden: assets.gardenStatus(),
+        ...assets.roomStatus(),
       }),
     );
     mountNovelArt(ctx, dataRoot, localSwitches);

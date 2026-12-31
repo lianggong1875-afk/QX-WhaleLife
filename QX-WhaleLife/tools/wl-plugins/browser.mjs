@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -11,7 +12,11 @@ function ripeGarden(root) {
   const start = Date.now() - 49 * 3600000;
   try {
     let world = writeWorld(vault, { action: 'create', revision: 0 }, { now: start });
-    for (const [action, value, hours] of [['go', 'garden', 0], ['sow', 'private-crop', 0], ['water', undefined, 24]]) {
+    const operations = [
+      ['go', 'garden', 0], ['sow', 'private-crop', 0], ['water', undefined, 24],
+      ['go', 'kitchen', 48], ['cook', 'private-meal', 48],
+    ];
+    for (const [action, value, hours] of operations) {
       const { worldId, revision } = world;
       world = writeWorld(vault, { action, value, worldId, revision }, { now: start + hours * 3600000 });
     }
@@ -21,12 +26,78 @@ function ripeGarden(root) {
   }
 }
 
-async function checkGarden({ root, api, session, assets, pose, evaluate, expect }) {
+async function checkFurniture({ evaluate, expect, pose, api }) {
+  const frame = "document.querySelector('dialog[open] iframe[src*=assets]')";
+  const element = selector => frame + "?.contentDocument?.querySelector('" + selector + "')";
+  async function open(id, label) {
+    await evaluate("document.getElementById('placed-list').value='" + id + "';" +
+      "document.getElementById('placed-list').dispatchEvent(new Event('change'));true");
+    await expect("document.getElementById('qx-furniture').textContent === '" + label + "'");
+    await evaluate("document.getElementById('qx-furniture').click()");
+  }
+  async function click(selector) {
+    await expect(element(selector) + '?.getClientRects().length > 0 && !' +
+      element(selector) + ".matches(':disabled, [inert] *')");
+    await evaluate(element(selector) + '.click()');
+  }
+  const close = () => evaluate(frame + ".closest('dialog').close()");
+  await open('placed-0022', '阅读与进度');
+  await click('#begin-reading');
+  await pose('desk');
+  await expect("document.getElementById('resident-status').title.includes('正在阅读')");
+  await close();
+  await open('placed-0003', '休息与继续');
+  await click('[data-rhythm=rest]');
+  await pose('sofa');
+  await click('[data-rhythm=resume]');
+  await expect(element('[data-rhythm=resume]') + '.hidden');
+  await click('[data-rhythm=continue]');
+  await expect(element('[data-rhythm=finish]') + '.hidden === false');
+  await pose('desk');
+  await evaluate("Object.assign(" + element('#rhythm-note') + ",{value:'private-page'});true");
+  await click('[data-rhythm=finish]');
+  await expect(element('#rhythm-latest') + ".textContent.includes('private-page')");
+  await close();
+  await open('placed-0014', '做饭与用餐');
+  await click('[data-world-destination=kitchen]');
+  await expect(element('[data-world-destination=kitchen]') + '.hidden');
+  await expect(element('#world-dish') + '?.getClientRects().length > 0');
+  await evaluate("Object.assign(" + element('#world-dish') + ",{value:'private-dish'});true");
+  await evaluate(element('#world-dish') + ".dispatchEvent(new Event('input'))");
+  await click('[data-world=cook]');
+  await expect(element('#world-pot') + ".textContent.includes('private-dish')");
+  await close();
+  await pose('cook');
+  const snapshot = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
+  assert.equal(snapshot.kitchen, 'cooking');
+  assert.doesNotMatch(JSON.stringify(snapshot), /private-/);
+  console.log('Reading, rest and kitchen verified');
+}
+
+async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, expect }) {
   const privateCrop = /private-crop/;
-  const { worldId, revision } = ripeGarden(root);
+  let { worldId, revision } = ripeGarden(root);
+  await pose('meal');
+  const ready = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
+  assert.equal(ready.kitchen, 'ready');
+  assert.doesNotMatch(JSON.stringify(ready), /private-meal/);
+  for (const [action, value] of [['eat'], ['go', 'garden']]) {
+    const result = await assets({ action: 'worldWrite', change: { action, value, worldId, revision } });
+    revision = result.world.revision;
+  }
   await pose('garden');
   const scene = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
   assert.equal(scene.garden, 'ripe');
+  assert.equal(scene.plant.growth, 2880);
+  const crop = "document.getElementById('stage').dataset.crop";
+  await expect(crop + " === 'ripe'");
+  await evaluate("document.getElementById('qx-garden').click()");
+  await evaluate("document.getElementById('qx-locate-plot').click()");
+  await delay(1200);
+  if (process.env.QX_PLOT_SCREEN) {
+    const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+    await writeFile(process.env.QX_PLOT_SCREEN, Buffer.from(shot.data, 'base64'));
+  }
   assert.doesNotMatch(JSON.stringify(scene), privateCrop);
   const memories = async () => {
     const { notes } = await api('/plugins/qx-life/memory', { action: 'read' });
@@ -50,9 +121,11 @@ async function checkGarden({ root, api, session, assets, pose, evaluate, expect 
   await expect(element('#status') + "?.textContent.includes('已记入当前私聊')");
   assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
   await expect(element('#world-inventory') + "?.textContent.includes('private-crop')");
+  await expect(crop + " === 'empty'");
   await evaluate(element('[data-world=sow]') + '.click()');
   await expect(element('#crop-name') + "?.textContent === '番茄'");
   await evaluate("document.querySelector('dialog[open] iframe[title=菜圃与存档]').closest('dialog').close()");
+  await expect(crop + " === 'sprout'");
   await assert.rejects(assets(harvest), conflict);
   const notes = await memories();
   assert.equal(notes.length, 1);
@@ -162,8 +235,9 @@ export async function browser({ url, cookie, api, session, root }, upstream, pro
     await pose(confirmed.world.diaries.length ? 'window' : 'sofa');
     assert.equal((await world('read')).world.events.filter(row => row.type === 'owner-completed').length, 1);
     console.log('World and rhythm poses verified');
-    await checkGarden({ root, api, session, assets, pose, evaluate, expect });
+    await checkGarden({ cdp, root, api, session, assets, pose, evaluate, expect });
     await pose(confirmed.world.diaries.length ? 'window' : 'sofa');
+    await checkFurniture({ evaluate, expect, pose, api });
     await evaluate("document.getElementById('qx-activity').click()");
     await expect("location.hash === '#rhythm-heading' && document.getElementById('rhythm-heading')");
     await expect("!document.querySelector('[data-tab=room]').disabled");

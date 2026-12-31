@@ -67,7 +67,13 @@ type PrefsStore = {
   hasAutomatic: ReturnType<DatabaseSync['prepare']>;
 };
 
-type HomeStatus = () => { recallPaused: boolean; rhythm: string | null; garden: string | null };
+type HomeStatus = () => {
+  recallPaused: boolean;
+  rhythm: string | null;
+  garden: string | null;
+  plant: { stage: string; growth: number } | null;
+  kitchen: string | null;
+};
 
 function mountRoom(ctx: any, world: any, readCottage: (id?: string) => any, homeStatus?: HomeStatus) {
   for (const [file, type] of [['room.html', 'text/html'], ['room.css', 'text/css'], ['room.bundle.js', 'text/javascript']]) {

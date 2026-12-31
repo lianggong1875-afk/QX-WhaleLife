@@ -39,8 +39,10 @@ async function response(res) {
   return reply;
 }
 
-const garden = location.hash === '#garden';
-if (garden) document.body.dataset.garden = 'true';
+const section = location.hash.slice(1);
+const worldPanel = ['garden', 'kitchen'].includes(section);
+const rhythmPanel = ['reading', 'rest'].includes(section);
+if (worldPanel || rhythmPanel) document.body.dataset.embedded = section;
 const op = (action, rest = {}) => api('assets-state', { action, ...rest });
 const gallery = mountGalleryPanel(api);
 const sessionReady = () => !!session;
@@ -155,7 +157,8 @@ function showRhythm(r) {
   $('rhythm-badge').textContent = rhythmBadge(r);
   $('today-thought').textContent = pending ? a.title : '留点空白也可以';
   $('rhythm-caption').textContent = rhythmCaption(a, pending);
-  $('rhythm-plan').hidden = pending;
+  $('rhythm-plan').hidden = pending || rhythmPanel;
+  $('begin-reading').hidden = pending || r.resting || section !== 'reading';
   $('rhythm-note-row').hidden = a?.status !== 'active';
   const visible = rhythmActionVisibility(r, a, pending);
   document.querySelectorAll('[data-rhythm]').forEach(control => {
@@ -183,7 +186,7 @@ function showInitialReadFailure() {
 }
 
 async function readSnapshot(current, selected) {
-  const read = (query = {}) => op('read', garden ? { ...query, view: 'garden' } : query);
+  const read = (query = {}) => op('read', worldPanel ? { ...query, view: section } : query);
   try {
     return { snapshot: await read(selected.query), offset: selected.query.offset ?? 0 };
   } catch (error) {
@@ -214,7 +217,7 @@ async function refresh() {
   if (s.world && selected.current()) {
     cottage.show(s.world, s.world.worldId ? offset : 0);
   }
-  if (garden) return;
+  if (worldPanel) return;
   if (s.rhythm && rev === rhythmRevision && !rhythm.inert) showRhythm(s.rhythm);
   $('today-state').textContent = lifeStateText(s.life?.state);
   $('memory-state').textContent = s.memory
@@ -296,6 +299,8 @@ document.querySelectorAll('[data-rhythm]').forEach(control => {
     return sendRhythm(change);
   });
 });
+
+$('begin-reading').onclick = () => run(() => sendRhythm({ action: 'start', reading: true }));
 
 $('rhythm-plan').onsubmit = e => {
   e.preventDefault();
@@ -694,7 +699,15 @@ $('art-receipt').onsubmit = event => {
 };
 
 const openHomeHash = () => {
-  const target = garden ? 'room' : location.hash.slice(1) || 'today';
+  if (rhythmPanel) {
+    run(async () => {
+      const data = await op('read', { view: 'rhythm' });
+      session = data.session;
+      showRhythm(data.rhythm);
+    });
+    return true;
+  }
+  const target = worldPanel ? 'room' : location.hash.slice(1) || 'today';
   const ticket = /^chat-art=([0-9a-f]{32})$/u.exec(target)?.[1];
   if (ticket) {
     gallery.reset();

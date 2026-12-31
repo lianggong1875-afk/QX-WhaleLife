@@ -3,8 +3,36 @@ import assert from 'node:assert/strict';
 import { access, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { startNativeChatHost } from '../../acceptance/native-chat-host.mjs';
 import { stage } from './stage.mjs';
+
+async function verifyPlot(root) {
+  const web = join(root, 'plugins', 'home', 'web');
+  const T = await import(pathToFileURL(join(web, 'vendor', 'three.mjs')).href);
+  const { createPlot } = await import(pathToFileURL(join(web, 'qx-plot.mjs')).href);
+  const yard = new T.Group();
+  const update = createPlot(T, yard, -.2);
+  const bed = yard.getObjectByName('qx-vegetable-bed');
+  const plants = bed.children.filter(child => child.isGroup);
+  assert.equal(plants.length, 3);
+  update({});
+  assert(bed.visible && plants.every(item => !item.visible));
+  update({ stage: 'sprout', growth: 0 });
+  const height = plants[0].scale.y;
+  update({ stage: 'growing', growth: 900 });
+  assert(plants[0].scale.y > height);
+  const leaf = plants[0].children[1].children[0];
+  const pitch = leaf.rotation.z;
+  update({ stage: 'growing', growth: 900, thirsty: true });
+  assert(leaf.rotation.z < pitch);
+  const ripe = { stage: 'ripe', growth: 2880 };
+  update(ripe);
+  assert.equal(update(ripe), false);
+  assert(plants.every(item => item.children[3].children[1].visible));
+  update(null);
+  assert(!bed.visible);
+}
 
 async function addProbe(plugins) {
   const probe = join(plugins, 'qx-probe');
@@ -56,7 +84,7 @@ async function verify(host) {
   assert.equal(scene.completed, false);
   assert.equal(typeof scene.recallPaused, 'boolean');
   assert.deepEqual(Object.keys(scene).sort(),
-    ['completed', 'due', 'garden', 'plannedAt', 'recallPaused', 'reviewed', 'rhythm', 'state', 'timeZone']);
+    ['completed', 'due', 'garden', 'kitchen', 'plannedAt', 'plant', 'recallPaused', 'reviewed', 'rhythm', 'state', 'timeZone']);
   await request('home/life/agenda', 'POST', { op: 'edit' }, 403);
 
   await request('whale-call/settings');
@@ -89,6 +117,7 @@ const dir = join(root, 'instance');
 const boot = () => startNativeChatHost(project, upstream, dir);
 try {
   await stage(upstream, resolve(process.argv[2]), root);
+  await verifyPlot(root);
   const base = await boot();
   try {
     const legacy = await base.api('/plugins/qx-life/room-snapshot', {});

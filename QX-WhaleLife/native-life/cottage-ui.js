@@ -298,16 +298,49 @@ function showSaveStatus(harvested, evidenceSaved) {
   status(message + (evidenceSaved ? '已记入当前私聊。' : ''), true);
 }
 
+function bindLegacyRoom(current, changeWorld) {
+  window.addEventListener('message', e => {
+    const space = current();
+    const frame = $('asset-room-frame').firstElementChild;
+    const fromRoom = !room.hidden
+      && e.origin === location.origin
+      && frame
+      && e.source === frame.contentWindow
+      && frame.dataset.world === space?.worldId;
+    if (!fromRoom) return;
+    if (e.data?.type === 'qx-room-controls' && typeof e.data.ready === 'boolean') {
+      $('world-location-row').hidden = e.data.ready;
+      return;
+    }
+    if (e.data?.type !== 'qx-room-go' || !space?.cottage || space.cottage.clockBehind) return;
+    const place = e.data.place;
+    if (
+      typeof place === 'string'
+      && Object.hasOwn(space.places, place)
+      && place !== space.cottage.at
+    ) {
+      run(() => changeWorld('go', place));
+    }
+  });
+}
+
 export function mountCottage({ op, sessionReady, refresh }) {
   let space = null;
   let worldPage = 0;
   let selectionRevision = 0;
+  let dishTimer;
 
   function show(view, offset = 0) {
     $('garden-remember').checked = false;
     space = view;
     worldPage = offset;
     paintWorld(view, offset);
+    clearTimeout(dishTimer);
+    const pot = view.cottage?.pot;
+    if (location.hash === '#kitchen' && pot && !pot.ready && !view.cottage.clockBehind) {
+      const delay = Date.parse(pot.readyAt) - view.now;
+      dishTimer = setTimeout(() => run(refresh), Math.min(delay + 100, 2147483647));
+    }
   }
 
   // A late dashboard read must not replace a newer selection or an in-flight move.
@@ -321,11 +354,16 @@ export function mountCottage({ op, sessionReady, refresh }) {
   }
 
   async function open() {
-    const active = location.hash === '#garden' || await hasHome();
+    const kitchen = location.hash === '#kitchen';
+    const active = kitchen || location.hash === '#garden' || await hasHome();
     if (room.hidden) return;
     room.classList.toggle('home-active', active);
     room.classList.toggle('legacy-room', !active);
     $('room-heading').textContent = active ? '菜圃与旧存档' : '小屋与菜圃';
+    if (kitchen) {
+      $('room-heading').textContent = '厨房与餐桌';
+      room.querySelector('[data-world=create]').textContent = '新建生活存档';
+    }
     if (active) showRoomFrame(null);
     if (space?.cottage) paintWorldInventory(space);
     if (space?.worldId) await updateWorld({ worldId: space.worldId, offset: 0 });
@@ -381,28 +419,9 @@ export function mountCottage({ op, sessionReady, refresh }) {
 
   $('world-refresh').onclick = () => run(refresh);
 
-  window.addEventListener('message', e => {
-    const frame = $('asset-room-frame').firstElementChild;
-    const fromRoom = !room.hidden
-      && e.origin === location.origin
-      && frame
-      && e.source === frame.contentWindow
-      && frame.dataset.world === space?.worldId;
-    if (!fromRoom) return;
-    if (e.data?.type === 'qx-room-controls' && typeof e.data.ready === 'boolean') {
-      $('world-location-row').hidden = e.data.ready;
-      return;
-    }
-    if (e.data?.type !== 'qx-room-go' || !space?.cottage || space.cottage.clockBehind) return;
-    const place = e.data.place;
-    if (
-      typeof place === 'string'
-      && Object.hasOwn(space.places, place)
-      && place !== space.cottage.at
-    ) {
-      run(() => changeWorld('go', place));
-    }
-  });
+  if (!['#garden', '#kitchen'].includes(location.hash)) {
+    bindLegacyRoom(() => space, changeWorld);
+  }
 
   room.querySelectorAll('[data-world-destination]').forEach(destinationButton => {
     destinationButton.onclick = () => run(() => changeWorld('go', destinationButton.dataset.worldDestination));

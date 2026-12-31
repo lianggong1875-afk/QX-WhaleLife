@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { scenePresence } from './room.mjs';
+import { scenePresence, furnitureAction } from './room.mjs';
 
 const idle = { state: 'available', plannedAt: null, timeZone: 'Asia/Shanghai' };
 
@@ -40,6 +40,22 @@ test('garden uses World growth stages without displacing rest or appointments', 
   assert.equal(scenePresence({ ...ripe, due: true }).activityKind, 'desk');
   assert.equal(scenePresence({ ...ripe, rhythm: 'resting' }).activityKind, 'sofa');
   assert.equal(scenePresence({ ...idle, garden: 'growing' }).activityKind, 'living');
+});
+
+test('furniture bindings are explicit and a ready dish still waits for confirmation', () => {
+  assert.equal(furnitureAction('material-0026')[0], 'kitchen');
+  assert.equal(furnitureAction('material-0021')[0], 'kitchen');
+  assert.equal(furnitureAction('material-0037')[0], 'reading');
+  assert.equal(furnitureAction('custom', 'sofa')[0], 'rest');
+  assert.equal(furnitureAction('custom'), null);
+  const meal = scenePresence({ ...idle, kitchen: 'ready' });
+  assert.equal(meal.activityKind, 'meal');
+  assert.equal(meal.waitMeal, true);
+  assert.equal(scenePresence({ ...idle, kitchen: 'cooking' }).activityKind, 'cook');
+  const book = scenePresence({ ...idle, kitchen: 'ready', rhythm: 'reading' });
+  assert.equal(book.activityKind, 'desk');
+  assert.match(book.summary, /饭菜已好/u);
+  assert.equal(scenePresence({ ...idle, kitchen: 'cooking', rhythm: 'resting' }).activityKind, 'sofa');
 });
 
 test('the view presents recall status without using private text to choose an activity', () => {

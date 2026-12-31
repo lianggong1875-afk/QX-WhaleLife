@@ -114,12 +114,22 @@ export function openLifeAssets({dataRoot,world}:any){
     galleryList:(query:any={})=>gallery.list(query),
     galleryRead:(id:string)=>gallery.get(id),
     galleryOriginal:(id:string,ref:any)=>gallery.original({id,ref}),
-    gardenStatus() {
+    roomStatus() {
       const { cottage, worlds } = readWorld(vault, { db, owner, roomOnly: true });
-      if (worlds.length !== 1 || !cottage || cottage.clockBehind) return null;
-      const { crop } = cottage;
-      if (!crop) return 'empty';
-      return crop.thirsty ? 'thirsty' : crop.stage;
+      const status = { garden: null, plant: null, kitchen: null } as {
+        garden: string | null;
+        plant: { stage: string; growth: number } | null;
+        kitchen: string | null;
+      };
+      if (worlds.length !== 1 || !cottage || cottage.clockBehind) return status;
+      const { crop, pot } = cottage;
+      status.garden = 'empty';
+      if (crop) {
+        status.garden = crop.thirsty ? 'thirsty' : crop.stage;
+        status.plant = { stage: crop.stage, growth: Math.floor(crop.growth * 60) };
+      }
+      if (pot) status.kitchen = pot.ready ? 'ready' : 'cooking';
+      return status;
     },
     cottageSnapshot,rhythm:()=>rhythm.view(),tick(info=world.snapshot()){
       if(closed)return;
@@ -154,7 +164,8 @@ export function mountLifeAssetRoutes(ctx:any,assets:any,{ownerMemory,previousIde
       if(v.session!==session&&(v.action!=='read'||selected))
         return respond(res,409,{error:'会话已切换，请刷新页面。',...(v.action==='read'?{reason:'session-changed'}:{})});
       if(v.action==='read'){
-        if (v.view === 'garden') {
+        if (v.view === 'rhythm' && !selected) return respond(res, 200, { session, rhythm: rhythm.view() });
+        if (v.view === 'garden' || v.view === 'kitchen') {
           return respond(res, 200, { session, world: nativeState(v.worldId, v.offset ?? 0, true) });
         }
         if(v.view==='batches'&&!selected)return respond(res,200,{session,batches:batches()});
