@@ -202,6 +202,21 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   console.log('Garden, opt-in evidence, session isolation and withdrawal verified');
 }
 
+async function openRoom(evaluate, expect) {
+  await expect("typeof document.querySelector('[data-view=room]')?.onclick === 'function'");
+  await evaluate("document.querySelector('[data-view=room]').click()");
+  await expect("location.pathname === '/plugins/home/studio'");
+}
+
+async function waitForRoom(evaluate) {
+  for (let i = 0; i < 120; i++) {
+    if (await evaluate("document.documentElement.dataset.homeState === 'ready'")) break;
+    await delay(500);
+  }
+  assert.equal(await evaluate('document.documentElement.dataset.homeState'), 'ready',
+    await evaluate("document.getElementById('home-progress')?.textContent"));
+}
+
 export async function browser({ url, cookie, api, session, root }, upstream, profile, edge) {
   const WebSocket = createRequire(join(upstream, 'package.json'))('ws');
   // Software WebGL can block script evaluation while preparing the 3D scene.
@@ -213,12 +228,7 @@ export async function browser({ url, cookie, api, session, root }, upstream, pro
     await expect("document.querySelector('[data-panel=room]')?.classList.contains('home-active')");
     assert.equal(await evaluate("!!document.querySelector('#asset-room-frame iframe')"), false);
     await cdp('Page.navigate', { url: url + '/plugins/qx-life/life.html' });
-    async function openRoom() {
-      await expect("typeof document.querySelector('[data-view=room]')?.onclick === 'function'");
-      await evaluate("document.querySelector('[data-view=room]').click()");
-      await expect("location.pathname === '/plugins/home/studio'");
-    }
-    await openRoom();
+    await openRoom(evaluate, expect);
     await expect("document.getElementById('home-progress')");
     if (await evaluate("document.documentElement.dataset.welcome === '1'")) {
       for (const action of ['continue', 'start']) {
@@ -227,15 +237,7 @@ export async function browser({ url, cookie, api, session, root }, upstream, pro
         await evaluate(button + '.click()');
       }
     }
-    async function ready() {
-      for (let i = 0; i < 120; i++) {
-        if (await evaluate("document.documentElement.dataset.homeState === 'ready'")) break;
-        await delay(500);
-      }
-      assert.equal(await evaluate('document.documentElement.dataset.homeState'), 'ready',
-        await evaluate("document.getElementById('home-progress')?.textContent"));
-    }
-    await ready();
+    await waitForRoom(evaluate);
     assert(await evaluate("Array.from(document.querySelectorAll('canvas')).some(c => c.width && c.height)"));
     const world = async (action, fields = {}) => api('/plugins/qx-life/world', { action, session, ...fields });
     const policy = async paused => {
@@ -314,12 +316,12 @@ export async function browser({ url, cookie, api, session, root }, upstream, pro
     await evaluate("document.querySelector('a[href*=room]').click()");
     await expect("location.pathname === '/plugins/home/studio'");
     assert.equal(await evaluate('history.length'), historyLength + 1);
-    await ready();
+    await waitForRoom(evaluate);
     await evaluate("document.getElementById('life-open').click()");
     await expect("location.hash === '#schedule-heading' && !!document.getElementById('schedule-heading')");
-    await openRoom();
+    await openRoom(evaluate, expect);
     console.log('Home reopened');
-    await ready();
+    await waitForRoom(evaluate);
     await evaluate("document.getElementById('qx-memory').click()");
     await expect("location.hash === '#memory' && document.getElementById('view-memory')?.hidden === false");
     await evaluate("document.querySelector('[data-view=journal]').click()");

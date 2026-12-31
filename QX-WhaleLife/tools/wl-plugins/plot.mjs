@@ -44,14 +44,7 @@ function libraryCrop(T, bed, slots, home) {
   };
 }
 
-export function createPlot(T, parent, floor, atlas, home) {
-  const root = new T.Group();
-  root.name = 'qx-vegetable-bed';
-  root.position.set(plot.x, floor, plot.z);
-  root.rotation.y = Math.PI / 2;
-  root.visible = false;
-  parent.add(root);
-  const box = new T.BoxGeometry();
+function plantParts(T, atlas) {
   const bulb = new T.SphereGeometry(1, 12, 8);
   const stem = new T.CylinderGeometry(.016, .028, 1, 8);
   const materials = new Map();
@@ -67,14 +60,6 @@ export function createPlot(T, parent, floor, atlas, home) {
     group.add(part);
     return part;
   }
-
-  const { width, depth } = plot;
-  for (const sign of [-1, 1]) {
-    mesh(root, box, 0x995333, sign * (width - .06) / 2, .16, 0, .06, .32, depth);
-    mesh(root, box, 0xc17a49, 0, .16, sign * (depth - .06) / 2, width - .12, .32, .06);
-    mesh(root, box, 0xd89a63, sign * (width - .06) / 2, .33, 0, .09, .04, depth);
-  }
-  mesh(root, box, 0x503529, 0, .15, 0, width - .12, .29, depth - .12);
 
   // Share the courtyard's botanical atlas. Only the cutout's UVs belong to the plot.
   const spray = new T.PlaneGeometry(1, 1);
@@ -105,6 +90,26 @@ export function createPlot(T, parent, floor, atlas, home) {
     }
     return head;
   }
+
+  return { mesh, surface, bulb, stem, foliage, spray, cone, tapered, defaults, flower };
+}
+
+export function createPlot(T, parent, floor, atlas, home) {
+  const root = new T.Group();
+  root.name = 'qx-vegetable-bed';
+  root.position.set(plot.x, floor, plot.z);
+  root.rotation.y = Math.PI / 2;
+  root.visible = false;
+  parent.add(root);
+  const box = new T.BoxGeometry();
+  const { mesh, surface, bulb, stem, foliage, spray, cone, tapered, defaults, flower } = plantParts(T, atlas);
+  const { width, depth } = plot;
+  for (const sign of [-1, 1]) {
+    mesh(root, box, 0x995333, sign * (width - .06) / 2, .16, 0, .06, .32, depth);
+    mesh(root, box, 0xc17a49, 0, .16, sign * (depth - .06) / 2, width - .12, .32, .06);
+    mesh(root, box, 0xd89a63, sign * (width - .06) / 2, .33, 0, .09, .04, depth);
+  }
+  mesh(root, box, 0x503529, 0, .15, 0, width - .12, .29, depth - .12);
 
   function seedling(z, turn) {
     const plant = new T.Group();
