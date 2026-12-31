@@ -136,7 +136,13 @@ const varieties = [
 ];
 export const cropOptions = Object.fromEntries(varieties.map(([id, name]) => [id, name]));
 
+export function cropModel(style) {
+  return typeof style === 'string' && /^glb:[a-f0-9]{64}$/.test(style) ? style.slice(4) : null;
+}
+
 function appearance(crop) {
+  const model = cropModel(crop.style);
+  if (model) return { ...appearance({ name: crop.name }), model };
   const variety = varieties.find(([id, name, aliases]) => crop.style
     ? crop.style === id : crop.name === name || aliases.includes(crop.name));
   if (!variety) return { form: 'herb', tone: 0x81ab55, height: .76, aspect: 1 };

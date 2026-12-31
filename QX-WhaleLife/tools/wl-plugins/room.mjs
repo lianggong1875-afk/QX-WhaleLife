@@ -85,11 +85,11 @@ export function furnitureAction(role) {
   return Object.hasOwn(furnitureRoles, role) ? furnitureRoles[role].slice(0, 2) : null;
 }
 
-export function openGarden(locate) {
-  openPanel('garden', '菜圃与存档', locate);
+export function openGarden(locate, importModel) {
+  openPanel('garden', '菜圃与存档', locate, importModel);
 }
 
-export function openPanel(view, name, locate) {
+export function openPanel(view, name, locate, importModel) {
   const panel = document.createElement('dialog');
   panel.className = 'ui-sheet';
   panel.setAttribute('aria-label', name);
@@ -106,7 +106,12 @@ export function openPanel(view, name, locate) {
     focus.id = 'qx-locate-plot';
     focus.textContent = '查看庭院';
     focus.onclick = () => { panel.close(); locate(); };
-    header.append(focus);
+    const upload = document.createElement('button');
+    upload.type = 'button';
+    upload.id = 'qx-import-crop';
+    upload.textContent = '导入 GLB';
+    upload.onclick = () => { panel.close(); importModel(); };
+    header.append(focus, upload);
   }
   header.append(close);
   const frame = document.createElement('iframe');

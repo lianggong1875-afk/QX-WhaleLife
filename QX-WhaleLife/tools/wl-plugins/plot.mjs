@@ -1,7 +1,50 @@
 // World supplies watered minutes. The mesh has no clock or independent growth state.
 export const plot = { x: 21.57, z: 12.02, width: 0.88, depth: 1.64 };
 
-export function createPlot(T, parent, floor, atlas) {
+function growthScale(state) {
+  return .25 + .75 * Math.sqrt(Math.min(1, state.growth / (48 * 60)));
+}
+
+// Home owns decoding, cancellation, instance sharing and disposal. These copies never enter the room layout.
+function libraryCrop(T, bed, slots, home) {
+  const group = new T.Group();
+  group.position.y = .29;
+  bed.add(group);
+  const library = home.library(group, draw);
+  let state;
+  let assets = [];
+  function draw() {
+    const hash = state?.appearance?.model;
+    const asset = hash && assets.find(a => a.model?.hash === hash && !a.model.builtin);
+    const entries = new Map();
+    let items = [];
+    if (asset) {
+      const { width, depth, height } = asset.model;
+      const size = growthScale(state) * width / Math.max(Math.hypot(width, depth) / .46, height / 1.15);
+      entries.set(asset.id, asset);
+      items = slots.map(({ position, rotation }, i) => ({
+        id: 'crop-' + i, assetId: asset.id, x: 0, z: position.z, size,
+        rotation: -rotation.y * 180 / Math.PI, roll: state.thirsty ? 14 : 0,
+      }));
+    }
+    const visible = library.sync(items, entries).size > 0;
+    for (const slot of slots) slot.visible = !!state?.stage && !visible;
+    home.changed(visible ? 'glb' : hash ? 'fallback' : 'preset');
+  }
+  return {
+    set(next) {
+      state = next;
+      draw();
+    },
+    assets(next) {
+      if (assets === next) return;
+      assets = next;
+      if (state?.appearance?.model) draw();
+    },
+  };
+}
+
+export function createPlot(T, parent, floor, atlas, home) {
   const root = new T.Group();
   root.name = 'qx-vegetable-bed';
   root.position.set(plot.x, floor, plot.z);
@@ -65,6 +108,7 @@ export function createPlot(T, parent, floor, atlas) {
 
   function seedling(z, turn) {
     const plant = new T.Group();
+    slots.push(plant);
     root.add(plant);
     plant.position.set(0, .29, z);
     plant.rotation.y = turn;
@@ -100,7 +144,7 @@ export function createPlot(T, parent, floor, atlas) {
       const progress = Math.min(1, state.growth / (48 * 60));
       const mature = state.stage === 'ripe';
       const compact = form === 'rosette' || form === 'berry';
-      const size = .25 + .75 * Math.sqrt(progress);
+      const size = growthScale(state);
       plant.scale.set(size, .19 + (height - .19) * size * size, size);
       stalk.visible = !compact;
       const top = form === 'flower' ? .71 : .96;
@@ -136,14 +180,19 @@ export function createPlot(T, parent, floor, atlas) {
       fronds.rotation.z = state.thirsty ? .45 : 0;
     };
   }
+  const slots = [];
   const plants = [seedling(-.49, .2), seedling(0, 1.6), seedling(.49, 3)];
+  const custom = home && libraryCrop(T, root, slots, home);
   let previous;
-  return state => {
+  function updatePlot(state) {
     const key = state ? JSON.stringify([state.stage, state.growth, state.thirsty, state.appearance]) : '';
     if (previous === key) return false;
     previous = key;
     root.visible = !!state;
     if (state) for (const update of plants) update(state);
+    custom?.set(state);
     return true;
-  };
+  }
+  updatePlot.assets = custom?.assets;
+  return updatePlot;
 }

@@ -180,7 +180,7 @@ index 2ea0c6c..aced3e7 100644
 + $('life-open').onclick = () => openLife('schedule');
   $('life-close').onclick=()=>dialog.close();
 diff --git a/home/web/app.mjs b/home/web/app.mjs
-index a1645c7..63a1224 100644
+index a1645c7..44d626c 100644
 --- a/home/web/app.mjs
 +++ b/home/web/app.mjs
 @@ -1 +1,2 @@
@@ -216,16 +216,22 @@ index a1645c7..63a1224 100644
 + label.dataset.world = life?.activityKind || 'offline';
 + label.dataset.destination = primaryResident.destination()?.kind || '';
   if(view==='2d'){
-@@ -554,2 +560,8 @@ function applyLayout(){
+@@ -554,2 +560,14 @@ function applyLayout(){
  installJournal();
 +$('qx-garden').onclick = () => openGarden(() => {
 + $('view3d').click();
 + scene?.showPlot();
++}, () => {
++ furnishings.open(true);
++ if (!furnishings.editing()) $('edit-mode').click();
++ showPage('library');
++ $('import-tools').open = true;
++ $('asset-files').focus();
 +});
 +$('qx-activity').onclick = () => location.assign('/plugins/qx-life/assets.html#rhythm-heading');
 +$('qx-memory').onclick = () => openLife('memory');
  const stateSync=stateClient(primaryResident,house,lights,furnishings.tv,refreshResident,other=>scene?.visibleWear(other));
-@@ -584,3 +596,3 @@ try{
+@@ -584,3 +602,3 @@ try{
   render();
 - await scene.prepare(async()=>{await Promise.all([primaryResident.initial,house.ready]);applyLayout();await stateSync.start();return primaryResident.arrivalWear()});
 + await scene.prepare(async()=>{await Promise.all([primaryResident.initial,house.ready]);applyLayout();await stateSync.start();scene.setPlot(primaryResident.info().life?.plot);return primaryResident.arrivalWear()});
@@ -248,6 +254,15 @@ index b1a0709..fc4e348 100644
 -  return {dispose(){
 +  return {atlas,dispose(){
     if(released)return;
+diff --git a/home/web/furniture-view.mjs b/home/web/furniture-view.mjs
+index 0b8d67b..be433ce 100644
+--- a/home/web/furniture-view.mjs
++++ b/home/web/furniture-view.mjs
+@@ -47,3 +47,3 @@ function compactSurface(root){
+ // A template owns its geometry and textures. Each placed copy owns its transform and skeleton.
+-function modelLibrary(group,changed,report,preload,lightInstance,hold){
++export function modelLibrary(group,changed,report,preload,lightInstance,hold){
+  // Use the real mesh underside. A rotated bounding-box corner can be well below a rounded cushion.
 diff --git a/home/web/furniture.mjs b/home/web/furniture.mjs
 index 6c8c089..59ac43d 100644
 --- a/home/web/furniture.mjs
@@ -459,30 +474,50 @@ index 0679b0a..f208bc5 100644
 +  }
    finally{
 diff --git a/home/web/scene.mjs b/home/web/scene.mjs
-index 94123f1..d99f596 100644
+index 94123f1..d5cd774 100644
 --- a/home/web/scene.mjs
 +++ b/home/web/scene.mjs
 @@ -18,2 +18,3 @@ import {residentModel} from './resident-model.mjs';
  import {doorLibrary} from './door-craft.mjs';
 +import {createPlot, plot} from './qx-plot.mjs';
  import {buildCourtyard,shadowCatcher,yard} from './courtyard.mjs';
-@@ -125,2 +126,3 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+@@ -31,2 +32,3 @@ import {firstPerson} from './first-person.mjs';
+ import {middlePan} from './pointer.mjs';
++import {modelLibrary} from './furniture-view.mjs';
+ import {furnitureScene} from './furniture-view.mjs';
+@@ -125,2 +127,14 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
   const art=finishes(),courtyard=buildCourtyard(palette);sc.add(courtyard.group);
-+ const updatePlot = createPlot(T, courtyard.group, yard.y, courtyard.atlas);
++ function redrawPlot() {
++  cache.invalidate();
++  renderer.shadowMap.needsUpdate = true;
++  render();
++ }
++ const updatePlot = createPlot(T, courtyard.group, yard.y, courtyard.atlas, {
++  library: (group, changed) => modelLibrary(group, changed, controls.report),
++  changed(mode) {
++   stage.dataset.cropModel = mode;
++   redrawPlot();
++  }
++ });
   const garden=patio(sc,look.windows),bubbles=greetings(stage,T.Vector3);
-@@ -828,2 +830,10 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+@@ -572,2 +586,3 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+  window.addEventListener('home:retire',()=>{
++  updatePlot(null);
+   daylight.dispose();
+@@ -828,2 +843,7 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
   return {
 +  showPlot() { this.locate(plot.x, plot.z, true); },
 +  setPlot(state) {
 +   if (!updatePlot(state)) return;
 +   stage.dataset.crop = state ? state.stage || 'empty' : 'unavailable';
-+   cache.invalidate();
-+   renderer.shadowMap.needsUpdate = true;
-+   render();
 +  },
    visibleWear:other=>(other?guestStage:stage).dataset.residentWear,  async prepare(applyLayout){
+@@ -848,2 +868,3 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+    const seats=new Set(state.assets.filter(a=>/沙发(?!垫|巾|靠)/.test(a.name)).map(a=>a.id));sofa=state.items.find(i=>seats.has(i.assetId))||null;
++   updatePlot.assets(state.assets);
+    furnishings.update(state);if(visible)furnishings.anchorSelection();
 diff --git a/home/web/studio.html b/home/web/studio.html
-index 8bf1b08..aae921c 100644
+index 8bf1b08..6409fa8 100644
 --- a/home/web/studio.html
 +++ b/home/web/studio.html
 @@ -51,4 +51,7 @@
@@ -504,3 +539,9 @@ index 8bf1b08..aae921c 100644
    <div class="quick-head"><strong id="quick-name"></strong><button type="button" id="quick-close" aria-label="关闭家具操作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button></div><div class="quick-actions"><button data-turn="-45" aria-label="家具左转 45 度">↶ 左转</button><output id="quick-angle"></output><button data-turn="45" aria-label="家具右转 45 度">右转 ↷</button><button id="quick-remove">移除</button></div>
 +  <button type="button" id="qx-furniture" hidden aria-haspopup="dialog"></button>
    <div id="seat-actions" hidden>
+@@ -580,3 +584,4 @@
+   <details id="category-tools"><summary>管理分类</summary><form id="category-form"><input id="category-name" maxlength="60" aria-label="分类名称" placeholder="分类名称"><div class="drawer-row"><button type="submit">新建分类</button><button type="button" id="category-rename">重命名</button><button type="button" id="category-remove">移除分类</button></div></form></details>
+-  <details id="import-tools"><summary>导入家具</summary>
++  <details id="import-tools"><summary>导入家具或作物</summary>
++   <p>作物请导入 GLB。加入素材库后，在菜圃播种时选择庭院外观，无需摆放。</p>
+    <form id="import-form"><label>导入到<select id="import-category"></select></label><label>家具文件<input type="file" multiple id="asset-files" accept=".glb,model/gltf-binary,image/png,image/jpeg,image/webp" required></label>

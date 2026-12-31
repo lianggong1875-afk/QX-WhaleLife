@@ -194,6 +194,30 @@ function paintWorldInventory(view) {
   });
 }
 
+async function loadCropModels() {
+  const group = $('crop-glbs');
+  try {
+    const response = await fetch('/plugins/home/furniture', { cache: 'no-store', redirect: 'error' });
+    if (!response.ok) throw Error('家素材库暂不可用');
+    const { assets } = await response.json();
+    const options = new Map();
+    for (const { name, model, id } of assets) {
+      if (!model || model.builtin || id.startsWith('material-')) continue;
+      options.set(model.hash, new Option(name, 'glb:' + model.hash));
+    }
+    const select = $('crop-style');
+    const selected = select.value;
+    group.replaceChildren(...options.values());
+    group.hidden = !options.size;
+    $('crop-model-error').hidden = true;
+    select.value = selected;
+    if (select.selectedIndex < 0) select.value = '';
+  } catch (error) {
+    $('crop-model-error').hidden = false;
+    console.warn('无法更新庭院 GLB 选项，仍可使用内置外观', error);
+  }
+}
+
 function paintWorldCottage(view, c, crop) {
   const scene = $('world-scene');
   const plant = $('plant-art');
@@ -205,9 +229,9 @@ function paintWorldCottage(view, c, crop) {
   $('room-spot').textContent = '位置：' + c.placeName;
   $('room-since').textContent = '记录于 ' + nice(c.since);
   $('room-weather').textContent = lightNames[c.light] + ' · ' + weatherNames[c.weather.kind];
-  const styles = $('crop-style');
-  if (styles.options.length === 1 && view.cropOptions) {
-    for (const [id, label] of Object.entries(view.cropOptions)) styles.add(new Option(label, id));
+  const styles = $('crop-presets');
+  if (view.cropOptions && !styles.childElementCount) {
+    for (const [id, label] of Object.entries(view.cropOptions)) styles.append(new Option(label, id));
   }
   $('crop-name').textContent = crop?.name ?? '暂无植物';
   plant.textContent = crop ? growthPhases[crop.stage] : '空地';
@@ -369,6 +393,7 @@ export function mountCottage({ op, sessionReady, refresh }) {
       room.querySelector('[data-world=create]').textContent = '新建生活存档';
     }
     if (active) showRoomFrame(null);
+    if (active && !kitchen) void loadCropModels();
     if (space?.cottage) paintWorldInventory(space);
     if (space?.worldId) await updateWorld({ worldId: space.worldId, offset: 0 });
   }

@@ -3,7 +3,7 @@
 import {randomInt} from 'node:crypto';
 import {assetReadProblem} from './asset-format.mjs';
 import {clean, fail, fields, privateStore} from './private-store.mjs';
-import {HOUR, cropOptions, atFields, beijing, digest, grownHours, origin, parseCottage, places,
+import {HOUR, cropModel, cropOptions, atFields, beijing, digest, grownHours, origin, parseCottage, places,
   projectLife, projectRecord, projectSettings, utcMs, validDay, viewCottage, weatherTypes} from './world-schema.mjs';
 
 const schema = `
@@ -341,7 +341,7 @@ function operate(state,now,action,value){
 export function writeWorld(vault,change,options){
   fields(change, 'worldId', 'revision', 'action', 'value', 'style');
   if (change.style !== undefined && (change.action !== 'sow' || typeof change.style !== 'string' ||
-    !Object.hasOwn(cropOptions, change.style))) fail();
+    (!Object.hasOwn(cropOptions, change.style) && !cropModel(change.style)))) fail();
   const {db,owner,atomic,load,now}=open(vault,options);
   const {worldId,action,revision}=change;
   if(typeof action!=='string')fail();

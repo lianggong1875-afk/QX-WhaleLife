@@ -163,7 +163,14 @@
       </div>
       <div id="crop-sow" class="room-row">
         <label>想种什么<input id="world-species" maxlength="40" value="番茄"></label>
-        <label>庭院外观<select id="crop-style"><option value="">自动匹配</option></select></label>
+        <label>庭院外观
+          <select id="crop-style">
+            <option value="">自动匹配</option>
+            <optgroup id="crop-presets" label="内置外观"></optgroup>
+            <optgroup id="crop-glbs" label="家 · GLB 素材" hidden></optgroup>
+          </select>
+          <small id="crop-model-error" role="status" hidden>家素材库暂不可用，可先选内置外观。</small>
+        </label>
         <button class="primary" type="button" data-world="sow">播种</button>
       </div>
     </article>

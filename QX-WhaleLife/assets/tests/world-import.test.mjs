@@ -47,6 +47,27 @@ function load(v,map,label='test-home'){
 function change(v,view,action,value,time=now){
   return writeWorld(v,{worldId:view.worldId,revision:view.revision,action,value},{now:time});
 }
+test('World: GLB references survive watering and restart without tracking a model path or a new timer', t => {
+  const {v,start} = setup(t);
+  const w = change(v, writeWorld(v, {action:'create',revision:0}, {now}), 'go', 'garden');
+  const sow = {action:'sow', worldId:w.worldId, revision:w.revision, value:'番茄'};
+  const hash = 'ab'.repeat(32);
+  for (const style of ['glb:../custom.glb', 'glb:https://example.org', 'glb:' + hash + 'a', 'glb:']) {
+    assert.throws(() => writeWorld(v, {...sow,style}, {now}), /bad-input/);
+  }
+  const seed = writeWorld(v, {...sow,style:'glb:' + hash}, {now});
+  assert.equal(seed.cottage.crop.appearance.form, 'vine');
+  const dry = readWorld(v, {now:now+32*HOUR}).cottage.crop;
+  assert.equal(dry.growth, 24);
+  assert.equal(dry.thirsty, true);
+  change(v,seed,'water',undefined,now+32*HOUR);
+  const ripe = readWorld(start(), {now:now+56*HOUR});
+  assert.equal(ripe.cottage.crop.appearance.model, hash);
+  assert.equal(ripe.cottage.crop.stage, 'ripe');
+  const cleared = change(v,ripe,'harvest',undefined,now+56*HOUR);
+  assert.equal(cleared.cottage.crop, null);
+});
+
 test('World: appearance is a validated sowing choice independent of crop name and growth', t => {
   const {v,start} = setup(t);
   const w = change(v, writeWorld(v, {action:'create',revision:0}, {now}), 'go', 'garden');

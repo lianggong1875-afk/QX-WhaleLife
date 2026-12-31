@@ -7,7 +7,7 @@ import { withNativeEdge } from '../../acceptance/starmap-edge.mjs';
 import { openAssetVault } from '../../assets/vault.mjs';
 import { writeWorld } from '../../assets/world-import.mjs';
 
-function ripeGarden(root) {
+function ripeGarden(root, hash) {
   const vault = openAssetVault(root);
   const start = Date.now() - 49 * 3600000;
   try {
@@ -19,7 +19,7 @@ function ripeGarden(root) {
     for (const [action, value, hours] of operations) {
       const { worldId, revision } = world;
       world = writeWorld(vault, { action, value, worldId, revision,
-        ...(action === 'sow' ? { style: 'sunflower' } : {}) }, { now: start + hours * 3600000 });
+        ...(action === 'sow' ? { style: 'glb:' + hash } : {}) }, { now: start + hours * 3600000 });
     }
     return world;
   } finally {
@@ -75,9 +75,51 @@ async function checkFurniture({ evaluate, expect, pose, api }) {
   console.log('Reading, rest and kitchen verified');
 }
 
+async function importCrop({ evaluate, expect, api }) {
+  await evaluate("document.getElementById('qx-garden').click();document.getElementById('qx-import-crop').click()");
+  await expect("document.getElementById('import-tools').open && !document.getElementById('end-edit').hidden");
+  // Build a small, self-contained GLB with Home's own writer, then use the normal file picker handler.
+  await evaluate(`void (async () => {
+    const { packDisplay } = await import('./display-glb.mjs');
+    const { IcosahedronGeometry } = await import('./vendor/three.mjs');
+    const positions = new IcosahedronGeometry(1, 1).attributes.position;
+    const json = {
+      asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, 1, 2] }],
+      nodes: [
+        { mesh: 0, scale: [.1, .5, .1], translation: [0, .5, 0] },
+        { mesh: 0, scale: [.45, .12, .15], translation: [0, .5, 0] },
+        { mesh: 1, scale: [.35, .35, .35], translation: [0, 1, 0] },
+      ],
+      buffers: [{}], bufferViews: [{ buffer: 0 }],
+      accessors: [{ bufferView: 0, componentType: 5126, type: 'VEC3', count: positions.count,
+        min: [-1,-1,-1], max: [1,1,1] }],
+      meshes: [0,1].map(material => ({ primitives: [{ attributes: { POSITION: 0 }, material }] })),
+      materials: [[.1,.5,.02,1],[.75,.09,.65,1]].map(baseColorFactor => ({
+        pbrMetallicRoughness: { baseColorFactor, metallicFactor: 0 },
+      })),
+    };
+    const bytes = packDisplay({ json, parts: [new Uint8Array(positions.array.buffer)], jobs: new Map() }, new Map());
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], 'private-bloom.glb', {type:'model/gltf-binary'}));
+    const input = document.getElementById('asset-files');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+    document.getElementById('asset-name').value = 'private-bloom';
+    document.getElementById('import-form').requestSubmit();
+  })().catch(error => document.getElementById('import-errors').textContent = error.message)`);
+  await expect("!document.getElementById('import-tools').open || !!document.getElementById('import-errors').textContent");
+  assert.equal(await evaluate("document.getElementById('import-errors').textContent"), '');
+  await evaluate("document.getElementById('end-edit').click();document.getElementById('furniture-close').click()");
+  const { assets, items } = await api('/plugins/home/furniture');
+  const bloom = assets.find(a => a.name === 'private-bloom');
+  assert(!items.some(i => i.assetId === bloom.id));
+  return bloom.model.hash;
+}
+
 async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, expect }) {
+  const hash = await importCrop({ evaluate, expect, api });
   const privateCrop = /private-crop/;
-  let { worldId, revision } = ripeGarden(root);
+  let { worldId, revision } = ripeGarden(root, hash);
   await pose('meal');
   const ready = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
   assert.equal(ready.kitchen, 'ready');
@@ -90,7 +132,8 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   const scene = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
   assert.equal(scene.garden, 'ripe');
   assert.equal(scene.plant.growth, 2880);
-  assert.equal(scene.plant.appearance.form, 'flower');
+  assert.equal(scene.plant.appearance.model, hash);
+  await expect("document.getElementById('stage').dataset.cropModel === 'glb'");
   const crop = "document.getElementById('stage').dataset.crop";
   await expect(crop + " === 'ripe'");
   await evaluate("document.getElementById('qx-garden').click()");
@@ -124,13 +167,29 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
   await expect(element('#world-inventory') + "?.textContent.includes('private-crop')");
   await expect(crop + " === 'empty'");
-  await evaluate("Object.assign(" + element('#crop-style') + ", {value:'carrot'});true");
+  await expect("document.getElementById('stage').dataset.cropModel === 'preset'");
+  await expect(element('#crop-glbs') + "?.textContent.includes('private-bloom')");
+  await evaluate("Object.assign(" + element('#crop-style') + ", {value:'glb:" + hash + "'});true");
   await evaluate(element('[data-world=sow]') + '.click()');
   await expect(element('#crop-name') + "?.textContent === '番茄'");
   await evaluate("document.querySelector('dialog[open] iframe[title=菜圃与存档]').closest('dialog').close()");
   await expect(crop + " === 'sprout'");
   const sprout = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
-  assert.equal(sprout.plant.appearance.form, 'root');
+  assert.equal(sprout.plant.appearance.model, hash);
+  assert.doesNotMatch(JSON.stringify(sprout), /private-bloom/);
+  await expect("document.getElementById('stage').dataset.cropModel === 'glb'");
+  if (process.env.QX_PLOT_SCREEN) {
+    const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+    await writeFile(process.env.QX_PLOT_SCREEN + '.sprout.png', Buffer.from(shot.data, 'base64'));
+  }
+  const library = await api('/plugins/home/furniture');
+  const asset = library.assets.find(a => a.model?.hash === hash);
+  await api('/plugins/home/furniture', {
+    type: 'asset-remove', assetId: asset.id, revision: library.revision, editing: true,
+  });
+  await expect("document.getElementById('stage').dataset.cropModel === 'fallback'");
+  assert.equal(await evaluate(crop), 'sprout');
+  console.log('GLB import, mature crop, harvest, sprout and removal fallback verified');
   await assert.rejects(assets(harvest), conflict);
   const notes = await memories();
   assert.equal(notes.length, 1);

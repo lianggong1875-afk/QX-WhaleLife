@@ -62,6 +62,50 @@ async function verifyPlot(root) {
   }
   update(null);
   assert(!bed.visible);
+  verifyLibraryCrop(T, createPlot);
+}
+
+function verifyLibraryCrop(T, createPlot) {
+  let copies, mode, ready = false, loaded;
+  const update = createPlot(T, new T.Group(), 0, null, {
+    library(group, changed) {
+      loaded = changed;
+      return {
+        sync(items) {
+          copies = items;
+          return new Set(ready ? items : []);
+        },
+      };
+    },
+    changed(value) { mode = value; },
+  });
+  const model = { hash: 'ab'.repeat(32), width: 2, height: 6, depth: 1 };
+  const assets = [{ id: 'flower', model }];
+  const appearance = { model: model.hash, form: 'herb', tone: 0x629b48, height: .69, aspect: 1 };
+  const seed = { stage: 'sprout', growth: 0, appearance };
+  update(seed);
+  assert.equal(mode, 'fallback');
+  update.assets(assets);
+  const small = copies[0].size;
+  ready = true;
+  loaded();
+  assert.equal(mode, 'glb');
+  update({ ...seed, stage: 'growing', growth: 1440, thirsty: true });
+  const dry = copies[0];
+  assert(dry.size > small && dry.roll > 0);
+  update({ ...seed, stage: 'growing', growth: 1440 });
+  assert.equal(copies[0].size, dry.size);
+  assert.equal(copies[0].roll, 0);
+  update({ ...seed, stage: 'ripe', growth: 2880 });
+  assert(copies[0].size > dry.size);
+  update.assets([]);
+  assert.equal(mode, 'fallback');
+  update.assets(assets);
+  assert.equal(mode, 'glb');
+  update({});
+  loaded();
+  assert.equal(copies.length, 0);
+  assert.equal(mode, 'preset');
 }
 
 async function addProbe(plugins) {
