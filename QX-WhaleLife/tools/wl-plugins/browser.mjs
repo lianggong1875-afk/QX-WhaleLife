@@ -27,19 +27,25 @@ function ripeGarden(root, hash) {
   }
 }
 
+function panelControls(frame, evaluate, expect) {
+  const element = selector => frame + "?.contentDocument?.querySelector('" + selector + "')";
+  const waitEnabled = selector => expect(element(selector) + '?.getClientRects().length > 0 && !' +
+    element(selector) + ".matches(':disabled, [inert] *')");
+  async function click(selector) {
+    await waitEnabled(selector);
+    await evaluate(element(selector) + '.click()');
+  }
+  return { element, waitEnabled, click };
+}
+
 async function checkFurniture({ evaluate, expect, pose, api }) {
   const frame = "document.querySelector('dialog[open] iframe[src*=assets]')";
-  const element = selector => frame + "?.contentDocument?.querySelector('" + selector + "')";
+  const { element, click } = panelControls(frame, evaluate, expect);
   async function open(id, label) {
     await evaluate("document.getElementById('placed-list').value='" + id + "';" +
       "document.getElementById('placed-list').dispatchEvent(new Event('change'));true");
     await expect("document.getElementById('qx-furniture').textContent === '" + label + "'");
     await evaluate("document.getElementById('qx-furniture').click()");
-  }
-  async function click(selector) {
-    await expect(element(selector) + '?.getClientRects().length > 0 && !' +
-      element(selector) + ".matches(':disabled, [inert] *')");
-    await evaluate(element(selector) + '.click()');
   }
   const close = () => evaluate(frame + ".closest('dialog').close()");
   await open('placed-0010', '阅读与进度');
@@ -157,12 +163,12 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   }), error => error.actual === 400);
   assert.equal((await memories()).length, 0);
   await evaluate("document.getElementById('qx-garden').click()");
-  const garden = "document.querySelector('dialog[open] iframe[title=菜圃与存档]')?.contentDocument";
-  const element = selector => garden + "?.querySelector('" + selector + "')";
-  await expect(element('[data-world=harvest]') + '?.getClientRects().length > 0');
+  const frame = "document.querySelector('dialog[open] iframe[title=菜圃与存档]')";
+  const { element, waitEnabled, click } = panelControls(frame, evaluate, expect);
+  await waitEnabled('[data-world=harvest]');
   assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
-  await evaluate(element('#garden-remember') + '.click()');
-  await evaluate(element('[data-world=harvest]') + '.click()');
+  // A refresh clears one-time consent. Select and submit together after the panel finishes loading.
+  await evaluate(element('#garden-remember') + '.click();' + element('[data-world=harvest]') + '.click()');
   await expect(element('#status') + "?.textContent.includes('已记入当前私聊')");
   assert.equal(await evaluate(element('#garden-remember') + '.checked'), false);
   await expect(element('#world-inventory') + "?.textContent.includes('private-crop')");
@@ -170,7 +176,7 @@ async function checkGarden({ cdp, root, api, session, assets, pose, evaluate, ex
   await expect("document.getElementById('stage').dataset.cropModel === 'preset'");
   await expect(element('#crop-glbs') + "?.textContent.includes('private-bloom')");
   await evaluate("Object.assign(" + element('#crop-style') + ", {value:'glb:" + hash + "'});true");
-  await evaluate(element('[data-world=sow]') + '.click()');
+  await click('[data-world=sow]');
   await expect(element('#crop-name') + "?.textContent === '番茄'");
   await evaluate("document.querySelector('dialog[open] iframe[title=菜圃与存档]').closest('dialog').close()");
   await expect(crop + " === 'sprout'");
