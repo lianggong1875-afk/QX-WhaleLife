@@ -167,7 +167,7 @@ function showRhythm(r) {
 }
 
 function lifeStateText(state) {
-  const labels = { available: '小屋开着', quiet: '现在是安静时间', paused: '休息中' };
+  const labels = { available: '生活进行中', quiet: '现在是安静时间', paused: '休息中' };
   return labels[state] ?? '本机生活';
 }
 

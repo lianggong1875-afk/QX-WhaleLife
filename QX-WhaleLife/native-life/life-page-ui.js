@@ -22,7 +22,7 @@ export function empty(el, msg) {
 
 export async function hasHome() {
   const response = await fetch('/api/status', { cache: 'no-store' });
-  if (!response.ok) return false;
+  if (!response.ok) throw Error('暂时无法读取插件状态。');
   const { plugins } = await response.json();
   return plugins.some(plugin => plugin.id === 'home' && plugin.status === 'active');
 }

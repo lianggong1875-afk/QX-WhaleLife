@@ -1,5 +1,5 @@
 // The scene uses categorical World facts only. Never infer a pose from private text.
-export function scenePresence({ state, due, plannedAt, timeZone, reviewed, completed, recallPaused }) {
+export function scenePresence({ state, due, plannedAt, timeZone, reviewed, completed, recallPaused, rhythm }) {
   let kind = 'living';
   let activity = '空闲';
   if (state === 'paused') activity = '生活已暂停';
@@ -7,9 +7,21 @@ export function scenePresence({ state, due, plannedAt, timeZone, reviewed, compl
     kind = 'sofa';
     activity = '安静时段';
   } else if (state !== 'available') throw Error('无法读取千星生活状态');
-  else if (due) {
+  else if (rhythm === 'resting') {
+    kind = 'sofa';
+    activity = '休息中';
+  } else if (due) {
     kind = 'desk';
     activity = '有约定到期，等待确认';
+  } else if (rhythm === 'active' || rhythm === 'due') {
+    kind = 'desk';
+    activity = rhythm === 'active' ? '正在进行生活活动' : '生活活动已到时间';
+  } else if (rhythm === 'paused') {
+    kind = 'sofa';
+    activity = '活动已暂停';
+  } else if (rhythm === 'planned') {
+    kind = 'window';
+    activity = '已有生活活动安排';
   } else if (reviewed) {
     kind = 'window';
     activity = '今天已有生活回顾';
@@ -26,7 +38,8 @@ export function scenePresence({ state, due, plannedAt, timeZone, reviewed, compl
   return {
     activityKind: kind, location: '客厅', activity, sleep: 'awake',
     summary: [
-      activity, time && '下次约定 ' + time, reviewed && '日记可查看', recallPaused && '记忆召回已暂停',
+      activity, due && kind !== 'desk' && '有约定待确认',
+      time && '下次约定 ' + time, reviewed && '日记可查看', recallPaused && '记忆召回已暂停',
     ].filter(Boolean).join(' · '),
   };
 }

@@ -49,6 +49,38 @@ export async function browser({ url, cookie, api, session }, upstream, profile, 
       await expect(label + ".world === '" + kind + "' && " + label + ".destination === '" + kind + "'");
     };
     await policy(false);
+    async function recall(recallPaused) {
+      const route = '/plugins/qx-life/private';
+      const { life } = await api(route, { action: 'read' });
+      const settings = {
+        revision: life.revision, enabled: false, autoMemory: false, modelId: '', dailyAt: '23:59', recallPaused,
+      };
+      await api(route, { action: 'lifeSettings', session, settings });
+      const status = "document.getElementById('resident-status').title.includes('记忆召回已暂停')";
+      await expect(status + ' === ' + recallPaused);
+    }
+    await recall(true);
+    await recall(false);
+    const assets = fields => api('/plugins/qx-life/assets-state', { session, ...fields });
+    let { rhythm } = await assets({ action: 'read' });
+    async function change(action, fields = {}) {
+      const change = { action, rev: rhythm.rev, ...fields };
+      ({ rhythm } = await assets({ action: 'rhythmWrite', change }));
+    }
+    await change('plan', { title: 'private-test-activity', at: Date.now() + 600000 });
+    await pose('window');
+    await change('start');
+    await pose('desk');
+    await change('rest');
+    await pose('sofa');
+    await change('resume');
+    await change('continue');
+    await pose('desk');
+    const snapshot = await api('/plugins/qx-life/room-snapshot', { view: 'home' });
+    assert.equal(snapshot.rhythm, 'active');
+    assert.doesNotMatch(JSON.stringify(snapshot), /private-test-activity/);
+    await change('finish', { note: 'private-progress' });
+    await pose('living');
     const title = 'private-test-appointment';
     const plan = await world('plan', { title, dueAt: Date.now() + 600000 });
     const pending = plan.world.activities.find(row => row.title === title);
@@ -68,7 +100,21 @@ export async function browser({ url, cookie, api, session }, upstream, profile, 
     assert.equal(confirmed.evidenceSaved, true);
     await pose(confirmed.world.diaries.length ? 'window' : 'sofa');
     assert.equal((await world('read')).world.events.filter(row => row.type === 'owner-completed').length, 1);
-    console.log('World poses verified');
+    console.log('World and rhythm poses verified');
+    await evaluate("document.getElementById('qx-activity').click()");
+    await expect("location.hash === '#rhythm-heading' && document.getElementById('rhythm-heading')");
+    await expect("!document.querySelector('[data-tab=room]').disabled");
+    await evaluate("document.querySelector('[data-tab=room]').click()");
+    await expect("document.querySelector('[data-panel=room]').classList.contains('home-active')");
+    await evaluate("document.querySelector('[data-world=create]').click()");
+    await expect("document.getElementById('cupboard').getClientRects().length > 0");
+    assert.equal(await evaluate("document.querySelector('[data-world=decorate]').getClientRects().length"), 0);
+    assert.equal(await evaluate("!!document.querySelector('#asset-room-frame iframe')"), false);
+    const historyLength = await evaluate('history.length');
+    await evaluate("document.querySelector('a[href*=room]').click()");
+    await expect("location.pathname === '/plugins/home/studio'");
+    assert.equal(await evaluate('history.length'), historyLength + 1);
+    await ready();
     await evaluate("document.getElementById('life-open').click()");
     await expect("location.hash === '#schedule-heading' && !!document.getElementById('schedule-heading')");
     await openRoom();

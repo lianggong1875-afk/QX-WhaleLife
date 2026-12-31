@@ -635,7 +635,9 @@ function selectView(tab, studioTab = 'search') {
     void hasHome().then(active => {
       if (!pending.isConnected) return;
       if (active) {
-        location.assign('/plugins/home/studio');
+        const studio = '/plugins/home/studio';
+        if (location.hash === '#room') location.replace(studio);
+        else location.assign(studio);
         return;
       }
       const frame = document.createElement('iframe');

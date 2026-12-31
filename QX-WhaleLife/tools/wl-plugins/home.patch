@@ -158,11 +158,11 @@ index a1645c7..9cf169e 100644
 @@ -130,3 +131,3 @@ function setupMobileMenus(){
     const sync=$('more-sync');
 -   sync.before($('journal-open'),$('settings'),$('pop'));
-+   sync.before($('qx-memory'),$('journal-open'),$('settings'),$('pop'));
++   sync.before($('qx-activity'),$('qx-memory'),$('journal-open'),$('settings'),$('pop'));
     sync.append($('status'));
 @@ -138,2 +139,3 @@ function setupMobileMenus(){
      $('life-open').before($('journal-open'));
-+    $('life-open').after($('qx-memory'));
++    $('life-open').after($('qx-activity'),$('qx-memory'));
      more.button.before($('settings'),$('pop'));
 @@ -210,3 +212,3 @@ function loadAtmosphere(){
   $('home-period').value=['dawn','afternoon','dusk','night'].includes(period)?period:'real';
@@ -184,8 +184,9 @@ index a1645c7..9cf169e 100644
 + label.dataset.world = life?.activityKind || 'offline';
 + label.dataset.destination = primaryResident.destination()?.kind || '';
   if(view==='2d'){
-@@ -554,2 +559,3 @@ function applyLayout(){
+@@ -554,2 +559,4 @@ function applyLayout(){
  installJournal();
++$('qx-activity').onclick = () => location.assign('/plugins/qx-life/assets.html#rhythm-heading');
 +$('qx-memory').onclick = () => openLife('memory');
  const stateSync=stateClient(primaryResident,house,lights,furnishings.tv,refreshResident,other=>scene?.visibleWear(other));
 diff --git a/home/web/journal.mjs b/home/web/journal.mjs
@@ -254,12 +255,13 @@ diff --git a/home/web/studio.html b/home/web/studio.html
 index 8bf1b08..86eb94c 100644
 --- a/home/web/studio.html
 +++ b/home/web/studio.html
-@@ -51,4 +51,5 @@
+@@ -51,4 +51,6 @@
    <button type="button" id="residents-open" aria-haspopup="dialog">住户</button>
 -  <button type="button" id="journal-open" aria-haspopup="dialog" title="足迹与留言" aria-label="足迹与留言" aria-describedby="journal-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h13a2 2 0 012 2v10l-6 6H6a2 2 0 01-2-2V5a2 2 0 012-2zM15 21v-6h6M8 8h9M8 12h5"/></svg><span class="more-copy">足迹与留言<small class="more-note" id="journal-note">查看今日足迹，写便签</small></span></button>
 -  <button type="button" id="life-open" aria-haspopup="dialog">生活日程</button>
 +  <button type="button" id="journal-open" title="生活日记" aria-label="生活日记" aria-describedby="journal-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h13a2 2 0 012 2v10l-6 6H6a2 2 0 01-2-2V5a2 2 0 012-2zM15 21v-6h6M8 8h9M8 12h5"/></svg><span class="more-copy">生活日记<small class="more-note" id="journal-note">查看有凭据的千星日记</small></span></button>
 +  <button type="button" id="life-open">生活日程</button>
++  <button type="button" id="qx-activity">活动与菜圃</button>
 +  <button type="button" id="qx-memory">千星记忆</button>
    <a id="settings" title="设置" href="./preferences" aria-label="设置" aria-describedby="settings-note"><span class="more-icon" aria-hidden="true"></span><span class="more-copy">设置<small class="more-note" id="settings-note">住户造型、动作与连接权限</small></span></a>
 @@ -320,3 +321,3 @@

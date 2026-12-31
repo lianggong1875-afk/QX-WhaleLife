@@ -176,5 +176,5 @@ dialog::backdrop{background:#0e193d77}
 #files-text { display:block; width:100%; margin:.35rem 0 .8rem; resize:vertical; }
 @media (max-width:640px) { .files-layout { grid-template-columns:minmax(0, 1fr); } }
 
-.home-active #world-scene, .home-active .room-controls, .home-active #cupboard { display: none }
+.home-active #world-scene, .home-active .room-controls, .home-active #cupboard .room-row { display: none }
 .home-active .courtyard { grid-template-columns: 1fr }

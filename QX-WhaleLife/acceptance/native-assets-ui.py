@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix='qx-life-assets-ui-') as td,sync_playwri
             page.locator('#menu-toggle').click()
         page.get_by_role('link',name='千星·生活资产',exact=True).click()
         panel=page.frame_locator('iframe.extension-frame')
-        expect(panel.get_by_role('heading',name='千星的家')).to_be_visible()
+        expect(panel.get_by_role('heading',name='千星生活资产')).to_be_visible()
         return panel
     def select_dir(pan):
         pan.locator('nav [data-tab="move"]').click()
@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix='qx-life-assets-ui-') as td,sync_playwri
             assert getattr(e,'code',None)==401
         else: raise AssertionError('private asset page accepted guest access')
         state=page.request.post(ref[0]+'/plugins/qx-life/world',data={'action':'read'}).json()['world']['state']
-        expect(panel.locator('#today-state')).to_have_text({'available':'小屋开着','quiet':'现在是安静时间'}[state])
+        expect(panel.locator('#today-state')).to_have_text({'available':'生活进行中','quiet':'现在是安静时间'}[state])
         with page.expect_response(lambda r:r.url.endswith('/assets-state') and
                                   r.request.post_data_json=={'action':'read','view':'batches','session':r.request.post_data_json.get('session')}) as staged:
             select_dir(panel)

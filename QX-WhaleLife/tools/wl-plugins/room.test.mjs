@@ -20,6 +20,19 @@ test('World state and due confirmations take priority over scheduled or reviewed
   assert.throws(() => scenePresence({ ...idle, state: 'unknown' }));
 });
 
+test('rhythm follows existing activity state and preserves due notices during rest', () => {
+  const room = (rhythm, extra) => scenePresence({ ...idle, rhythm, ...extra });
+  assert.equal(room('planned').activityKind, 'window');
+  assert.equal(room('due').activityKind, 'desk');
+  assert.equal(room('active', { reviewed: true }).activityKind, 'desk');
+  assert.equal(room('paused').activityKind, 'sofa');
+  assert.equal(room('paused', { due: true }).activityKind, 'desk');
+  assert.equal(room('active', { state: 'quiet' }).activityKind, 'sofa');
+  const rest = room('resting', { due: true });
+  assert.equal(rest.activityKind, 'sofa');
+  assert.match(rest.summary, /休息中 · 有约定待确认/u);
+});
+
 test('the view presents recall status without using private text to choose an activity', () => {
   const scene = scenePresence({ ...idle, recallPaused: true, note: 'private-note', title: 'private-title' });
   assert.equal(scene.activityKind, 'living');

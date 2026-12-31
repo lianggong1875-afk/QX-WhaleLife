@@ -22,6 +22,24 @@ function fixture(t,at=base){
   return {db,r,clock,now,write,tick,enable,changes};
 }
 
+test('room presence only reads pending activity or rest, without creating receipts', t => {
+  const { r, write, changes } = fixture(t);
+  assert.equal(r.presence(), null);
+  write('plan', { title: 'private', at: base + hour });
+  assert.equal(r.presence(), 'planned');
+  write('start');
+  assert.equal(r.presence(), 'active');
+  write('rest');
+  assert.equal(r.presence(), 'resting');
+  write('resume');
+  assert.equal(r.presence(), 'paused');
+  write('continue');
+  write('finish', { note: 'private progress' });
+  const before = changes();
+  assert.equal(r.presence(), null);
+  assert.equal(changes(), before);
+});
+
 test('private rhythm: opted out by default, no polling writes, respects host quiet hours and finite owner rests',t=>{
   const {clock,r,tick,write,enable,changes}=fixture(t);
   assert.equal(r.view().enabled,false);

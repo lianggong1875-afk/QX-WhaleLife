@@ -33,7 +33,7 @@ function paintWorldSelector(view, available) {
   const select = $('world-select');
   select.replaceChildren();
   if (view.selectionMissing && view.worlds.length) {
-    const prompt = node('option', '请选择小屋');
+    const prompt = node('option', '请选择存档');
     prompt.value = '';
     prompt.disabled = true;
     select.append(prompt);
@@ -47,8 +47,8 @@ function paintWorldSelector(view, available) {
   select.disabled = select.options.length <= 1;
   document.querySelector('[data-world=create]').hidden = !view.canCreate;
   $('world-source').textContent = available
-    ? (view.mode === 'imported' ? '沿用已有小屋的存档' : '本机建立的小屋')
-    : '未打开小屋';
+    ? (view.mode === 'imported' ? '沿用已有小屋的存档' : '本机建立的存档')
+    : '未打开存档';
 }
 
 function worldEmptyReason(view, cottageIssue) {
@@ -58,11 +58,11 @@ function worldEmptyReason(view, cottageIssue) {
       : '原选小屋已不在当前资料中。';
   }
   if (view.issues?.some(i => i.code === 'ambiguous-world-file')) {
-    return '这个家的存档有重名文件，未自动选用。可在小屋活动中核对来源，原件没有改动。';
+    return '这个家的存档有重名文件，未自动选用。可在活动记录中核对来源，原件没有改动。';
   }
   if (cottageIssue?.message) return cottageIssue.message;
   return view.canCreate
-    ? '可查看已有的本机资料，或创建一间新小屋。'
+    ? '可查看已有的本机资料，或新建菜圃存档。'
     : '已保留现有原件，请先核对下方的存档提示。';
 }
 
@@ -71,7 +71,7 @@ function todayCropText(view, c, crop) {
     return crop.name + ' · ' + growthPhases[crop.stage] + (crop.thirsty ? '，该浇水了。' : '。');
   }
   if (c) return '菜圃空着，想种点什么？';
-  return view.worldId ? '这间小屋暂未打开。' : '还没有选择小屋。';
+  return view.worldId ? '这份存档暂未打开。' : '还没有选择存档。';
 }
 
 function historyStatusText(item) {
@@ -181,6 +181,10 @@ function paintWorldInventory(view) {
         ? ' ×' + entry.count
         : '（' + (view.places[entry.at] ?? '已摆放') + '）'
     );
+    if (room.classList.contains('home-active')) {
+      li.textContent = label;
+      return li;
+    }
     li.append(button(label, () => {
       $('world-item').value = entry.name;
       syncRoomControls(view);
@@ -315,6 +319,7 @@ export function mountCottage({ op, sessionReady, refresh }) {
     room.classList.toggle('legacy-room', !active);
     $('room-heading').textContent = active ? '菜圃与旧存档' : '小屋与菜圃';
     if (active) showRoomFrame(null);
+    if (space?.cottage) paintWorldInventory(space);
     if (space?.worldId) await updateWorld({ worldId: space.worldId, offset: 0 });
   }
 
@@ -333,7 +338,7 @@ export function mountCottage({ op, sessionReady, refresh }) {
       show(saved, offset);
       if (request.change && !room.hidden) {
         if (request.change.action === 'cook') $('world-dish').value = '';
-        status(harvested ? '已保存，' + harvested + ' 已收入物品柜。' : '小屋状态已保存。', true);
+        status(harvested ? '已保存，' + harvested + ' 已收入物品柜。' : '存档已更新。', true);
       }
     } finally {
       $('world-select').value = space?.worldId ?? '';

@@ -486,6 +486,11 @@ export function openRhythm(options = {}) {
     queries: prepareQueries(db),
   };
   return Object.freeze({
+    presence() {
+      const { restUntil, activity } = readState(ctx);
+      if (restUntil > ctx.stamp()) return 'resting';
+      return PENDING_STATUSES.has(activity?.status) ? activity.status : null;
+    },
     view: () => atomic(() => buildSnapshot(ctx), false),
     write: (op) => applyWrite(ctx, op),
     receipts: (opts) => readReceipts(ctx, opts),

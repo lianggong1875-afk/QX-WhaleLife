@@ -488,19 +488,19 @@ test('assets.js clears initial placeholders on failure and preserves rendered st
     mode = 'succeed';
     dom.getById('refresh').click();
     await flushMicrotasks();
-    assert.equal(dom.getById('today-state').textContent, '小屋开着');
+    assert.equal(dom.getById('today-state').textContent, '生活进行中');
     assert.equal(dom.getById('memory-state').textContent, '7 条可用于对话');
     assert.equal(dom.getById('assets-inventory').textContent, '5 项在家');
-    assert.equal(dom.getById('world-source').textContent, '本机建立的小屋');
+    assert.equal(dom.getById('world-source').textContent, '本机建立的存档');
 
     // 3) Later refresh failure preserves already-rendered snapshot data.
     mode = 'fail-later';
     dom.getById('refresh').click();
     await flushMicrotasks();
-    assert.equal(dom.getById('today-state').textContent, '小屋开着');
+    assert.equal(dom.getById('today-state').textContent, '生活进行中');
     assert.equal(dom.getById('memory-state').textContent, '7 条可用于对话');
     assert.equal(dom.getById('assets-inventory').textContent, '5 项在家');
-    assert.equal(dom.getById('world-source').textContent, '本机建立的小屋');
+    assert.equal(dom.getById('world-source').textContent, '本机建立的存档');
     assert.equal(dom.getById('status').textContent, '后续网络抖动');
     dom.window.dispatchEvent(new Event('pagehide'));
   });
