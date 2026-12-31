@@ -54,7 +54,7 @@ const NOTIFY_OWNER_TOOL = {
   },
 };
 
-export function createWakeSession({ sessionId, runId, signal }) {
+function createWakeSession({ sessionId, runId, signal }) {
   const token = randomUUID();
   ACTIVE_WAKE_TOKENS.add(token);
   const session = {
@@ -416,6 +416,45 @@ function resolveWakeOutcome(wakeMode, deliveryState, toolsUsed) {
   return { status: toolsUsed.length ? 'completed' : 'quiet', completeActivity: true };
 }
 
+async function runWakeSession({ deps, claim, options, resolvedModel, voice, toolsUsed, deliveryState }) {
+  const { ctx } = deps;
+  const { signal } = ctx;
+  const { runId, meta } = claim;
+  const registeredTools = (ctx.tools?.list?.() ?? []).filter(tool => WAKE_TOOL_NAMES.has(tool?.function?.name));
+  const offeredNames = new Set(registeredTools.map(tool => tool.function.name));
+  const tools = [...registeredTools, NOTIFY_OWNER_TOOL];
+  const origin = meta.channel === 'web' ? meta.targetSession : null;
+  const desktopTarget = origin ?? (await resolveTargetDesktopSession(ctx, meta))?.sessionId ?? null;
+  const messages = [
+    { role: 'system', content: voice },
+    { role: 'system', content: buildWakeEventMessage(claim, options.now()) },
+  ];
+  const maxTokens = typeof options.taskBudget === 'function' ? options.taskBudget('thought') : null;
+
+  const { session: wakeSession, release: releaseWakeSession } = createWakeSession({
+    sessionId: desktopTarget,
+    runId,
+    signal,
+  });
+  try {
+    return await runWakeRounds({
+      deps,
+      claim,
+      resolvedModel,
+      messages,
+      tools,
+      offeredNames,
+      wakeSession,
+      maxTokens,
+      retryDelaysMs: options.transientRetryDelaysMs,
+      toolsUsed,
+      deliveryState,
+    });
+  } finally {
+    releaseWakeSession();
+  }
+}
+
 async function executeWakeClaim(deps, claim, options) {
   const { ctx, world } = deps;
   const { runId, activity, meta } = claim;
@@ -450,41 +489,9 @@ async function executeWakeClaim(deps, claim, options) {
       return;
     }
 
-    const registeredTools = (ctx.tools?.list?.() ?? []).filter(tool => WAKE_TOOL_NAMES.has(tool?.function?.name));
-    const offeredNames = new Set(registeredTools.map(tool => tool.function.name));
-    const tools = [...registeredTools, NOTIFY_OWNER_TOOL];
-    const desktopTarget = meta.channel === 'web'
-      ? meta.targetSession ?? (await resolveTargetDesktopSession(ctx, meta))?.sessionId ?? null
-      : (await resolveTargetDesktopSession(ctx, meta))?.sessionId ?? null;
-    const { session: wakeSession, release: releaseWakeSession } = createWakeSession({
-      sessionId: desktopTarget,
-      runId,
-      signal,
+    const roundResult = await runWakeSession({
+      deps, claim, options, resolvedModel, voice, toolsUsed, deliveryState,
     });
-    const messages = [
-      { role: 'system', content: voice },
-      { role: 'system', content: buildWakeEventMessage(claim, options.now()) },
-    ];
-    const maxTokens = typeof options.taskBudget === 'function' ? options.taskBudget('thought') : null;
-
-    let roundResult;
-    try {
-      roundResult = await runWakeRounds({
-        deps,
-        claim,
-        resolvedModel,
-        messages,
-        tools,
-        offeredNames,
-        wakeSession,
-        maxTokens,
-        retryDelaysMs: options.transientRetryDelaysMs,
-        toolsUsed,
-        deliveryState,
-      });
-    } finally {
-      releaseWakeSession();
-    }
     if (roundResult.skipped) {
       world.finishWakeRun(runId, {
         status: 'skipped',

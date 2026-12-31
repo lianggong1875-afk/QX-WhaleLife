@@ -219,6 +219,56 @@ function initializeLifeDatabase(db, timeZone) {
   db.prepare('INSERT OR IGNORE INTO life6_policy VALUES(1,0,?,?,?,0)')
     .run('23:00', '07:00', timeZone);
 }
+function prepareWakeStatements(db) {
+  const selectWake = 'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
+    'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
+    'summary,error,tools_used AS toolsUsed FROM life6_wake_run';
+  const latest = 'ORDER BY started_at DESC,rowid DESC LIMIT 1';
+  return {
+    upsertMeta: db.prepare(
+      'INSERT INTO life6_activity_meta(activity_id,wake_mode,channel,target_session,target_binding,target_scope,note) ' +
+      'VALUES(?,?,?,?,?,?,?) ON CONFLICT(activity_id) DO UPDATE SET ' +
+      'wake_mode=excluded.wake_mode,channel=excluded.channel,target_session=excluded.target_session,' +
+      'target_binding=excluded.target_binding,target_scope=excluded.target_scope,note=excluded.note',
+    ),
+    getMeta: db.prepare(
+      'SELECT activity_id AS activityId,wake_mode AS wakeMode,channel,target_session AS targetSession,' +
+      'target_binding AS targetBinding,target_scope AS targetScope,note FROM life6_activity_meta WHERE activity_id=?',
+    ),
+    nextDueWake: db.prepare(
+      `SELECT ${activityFieldsSql},m.wake_mode AS wakeMode,m.channel,m.target_session AS targetSession,` +
+      'm.target_binding AS targetBinding,m.target_scope AS targetScope,m.note ' +
+      'FROM life6_activity JOIN life6_activity_meta m ON m.activity_id=life6_activity.id ' +
+      "WHERE life6_activity.state='due' AND m.wake_mode IN('wake','remind') " +
+      'AND NOT EXISTS(SELECT 1 FROM life6_wake_run r WHERE r.activity_id=life6_activity.id AND r.activity_rev=life6_activity.rev) ' +
+      'ORDER BY life6_activity.due_at,life6_activity.id LIMIT 1',
+    ),
+    insertWakeRun: db.prepare(
+      "INSERT INTO life6_wake_run(id,activity_id,activity_rev,wake_mode,status,notify_status,started_at) " +
+      "VALUES(?,?,?,?,'running','none',?)",
+    ),
+    getWakeRun: db.prepare(selectWake + ' WHERE id=?'),
+    finishWakeRun: db.prepare(
+      'UPDATE life6_wake_run SET status=?,notify_status=?,finished_at=?,model_id=?,summary=?,error=?,tools_used=? ' +
+      "WHERE id=? AND status='running'",
+    ),
+    runningWakeRuns: db.prepare(
+      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode ' +
+      "FROM life6_wake_run WHERE status='running' ORDER BY started_at,id",
+    ),
+    latestWakeForActivity: db.prepare(selectWake + ' WHERE activity_id=? ' + latest),
+    latestWakeOverall: db.prepare(selectWake + ' ' + latest),
+    wakeRunsInRange: db.prepare(
+      'SELECT r.id,r.activity_id AS activityId,r.activity_rev AS activityRev,r.wake_mode AS wakeMode,r.status,' +
+      'r.notify_status AS notifyStatus,r.started_at AS startedAt,r.finished_at AS finishedAt,r.model_id AS modelId,' +
+      'r.summary,r.error,r.tools_used AS toolsUsed,a.title ' +
+      'FROM life6_wake_run r JOIN life6_activity a ON a.id=r.activity_id ' +
+      "WHERE r.status IN('completed','quiet','delivered') AND r.finished_at>=? AND r.finished_at<=? " +
+      'ORDER BY r.finished_at ASC,r.id LIMIT 24',
+    ),
+  };
+}
+
 function prepareLifeStatements(db) {
   const fromDay = ' FROM life6_event e WHERE local_date=? ' +
     "AND type IN('became-due','became-missed','owner-completed')" +
@@ -283,61 +333,7 @@ function prepareLifeStatements(db) {
     lastTick: db.prepare('SELECT last_at AS at FROM life6_tick WHERE singleton=1'),
     saveTick: db.prepare('INSERT INTO life6_tick VALUES(1,?) ' +
       'ON CONFLICT(singleton) DO UPDATE SET last_at=excluded.last_at'),
-    upsertMeta: db.prepare(
-      'INSERT INTO life6_activity_meta(activity_id,wake_mode,channel,target_session,target_binding,target_scope,note) ' +
-      'VALUES(?,?,?,?,?,?,?) ON CONFLICT(activity_id) DO UPDATE SET ' +
-      'wake_mode=excluded.wake_mode,channel=excluded.channel,target_session=excluded.target_session,' +
-      'target_binding=excluded.target_binding,target_scope=excluded.target_scope,note=excluded.note',
-    ),
-    getMeta: db.prepare(
-      'SELECT activity_id AS activityId,wake_mode AS wakeMode,channel,target_session AS targetSession,' +
-      'target_binding AS targetBinding,target_scope AS targetScope,note FROM life6_activity_meta WHERE activity_id=?',
-    ),
-    nextDueWake: db.prepare(
-      `SELECT ${activityFieldsSql},m.wake_mode AS wakeMode,m.channel,m.target_session AS targetSession,` +
-      'm.target_binding AS targetBinding,m.target_scope AS targetScope,m.note ' +
-      'FROM life6_activity JOIN life6_activity_meta m ON m.activity_id=life6_activity.id ' +
-      "WHERE life6_activity.state='due' AND m.wake_mode IN('wake','remind') " +
-      'AND NOT EXISTS(SELECT 1 FROM life6_wake_run r WHERE r.activity_id=life6_activity.id AND r.activity_rev=life6_activity.rev) ' +
-      'ORDER BY life6_activity.due_at,life6_activity.id LIMIT 1',
-    ),
-    insertWakeRun: db.prepare(
-      "INSERT INTO life6_wake_run(id,activity_id,activity_rev,wake_mode,status,notify_status,started_at) " +
-      "VALUES(?,?,?,?,'running','none',?)",
-    ),
-    getWakeRun: db.prepare(
-      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
-      'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
-      'summary,error,tools_used AS toolsUsed FROM life6_wake_run WHERE id=?',
-    ),
-    finishWakeRun: db.prepare(
-      'UPDATE life6_wake_run SET status=?,notify_status=?,finished_at=?,model_id=?,summary=?,error=?,tools_used=? ' +
-      "WHERE id=? AND status='running'",
-    ),
-    runningWakeRuns: db.prepare(
-      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode ' +
-      "FROM life6_wake_run WHERE status='running' ORDER BY started_at,id",
-    ),
-    latestWakeForActivity: db.prepare(
-      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
-      'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
-      'summary,error,tools_used AS toolsUsed FROM life6_wake_run WHERE activity_id=? ' +
-      'ORDER BY started_at DESC,rowid DESC LIMIT 1',
-    ),
-    latestWakeOverall: db.prepare(
-      'SELECT id,activity_id AS activityId,activity_rev AS activityRev,wake_mode AS wakeMode,status,' +
-      'notify_status AS notifyStatus,started_at AS startedAt,finished_at AS finishedAt,model_id AS modelId,' +
-      'summary,error,tools_used AS toolsUsed FROM life6_wake_run ' +
-      'ORDER BY started_at DESC,rowid DESC LIMIT 1',
-    ),
-    wakeRunsInRange: db.prepare(
-      'SELECT r.id,r.activity_id AS activityId,r.activity_rev AS activityRev,r.wake_mode AS wakeMode,r.status,' +
-      'r.notify_status AS notifyStatus,r.started_at AS startedAt,r.finished_at AS finishedAt,r.model_id AS modelId,' +
-      'r.summary,r.error,r.tools_used AS toolsUsed,a.title ' +
-      'FROM life6_wake_run r JOIN life6_activity a ON a.id=r.activity_id ' +
-      "WHERE r.status IN('completed','quiet','delivered') AND r.finished_at>=? AND r.finished_at<=? " +
-      'ORDER BY r.finished_at ASC,r.id LIMIT 24',
-    ),
+    ...prepareWakeStatements(db),
   };
 }
 function resolveLocal(context, at, zone) {
