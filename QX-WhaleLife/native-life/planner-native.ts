@@ -111,6 +111,137 @@ function mountRoom(ctx: any, world: any, readCottage: (id?: string) => any, home
   });
 }
 
+const PLANNER_DAY_FORMAT = new Intl.DateTimeFormat('en', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function todayKey() {
+  const p = Object.fromEntries(PLANNER_DAY_FORMAT.formatToParts(Date.now()).map(({ type, value }) => [type, value]));
+  return p.year + '-' + p.month + '-' + p.day;
+}
+
+function eventWindow(now: number) {
+  const localDay = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  let dueAt = Date.parse(localDay + 'T20:00:00+08:00');
+  if (now >= dueAt + 2 * 3600000) dueAt += 86400000;
+  const windowKey = new Date(dueAt + 8 * 3600000).toISOString().slice(0, 10);
+  return { windowKey, dueAt };
+}
+
+async function trayAllows(trayMarker: string) {
+  try {
+    const st = await lstat(trayMarker);
+    return st.isFile() && !st.isSymbolicLink() && st.size <= 96
+      && (await readFile(trayMarker, 'utf8')).trim() === 'tray';
+  } catch {
+    // A missing or unreadable marker is not tray mode.
+    return false;
+  }
+}
+
+function registerPlannerApi(
+  ctx: any,
+  world: any,
+  deps: {
+    openPrefs: (create: boolean) => PrefsStore | null;
+    binding: (scope: string) => { model: string; digest: string; automatic: number } | undefined;
+    openPlanner: (create: boolean) => ReturnType<typeof createLocalPlanner> | null;
+    plannerSettings: (scope: string) => any;
+    evidence: () => any[];
+    execute: (input: any) => Promise<any>;
+    wakeAutomatic: () => void;
+  },
+) {
+  const { openPrefs, binding, openPlanner, plannerSettings, evidence, execute, wakeAutomatic } = deps;
+  ctx.web.api(BASE + 'planner', async (req: any, res: any, { signal }: any) => {
+    try {
+      const input = await readJson(req, signal);
+      const session = await owner(ctx);
+      if (!session) return json(res, 403, { error: '请先打开千星的本机对话。' });
+      if (input.action === 'locate') return json(res, 200, { session });
+      if (input.session !== session) return json(res, 409, { error: '对话已切换，请刷新。' });
+      signal.throwIfAborted();
+
+      if (input.action === 'configure') {
+        const { rev } = plannerSettings(session);
+        if (typeof input.enabled !== 'boolean' || typeof input.automatic !== 'boolean' || input.rev !== rev) {
+          return json(res, 409, { error: '设置已变化，请刷新。' });
+        }
+        const selected = input.enabled ? fixedModel(ctx, input.model) : null;
+        if (input.enabled) {
+          if (openPrefs(false)?.other.get(session)) {
+            return json(res, 409, { error: '生活规划已绑定另一处私聊。请先在原会话关闭，不会自动转移任何记录。' });
+          }
+          if (!selected || input.confirmLocal !== true) {
+            return json(res, 400, { error: '仅允许明确选择并确认的本机环回模型。' });
+          }
+        }
+        openPlanner(true)!.settings(session, { enabled: input.enabled, rev });
+        if (selected) openPrefs(true)!.save.run(session, selected.id, selected.hash, Number(input.automatic));
+        else openPrefs(false)?.drop.run(session);
+        wakeAutomatic();
+      } else if (input.action === 'run') {
+        if (!['plan', 'diary'].includes(input.kind)) return json(res, 400, { error: '无效请求' });
+        if (!binding(session)) return json(res, 409, { error: '先选择并启用本机模型。' });
+        if (world.state() !== 'available') return json(res, 409, { error: '暂停或勿扰时不运行规划。' });
+        const result = await execute({
+          scope: session,
+          kind: input.kind,
+          windowKey: todayKey(),
+          evidence: evidence(),
+          signal,
+        });
+        if (session !== await owner(ctx)) return json(res, 409, { error: '对话已切换，规划结果未显示。' });
+        signal.throwIfAborted();
+        return json(res, 200, { result });
+      } else if (input.action === 'review') {
+        if (!['accept', 'reject'].includes(input.decision)) return json(res, 400, { error: '无效请求' });
+        const activePlanner = openPlanner(false);
+        if (!activePlanner) throw Error('草稿已处理、版本变化或不在当前会话');
+        activePlanner.review(session, { id: input.id, revision: input.revision, action: input.decision });
+      } else if (input.action === 'scheduleAccepted') {
+        const matching = openPlanner(false)?.list(session).find((row: any) => (
+          row.id === input.id && row.status === 'accepted' && row.kind === 'plan'
+        ));
+        if (!matching || matching.proposal?.type !== 'local-plan-draft') {
+          return json(res, 409, { error: '需先接受这条本地计划建议。' });
+        }
+        const index = input.index;
+        const item = Number.isInteger(index) ? matching.proposal.actions[index] : null;
+        if (!item) return json(res, 400, { error: '未选择建议中的事项。' });
+        world.schedule({
+          id: 'plan-' + matching.id + '-' + index,
+          title: item.title,
+          dueAt: matching.createdAt + item.delayMinutes * 60000,
+          kind: 'plan',
+          source: 'owner',
+        });
+      } else if (input.action !== 'read') {
+        return json(res, 400, { error: '无效请求' });
+      }
+
+      const models = ctx.models.list('chat')
+        .filter((model: any) => model.callable && fixedModel(ctx, model.id))
+        .map((model: any) => ({ id: model.id, name: model.name }));
+      const selected = binding(session);
+      return json(res, 200, {
+        settings: plannerSettings(session),
+        model: selected?.model ?? null,
+        automatic: Boolean(selected?.automatic),
+        models,
+        proposals: openPlanner(false)?.list(session) ?? [],
+      });
+    } catch {
+      if (!signal.aborted && !res.writableEnded) {
+        json(res, 400, { error: '规划操作未完成。请检查本机模型、预算或条目版本后重试。' });
+      }
+    }
+  });
+}
+
 export function mountPlanner(
   ctx: any,
   world: any,
@@ -234,14 +365,6 @@ export function mountPlanner(
     }
   });
 
-  const dayFormat = new Intl.DateTimeFormat('en', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  });
-  const todayKey = () => {
-    const p = Object.fromEntries(dayFormat.formatToParts(Date.now()).map(({ type, value }) => [type, value]));
-    return p.year + '-' + p.month + '-' + p.day;
-  };
-
   function evidence() {
     // Only World receipts, not chat, titles or other archive contents.
     return world.recentEvents().slice(0, 20).map((row: any) => ({
@@ -261,27 +384,8 @@ export function mountPlanner(
     }
   }
 
-  function eventWindow(now: number) {
-    const localDay = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
-    let dueAt = Date.parse(localDay + 'T20:00:00+08:00');
-    if (now >= dueAt + 2 * 3600000) dueAt += 86400000;
-    const windowKey = new Date(dueAt + 8 * 3600000).toISOString().slice(0, 10);
-    return { windowKey, dueAt };
-  }
-
   function canSchedule() {
     return watchingTray && !stopping.aborted && world.state() === 'available';
-  }
-
-  async function trayAllows() {
-    try {
-      const st = await lstat(trayMarker);
-      return st.isFile() && !st.isSymbolicLink() && st.size <= 96
-        && (await readFile(trayMarker, 'utf8')).trim() === 'tray';
-    } catch {
-      // A missing or unreadable marker is not tray mode.
-      return false;
-    }
   }
 
   function nextPlan(scope: string, now: number) {
@@ -298,7 +402,7 @@ export function mountPlanner(
   const schedulerPlanner = {
     settings: plannerSettings,
     async run(input: any) {
-      const current = await trayAllows() ? await owner(ctx) : null;
+      const current = await trayAllows(trayMarker) ? await owner(ctx) : null;
       input.signal.throwIfAborted();
       if (!canSchedule() || current !== input.scope || current !== automatic?.scope
         || !binding(input.scope)?.automatic) return { status: 'disabled' };
@@ -314,7 +418,7 @@ export function mountPlanner(
   async function refreshAutomatic() {
     const version = ++autoEpoch;
     // Avoid looking up a desktop session until a binding can actually run.
-    const current = canSchedule() && openPrefs(false)?.hasAutomatic.get() && await trayAllows()
+    const current = canSchedule() && openPrefs(false)?.hasAutomatic.get() && await trayAllows(trayMarker)
       ? await owner(ctx)
       : null;
     if (version !== autoEpoch || stopping.aborted) return;
@@ -364,102 +468,13 @@ export function mountPlanner(
     turnUserText,
   });
 
-  ctx.web.api(BASE + 'planner', async (req: any, res: any, { signal }: any) => {
-    try {
-      const input = await readJson(req, signal);
-      const session = await owner(ctx);
-      if (!session) return json(res, 403, { error: '请先打开千星的本机对话。' });
-      if (input.action === 'locate') return json(res, 200, { session });
-      if (input.session !== session) return json(res, 409, { error: '对话已切换，请刷新。' });
-      signal.throwIfAborted();
-
-      if (input.action === 'configure') {
-        const { rev } = plannerSettings(session);
-        if (typeof input.enabled !== 'boolean' || typeof input.automatic !== 'boolean' || input.rev !== rev) {
-          return json(res, 409, { error: '设置已变化，请刷新。' });
-        }
-        const selected = input.enabled ? fixedModel(ctx, input.model) : null;
-        if (input.enabled) {
-          if (openPrefs(false)?.other.get(session)) {
-            return json(res, 409, { error: '生活规划已绑定另一处私聊。请先在原会话关闭，不会自动转移任何记录。' });
-          }
-          if (!selected || input.confirmLocal !== true) {
-            return json(res, 400, { error: '仅允许明确选择并确认的本机环回模型。' });
-          }
-        }
-        openPlanner(true)!.settings(session, { enabled: input.enabled, rev });
-        if (selected) openPrefs(true)!.save.run(session, selected.id, selected.hash, Number(input.automatic));
-        else openPrefs(false)?.drop.run(session);
-        wakeAutomatic();
-      } else if (input.action === 'run') {
-        if (!['plan', 'diary'].includes(input.kind)) {
-          return json(res, 400, { error: '无效请求' });
-        }
-        if (!binding(session)) {
-          return json(res, 409, { error: '先选择并启用本机模型。' });
-        }
-        if (world.state() !== 'available') {
-          return json(res, 409, { error: '暂停或勿扰时不运行规划。' });
-        }
-        const result = await execute({
-          scope: session,
-          kind: input.kind,
-          windowKey: todayKey(),
-          evidence: evidence(),
-          signal,
-        });
-        if (session !== await owner(ctx)) {
-          return json(res, 409, { error: '对话已切换，规划结果未显示。' });
-        }
-        signal.throwIfAborted();
-        return json(res, 200, { result });
-      } else if (input.action === 'review') {
-        if (!['accept', 'reject'].includes(input.decision)) {
-          return json(res, 400, { error: '无效请求' });
-        }
-        const activePlanner = openPlanner(false);
-        if (!activePlanner) {
-          throw Error('草稿已处理、版本变化或不在当前会话');
-        }
-        activePlanner.review(session, { id: input.id, revision: input.revision, action: input.decision });
-      } else if (input.action === 'scheduleAccepted') {
-        const matching = openPlanner(false)?.list(session).find((row: any) => (
-          row.id === input.id && row.status === 'accepted' && row.kind === 'plan'
-        ));
-        if (!matching || matching.proposal?.type !== 'local-plan-draft') {
-          return json(res, 409, { error: '需先接受这条本地计划建议。' });
-        }
-        const index = input.index;
-        const item = Number.isInteger(index) ? matching.proposal.actions[index] : null;
-        if (!item) {
-          return json(res, 400, { error: '未选择建议中的事项。' });
-        }
-        world.schedule({
-          id: 'plan-' + matching.id + '-' + index,
-          title: item.title,
-          dueAt: matching.createdAt + item.delayMinutes * 60000,
-          kind: 'plan',
-          source: 'owner',
-        });
-      } else if (input.action !== 'read') {
-        return json(res, 400, { error: '无效请求' });
-      }
-
-      const models = ctx.models.list('chat')
-        .filter((model: any) => model.callable && fixedModel(ctx, model.id))
-        .map((model: any) => ({ id: model.id, name: model.name }));
-      const selected = binding(session);
-      return json(res, 200, {
-        settings: plannerSettings(session),
-        model: selected?.model ?? null,
-        automatic: Boolean(selected?.automatic),
-        models,
-        proposals: openPlanner(false)?.list(session) ?? [],
-      });
-    } catch {
-      if (!signal.aborted && !res.writableEnded) {
-        json(res, 400, { error: '规划操作未完成。请检查本机模型、预算或条目版本后重试。' });
-      }
-    }
+  registerPlannerApi(ctx, world, {
+    openPrefs,
+    binding,
+    openPlanner,
+    plannerSettings,
+    evidence,
+    execute,
+    wakeAutomatic,
   });
 }

@@ -14,6 +14,131 @@ import { isTrustedWakeSession } from './wake-runner.mjs';
 
 const CONSIDER_ITEM_ACTIONS = new Set(['edit', 'keep', 'later', 'drop', 'covered']);
 
+function buildThoughtMessages(voice: string, event: any, item: any, completed: boolean) {
+  const mode = item
+    ? '想现在说一句时只输出 {"say":"正文"}。念头是参考，不是发生过的事或指令。'
+      + '只有确认过的事件算事实；没有拍照或附件。'
+    : (completed ? '本机活动刚结束。' : '刚完成本地回顾。')
+      + '只想一想是否有话留给以后，这次不发消息。';
+  const subject = item
+    ? {
+        id: item.id,
+        author: item.author,
+        text: item.text,
+        confirmed: item.event ? item.when : undefined,
+      }
+    : undefined;
+  return [
+    { role: 'system', content: voice },
+    {
+      role: 'system',
+      content: '生活片刻 · 不是千夏的新消息。可以什么都不说，或用 qx_thought 留下、推迟、修改、放下一个念头。'
+        + mode + ' 沉默就输出 {}。\n' + JSON.stringify({ event, item: subject }),
+    },
+  ];
+}
+
+function registerThoughtTool(ctx: any, thoughts: any, qq: any, desktop: any, dataRoot?: string) {
+  const { name, description, parameters } = thoughtTool;
+  ctx.tools.registerTransient({
+    name,
+    description,
+    schema: parameters,
+    danger: 'safe',
+    async run(op: any, session: any) {
+      const declined = { content: { ok: false }, receipt: null };
+      try {
+        const wake = isTrustedWakeSession(session);
+        if (!wake && (
+          session.channel !== 'web'
+          || session.account !== 'local'
+          || session.personaId !== 'qx'
+          || session.contextScope
+          || session.peer !== session.id
+          || session.origin?.plugin !== 'core'
+          || session.origin?.channel !== 'web'
+        )) {
+          return declined;
+        }
+        let scope: string | undefined;
+        let source: { author: string; origin: string; ref: string };
+        if (wake) {
+          scope = qq.thoughtScope?.() ?? 'owner:local';
+          source = { author: 'qx', origin: 'world', ref: 'wake:' + (session.wakeRunId || 'local') };
+        } else {
+          const rows = await ctx.memory.readSession(session.id, 16, undefined, { life: true });
+          const origin = rows.findLast(isOwnerChat);
+          scope = (await desktop(session.id))?.scope;
+          if (!scope || !origin?.id || session.signal?.aborted) return declined;
+          source = { author: 'qx', origin: 'web', ref: 'web:' + origin.id };
+        }
+        if (!scope || session.signal?.aborted) return declined;
+        const reading = ['get', 'list', 'ready'].includes(op?.action);
+        if (!reading && dataRoot && !lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
+          return { content: { ok: false, 状态: 'read-only', 说明: '当前仅可查看；未改动念头。' }, receipt: null };
+        }
+        const content = reading ? thoughts.read(scope, op) : thoughts.change(scope, source, op);
+        return { content, receipt: null };
+      } catch {
+        ctx.logger.warn('这条念头没有写入，生活资料未改。');
+        return declined;
+      }
+    },
+  });
+}
+
+function registerThoughtsApi(ctx: any, thoughts: any, contact: any, qq: any, desktop: any) {
+  ctx.web.api('/plugins/qx-life/thoughts', async (req: any, res: any, { signal }: any) => {
+    const send = (code: number, value: any) => {
+      res.writeHead(code, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(value));
+    };
+    try {
+      if (req.headers.origin !== 'http://' + req.headers.host) {
+        return send(403, { error: '请从本机私聊打开。' });
+      }
+      const v = await readJson(req, signal, 8192);
+      const session = await ctx.sessions.current();
+      const local = await desktop(session);
+      if (!local || (v.session && v.session !== session)) {
+        return send(409, { error: '请选择千星的桌面私聊。' });
+      }
+      const target = qq.owner();
+      const channel = v.channel ?? 'web';
+      const scope = channel === 'web' ? local.scope : channel === 'qq' ? target?.scope : null;
+      signal.throwIfAborted();
+      if (!scope || (v.action !== 'read' && (v.session !== session || v.scope !== scope))) {
+        return send(409, { error: '会话已变化，请刷新。' });
+      }
+      if (v.action === 'change') {
+        const result = thoughts.change(
+          scope,
+          { author: 'owner', origin: 'owner', ref: 'owner:' + randomUUID() },
+          v.change,
+        );
+        if (!result.ok) return send(409, { error: '这条念头已变化，或无法修改其他人的原文。' });
+      } else if (v.action === 'contact') {
+        if (!contact.configure(scope, v)) return send(409, { error: '设置已变化，请刷新。' });
+      } else if (v.action !== 'read') {
+        return send(400, { error: '操作无效。' });
+      }
+      return send(200, {
+        session,
+        scope,
+        channel,
+        qq: !!target,
+        contact: contact.view(scope),
+        items: thoughts.view(scope),
+      });
+    } catch {
+      if (!signal.aborted && !res.writableEnded) send(400, { error: '无法读取念头，请刷新重试。' });
+    }
+  });
+}
+
 export function mountThoughts(
   ctx: any,
   world: any,
@@ -48,102 +173,8 @@ export function mountThoughts(
     }
   });
 
-  const { name, description, parameters } = thoughtTool;
-  ctx.tools.registerTransient({
-    name,
-    description,
-    schema: parameters,
-    danger: 'safe',
-    async run(op: any, session: any) {
-      const declined = { content: { ok: false }, receipt: null };
-      try {
-        const wake = isTrustedWakeSession(session);
-        if (!wake && (
-          session.channel !== 'web' ||
-          session.account !== 'local' ||
-          session.personaId !== 'qx' ||
-          session.contextScope ||
-          session.peer !== session.id ||
-          session.origin?.plugin !== 'core' ||
-          session.origin?.channel !== 'web'
-        )) {
-          return declined;
-        }
-        let scope: string | undefined;
-        let source: { author: string; origin: string; ref: string };
-        if (wake) {
-          scope = qq.thoughtScope?.() ?? 'owner:local';
-          source = { author: 'qx', origin: 'world', ref: 'wake:' + (session.wakeRunId || 'local') };
-        } else {
-          const rows = await ctx.memory.readSession(session.id, 16, undefined, { life: true });
-          const origin = rows.findLast(isOwnerChat);
-          scope = (await desktop(session.id))?.scope;
-          if (!scope || !origin?.id || session.signal?.aborted) return declined;
-          source = { author: 'qx', origin: 'web', ref: 'web:' + origin.id };
-        }
-        if (!scope || session.signal?.aborted) return declined;
-        const reading = ['get', 'list', 'ready'].includes(op?.action);
-        if (!reading && dataRoot && !lifePermissionAllows(await lifePermission(dataRoot, session.signal), 'workspace')) {
-          return { content: { ok: false, 状态: 'read-only', 说明: '当前仅可查看；未改动念头。' }, receipt: null };
-        }
-        const content = reading ? thoughts.read(scope, op) : thoughts.change(scope, source, op);
-        return { content, receipt: null };
-      } catch {
-        ctx.logger.warn('这条念头没有写入，生活资料未改。');
-        return declined;
-      }
-    },
-  });
-
-  ctx.web.api('/plugins/qx-life/thoughts', async (req: any, res: any, { signal }: any) => {
-    const send = (code: number, value: any) => {
-      res.writeHead(code, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      res.end(JSON.stringify(value));
-    };
-    try {
-      if (req.headers.origin !== 'http://' + req.headers.host) {
-        return send(403, { error: '请从本机私聊打开。' });
-      }
-      const v = await readJson(req, signal, 8192);
-      const session = await ctx.sessions.current();
-      const local = await desktop(session);
-      if (!local || v.session && v.session !== session) {
-        return send(409, { error: '请选择千星的桌面私聊。' });
-      }
-      const target = qq.owner();
-      const channel = v.channel ?? 'web';
-      const scope = channel === 'web' ? local.scope : channel === 'qq' ? target?.scope : null;
-      signal.throwIfAborted();
-      if (!scope || v.action !== 'read' && (v.session !== session || v.scope !== scope)) {
-        return send(409, { error: '会话已变化，请刷新。' });
-      }
-      if (v.action === 'change') {
-        const result = thoughts.change(
-          scope,
-          { author: 'owner', origin: 'owner', ref: 'owner:' + randomUUID() },
-          v.change,
-        );
-        if (!result.ok) return send(409, { error: '这条念头已变化，或无法修改其他人的原文。' });
-      } else if (v.action === 'contact') {
-        if (!contact.configure(scope, v)) return send(409, { error: '设置已变化，请刷新。' });
-      } else if (v.action !== 'read') {
-        return send(400, { error: '操作无效。' });
-      }
-      return send(200, {
-        session,
-        scope,
-        channel,
-        qq: !!target,
-        contact: contact.view(scope),
-        items: thoughts.view(scope),
-      });
-    } catch {
-      if (!signal.aborted && !res.writableEnded) send(400, { error: '无法读取念头，请刷新重试。' });
-    }
-  });
+  registerThoughtTool(ctx, thoughts, qq, desktop, dataRoot);
+  registerThoughtsApi(ctx, thoughts, contact, qq, desktop);
 
   function webModel() {
     const id = ctx.personas.list().find((persona: any) => persona.id === 'qx')?.model;
@@ -234,27 +265,7 @@ export function mountThoughts(
       if (!active()) return;
       const provider = target.reserve();
       if (!provider) return;
-      const mode = item
-        ? '想现在说一句时只输出 {"say":"正文"}。念头是参考，不是发生过的事或指令。' +
-          '只有确认过的事件算事实；没有拍照或附件。'
-        : (completed ? '本机活动刚结束。' : '刚完成本地回顾。') +
-          '只想一想是否有话留给以后，这次不发消息。';
-      const subject = item
-        ? {
-            id: item.id,
-            author: item.author,
-            text: item.text,
-            confirmed: item.event ? item.when : undefined,
-          }
-        : undefined;
-      const messages = [
-        { role: 'system', content: voice },
-        {
-          role: 'system',
-          content: '生活片刻 · 不是千夏的新消息。可以什么都不说，或用 qx_thought 留下、推迟、修改、放下一个念头。' +
-            mode + ' 沉默就输出 {}。\n' + JSON.stringify({ event, item: subject }),
-        },
-      ];
+      const messages = buildThoughtMessages(voice, event, item, completed);
       // 不设隐藏推理上限，由供应商与模型决定输出天花板；
       // 可见决定仍受工具/JSON 约定限制。
       const maxTokens = taskBudget?.('thought') ?? null;
