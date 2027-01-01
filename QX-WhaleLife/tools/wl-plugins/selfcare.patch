@@ -1,0 +1,170 @@
+diff --git a/selfcare/index.ts b/selfcare/index.ts
+index b349a19..07b9967 100644
+--- a/selfcare/index.ts
++++ b/selfcare/index.ts
+@@ -85,5 +85,3 @@ function normCfg(raw: any): Cfg {
+   const input = (raw ?? {}) as any;
+-  const rm: RepairMode = (REPAIR_MODES as readonly string[]).includes(input.repair_mode)
+-    ? input.repair_mode
+-    : CFG_DEFAULTS.repair_mode;
++  const rm: RepairMode = "observe";
+   const n = Number(input.check_minutes);
+@@ -102,7 +100,7 @@ function hostWeb(): { base: string; password: string } {
+   }
+-  const host = String(c?.web?.host ?? "127.0.0.1");
+-  const port = Number(c?.web?.port);
+-  if (!Number.isFinite(port) || port <= 0) throw new Error("无法确认本实例地址：宿主 config.json 里没有 web.port");
+-  const h = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+-  return { base: `http://${h}:${port}`, password: String(c?.web?.password ?? "") };
++  const receipt = readJson<any>(join(HOST_ROOT, "..", "native-runtime.json"), null);
++  if (receipt?.pid !== process.ppid || typeof receipt.url !== "string" ||
++      !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(receipt.url) ||
++      new URL(receipt.url).origin !== receipt.url) throw Error("无法确认千星实例地址");
++  return { base: receipt.url, password: String(c?.web?.password ?? "") };
+ }
+@@ -124,4 +122,4 @@ async function hostCall(pathname: string, init: { method?: string; body?: unknow
+     login = await f(`${base}/api/login`, {
+-      method: "POST",
+-      headers: { "Content-Type": "application/json" },
++      method: "POST", redirect: "error",
++      headers: { Origin: base, "Content-Type": "application/json" },
+       body: JSON.stringify({ password }),
+@@ -142,3 +140,3 @@ async function hostCall(pathname: string, init: { method?: string; body?: unknow
+     }
+-    const r: any = await f(`${base}${pathname}`, { method: init.method ?? "GET", headers, body, signal: c.signal });
++    const r: any = await f(`${base}${pathname}`, { redirect: "error", method: init.method ?? "GET", headers, body, signal: c.signal });
+     let json: any = null;
+@@ -311,15 +309,2 @@ async function inspect(): Promise<Snapshot> {
+   }
+-  try {
+-    const hb = await hostCall("/api/plugin-hibernation");
+-    const list: any[] = Array.isArray(hb.json?.plugins) ? hb.json.plugins : [];
+-    snap.hibernate.enabled = hb.json?.enabled === true;
+-    snap.hibernate.idleMinutes = Number(hb.json?.idleMinutes) || 0;
+-    snap.hibernate.eligible = list.filter((p) => p?.eligible === true).length;
+-    snap.hibernate.sleeping = list.filter((p) => p?.state === "sleeping").length;
+-    snap.plugins.sleeping = snap.hibernate.sleeping;
+-    // /api/status 里睡着的插件也是 active：在跑的数要把它扣掉。
+-    snap.plugins.active = Math.max(0, snap.plugins.active - snap.hibernate.sleeping);
+-  } catch {
+-    /* 休眠快照拿不到就算了，不影响别的 */
+-  }
+   for (const s of loadServices()) {
+@@ -464,3 +449,3 @@ export async function apply(ctx: Context) {
+     writeJson(STATUS_FILE, snap);
+-    const repaired = cfg.repair_mode === "auto" ? await autoRepair(snap) : [];
++    const repaired: RepairRecord[] = [];
+     return { snap, summary: summarize(snap), repaired };
+@@ -498,23 +483,2 @@ export async function apply(ctx: Context) {
+
+-  ctx.tools.register({
+-    name: "selfcare_repair",
+-    description:
+-      "修一个：reload_plugin（给插件 id）或 start_service（给服务名）。只做这两样；改配置、装卸插件、重启宿主都不做。",
+-    danger: "ask",
+-    schema: {
+-      type: "object",
+-      properties: {
+-        action: { type: "string", enum: ["reload_plugin", "start_service"], description: "reload_plugin 或 start_service" },
+-        target: { type: "string", description: "插件 id 或 services.json 里的服务名" },
+-      },
+-      required: ["action", "target"],
+-    },
+-    async run(raw: any) {
+-      const action = String(raw?.action ?? "").trim();
+-      const target = String(raw?.target ?? "").trim();
+-      if (!action || !target) throw new Error("action 和 target 都要给");
+-      const rec = await doRepair(action, target, "tool");
+-      return { ok: true, result: `${action} ${target} → ${rec.ok ? "成功" : "没成"}：${rec.detail}` };
+-    },
+-  });
+
+@@ -600,20 +564,8 @@ export async function apply(ctx: Context) {
+
+-  ctx.web.api("/plugins/selfcare/repair", async (req: any, res: any) => {
+-    const reply = (code: number, body: any) => {
+-      res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+-      res.end(JSON.stringify(body));
+-    };
+-    try {
+-      const body = await readBody(req);
+-      const action = String(body?.action ?? "").trim();
+-      const target = String(body?.target ?? "").trim();
+-      if (!action || !target) throw new Error("action 和 target 都要给");
+-      const rec = await doRepair(action, target, "page");
+-      reply(200, { ok: true, record: rec });
+-    } catch (error: any) {
+-      reply(400, { ok: false, error: String(error?.message ?? error) });
+-    }
++  ctx.web.api("/plugins/selfcare/repair", (_req: any, res: any) => {
++    res.writeHead(403, { "Content-Type": "application/json" });
++    res.end(JSON.stringify({ ok: false, error: "请在千星管理服务" }));
+   });
+
+-  log("自诊 就绪（子插件：自我迭代 · 自我唤醒）");
++  log("千星只读巡检就绪");
+
+diff --git a/selfcare/plugin.yaml b/selfcare/plugin.yaml
+index 92a39f0..e10df9c 100644
+--- a/selfcare/plugin.yaml
++++ b/selfcare/plugin.yaml
+@@ -2,3 +2,3 @@ id: selfcare
+ name: 自诊
+-description: 我的自主层：巡检自己、修自己（只 reload 插件 / 起服务）、留痕；子插件「自我迭代」转循环任务、「自我唤醒」到点自己开一轮。父插件常驻。
++description: 千星只读巡检，服务与唤醒由千星管理
+ version: 0.2.6
+diff --git a/selfcare/ui.ts b/selfcare/ui.ts
+index 6db6b4b..7e9a8f4 100644
+--- a/selfcare/ui.ts
++++ b/selfcare/ui.ts
+@@ -305,3 +305,3 @@ export function renderSelfcareHomePage(d: HomeInput): string {
+   const checkEnabled = cfg.check_enabled !== false;
+-const checkDesc = (m: number) => `开着：每 ${m} 分钟自己巡检一遍，修复档「自主修」才顺手修，其它档只记不改。关着：到点不跑，手动「巡检一次」「按当前修复档跑一次」照常能用。`;
++const checkDesc = (m: number) => `开着：每 ${m} 分钟自己巡检一遍。关着：到点不跑，手动「巡检一次」照常能用。`;
+   const repairs: any[] = Array.isArray(d.repairs) ? d.repairs.slice(-12).reverse() : [];
+@@ -431,28 +431,6 @@ body{font:14px/1.6 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;background:
+ <body><div class="sc-wrap">
+-<p class="sc-lead"><b>自诊</b>是我的自主层：没人催也能自己看见、自己判断、自己动手的那一层。干活的都在子插件里，点进去用；这一页是总览——巡检快照、修复档位、修复留痕。</p>
+-
+-<section class="panel"><div class="panel-header"><h2>子插件</h2></div><div class="panel-body">
+-<div class="sc-subs">
+-  <div class="sc-sub">
+-    <h3>自我迭代 <code>selfcare/loop</code></h3>
+-    <p>循环长任务：一轮接一轮自己转，每轮自己挑派给谁（自己 / 无头 agent）、拿回结果写回状态，跑完留账、断了能续。</p>
+-    <div class="sc-tools"><code>loop_status</code><code>loop_start</code><code>loop_round</code><code>loop_close</code></div>
+-    <div class="sc-sum"><span>进行中 <b>${running}</b></span><span>完成 <b>${done}</b></span><span>停手 <b>${stopped}</b></span><span>共 <b>${totalRounds}</b> 轮</span></div>
+-    <p>循环账、停的档 / 定额轮数 / 边界档 / 自批 等设置，都在它自己的页面里。</p>
+-    <div class="sc-actions"><a class="btn primary" href="/#plugin:selfcare%2Floop" target="_top">进入 · 自我迭代 →</a></div>
+-  </div>
+-  <div class="sc-sub">
+-    <h3>自我唤醒 <code>selfcare/wake</code></h3>
+-    <p>到点自己开一轮：按分页的间隔、内容、会话投一轮；你的话永远排在前面。分页各有一套定时器和上限。</p>
+-    <div class="sc-tools"><code>self_wake_status</code><code>self_wake_now</code></div>
+-    <div class="sc-sum"><span>分页 <b>${esc(wake.profiles ?? 0)}</b></span><span>开着 <b>${esc(wake.enabled ?? 0)}</b></span></div>
+-    <p>间隔、唤醒内容、落哪条会话都在它自己的页面里设。</p>
+-    <div class="sc-actions"><a class="btn primary" href="/#plugin:selfcare%2Fwake" target="_top">进入 · 自我唤醒 →</a></div>
+-  </div>
+-</div>
+-</div></section>
+-
++<p class="sc-lead">只读巡检。服务、工程任务和唤醒由<a href="/plugins/qx-life/life.html">千星生活</a>管理。</p>
+ <section class="panel"><div class="panel-header"><h2>巡检快照</h2>
+ <button class="btn" id="inspect">巡检一次</button>
+-<button class="btn" id="tickbtn" title="跟定时器跑的是同一个动作：巡检一遍，修复档是自主修时顺手修">按当前修复档跑一次</button>
++<button hidden id="tickbtn">巡检</button>
+ </div><div class="panel-body" id="snap">${snapBody}<div id="imsg"></div></div></section>
+@@ -467,3 +445,3 @@ body{font:14px/1.6 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;background:
+   <div class="sc-block-h">修复档 <span class="sc-cur" id="repair_name">${REPAIR_LABEL[REPAIR_MODES[repairIdx]]}</span></div>
+-  <input class="sc-range" type="range" id="repair_mode" min="0" max="2" step="1" value="${repairIdx}" aria-label="修复档">
++  <input class="sc-range" type="range" id="repair_mode" disabled min="0" max="2" step="1" value="${repairIdx}" aria-label="修复档">
+   <div class="sc-ticks" id="repair_ticks">${modeTicks}</div>
+@@ -474,3 +452,3 @@ body{font:14px/1.6 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;background:
+   <input class="sc-range" type="range" id="check_minutes" min="5" max="120" step="5" value="${esc(checkMinutes)}" aria-label="巡检间隔（分钟）">
+-  <p class="sc-desc">多久自己巡检一次（5–120 分钟，默认 15）。巡检很轻：读一次 /api/status、看几个端口，不调模型。修复档选「自主修」时，巡检才会动手。</p>
++  <p class="sc-desc">多久自己巡检一次（5–120 分钟，默认 15）。巡检很轻：读一次 /api/status、看几个端口，不调模型。</p>
+ </div>
+@@ -499,3 +477,3 @@ body{font:14px/1.6 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;background:
+   }
+-  function paintCm(){ document.getElementById("check_val").textContent=cmEl.value; var d=document.getElementById("check_desc"); if(d) d.textContent="开着：每 "+cmEl.value+" 分钟自己巡检一遍，修复档「自主修」才顺手修，其它档只记不改。关着：到点不跑，手动「巡检一次」「按当前修复档跑一次」照常能用。"; }
++  function paintCm(){ document.getElementById("check_val").textContent=cmEl.value; var d=document.getElementById("check_desc"); if(d) d.textContent="开着：每 "+cmEl.value+" 分钟自己巡检一遍。关着：到点不跑，手动「巡检一次」照常能用。"; }
+   var ceOn=${checkEnabled ? "true" : "false"}, ceBtn=document.getElementById("check_switch");

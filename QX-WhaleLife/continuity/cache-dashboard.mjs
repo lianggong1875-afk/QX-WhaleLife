@@ -8,7 +8,7 @@ import {buildMemoryEvidence, buildAnonymousReport, diagnoseMemoryGap} from '../d
 import {
   DAY, MAX_ROWS, dayOf, count, positive, numeric, bool, supportedCurrencies as supported,
   activities, periods, invalid, profile, cacheLimits, cleanMetrics, cleanContext, cleanWire,
-  readMetrics, diagnosis, all, group, rollup, preset, modelLabel, requestModel, parseRow,
+  readMetrics, diagnosis, all, group, rollup, preset, modelLabel, requestModel, parseRow, buildInsights,
 } from './cache-dashboard-metrics.mjs';
 export {cacheLimits};
 
@@ -299,44 +299,69 @@ function modelFailure(ctx, nativeId, provider) {
   return positive(last.stamp) && last.stamp <= 864e13 ? new Date(last.stamp).toISOString() : null;
 }
 
-function view(ctx, query = {}) {
+function parseViewQuery(query = {}) {
+  const allowed = ['period', 'session', 'activity', 'model', 'nativeSessionId', 'page', 'pageSize'];
   if (!query || Object.getPrototypeOf(query) !== Object.prototype ||
-      Object.keys(query).some(key => !['period', 'session', 'activity', 'model', 'nativeSessionId'].includes(key))) {
+      Object.keys(query).some(key => !allowed.includes(key))) {
     invalid();
   }
-  const {period = 'today', session, model, activity, nativeSessionId} = query;
+  const { period = 'today', session, model, activity, nativeSessionId, page = 1, pageSize = 12 } = query;
   if (!periods.includes(period) || (activity != null && !activities.includes(activity)) ||
       (nativeSessionId != null && (!isPrivateWebId(nativeSessionId) || session != null)) ||
       (session != null && (typeof session !== 'string' || !/^会话 [1-9][0-9]{0,14}$/u.test(session))) ||
       (model != null && (typeof model !== 'string' ||
-        !/^模型 [1-9][0-9]{0,14}$/u.test(model) && !modelLabel(model) && model !== '未知'))) {
+        !/^模型 [1-9][0-9]{0,14}$/u.test(model) && !modelLabel(model) && model !== '未知')) ||
+      !Number.isSafeInteger(page) || page < 1 || page > 10_000 ||
+      !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100) {
     invalid();
   }
-  const at = stamp(ctx);
-  const day = dayOf(at);
-  const from = day - (({today: 1, '7d': 7})[period] ?? 30) * DAY + DAY;
+  return { period, session, model, activity, nativeSessionId, page, pageSize };
+}
+
+function scanViewRows(ctx, { period, session, model, activity, bound, local, from, monthFrom, at }) {
   const source = ctx.db.prepare('SELECT * FROM qx_cache_metrics WHERE owner=? AND stamp>=? AND stamp<=? ORDER BY stamp DESC,id DESC');
   const sessions = new Set();
+  const availableModels = new Set();
+  const availableActivities = new Set();
   const rows = [];
-  const local = (period === 'turn' || period === 'session') && nativeSessionId != null;
-  const bound = nativeSessionId == null ? null : aliasId(ctx, 'session', ['desktop', nativeSessionId], false);
+  const insightRows = [];
+  const turnSizes = new Map();
+  const heatmapRows = [];
   let selected = session;
   let chosenTurn;
   let corrupt = false;
-  for (const sourceRow of source.iterate(ctx.owner, from, at)) {
-    if (local && (sourceRow.session !== bound || sourceRow.activity !== 'desktop')) continue;
-    if (local && chosenTurn !== undefined && period === 'turn' && sourceRow.turn !== chosenTurn) continue;
+  for (const sourceRow of source.iterate(ctx.owner, monthFrom, at)) {
     if (!activities.includes(sourceRow.activity)) continue;
-    const label = '会话 ' + sourceRow.session;
-    if (activity != null && sourceRow.activity !== activity) continue;
-    if (session != null && label !== session) continue;
     const raw = parseRow(sourceRow.data);
     if (!raw) {
-      corrupt = true;
+      if (sourceRow.stamp >= from) corrupt = true;
       continue;
     }
+    const size = turnSizes.get(sourceRow.turn) ?? { seen: 0, declared: 0 };
+    size.seen++;
+    size.declared = Math.max(size.declared, count(raw.contextRounds) ?? sourceRow.round);
+    turnSizes.set(sourceRow.turn, size);
     const modelName = requestModel(sourceRow.model, raw) ?? '未知';
-    if (model != null && modelName !== model) continue;
+    availableModels.add(modelName);
+    availableActivities.add(sourceRow.activity);
+    const label = '会话 ' + sourceRow.session;
+    const matchesFilter = (activity == null || sourceRow.activity === activity)
+      && (session == null || label === session)
+      && (model == null || modelName === model);
+    if (matchesFilter) {
+      const heatMetrics = readMetrics(raw);
+      heatmapRows.push({
+        at: sourceRow.stamp,
+        session: label,
+        turnKey: sourceRow.turn,
+        prompt_tokens: heatMetrics.prompt_tokens,
+        completion_tokens: heatMetrics.completion_tokens,
+      });
+    }
+    if (sourceRow.stamp < from) continue;
+    if (local && (sourceRow.session !== bound || sourceRow.activity !== 'desktop')) continue;
+    if (local && chosenTurn !== undefined && period === 'turn' && sourceRow.turn !== chosenTurn) continue;
+    if (!matchesFilter) continue;
     sessions.add(label);
     if (period === 'turn' || period === 'session') {
       selected ??= label;
@@ -357,19 +382,49 @@ function view(ctx, query = {}) {
     };
     row.diagnoses = diagnosis(row);
     rows.push(row);
+    insightRows.push({ ...row, turnKey: sourceRow.turn, context: cleanContext(raw.context) });
   }
-  const split = fn => group(rows, fn).map(([label, list]) => ({label, ...rollup(list)}));
+  for (const row of insightRows) {
+    const size = turnSizes.get(row.turnKey);
+    row.turnSize = Math.max(size.seen, size.declared);
+  }
+  return { sessions, availableModels, availableActivities, rows, insightRows, heatmapRows, selected, corrupt };
+}
+
+function view(ctx, query = {}) {
+  const { period, session, model, activity, nativeSessionId, page, pageSize } = parseViewQuery(query);
+  const at = stamp(ctx);
+  const day = dayOf(at);
+  const from = day - (({ today: 1, '7d': 7 })[period] ?? 30) * DAY + DAY;
+  const monthFrom = day - 29 * DAY;
+  const local = (period === 'turn' || period === 'session') && nativeSessionId != null;
+  const bound = nativeSessionId == null ? null : aliasId(ctx, 'session', ['desktop', nativeSessionId], false);
+  const scanned = scanViewRows(ctx, { period, session, model, activity, bound, local, from, monthFrom, at });
+  const split = fn => group(scanned.rows, fn).map(([label, list]) => ({ label, ...rollup(list) }));
   const groupLabel = (key, yes, no) => row => row[key] === null ? '未知' : row[key] ? yes : no;
-  const {evicted} = ctx.db.prepare('SELECT evicted FROM qx_cache_config WHERE owner=?').get(ctx.owner);
+  const { evicted } = ctx.db.prepare('SELECT evicted FROM qx_cache_config WHERE owner=?').get(ctx.owner);
+  const insights = buildInsights({
+    rows: scanned.insightRows,
+    heatmapRows: period === 'turn' || period === 'session' ? scanned.insightRows : scanned.heatmapRows,
+    period,
+    from,
+    at,
+    day,
+    page,
+    pageSize,
+    availableModels: [...scanned.availableModels],
+    availableActivities: [...scanned.availableActivities],
+  });
   return {
     period,
     timezone: 'UTC+08:00',
-    partial_history: corrupt || evicted !== null && evicted >= from,
-    sessions: [...sessions],
-    selectedSession: selected ?? null,
-    modelState: modelState(ctx, bound, day - 29 * DAY, at),
-    summary: rollup(rows),
-    rows: rows.slice(0, 64),
+    partial_history: scanned.corrupt || evicted !== null && evicted >= from,
+    sessions: [...scanned.sessions],
+    selectedSession: scanned.selected ?? null,
+    modelState: modelState(ctx, bound, monthFrom, at),
+    summary: rollup(scanned.rows),
+    rows: scanned.rows.slice(0, 64),
+    insights,
     byModel: split(row => row.model),
     byActivity: split(row => row.activity),
     byOptimization: split(groupLabel('optimized', '已开启', '未开启')),

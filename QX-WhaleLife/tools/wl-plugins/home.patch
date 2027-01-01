@@ -1,0 +1,547 @@
+diff --git a/home/daybook.mjs b/home/daybook.mjs
+index e03bb38..4173027 100644
+--- a/home/daybook.mjs
++++ b/home/daybook.mjs
+@@ -34,2 +34,3 @@ export function createDaybook(ctx,rng=Math.random){
+  function log(i,text,now,type='activity'){
++  if (!i) return;
+   const rows=roll(now).rows[i],row={time:hhmm(now),at:now,text:plain(text,128),type};
+diff --git a/home/furniture.ts b/home/furniture.ts
+index a44ac97..b634a45 100644
+--- a/home/furniture.ts
++++ b/home/furniture.ts
+@@ -16,2 +16,3 @@ import {changeRoom,roomOf,type Room,type Changed} from "./room.ts";
+ import {insertionPoint,obstruction,validSupport} from "./web/collision.mjs";
++import {furnitureRoles} from "./web/qx-room.mjs";
+ import {isTelevision,videoSource} from "./web/device.mjs";
+@@ -34,3 +35,3 @@ async function openModel(path:URL){
+ type Asset={model?:{hash:string,width:number,height:number,depth:number,triangles?:number},id:string,name:string,category:string,views:{front:View}&Partial<Record<string,View>>};
+-type Item={id:string,assetId:string,x:number,z:number,y?:number,size:number,rotation?:number,pitch?:number,roll?:number,locked?:boolean,supportId?:string,device?:"tv"|"none",video?:string};
++type Item={id:string,assetId:string,x:number,z:number,y?:number,size:number,rotation?:number,pitch?:number,roll?:number,locked?:boolean,supportId?:string,device?:"tv"|"none"|keyof typeof furnitureRoles,video?:string};
+ type Layout={roomOps?:string[],room?:Room,version:number,revision:number,categories:{id:string,name:string}[],assets:Asset[],items:Item[]};
+@@ -269,4 +270,9 @@ export function furnitureRoutes(ctx:Context,changed:Changed){
+    case "set-device":
+-    requireValue(item&&(c.device==="tv"||c.device==="none"),"请选择有效的家具互动。");
+-    item.device=c.device;if(item.device==="none")delete item.video;break;
++    requireValue(item && typeof c.device === "string" &&
++      (["auto", "tv", "none"].includes(c.device) || Object.hasOwn(furnitureRoles, c.device)),
++      "请选择有效的家具互动。");
++    if (c.device === "auto") delete item.device;
++    else item.device = c.device as Item["device"];
++    if (!isTelevision(item, state.assets.find(a => a.id === item.assetId))) delete item.video;
++    break;
+    case "set-video":{
+diff --git a/home/home-links.mjs b/home/home-links.mjs
+index ff18b32..bc6a523 100644
+--- a/home/home-links.mjs
++++ b/home/home-links.mjs
+@@ -190,2 +190,3 @@ export function homeLinks(ctx,{actors,jobs,guest,bridge,environment,sky,route,do
+   }
++  if (!i) return;
+   book.observe(i,v,now,options,mood);
+diff --git a/home/index.ts b/home/index.ts
+index 520d793..0cb8de8 100644
+--- a/home/index.ts
++++ b/home/index.ts
+@@ -17,3 +17,4 @@ import {household} from './household.ts';
+ import {createResidents} from './residents.mjs';
+-import {startLife} from './life/index.ts';
++import {store} from './life/rhythm.mjs';
++import {fileURLToPath as homePath} from 'node:url';
+ import {touchSession} from './touch-session.ts';
+@@ -42,2 +43,4 @@ for(const file of ['closet-rules.mjs','closet-fit.mjs','closet-view.mjs','fittin
+ routes['models/handset.glb']='models/handset.glb';
++routes['qx-room.mjs'] = 'qx-room.mjs';
++routes['qx-plot.mjs'] = 'qx-plot.mjs';
+ routes['vista.mjs']='vista.mjs';
+@@ -127,3 +130,3 @@ export function apply(ctx:Context) {
+       if(file.endsWith(".html"))res.setHeader("Referrer-Policy","no-referrer");
+-      if(file.endsWith(".html"))res.setHeader("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://i0.hdslb.com https://i1.hdslb.com https://i2.hdslb.com; connect-src 'self' blob: data:; worker-src 'self' blob:; media-src 'self' blob: https: http:; frame-src https://player.bilibili.com; object-src 'none'; frame-ancestors 'self'; base-uri 'none'");
++      if(file.endsWith(".html"))res.setHeader("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://i0.hdslb.com https://i1.hdslb.com https://i2.hdslb.com; connect-src 'self' blob: data:; worker-src 'self' blob:; media-src 'self' blob: https: http:; frame-src " + (route === "studio" ? "'self' " : "") + "https://player.bilibili.com; object-src 'none'; frame-ancestors 'self'; base-uri 'none'");
+       if(file==="meshopt-worker.mjs"||file==="lod-worker.mjs")res.setHeader("Content-Security-Policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval'");
+@@ -138,5 +141,9 @@ export function apply(ctx:Context) {
+       }else res.end(data);
+-    },route==="studio"?{title:"家",settings:true,navigation:true}:undefined);
++    },route==="studio"?{title:"家 · 3D 空间",settings:true,navigation:true}:undefined);
+   }
+-  const life=startLife(ctx);
++  // Only the companion has a local routine. The primary pose comes from the private World snapshot.
++  const rhythm = store(homePath(new URL("./data/life/", import.meta.url)));
++  const idle = { active: null, events: [], changes: [], revision: 0 };
++  const life = { agenda: { rhythm, current: () => idle, policy: () => rhythm.get("primary") } };
++  ctx.web.api(base + "life/agenda", (_req, res) => reply(res, 403, { error: "请在千星生活管理约定。" }));
+   const guestTask=household(ctx,life.agenda.rhythm,library);
+@@ -147,3 +154,3 @@ export function apply(ctx:Context) {
+   const bridge=createBridge(ctx,guestTask);
+-  const residents=createResidents(ctx,life,guestTask,bridge,readLayout,motions);
++  const residents=createResidents(Object.create(ctx, { tools: { value: undefined } }),life,guestTask,bridge,readLayout,motions);
+   const dialogue=createDialogue(ctx,residents.read,()=>guestTask.selected?.(false)?.persona);
+diff --git a/home/plugin.yaml b/home/plugin.yaml
+index 6b8ff9b..39a5121 100644
+--- a/home/plugin.yaml
++++ b/home/plugin.yaml
+@@ -1,4 +1,4 @@
+ id: home
+-name: 家
+-description: 3D 家居布置、生活日程、电视陪看和双人同住
++name: 家 · 3D 空间
++description: 房屋布置与住户展示，主住户跟随千星生活
+ version: 0.66.49
+@@ -6,2 +6,2 @@ apiVersion: 1.0.0
+ depends: [tools, web, memory, sessions, models, llm, personas]
+-optionalDepends: [qq, qqgroup]
++optionalDepends: []
+diff --git a/home/residents.mjs b/home/residents.mjs
+index 8acb1b9..19ec02e 100644
+--- a/home/residents.mjs
++++ b/home/residents.mjs
+@@ -154,3 +154,4 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+  let windows=defaultWindows();
+- let nextRefresh=0,checkpoint=0,signature='',pushAt=0,pushKey='',line='',lastRead=0,s=null,disposed=false;
++ let nextRefresh=0,checkpoint=0,signature='',pushAt=0,pushKey='',disposed=false;
++ const s = { sleep: 'awake' };
+  let writes=Promise.resolve(),queue=Promise.resolve();
+@@ -269,4 +270,2 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+   views=next;
+-  const prompt=stateLine(next[0]);
+-  if(prompt!==line){life.write(prompt);line=prompt}
+   publishPeer(now,next,poses);
+@@ -494,3 +493,4 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+   }
+-  const period=!i&&!prefs.autonomous?'real':prefs.period;
++  if (!i) return;
++  const period = prefs.period;
+   const phase=periodOf(homeHour(period,new Date(now)));
+@@ -507,19 +507,4 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+   const c={phase,available,cooldown:a.retry,realClock:period==='real',completed:done?current.token:undefined};
+-  const action=activityView(plan.advance(c,i?guest.vitals?.(visiting)||s:s).active);
++  const action=activityView(plan.advance(c,guest.vitals?.(visiting) || s).active);
+   if(!action)return;
+-  // Model-issued moves are independent of the planned event. Approach the
+-  // requested room first, then return control after the normal manual hold.
+-  const move=!i&&life.observed?.(s);
+-  if(move?.movedDuringActivity&&move.moveAt&&move.moveAt!==a.moveAt&&s.sleep!=='asleep'){
+-   plan.interrupt?.(now);a.moveAt=move.moveAt;
+-   const target=activityTarget({activity:'',location:move.location,sleep:'awake'},objects);
+-   const outfit=a.pose?.wear||desired(s,target);
+-   const peer=actors[1].pose;
+-   const avoid=onSharedSofa(a.pose)&&present(peer)?{...physical(peer),radius:.95}:null;
+-   const legs=itinerary(a.pose,target,objects,cabinets[0],outfit,.84,false,avoid);
+-   if(legs.length&&!legs.at(-1).target.blocked){
+-    a.trip={legs,began:now/1000};a.pose=follow(a.trip,now/1000);a.manual=now+1000*(timeOf(legs)+manualQuietSeconds);a.token=null;a.arrived=0;
+-    return;
+-   }
+-  }
+   // Midnight opens a new ledger, not a second physical trip into bed.
+@@ -575,3 +560,3 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+   if(!layout.room?.tv&&!media.title)media=television();
+-  if(lastRead+5000<=now||!s){s=life.load();lastRead=now}
++
+   crossing(now);
+@@ -612,3 +597,3 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+     if(i)return guest.vitals.refreshment(cfg.mode==='visit');
+-    lastRead=now;return s=life.refreshment();
++    return {};
+    });
+@@ -641,3 +626,2 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+    }
+-   if(!i&&s){const move=life.observed?.(s);if(move?.movedDuringActivity)a.moveAt=move.moveAt}
+    a.manual=hold&&p?manualDeadline(i?d.guestHoldUntil:d.holdUntil,now):0;
+@@ -696,3 +680,2 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+  };
+- life.connect(read,stateLine);
+  registerHomeNow(ctx,read,()=>guest.selected?.(false)?.persona,undefined,identity=>links.book.allowed(identity));
+@@ -722,11 +705,3 @@ export function createResidents(ctx,life,guest,bridge,layoutOf,motions){
+  ctx.web.api('/plugins/home/residents',handler);
+- let busy=false;
+- ctx.effect(()=>{
+-  const timer=setInterval(()=>{
+-   if(busy||disposed||lease&&Date.now()<lease.until)return;
+-   busy=true;void serialize(()=>background(Date.now())).finally(()=>{busy=false}).catch(()=>{});
+-  },1500);
+-  timer.unref?.();
+-  return ()=>{disposed=true;clearInterval(timer);lease=null};
+- });
++ ctx.effect(()=>()=>{disposed=true;lease=null});
+  return {ready,read,command:submit,idle:()=>Promise.all([writes,links.book.save()])};
+diff --git a/home/web/agenda-panel.mjs b/home/web/agenda-panel.mjs
+index 2ea0c6c..aced3e7 100644
+--- a/home/web/agenda-panel.mjs
++++ b/home/web/agenda-panel.mjs
+@@ -1 +1,2 @@
++import {openLife} from './qx-room.mjs';
+ /*! Copyright (c) 2026 WhaleLife Home contributors. SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
+@@ -124,6 +125,3 @@ export function agendaPanel(primaryResident,house){
+  for(const id of ['today','status','past'])$('life-'+id).onclick=()=>page(id);
+- $('life-open').onclick=()=>{
+-  if(dialog.open)return;
+-  $('home-atmosphere').open=false;page('today');dialog.showModal();refresh();void load();interval=setInterval(load,15000);
+- };
++ $('life-open').onclick = () => openLife('schedule');
+  $('life-close').onclick=()=>dialog.close();
+diff --git a/home/web/app.mjs b/home/web/app.mjs
+index a1645c7..44d626c 100644
+--- a/home/web/app.mjs
++++ b/home/web/app.mjs
+@@ -1 +1,2 @@
++import {openLife, openGarden} from './qx-room.mjs';
+ /*! Copyright (c) 2026 WhaleLife Home contributors. SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
+@@ -130,3 +131,3 @@ function setupMobileMenus(){
+    const sync=$('more-sync');
+-   sync.before($('journal-open'),$('settings'),$('pop'));
++   sync.before($('qx-garden'),$('qx-activity'),$('qx-memory'),$('journal-open'),$('settings'),$('pop'));
+    sync.append($('status'));
+@@ -138,2 +139,3 @@ function setupMobileMenus(){
+     $('life-open').before($('journal-open'));
++    $('life-open').after($('qx-garden'),$('qx-activity'),$('qx-memory'));
+     more.button.before($('settings'),$('pop'));
+@@ -210,3 +212,3 @@ function loadAtmosphere(){
+  $('home-period').value=['dawn','afternoon','dusk','night'].includes(period)?period:'real';
+- $('home-lamps').value=['on','off'].includes(lamps)?lamps:'auto';$('home-routine').checked=read('routine')==='on';
++ $('home-lamps').value=['on','off'].includes(lamps)?lamps:'auto';$('home-routine').checked=true;
+ }
+@@ -215,3 +217,3 @@ function applyAtmosphere(){
+  scene?.atmosphere($('home-period').value,$('home-lamps').value);
+- primaryResident.configure($('home-period').value,$('home-routine').checked);
++ primaryResident.configure($('home-period').value,false);
+ }
+@@ -311,4 +313,8 @@ function refreshResident(){
+  locator.refresh();
+- if(label.textContent!==line)label.textContent=line;
+- if(life)label.title='精力 '+life.energy+' / 100 · 心情 '+life.mood+' / 100';else label.removeAttribute('title');
++ if (!intent && life) line = life.summary;
++ if (label.textContent !== line) label.textContent = line;
++ label.title = life?.summary || '千星生活未连接';
++ scene?.setPlot(life?.plot);
++ label.dataset.world = life?.activityKind || 'offline';
++ label.dataset.destination = primaryResident.destination()?.kind || '';
+  if(view==='2d'){
+@@ -554,2 +560,14 @@ function applyLayout(){
+ installJournal();
++$('qx-garden').onclick = () => openGarden(() => {
++ $('view3d').click();
++ scene?.showPlot();
++}, () => {
++ furnishings.open(true);
++ if (!furnishings.editing()) $('edit-mode').click();
++ showPage('library');
++ $('import-tools').open = true;
++ $('asset-files').focus();
++});
++$('qx-activity').onclick = () => location.assign('/plugins/qx-life/assets.html#rhythm-heading');
++$('qx-memory').onclick = () => openLife('memory');
+ const stateSync=stateClient(primaryResident,house,lights,furnishings.tv,refreshResident,other=>scene?.visibleWear(other));
+@@ -584,3 +602,3 @@ try{
+  render();
+- await scene.prepare(async()=>{await Promise.all([primaryResident.initial,house.ready]);applyLayout();await stateSync.start();return primaryResident.arrivalWear()});
++ await scene.prepare(async()=>{await Promise.all([primaryResident.initial,house.ready]);applyLayout();await stateSync.start();scene.setPlot(primaryResident.info().life?.plot);return primaryResident.arrivalWear()});
+ }catch(error){
+diff --git a/home/web/courtyard.mjs b/home/web/courtyard.mjs
+index bf686ea..9f0fdc4 100644
+--- a/home/web/courtyard.mjs
++++ b/home/web/courtyard.mjs
+@@ -348,3 +348,3 @@ export function buildCourtyard(palette){
+  }
+- return {group,dispose:foliage.dispose,wind,daylight(day,sky='sun',border,eye=0){
++ return {group,atlas:foliage.atlas,dispose:foliage.dispose,wind,daylight(day,sky='sun',border,eye=0){
+   snow.value=sky.snow??+(sky==='snow');
+diff --git a/home/web/foliage.mjs b/home/web/foliage.mjs
+index b1a0709..fc4e348 100644
+--- a/home/web/foliage.mjs
++++ b/home/web/foliage.mjs
+@@ -331,3 +331,3 @@ export function plantings(seed=891){
+   let released=false;
+-  return {dispose(){
++  return {atlas,dispose(){
+    if(released)return;
+diff --git a/home/web/furniture-view.mjs b/home/web/furniture-view.mjs
+index 0b8d67b..be433ce 100644
+--- a/home/web/furniture-view.mjs
++++ b/home/web/furniture-view.mjs
+@@ -47,3 +47,3 @@ function compactSurface(root){
+ // A template owns its geometry and textures. Each placed copy owns its transform and skeleton.
+-function modelLibrary(group,changed,report,preload,lightInstance,hold){
++export function modelLibrary(group,changed,report,preload,lightInstance,hold){
+  // Use the real mesh underside. A rotated bounding-box corner can be well below a rounded cushion.
+diff --git a/home/web/furniture.mjs b/home/web/furniture.mjs
+index 6c8c089..59ac43d 100644
+--- a/home/web/furniture.mjs
++++ b/home/web/furniture.mjs
+@@ -1,2 +1,3 @@
+ /*! Copyright (c) 2026 WhaleLife Home contributors. SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
++import {furnitureAction, furnitureRoles, openPanel} from './qx-room.mjs';
+ import {shelf} from './studio-shelf.mjs';
+@@ -6,3 +7,3 @@ import {weightHint,triangleCount,highFaceCount} from './model-weight.mjs';
+ import {playerTable} from './player-seat.mjs';
+-import {seatType} from './resident-activity.mjs';
++import {seatType, homeRole} from './resident-activity.mjs';
+ import {closets} from './wardrobe.mjs';
+@@ -33,2 +34,5 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
+  const inRoom=(item,other)=>roomAt(item.x,item.z)===roomAt(other.x,other.z);
++ const device = $('item-device');
++ device.prepend(new Option('自动识别', 'auto'));
++ for (const [role, [, , label]] of Object.entries(furnitureRoles)) device.add(new Option(label, role));
+  const assetFor=i=>layout.assets.find(a=>a.id===i.assetId);
+@@ -101,2 +105,10 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
+   const table=playerTable(asset.name);
++  const action = editing || isTelevision(i, asset) ? null : furnitureAction(homeRole(i, asset.name));
++  const button = $('qx-furniture');
++  button.hidden = !action;
++  button.disabled = busy || !ready;
++  if (action) {
++   button.textContent = action[1];
++   button.onclick = () => { dismiss(); openPanel(...action); };
++  }
+   seat.hidden=editing||!table&&!seatType(asset.name)||isTelevision(i,asset);
+@@ -117,3 +129,4 @@ export function furniture(onPaint,groundDelta,choosePosition,tvView,onLayout=()=
+   $('quick-remove').disabled=!!i.locked||busy||!ready;
+-  $('item-device').value=isTelevision(i,asset)?'tv':'none';$('item-device').disabled=busy||!ready;
++  device.value = i.device ?? 'auto';
++  device.disabled = busy || !ready;
+   $('quick-tv').hidden=$('drawer-tv').hidden=!isTelevision(i,asset);
+diff --git a/home/web/garden-life.mjs b/home/web/garden-life.mjs
+index 43de6e1..9d470d4 100644
+--- a/home/web/garden-life.mjs
++++ b/home/web/garden-life.mjs
+@@ -1,2 +1,3 @@
+ /*! Copyright (c) 2026 WhaleLife Home contributors. SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
++import {plot} from './qx-plot.mjs';
+ import {precinct,southGate,streetArea,streetName,streetFloor,streetMargin,streetSafe} from './street-map.mjs';
+@@ -156,2 +157,3 @@ function clearance(p){
+  let gap=Math.min(border-.10,rectGap(p,9.9,6.18,20.16,12.72),rectGap(p,bench.x,bench.z,bench.w,bench.d));
++ gap = Math.min(gap, rectGap(p, plot.x, plot.z, plot.depth, plot.width));
+  for(const [x,z,w,d] of beds)gap=Math.min(gap,(Math.hypot((p.x-x)/w,(p.z-z)/d)-1)*Math.min(w,d));
+diff --git a/home/web/journal.mjs b/home/web/journal.mjs
+index 6e4672e..1ff1a83 100644
+--- a/home/web/journal.mjs
++++ b/home/web/journal.mjs
+@@ -1 +1,2 @@
++import {openLife} from './qx-room.mjs';
+ /*! Copyright (c) 2026 WhaleLife Home contributors. SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
+@@ -462,3 +463,3 @@ export function installJournal({accessOnly=false}={}){
+  }
+- opener.onclick=()=>open();
++ opener.onclick = () => accessOnly ? open() : openLife('journal');
+  d.onclose=()=>{if(!d.open){clearInterval(timer);if(!accessOnly)setMode('read')}};
+@@ -467,3 +468,3 @@ export function installJournal({accessOnly=false}={}){
+  const $=id=>document.getElementById(id);
+- $('main-traces').onclick=()=>{$('residents').close();open(0)};
++ $('main-traces').onclick = () => openLife('journal');
+  $('guest-traces').onclick=()=>{$('residents').close();open(1)};
+diff --git a/home/web/model-panel.mjs b/home/web/model-panel.mjs
+index b8592e6..8cb7c81 100644
+--- a/home/web/model-panel.mjs
++++ b/home/web/model-panel.mjs
+@@ -27,4 +27,4 @@ function guide(next){
+    :'拖动旋转视角，滚轮缩放，按住中键平移。点门开关，点住户摸头或戳脸。切到「第一视角」可用 WASD 走动，在「玩家形象」中导入自己的模型。布置家具要先开启编辑。'],
+-  ['安排今天','「生活日程」可切换自主作息、增减今日安排。进入「日程设置」调整活动时长、频率和每位住户的偏好。'],
+-  ['邀请同住者','在「住户」选择常驻或做客。关掉页面后，只要主实例和插件仍在运行，后台作息就能继续。'],
++  ['安排今天','「生活日程」打开千星的约定。房间只展示状态，手动走动不会完成约定或写入记忆。'],
++  ['邀请同住者','在「住户」选择常驻或做客。房间仅在访问时更新，主住户的约定由千星生活管理。'],
+   ['和住户聊天','可以问“你在哪，在做什么？”住户会查看屋内情况。接通 QQ 渠道并开放工具权限后，可在「设置 → 连接与权限」管理授权。'],
+diff --git a/home/web/resident-activity.mjs b/home/web/resident-activity.mjs
+index 1cc46e6..caf0a4b 100644
+--- a/home/web/resident-activity.mjs
++++ b/home/web/resident-activity.mjs
+@@ -1,2 +1,3 @@
+ /*! SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
++import {plot} from './qx-plot.mjs';
+ import {sofaMode} from './routine-items.mjs';
+@@ -28,5 +29,20 @@ const areaFor={stroll:'living',away:'foyer',window:'living',wardrobe:'main',meal
+ const placeName={away:'外出',window:'窗边',desk:'书桌旁',wardrobe:'衣柜旁',meal:'餐桌旁',cook:'厨房',bed:'主卧',sofa:'客厅'};
++const diningTable = /餐桌(?!蕾丝|垫|布)/;
++const workstation = /笔记本电脑|电脑显示器/;
++const deskTop = /书桌|电脑桌/;
++const stove = /灶台|灶具/;
++const counter = /半岛台|料理台/;
++
++export function homeRole(item, name = item.name) {
++ if (item.device !== undefined) return item.device;
++ if (seatType(name) === 'sofa' || /休闲椅/.test(name)) return 'sofa';
++ if (diningTable.test(name)) return 'meal';
++ if (workstation.test(name) || deskTop.test(name)) return 'desk';
++ if (stove.test(name) || counter.test(name)) return 'cook';
++ return null;
++}
++
+ // Advertise a meal only if an actual dining pair is present.
+-export function diningPlace(objects){
+- for(const table of objects.filter(o=>/餐桌(?!蕾丝|垫|布)/.test(o.name))){
++export function diningPlace(objects, tables = objects.filter(o => diningTable.test(o.name))){
++ for(const table of tables){
+   const dist=o=>Math.hypot(o.x-table.x,o.z-table.z);
+@@ -62,2 +78,7 @@ export function activityTarget(life,objects){
+  const garden=gardenKind(life.activityKind)?life.activityKind:life.customId?null:/露台.*(?:长凳|休息|坐)|庭院长凳/.test(life.activity)?'terrace':/(?:庭院|院子).*(?:散步|走走|溜达)/.test(life.activity)?'garden':null;
++ if (garden === 'garden' && life.plot && !life.movedDuringActivity) {
++  const stop = gardenTarget(garden, life.activity);
++  stop.yaw = Math.atan2(plot.x - stop.x, plot.z - stop.z);
++  return stop;
++ }
+  if(garden&&!life.movedDuringActivity&&life.sleep!=='asleep')return {...gardenTarget(garden,life.activity,life.bedroom==='guest'),...(life.motionId?{motionId:life.motionId}:{}),activityToken:life.activityToken};
+@@ -74,3 +95,7 @@ export function activityTarget(life,objects){
+  if(!kind)kind='foyer';
+- const desk=objects.find(o=>/笔记本电脑|电脑显示器/.test(o.name))||objects.find(o=>/书桌|电脑桌/.test(o.name));
++ const targets = life.home ? objects.filter(o => homeRole(o) === kind && roomAt(o.x, o.z))
++  .sort((a,b) => Number(!!b.device) - Number(!!a.device)) : null;
++ const desks = kind === 'desk' && targets ? targets : objects;
++ const desk = (targets && desks.find(o => o.device === 'desk')) || desks.find(o => workstation.test(o.name))
++  || desks.find(o => deskTop.test(o.name));
+  const deskRoom=desk?roomAt(desk.x,desk.z)||'guest':'guest';
+@@ -85,3 +110,3 @@ export function activityTarget(life,objects){
+  const centerOf=r=>{const [x,z]=center(rooms.find(o=>o.id===r));return {x,z}};
+- const near=(ref,rx,range,r)=>objects.filter(o=>rx.test(o.name)&&(!r||inRoom(o,r))).map(o=>[o,Math.hypot(ref.x-o.x,ref.z-o.z)]).filter(([,d])=>d<range).sort((a,b)=>a[1]-b[1])[0]?.[0];
++ const near=(ref,rx,range,r)=>objects.filter(o=>o!==ref&&rx.test(o.name)&&(!r||inRoom(o,r))).map(o=>[o,Math.hypot(ref.x-o.x,ref.z-o.z)]).filter(([,d])=>d<range).sort((a,b)=>a[1]-b[1])[0]?.[0];
+  function chair(seat,look){
+@@ -95,4 +120,13 @@ export function activityTarget(life,objects){
+  if(kind==='desk'&&desk){point=desk;chair(near(desk,/座椅|椅|凳/,2.2,room),desk)}
+- if(kind==='meal'){const place=diningPlace(objects);if(place)chair(place.seat,place.table)}
+- if(kind==='sofa')chair(find(/沙发(?!垫|巾|靠)/,'living')||find(/休闲椅/,'living'),objects.find(o=>o.id===life.televisionId)||find(/平板电视|电视机/,'living'));
++ if (kind === 'meal') {
++  const tables = targets?.[0]?.device ? targets.filter(o => o.device === 'meal') : targets;
++  const place = diningPlace(objects, tables ?? undefined);
++  if (place) chair(place.seat, place.table);
++  else if (targets?.length) { point = targets[0]; room = roomAt(point.x, point.z); }
++ }
++ if (kind === 'sofa') {
++  const seat = targets ? targets.find(o => o.w >= .30 && o.d >= .27 && o.h >= .24 && o.y <= .46)
++   : find(/沙发(?!垫|巾|靠)/,'living') || find(/休闲椅/,'living');
++  chair(seat, objects.find(o=>o.id===life.televisionId)||find(/平板电视|电视机/,'living'));
++ }
+  if(kind==='bed'){
+@@ -108,4 +142,9 @@ export function activityTarget(life,objects){
+  if(kind==='cook'){
+-  if(/半岛台|料理台|台面/.test(life.activity))point=find(/半岛台|料理台/,'kitchen');
+-  point=point||find(/灶台|灶具/,'kitchen')||find(/半岛台|料理台/,'kitchen');
++  if (targets) {
++   point = targets.find(o => o.device === kind) || targets.find(o => stove.test(o.name)) || targets[0];
++   if (point) room = roomAt(point.x, point.z);
++  } else {
++   if(/半岛台|料理台|台面/.test(life.activity))point=find(counter,'kitchen');
++   point=point||find(stove,'kitchen')||find(counter,'kitchen');
++  }
+  }
+@@ -118,3 +157,3 @@ export function activityTarget(life,objects){
+  // A compact reference survives seat reservation and the itinerary.
+- const keyboard=kind==='desk'&&desk&&/笔记本/.test(desk.name)?
++ const keyboard=!life.reading&&kind==='desk'&&desk&&/笔记本/.test(desk.name)?
+   {id:desk.id,x:desk.x,z:desk.z,y:desk.y+.033,d:Math.min(desk.d,desk.w)}:null;
+diff --git a/home/web/resident-path.mjs b/home/web/resident-path.mjs
+index 6c6ef93..598935c 100644
+--- a/home/web/resident-path.mjs
++++ b/home/web/resident-path.mjs
+@@ -9,3 +9,3 @@ export function furnishingsForResident(layout){
+   const {w,d,h}=extents(asset,i.size,i.pitch,i.roll),a=radians(i.rotation??0);
+-  return [{id:i.id,name:asset.name,model:asset.model?.hash,x:i.x,z:i.z,y:i.y??0,w,d,h,c:Math.cos(a),s:Math.sin(a),yaw:-a}];
++  return [{id:i.id,device:i.device,name:asset.name,model:asset.model?.hash,x:i.x,z:i.z,y:i.y??0,w,d,h,c:Math.cos(a),s:Math.sin(a),yaw:-a}];
+  });
+diff --git a/home/web/resident.mjs b/home/web/resident.mjs
+index 0679b0a..f208bc5 100644
+--- a/home/web/resident.mjs
++++ b/home/web/resident.mjs
+@@ -1 +1,2 @@
++import {readPresence} from './qx-room.mjs';
+ /*! SPDX-License-Identifier: AGPL-3.0-only. See LICENSE-ADDITIONAL. */
+@@ -322,3 +323,3 @@ export function resident(update){
+   if(local?.type==='wear')want[local.shelf===2?'shoe':'outfit']=local.item;
+-  const key=JSON.stringify([dest.kind,dest.room,dest.pose,dest.x,dest.z,dest.yaw,dest.support?.id,want,layoutKey,...(local?[local]:using?[a.token]:[])]);
++  const key=JSON.stringify([dest.kind,!!presence.reading,dest.room,dest.pose,dest.x,dest.z,dest.yaw,dest.support?.id,want,layoutKey,...(local?[local]:using?[a.token]:[])]);
+   if(trip?.key!==key){
+@@ -476,16 +477,12 @@ export function resident(update){
+   try{
+-   const response=await fetch('/plugins/home/life/presence',{cache:'no-store',signal:controller.signal});
+-   if(response.status===404||response.status===410){life=null;if(!intent)trip=null}
+-   if(!response.ok){hasPlanner=false;throw Error()}
+-   const next=await response.json();
+-   if(typeof next.location!=='string'||typeof next.activity!=='string'||!['awake','asleep','sleepy'].includes(next.sleep))throw Error();
+-   const manualMove=life&&next.movedDuringActivity&&(next.location!==life.location||!life.movedDuringActivity);
+-   hasPlanner=!!next.agenda;agenda.accept(next.agenda);
+-   const moved=next.moveAt&&life&&next.moveAt!==life.moveAt;
+-   life=next;connected=true;
+-   if((manualMove||moved)&&intent?.type==='auto'&&!editing){
+-    releaseLocal();until=Math.max(now(),trip.began+trip.legs.reduce((sum,l)=>sum+l.duration+l.pause,0))+manualQuietSeconds;
+-   }else if(!intent)relocate();
+-   if(hasPlanner){applyDecision();void requestPulse()}
+-  }catch{connected=false}
++   const next = await readPresence(controller.signal);
++   if (controller.signal.aborted || !awake()) return;
++   life = next;
++   connected = true;
++   if (!editing && !intent) relocate();
++  } catch {
++   life = null;
++   connected = false;
++   if (!intent) trip = null;
++  }
+   finally{
+diff --git a/home/web/scene.mjs b/home/web/scene.mjs
+index 94123f1..d5cd774 100644
+--- a/home/web/scene.mjs
++++ b/home/web/scene.mjs
+@@ -18,2 +18,3 @@ import {residentModel} from './resident-model.mjs';
+ import {doorLibrary} from './door-craft.mjs';
++import {createPlot, plot} from './qx-plot.mjs';
+ import {buildCourtyard,shadowCatcher,yard} from './courtyard.mjs';
+@@ -31,2 +32,3 @@ import {firstPerson} from './first-person.mjs';
+ import {middlePan} from './pointer.mjs';
++import {modelLibrary} from './furniture-view.mjs';
+ import {furnitureScene} from './furniture-view.mjs';
+@@ -125,2 +127,14 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+  const art=finishes(),courtyard=buildCourtyard(palette);sc.add(courtyard.group);
++ function redrawPlot() {
++  cache.invalidate();
++  renderer.shadowMap.needsUpdate = true;
++  render();
++ }
++ const updatePlot = createPlot(T, courtyard.group, yard.y, courtyard.atlas, {
++  library: (group, changed) => modelLibrary(group, changed, controls.report),
++  changed(mode) {
++   stage.dataset.cropModel = mode;
++   redrawPlot();
++  }
++ });
+  const garden=patio(sc,look.windows),bubbles=greetings(stage,T.Vector3);
+@@ -572,2 +586,3 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+  window.addEventListener('home:retire',()=>{
++  updatePlot(null);
+   daylight.dispose();
+@@ -828,2 +843,7 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+  return {
++  showPlot() { this.locate(plot.x, plot.z, true); },
++  setPlot(state) {
++   if (!updatePlot(state)) return;
++   stage.dataset.crop = state ? state.stage || 'empty' : 'unavailable';
++  },
+   visibleWear:other=>(other?guestStage:stage).dataset.residentWear,  async prepare(applyLayout){
+@@ -848,2 +868,3 @@ export function studio(stage,look,controls,toggleDoor,baked,residentSample,light
+    const seats=new Set(state.assets.filter(a=>/沙发(?!垫|巾|靠)/.test(a.name)).map(a=>a.id));sofa=state.items.find(i=>seats.has(i.assetId))||null;
++   updatePlot.assets(state.assets);
+    furnishings.update(state);if(visible)furnishings.anchorSelection();
+diff --git a/home/web/studio.html b/home/web/studio.html
+index 8bf1b08..6409fa8 100644
+--- a/home/web/studio.html
++++ b/home/web/studio.html
+@@ -51,4 +51,7 @@
+   <button type="button" id="residents-open" aria-haspopup="dialog">住户</button>
+-  <button type="button" id="journal-open" aria-haspopup="dialog" title="足迹与留言" aria-label="足迹与留言" aria-describedby="journal-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h13a2 2 0 012 2v10l-6 6H6a2 2 0 01-2-2V5a2 2 0 012-2zM15 21v-6h6M8 8h9M8 12h5"/></svg><span class="more-copy">足迹与留言<small class="more-note" id="journal-note">查看今日足迹，写便签</small></span></button>
+-  <button type="button" id="life-open" aria-haspopup="dialog">生活日程</button>
++  <button type="button" id="journal-open" title="生活日记" aria-label="生活日记" aria-describedby="journal-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h13a2 2 0 012 2v10l-6 6H6a2 2 0 01-2-2V5a2 2 0 012-2zM15 21v-6h6M8 8h9M8 12h5"/></svg><span class="more-copy">生活日记<small class="more-note" id="journal-note">查看有凭据的千星日记</small></span></button>
++  <button type="button" id="life-open">生活日程</button>
++  <button type="button" id="qx-garden" aria-haspopup="dialog">菜圃</button>
++  <button type="button" id="qx-activity">生活活动</button>
++  <button type="button" id="qx-memory">千星记忆</button>
+   <a id="settings" title="设置" href="./preferences" aria-label="设置" aria-describedby="settings-note"><span class="more-icon" aria-hidden="true"></span><span class="more-copy">设置<small class="more-note" id="settings-note">住户造型、动作与连接权限</small></span></a>
+@@ -320,3 +323,3 @@
+     <div class="life-profile"><span class="life-kicker">主住户</span><strong id="life-now"></strong></div>
+-    <section class="routine-box"><label class="ui-switch"><b>主住户自主作息</b><input id="home-routine" type="checkbox" role="switch"></label>
++    <section class="routine-box"><label class="ui-switch"><b>跟随千星生活</b><input disabled id="home-routine" type="checkbox" role="switch"></label>
+      <p id="routine-state" role="status"></p></section>
+@@ -540,2 +543,3 @@
+   <div class="quick-head"><strong id="quick-name"></strong><button type="button" id="quick-close" aria-label="关闭家具操作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button></div><div class="quick-actions"><button data-turn="-45" aria-label="家具左转 45 度">↶ 左转</button><output id="quick-angle"></output><button data-turn="45" aria-label="家具右转 45 度">右转 ↷</button><button id="quick-remove">移除</button></div>
++  <button type="button" id="qx-furniture" hidden aria-haspopup="dialog"></button>
+   <div id="seat-actions" hidden>
+@@ -580,3 +584,4 @@
+   <details id="category-tools"><summary>管理分类</summary><form id="category-form"><input id="category-name" maxlength="60" aria-label="分类名称" placeholder="分类名称"><div class="drawer-row"><button type="submit">新建分类</button><button type="button" id="category-rename">重命名</button><button type="button" id="category-remove">移除分类</button></div></form></details>
+-  <details id="import-tools"><summary>导入家具</summary>
++  <details id="import-tools"><summary>导入家具或作物</summary>
++   <p>作物请导入 GLB。加入素材库后，在菜圃播种时选择庭院外观，无需摆放。</p>
+    <form id="import-form"><label>导入到<select id="import-category"></select></label><label>家具文件<input type="file" multiple id="asset-files" accept=".glb,model/gltf-binary,image/png,image/jpeg,image/webp" required></label>

@@ -23,13 +23,9 @@ export function projectWorldLife(world) {
       completed: 'completed',
     };
     const status = statusMap[act.state] ?? 'active';
-    const prefix = act.state === 'completed'
-      ? '已完成约定：'
-      : act.state === 'cancelled'
-        ? '已取消约定：'
-        : act.source === 'owner'
-          ? '约定：'
-          : '计划：';
+    let prefix = act.source === 'owner' ? '约定：' : '计划：';
+    if (act.state === 'completed') prefix = '已完成约定：';
+    else if (act.state === 'cancelled') prefix = '已取消约定：';
     events.push(makeBaseEvent({
       id: `act:${act.id}`,
       type: `commitment.${act.kind}`,

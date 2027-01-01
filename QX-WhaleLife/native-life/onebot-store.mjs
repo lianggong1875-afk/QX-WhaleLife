@@ -284,6 +284,41 @@ export function readQQMeaningSources(database, scopeKey, nativeIds) {
   } finally { db.close(); }
 }
 
+/**
+ * @param {string} database
+ * @param {{owner?:string|number, since?:number, at?:number, limit?:number}} [options]
+ */
+export function readConsentedQQOwnerDay(database, { owner, since, at, limit = 64 } = {}) {
+  const peer = numeric(owner);
+  if (!peer || !Number.isSafeInteger(since) || !Number.isSafeInteger(at) || at < since || !existsSync(database)) {
+    return [];
+  }
+  const db = new DatabaseSync(database, { readOnly: true, timeout: 1000 });
+  try {
+    if (!hasArchive(db)) return [];
+    const rows = db.prepare(
+      "SELECT b.id,b.at,b.text,b.answer,r.status FROM qq_bodies b " +
+      "JOIN qq_receipts r USING(account,kind,peer,id) " +
+      "WHERE b.kind='private' AND b.peer=? AND b.at>=? AND b.at<=? " +
+      "AND r.status NOT IN('recalled','answer_recalled') " +
+      "ORDER BY b.at DESC,b.rowid DESC LIMIT ?",
+    ).all(peer, since, at, Math.min(100, Math.max(1, limit)));
+    const lines = [];
+    for (const row of rows.reverse()) {
+      const isProactive = typeof row.id === 'string' && row.id.startsWith('life:');
+      if (!isProactive && typeof row.text === 'string' && row.text.trim()) {
+        lines.push({ role: 'user', at: row.at, text: row.text.trim(), channel: 'qq' });
+      }
+      if (row.status === 'sent' && typeof row.answer === 'string' && row.answer.trim()) {
+        lines.push({ role: 'assistant', at: Math.min(at, row.at + 1), text: row.answer.trim(), channel: 'qq' });
+      }
+    }
+    return lines;
+  } finally {
+    db.close();
+  }
+}
+
 export function clearQQHistory(database) {
   if (!existsSync(database)) return;
   const db = new DatabaseSync(database);

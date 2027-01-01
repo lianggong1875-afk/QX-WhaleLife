@@ -514,11 +514,38 @@ export function resolveQQAppointment(world, source, proposal, pending) {
   return choices.length === 1 ? { command: choices[0].command } : askAppointment(action, choices);
 }
 
+export function applyDesktopAppointment(world, command, session, route) {
+  const bound = typeof route?.binding === 'string' && route.binding.length > 0;
+  const allowReview = bound && !!route.current;
+  if (command.nextAction && !allowReview) return null;
+  if (command.action !== 'schedule') return applyAppointment(world, command, allowReview);
+  if (!bound) return applyAppointment(world, command, false);
+  return applyAppointment(world, {
+    ...command,
+    wakeMode: command.nextAction ? 'record' : 'remind',
+    channel: 'web',
+    targetSession: session,
+    targetBinding: route.binding,
+  }, allowReview);
+}
+
 export function applyAppointment(world, command, allowReview = true) {
   if (!command) return null;
   const { action, title, dueAt, id } = command;
   if (action === 'schedule') {
-    return world.schedule({ id, title, dueAt, nextAction: command.nextAction, originRef: command.originRef ?? id });
+    return world.schedule({
+      id,
+      title,
+      dueAt,
+      nextAction: command.nextAction,
+      originRef: command.originRef ?? id,
+      ...(command.wakeMode ? { wakeMode: command.wakeMode } : {}),
+      ...(command.channel ? { channel: command.channel } : {}),
+      ...(command.targetSession ? { targetSession: command.targetSession } : {}),
+      ...(command.targetBinding ? { targetBinding: command.targetBinding } : {}),
+      ...(command.targetScope ? { targetScope: command.targetScope } : {}),
+      ...(command.note ? { note: command.note } : {}),
+    });
   }
   if (action === 'cancel' || action === 'reschedule') {
     return id ? world.changeById(command, allowReview) : world.changeByTitle(command, allowReview);
@@ -529,7 +556,13 @@ export function applyAppointment(world, command, allowReview = true) {
 export function commitQQAppointment(world, command, source, organize, warn) {
   const receiptId = qqAppointmentId(source.key, source.id);
   const operation = command.action === 'schedule'
-    ? withScheduleOrigin({ ...command, id: receiptId }, receiptId)
+    ? withScheduleOrigin({
+      ...command,
+      id: receiptId,
+      wakeMode: command.nextAction ? 'record' : (command.wakeMode ?? 'remind'),
+      channel: 'qq',
+      targetScope: source.key,
+    }, receiptId)
     : { ...command, receiptId };
   let saved;
   try { saved = applyAppointment(world, operation, false); }

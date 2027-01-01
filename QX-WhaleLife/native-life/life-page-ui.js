@@ -20,6 +20,13 @@ export function empty(el, msg) {
   el.replaceChildren(label('li', msg, 'empty'));
 }
 
+export async function hasHome() {
+  const response = await fetch('/api/status', { cache: 'no-store' });
+  if (!response.ok) throw Error('暂时无法读取插件状态。');
+  const { plugins } = await response.json();
+  return plugins.some(plugin => plugin.id === 'home' && plugin.status === 'active');
+}
+
 export async function api(route, data, signal) {
   const response = await fetch('./' + route, {
     method: 'POST',

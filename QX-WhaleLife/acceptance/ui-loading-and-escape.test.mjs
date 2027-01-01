@@ -296,11 +296,8 @@ const flushMicrotasks = async (turns = 8) => {
   await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
-test('starmap.js esc() escapes &, <, >, double and single quotes in HTML attributes', async () => {
-  const source = readFileSync(join(ROOT, 'starmap', 'starmap.js'), 'utf8');
-  const match = source.match(/function esc\(s\)\s*\{[\s\S]*?\n\}/u);
-  assert.ok(match, 'starmap.js must define esc(s)');
-  const esc = new Function(`${match[0]}; return esc;`)();
+test('starmap panel-ui esc() escapes &, <, >, double and single quotes in HTML attributes', async () => {
+  const { esc } = await import(pathToFileURL(join(ROOT, 'starmap', 'panel-ui.js')).href);
   assert.equal(
     esc(`a&b<c>d"e'f`),
     'a&amp;b&lt;c&gt;d&quot;e&#39;f',
@@ -352,6 +349,7 @@ test('life.js clears initial loading placeholders on failure without wiping load
     },
   });
   let mode = 'fail-initial';
+  const requests = [];
   const sampleWorld = {
     session: 'web_11111111111111111111111111111111',
     world: {
@@ -371,7 +369,8 @@ test('life.js clears initial loading placeholders on failure without wiping load
     document: dom.document,
     location: dom.window.location,
     Option: FakeOption,
-    fetch: async () => {
+    fetch: async (_, options) => {
+      if (options?.body) requests.push(JSON.parse(options.body));
       if (mode === 'fail-initial') {
         return { ok: false, status: 503, json: async () => ({ error: '本机服务暂时不可用' }) };
       }
@@ -401,6 +400,18 @@ test('life.js clears initial loading placeholders on failure without wiping load
       assert.match(loadedDay, /12月25日/u);
       assert.equal(loadedCurrent, '现在没有到期约定');
       assert.equal(dom.getById('mode').textContent, '本机生活');
+
+      // A poll may observe a new session while the form is still open.
+      const original = sampleWorld.session;
+      dom.getById('new-plan').click();
+      sampleWorld.session = 'web_' + '2'.repeat(32);
+      dom.getById('refresh').click();
+      await flushMicrotasks();
+      dom.getById('plan-title').value = 'synthetic';
+      dom.getById('plan-next-action').value = 'remind';
+      dom.getById('plan-form').onsubmit({ preventDefault() {} });
+      await flushMicrotasks();
+      assert.equal(requests.find(row => row.action === 'plan')?.session, original);
 
       // 3) Later refresh failure must preserve already-rendered live data.
       mode = 'fail-later';
@@ -488,19 +499,19 @@ test('assets.js clears initial placeholders on failure and preserves rendered st
     mode = 'succeed';
     dom.getById('refresh').click();
     await flushMicrotasks();
-    assert.equal(dom.getById('today-state').textContent, '小屋开着');
+    assert.equal(dom.getById('today-state').textContent, '生活进行中');
     assert.equal(dom.getById('memory-state').textContent, '7 条可用于对话');
     assert.equal(dom.getById('assets-inventory').textContent, '5 项在家');
-    assert.equal(dom.getById('world-source').textContent, '本机建立的小屋');
+    assert.equal(dom.getById('world-source').textContent, '本机建立的存档');
 
     // 3) Later refresh failure preserves already-rendered snapshot data.
     mode = 'fail-later';
     dom.getById('refresh').click();
     await flushMicrotasks();
-    assert.equal(dom.getById('today-state').textContent, '小屋开着');
+    assert.equal(dom.getById('today-state').textContent, '生活进行中');
     assert.equal(dom.getById('memory-state').textContent, '7 条可用于对话');
     assert.equal(dom.getById('assets-inventory').textContent, '5 项在家');
-    assert.equal(dom.getById('world-source').textContent, '本机建立的小屋');
+    assert.equal(dom.getById('world-source').textContent, '本机建立的存档');
     assert.equal(dom.getById('status').textContent, '后续网络抖动');
     dom.window.dispatchEvent(new Event('pagehide'));
   });

@@ -120,8 +120,10 @@ export async function deployManagedLife(host, project, instance, { preview = fal
     }
   }
   if (preview) {
-    const status = prior ? 'managed-interruption' :
-      installed ? 'already-current' : current ? 'recognized-baseline' : 'not-installed';
+    let status = 'not-installed';
+    if (prior) status = 'managed-interruption';
+    else if (installed) status = 'already-current';
+    else if (current) status = 'recognized-baseline';
     return { ok: true, status };
   }
   if (installed) return prior ? swapReceipt(target, prev, expected, prior) : null;

@@ -162,13 +162,8 @@ function projectNotebookEntries(db, owner, vault, activeById, batchById, textMet
     const extracted = extractTextDate(`${row.title}\n${row.body}`);
     const time = fromOldHome ? (extracted ?? parseExplicitTime(null)) : parseExplicitTime(row.createdAt);
     const category = row.kind === 'letter' ? 'letter' : row.kind === 'diary' ? 'diary' : 'thought';
-    const label = row.kind === 'wish'
-      ? '愿望信箱'
-      : row.kind === 'letter'
-        ? '私人信匣'
-        : row.kind === 'diary'
-          ? '私人日记'
-          : '念头池';
+    const labelMap = {wish: '愿望信箱', letter: '私人信匣', diary: '私人日记'};
+    const label = labelMap[row.kind] ?? '念头池';
     events.push(makeBaseEvent({
       id: `note:${row.id}`,
       type: `notebook.${row.kind}`,

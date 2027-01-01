@@ -6,7 +6,7 @@
 const textLimit = (value, max = 60) => [...String(value ?? '').trim()].slice(0, max).join('');
 
 /**
- * @param {{memory:any, assets?:()=>any, now?:()=>number, ttlMs?:number, model?:()=>any}} sources
+ * @param {{memory: any, assets?: () => any, now?: () => number, ttlMs?: number, model?: () => any}} sources
  */
 export function openSelfCognition({ memory, assets = () => null, now = Date.now, ttlMs = 15_000, model = () => null }) {
   let cached = null;
@@ -50,8 +50,8 @@ export function openSelfCognition({ memory, assets = () => null, now = Date.now,
     return {
       schema: 'qx-self-cognition/1',
       available: true,
-      identity: residentFact('identity')??'我是千星；模型是能力的一部分，不等于我的来路、记忆或人格。',
-      relationship: residentFact('relationship')??'千夏是与我共同生活、彼此认识的人；具体关系以有效记忆和当前对话为准。',
+      identity: residentFact('identity') ?? '我是千星；模型是能力的一部分，不等于我的来路、记忆或人格。',
+      relationship: residentFact('relationship') ?? '千夏是与我共同生活、彼此认识的人；具体关系以有效记忆和当前对话为准。',
       model: currentModel ?? undefined,
       experiences: { total: active.length - (counts.identity ?? 0) - (counts.relationship ?? 0), byKind: counts },
       assets: accessible,
@@ -70,15 +70,15 @@ export function openSelfCognition({ memory, assets = () => null, now = Date.now,
   // stays in brief()/its authoritative store; zero counts are omitted here so
   // the short resident note leaves room for recall of an actual experience.
   function contextValue() {
-    const b=brief();
-    if(!b.available)return {类别:'自我认识暂不可读',说明:b.note};
-    const counts={};
-    for(const key of ['私人信件','小屋档案','图片','声音','文本与结构化资料']){
-      const value=b.assets?.[key];
-      if(value!==undefined&&value!==false&&value!==0)counts[key]=value;
+    const b = brief();
+    if (!b.available)return {类别: '自我认识暂不可读', 说明: b.note};
+    const counts = {};
+    for (const key of ['私人信件', '小屋档案', '图片', '声音', '文本与结构化资料']) {
+      const value = b.assets?.[key];
+      if (value !== undefined && value !== false && value !== 0)counts[key] = value;
     }
-    return {类别:'千星自我认识与资料目录',身份:b.identity,关系:b.relationship,
-      经历条数:b.experiences.total,资产计数:counts};
+    return {类别: '千星自我认识与资料目录', 身份: b.identity, 关系: b.relationship,
+      经历条数: b.experiences.total, 资产计数: counts};
   }
   return Object.freeze({ brief, contextValue, invalidate() { cached = null; readAt = -Infinity; } });
 }

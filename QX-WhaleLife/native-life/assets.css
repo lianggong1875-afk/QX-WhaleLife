@@ -175,3 +175,12 @@ dialog::backdrop{background:#0e193d77}
 .file-document h3 { overflow-wrap:anywhere; }
 #files-text { display:block; width:100%; margin:.35rem 0 .8rem; resize:vertical; }
 @media (max-width:640px) { .files-layout { grid-template-columns:minmax(0, 1fr); } }
+
+.home-active #world-scene, .home-active .room-controls, .home-active #cupboard .room-row { display: none }
+body[data-embedded] .mast, body[data-embedded] [data-tab=move],
+body[data-embedded] .home-cards, body[data-embedded] .rhythm-tools,
+body[data-embedded] .rhythm-view, body[data-embedded] #today-plans { display: none }
+body[data-embedded] main { padding-top: .5rem }
+body[data-embedded=kitchen] :is(.courtyard, #cupboard, .room-controls > :not(#kitchen-panel)) { display: none }
+body[data-embedded=kitchen] .home-active .room-controls { display: grid; grid-template-columns: 1fr }
+.home-active .courtyard { grid-template-columns: 1fr }

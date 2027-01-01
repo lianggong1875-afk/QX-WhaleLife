@@ -14,6 +14,7 @@
 | 版本与发布 | [VERSIONING.md](VERSIONING.md) | 判断版本号、分支/tag、发布清单与回退要求时。 |
 | 模块生命周期 | [MODULE-LIFECYCLE.md](MODULE-LIFECYCLE.md) | 判断版本目录是现役、历史兼容还是待退休，避免误删真功能。 |
 | 版本目录迁移 | [VERSION-DIRECTORY-MIGRATION.md](VERSION-DIRECTORY-MIGRATION.md) | 规划 `memory-v05` 等稳定命名迁移、升级/回退与验收顺序。 |
+| WL 兼容性 | [WL-0142-COMPAT.md](WL-0142-COMPAT.md) | 查 0.1.42 回移植范围、插件版本和依赖冲突。 |
 | 宿主机接入 | [HOST-INTEGRATION.md](HOST-INTEGRATION.md) | 查当前宿主 pin、零热替换边界、桥接模块与受管插件部署。 |
 | 自主宿主维护 | [HOST-MAINTENANCE.md](HOST-MAINTENANCE.md) | 修改配对宿主、升级 pin、跑验证或回退时。 |
 | 开发原则 | [DEVELOPMENT-PRINCIPLES.md](DEVELOPMENT-PRINCIPLES.md) | 做重构或评审取舍，判断代码应放宿主还是 QX 时。 |

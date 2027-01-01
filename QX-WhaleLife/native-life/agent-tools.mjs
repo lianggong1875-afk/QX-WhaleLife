@@ -1,6 +1,7 @@
 /** 注册千星主控 Agent 口头授权工具：自主技能进化(qx_skill)、候选记忆审核(qx_review_candidates)与联网查询(qx_web_lookup)。 */
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { isTrustedWakeSession } from './wake-runner.mjs';
 
 const MAX_FETCH_BYTES = 262_144;
 const MAX_TEXT_CHARS = 5_000;
@@ -21,14 +22,15 @@ function normalizeHost(hostname) {
 }
 
 async function ensureOwnerAccess({ webSession, trusted, permits }, session, required) {
-  const validSession =
+  const validSession = isTrustedWakeSession(session) || (
     session?.channel === 'web' &&
     session.account === 'local' &&
     session.personaId === 'qx' &&
     !session.contextScope &&
     session.origin?.channel === 'web' &&
     webSession(session.id) &&
-    session.id === await trusted();
+    session.id === await trusted()
+  );
   if (!validSession) return noAccess('forbidden', '仅限千星本机私聊窗口使用此工具。');
   if (permits && !await permits(required, session.signal)) {
     return noAccess('permission-denied', required === 'full' ? '此工具需完全权限。' : '当前仅可查看，未执行修改。');

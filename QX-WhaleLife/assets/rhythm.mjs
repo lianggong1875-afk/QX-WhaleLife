@@ -306,6 +306,13 @@ const WRITE_HANDLERS = {
     return {};
   },
   start(ctx, state, op, at) {
+    if (op.reading === true) {
+      fields(op, 'action', 'rev', 'reading');
+      if (state.restUntil > at) fail('invalid-state');
+      WRITE_HANDLERS.plan(ctx, state, { action: 'plan', rev: op.rev, title: '阅读', at }, at);
+      state.activity.kind = 'reading';
+      return activateActivity(ctx, state, { action: 'start', rev: op.rev }, at, ['planned']);
+    }
     return activateActivity(ctx, state, op, at, ['planned', 'due', 'paused']);
   },
   continue(ctx, state, op, at) {
@@ -486,6 +493,12 @@ export function openRhythm(options = {}) {
     queries: prepareQueries(db),
   };
   return Object.freeze({
+    presence() {
+      const { restUntil, activity } = readState(ctx);
+      if (restUntil > ctx.stamp()) return 'resting';
+      if (activity?.status === 'active' && activity.kind === 'reading') return 'reading';
+      return PENDING_STATUSES.has(activity?.status) ? activity.status : null;
+    },
     view: () => atomic(() => buildSnapshot(ctx), false),
     write: (op) => applyWrite(ctx, op),
     receipts: (opts) => readReceipts(ctx, opts),
