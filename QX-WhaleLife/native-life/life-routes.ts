@@ -219,7 +219,12 @@ export function registerLifeApis(ctx: any, {review, world, ledger, tools, semant
       if (signal.aborted || res.writableEnded)return;
       if (error?.code === "missing-reminder-origin") return send(res, 409, {error: error.message});
       const code = [400, 403, 404, 409].includes(error?.statusCode) ? error.statusCode : error instanceof SyntaxError ? 400 : 500;
-      return send(res, code, {error: code === 409 ? "状态已变化，请刷新后重试。" : code === 404 ? "该项目已不存在。" : code === 500 ? "此时不能处理生活记录。" : "请检查输入和约定时间。"});
+      const errorMessages: Record<number, string> = {
+        409: "状态已变化，请刷新后重试。",
+        404: "该项目已不存在。",
+        500: "此时不能处理生活记录。",
+      };
+      return send(res, code, {error: errorMessages[code] ?? "请检查输入和约定时间。"});
     }
   });
   ctx.web.api(base+"specialties", async(req: any, res: any, {signal}: any) => {

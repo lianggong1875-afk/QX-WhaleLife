@@ -29,9 +29,12 @@ export function hipProgress(db, owner, at = Date.now()) {
   const next = Math.min(...cycles.map(dueAt));
   const result = latest && JSON.parse(latest.body);
   const changed = result ? result.created+result.updated : 0;
-  return {checked: checked || null, next: config.enabled && next || null, success: latest?.at ?? null, changed,
-    status: !config.enabled ? 'disabled' : !checked ? 'pending' : next <= at ? 'due' :
-      !latest || checked>latest.at || !changed ? 'unchanged' : 'not-due'};
+  let status = 'not-due';
+  if (!config.enabled) status = 'disabled';
+  else if (!checked) status = 'pending';
+  else if (next <= at) status = 'due';
+  else if (!latest || checked > latest.at || !changed) status = 'unchanged';
+  return {checked: checked || null, next: config.enabled && next || null, success: latest?.at ?? null, changed, status};
 }
 
 // No connection created here. bindOwnerLedger enforces the owner partition,

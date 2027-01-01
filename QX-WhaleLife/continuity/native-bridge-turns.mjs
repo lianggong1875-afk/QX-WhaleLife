@@ -63,9 +63,11 @@ export function createTurnHooks({runtime, contextPolicy, matchingHistory, read, 
     const messages = req.messages;
     if (!Array.isArray(messages) || messages.at(-1)?.role !== 'user' || typeof messages.at(-1).content !== 'string')return req;
     const recent = dialogue.recent({session: turn.sessionId, limit: 12, source: 'whalelife'});
-    let trigger = turn.handoff?.changed ? 'after-compression' :
-      req.qxModelSwitch ? 'model-switch' :
-      prior?.eng ? 'after-engineering' : !prior && !recent.length ? 'new-session' : null;
+    let trigger = null;
+    if (turn.handoff?.changed) trigger = 'after-compression';
+    else if (req.qxModelSwitch) trigger = 'model-switch';
+    else if (prior?.eng) trigger = 'after-engineering';
+    else if (!prior && !recent.length) trigger = 'new-session';
     const lastAt = prior?.at ?? eventMs(recent.at(-1)?.ts);
     if (!trigger && Number.isFinite(lastAt) && Date.now()-lastAt>86_400_000)trigger = 'long-gap';
     const identityRevision = trace.identityRevision;

@@ -395,9 +395,18 @@ function describeWire({messages, tools = [], stream}, bytes, plan, estimate) {
     }
     const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content) ?? '';
     if (plan && i && m.role === 'system' && plan.channel === 'desktop') {context(m.role, text); continue;}
-    const source = !plan ? 'task' : !i ? 'host' : m.role === 'tool' || m.tool_calls ? 'tool' : i === lastInput ? 'input' :
-      m.role === 'system' ? (/^此刻的潮汐 \d+\/100 · /u.test(text) ? 'tide' : text.startsWith('相关往事（仅供参考）') ? 'memory' : 'context') :
-      section(text) ?? 'history';
+    let source;
+    if (!plan) source = 'task';
+    else if (!i) source = 'host';
+    else if (m.role === 'tool' || m.tool_calls) source = 'tool';
+    else if (i === lastInput) source = 'input';
+    else if (m.role === 'system') {
+      if (/^此刻的潮汐 \d+\/100 · /u.test(text)) source = 'tide';
+      else if (text.startsWith('相关往事（仅供参考）')) source = 'memory';
+      else source = 'context';
+    } else {
+      source = section(text) ?? 'history';
+    }
     add(m.role, source, m.tool_calls ? JSON.stringify(m) : text);
   }
   if (tools.length)add('tools', 'tools', JSON.stringify(tools));

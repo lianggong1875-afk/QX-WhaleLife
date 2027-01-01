@@ -197,10 +197,14 @@ function lookup(env, scope, {query, limit = 5, mode = "explicit"} = {}) {
   for (const item of memos(env, key)) {
     if (item.expiresAt !== null && item.expiresAt <= time)continue;
     const aliases = [item.term, ...item.aliases].map(normalize);
-    const score = aliases.reduce((best, word) => Math.max(best,
-      q === word ? 3 : mode === "on-demand" && [...word].length >= 2 && q.includes(word) ? 2 :
-      mode === "explicit" && word.includes(q) ? 1 : 0), 0);
-    if (score)scored.push({item, score});
+    const score = aliases.reduce((best, word) => {
+      let current = 0;
+      if (q === word) current = 3;
+      else if (mode === "on-demand" && [...word].length >= 2 && q.includes(word)) current = 2;
+      else if (mode === "explicit" && word.includes(q)) current = 1;
+      return Math.max(best, current);
+    }, 0);
+    if (score) scored.push({item, score});
   }
   return scored.sort((a, b) => b.score-a.score || a.item.id.localeCompare(b.item.id)).slice(0, limit).map(({item}) => item);
 }

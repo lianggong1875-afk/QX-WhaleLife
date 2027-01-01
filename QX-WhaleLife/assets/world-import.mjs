@@ -54,8 +54,13 @@ function collect(vault, db, owner, entries = vault.list(worldKinds)) {
     groups.set(id, {id, name: '本机小屋', mode: 'local', own, files: new Map()});
   }
   // Deterministic order; a selected home never silently falls back to an unrelated one.
-  const rank = g => g.files.has('cottage.json') ? 0 : g.own ? 1 : g.files.has('life.json') && !g.ambiguous?.has('cottage.json') ? 2 : 3;
-  const result = [...groups.values()].sort((a, b) => rank(a)-rank(b) || a.id.localeCompare(b.id));
+  const rank = (g) => {
+    if (g.files.has('cottage.json')) return 0;
+    if (g.own) return 1;
+    if (g.files.has('life.json') && !g.ambiguous?.has('cottage.json')) return 2;
+    return 3;
+  };
+  const result = [...groups.values()].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
   const counts = new Map();
   for (const g of result)counts.set(g.name, (counts.get(g.name) ?? 0)+1);
   for (const g of result)if (counts.get(g.name)>1)g.name += ' · '+g.id.slice(0, 6);

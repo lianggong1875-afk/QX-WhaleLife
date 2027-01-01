@@ -92,11 +92,23 @@ const unrealized = /(?:以为|差点(?:儿)?(?:以为|就|把))/u;
 export const virtual = /(?:虚拟|游戏[里中内]|梦[里中]|剧本中|房间里模拟|模拟世界|模拟活动|虚构|扮演|角色活动|World[内中里])/iu;
 const reported = /(?:已经|刚才|做完|完成了|看过|买了|去[了过]|吃[了过]|听了|收到[了过]|做[了过])/u;
 const SCORES = Object.freeze({correction: 82, cancelled: 90, plan: 70, decision: 78, pending: 75, question: 45, proposal: 35, reported: 28, topic: 25, uncertain: 24, virtual: 22});
-const classify = text => virtual.test(text) ? 'virtual' : unsure.test(text) ? 'uncertain' :
-  correction.test(text) ? 'correction' :
-  question.test(text) ? 'question' : unrealized.test(text) ? 'uncertain' : cancellation.test(text) ? 'cancelled' : future.test(text) ? 'plan' :
-  reported.test(text) ? 'reported' : 'topic';
-const ending = text => /[。？！.!?…]$/u.test(text) ? text : text+'。';
+const CLASSIFY_RULES = [
+  [virtual, 'virtual'],
+  [unsure, 'uncertain'],
+  [correction, 'correction'],
+  [question, 'question'],
+  [unrealized, 'uncertain'],
+  [cancellation, 'cancelled'],
+  [future, 'plan'],
+  [reported, 'reported'],
+];
+function classify(text) {
+  for (const [pattern, label] of CLASSIFY_RULES) {
+    if (pattern.test(text)) return label;
+  }
+  return 'topic';
+}
+const ending = text => /[。？！.!?…]$/u.test(text) ? text : text + '。';
 function article(text) {
   // Use complete short statements only. In particular, never cut off the
   // second half of a negation/correction just to fit a budget.

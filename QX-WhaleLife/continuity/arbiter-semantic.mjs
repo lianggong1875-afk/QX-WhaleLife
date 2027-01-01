@@ -156,11 +156,13 @@ function applySemanticOperation(ctx, views, matchingFacts, state, op, ordinal) {
        !sameClaim(prior.claim, claim, storedKind) || folded(prior.text) !== folded(item.text))damagedRecord();
     return;
   }
-  if (!stmts.annotateClaim.run(owner, result.id, source.id, JSON.stringify(claim)).changes)damagedRecord();
-  stmts.annotate.run(stmts.last.get(owner, result.id).version, 'semantic', separate ? '稳定偏好旁记录的临时状态' :
-    lastingState ? '长期有效的个人属性，按偏好保存' : temporaryPreference ? '临时体验，不改变长期偏好' :
-    '从已核对的原始经历理解', ref);
-  if (revision && result.status === 'current')closeRevision(result.id, sameKind);
+  if (!stmts.annotateClaim.run(owner, result.id, source.id, JSON.stringify(claim)).changes) damagedRecord();
+  let noteReason = '从已核对的原始经历理解';
+  if (separate) noteReason = '稳定偏好旁记录的临时状态';
+  else if (lastingState) noteReason = '长期有效的个人属性，按偏好保存';
+  else if (temporaryPreference) noteReason = '临时体验，不改变长期偏好';
+  stmts.annotate.run(stmts.last.get(owner, result.id).version, 'semantic', noteReason, ref);
+  if (revision && result.status === 'current') closeRevision(result.id, sameKind);
   const stored = find(result.id, true);
   if (!stored?.claim)damagedRecord();
   putTime(stored, source.at, claim, temporary, inactive);

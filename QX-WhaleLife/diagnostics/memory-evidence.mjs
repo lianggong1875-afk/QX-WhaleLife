@@ -143,14 +143,23 @@ export function diagnoseMemoryGap(evidence) {
 
   const stageStates = {
     admission: e.admission.observed ?? 'unknown',
-    formation: e.formation.entered === false ? 'not-entered' : e.formation.pending > 0 ? 'backlog' :
-      e.formation.entered === true ? 'entered' : 'unknown',
-    writes: failed > 0 ? 'failed' :
-      (written > 0 || updated > 0 || retiredOldFacts > 0) ? 'changed' :
-      writesUnchanged ? 'no-change' : 'unknown',
-    recall: (e.timeout === true || e.policyOutcome === 'timeout') ? 'timeout' :
-      e.policyOutcome === 'skipped' ? 'skipped' : e.recall.executed === false ? 'not-executed' :
-      e.recall.hits === null ? 'unknown' : e.recall.hits === 0 ? 'zero-hits' : 'hits',
+    formation: (() => {
+      if (e.formation.entered === false) return 'not-entered';
+      if (e.formation.pending > 0) return 'backlog';
+      return e.formation.entered === true ? 'entered' : 'unknown';
+    })(),
+    writes: (() => {
+      if (failed > 0) return 'failed';
+      if (written > 0 || updated > 0 || retiredOldFacts > 0) return 'changed';
+      return writesUnchanged ? 'no-change' : 'unknown';
+    })(),
+    recall: (() => {
+      if (e.timeout === true || e.policyOutcome === 'timeout') return 'timeout';
+      if (e.policyOutcome === 'skipped') return 'skipped';
+      if (e.recall.executed === false) return 'not-executed';
+      if (e.recall.hits === null) return 'unknown';
+      return e.recall.hits === 0 ? 'zero-hits' : 'hits';
+    })(),
     injection: e.recall.injected === null ? 'unknown' : e.recall.injected === 0 ? 'not-injected' : 'injected',
     request: e.finalRequest.completed === false ? 'incomplete' :
       e.finalRequest.completed === true ? 'completed' : 'unknown'
@@ -215,9 +224,14 @@ export function buildAnonymousReport(evidence, meta = {}) {
         relatedMaterialDelivered: evidence.finalRequest.relatedMaterialDelivered,
         completed: evidence.finalRequest.completed, modelUsedMaterial: null}
     },
-    tools: evidence.tools.map(t => ({name: t.name,
-      status: t.status === 'cancelled' || t.status === 'interrupted' ? 'cancelled' :
-        t.ok === false ? 'failed' : t.partial === true ? 'partial' : t.ok === true ? 'ok' : 'unknown'})),
+    tools: evidence.tools.map((t) => {
+      let status = 'unknown';
+      if (t.status === 'cancelled' || t.status === 'interrupted') status = 'cancelled';
+      else if (t.ok === false) status = 'failed';
+      else if (t.partial === true) status = 'partial';
+      else if (t.ok === true) status = 'ok';
+      return {name: t.name, status};
+    }),
     findings: d.findings.map(({level, stage, code}) => ({level, stage, code})),
     unknownStages: d.unknownStages
   };

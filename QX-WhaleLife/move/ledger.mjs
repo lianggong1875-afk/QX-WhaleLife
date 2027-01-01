@@ -283,12 +283,12 @@ export function trialStatus(opts = {}) {
     const now = Date.now(), status = new Map(rows.map(r => [r.batch_id, r.retracted_at]));
     const routes = route.all().map(row => {
       const key = lookup.get(canonical([row.namespace, row.id]));
-      const visibility = status.get(row.batchId) !== null ? "retracted" :
-        row.disposition !== "active" ? "archive" :
-        suppressed.has(key) ? "superseded" :
-        row.valid_until !== null && Date.parse(row.valid_until) <= now ? "expired" :
-        row.observed_at !== null && Date.parse(row.observed_at)>now ? "not-yet-observed" :
-        "eligible-pinned-private-projection";
+      let visibility = "eligible-pinned-private-projection";
+      if (status.get(row.batchId) !== null) visibility = "retracted";
+      else if (row.disposition !== "active") visibility = "archive";
+      else if (suppressed.has(key)) visibility = "superseded";
+      else if (row.valid_until !== null && Date.parse(row.valid_until) <= now) visibility = "expired";
+      else if (row.observed_at !== null && Date.parse(row.observed_at) > now) visibility = "not-yet-observed";
       return {...row, visibility, supersedes: JSON.parse(row.supersedes)};
     });
     return {schema: db.prepare("PRAGMA user_version").get().user_version, projection: projectionControl(db), records: counts, timeRange: {earliest: timing.earliest === null ? null : new Date(timing.earliest).toISOString(), latest: timing.latest === null ? null : new Date(timing.latest).toISOString(), unknown: timing.unknown ?? 0}, batches: rows.map(x => summary(x)), routes, audit};

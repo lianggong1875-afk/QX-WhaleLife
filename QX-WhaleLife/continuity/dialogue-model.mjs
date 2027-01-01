@@ -47,8 +47,10 @@ export function dialogueModel(selection, rows, failureAt = null) {
       break;
     }
   }
-  const status = !last ? 'first' : routeChanged(last, selection) ? 'pending' :
-    last.name && name !== last.name ? 'renamed' : 'active';
+  let status = 'active';
+  if (!last) status = 'first';
+  else if (routeChanged(last, selection)) status = 'pending';
+  else if (last.name && name !== last.name) status = 'renamed';
   const selectionChange = status === 'pending' ? (last.requested !== requested ? '请求型号已调整' : '接入端已调整') :
     status === 'renamed' ? '配置更名' : null;
   return {current, latest, previous, change, changedAt, status, selectionChange, ...(failureAt ? {failureAt} : {})};

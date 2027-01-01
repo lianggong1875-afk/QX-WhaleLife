@@ -186,7 +186,11 @@ export function readSelection(files, scopeId) {
     if (size>4*1024*1024 || (bytes += size)>8*1024*1024)issue("请分批导入：单份不超过 4 MiB，合计不超过 8 MiB");
     normalized.push([input.name, split(input.text)]);
   }
-  normalized.sort(([a, x], [b, y]) => a<b ? -1 : a>b ? 1 : x<y ? -1 : x>y ? 1 : 0);
+  normalized.sort(([a, x], [b, y]) => {
+    if (a !== b) return a < b ? -1 : 1;
+    if (x !== y) return x < y ? -1 : 1;
+    return 0;
+  });
   const items = [], warnings = [], skipped = [], seen = new Set();
   let lines = 0;
   for (const [name, contents] of normalized) {

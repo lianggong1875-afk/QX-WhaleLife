@@ -81,8 +81,11 @@ async function readPanelHost(ctx, expected) {
   }
   ctx.hostList.replaceChildren(...Array.from(entries, ([moduleId, title]) => {
     const plugin = plugins?.find(item => item.id === moduleId);
-    const state = !plugins ? '状态未读取' : !plugin ? '商店可选'
-      : plugin.status === 'active' ? '已运行' : plugin.enabled ? '待检查' : '已安装 · 未开启';
+    let state = '已安装 · 未开启';
+    if (!plugins) state = '状态未读取';
+    else if (!plugin) state = '商店可选';
+    else if (plugin.status === 'active') state = '已运行';
+    else if (plugin.enabled) state = '待检查';
     const row = node('li');
     row.append(node('strong', title), node('span', state, 'badge'));
     return row;

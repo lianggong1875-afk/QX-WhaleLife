@@ -148,8 +148,13 @@ export function createPrefixMeter() {
         while (n<last.length && n<messages.length && last[n].equals(messages[n]))n++;
         const changed = n<last.length || n<messages.length;
         diff = {...diff, first_changed_message: changed ? n+1 : null,
-          qx_tail_affected: changed && (n+1 === tail || n+1 === previous.details.tail),
-          change_kind: !changed ? 'same' : n === last.length ? 'append' : n === messages.length ? 'truncate' : 'replace',
+          qx_tail_affected: changed && (n + 1 === tail || n + 1 === previous.details.tail),
+          change_kind: (() => {
+            if (!changed) return 'same';
+            if (n === last.length) return 'append';
+            if (n === messages.length) return 'truncate';
+            return 'replace';
+          })(),
           tools_changed: !previous.details.tools.equals(tools)};
       }
     }

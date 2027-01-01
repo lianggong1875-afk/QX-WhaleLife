@@ -51,9 +51,12 @@ export function mountPersonalFiles(request) {
     const next = result.nextOffset;
     $('files-more').hidden = next == null;
     $('files-more').onclick = () => run(() => entries(next));
-    $('files-summary').textContent = result.partial ? '这是部分搜索结果，可进入子目录缩小范围。'
-      : result.skipped ? '未在非文本文件中搜索正文。'
-      : list.children.length ? '' : key ? '这个范围未找到匹配项。' : '目录里还没有文件。';
+    let summary = '目录里还没有文件。';
+    if (result.partial) summary = '这是部分搜索结果，可进入子目录缩小范围。';
+    else if (result.skipped) summary = '未在非文本文件中搜索正文。';
+    else if (list.children.length) summary = '';
+    else if (key) summary = '这个范围未找到匹配项。';
+    $('files-summary').textContent = summary;
   }
 
   async function browse(path) {

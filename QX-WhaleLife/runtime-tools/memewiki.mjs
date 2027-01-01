@@ -58,7 +58,11 @@ export function queryMemeWiki(path, {authorized = false, query, limit = 3} = {})
       if (!term || term.length>80 || !definition)continue;
       const aliases = [...new Set(clean(row.aliases, 1200).split(/[,，]/u).map(s => s.trim()).filter(s => s && s.length <= 80))];
       const name = normalize(term), other = aliases.map(normalize);
-      const score = name === q ? 4 : other.includes(q) ? 3 : name.startsWith(q) ? 2 : name.includes(q) || other.some(x => x.includes(q)) ? 1 : 0;
+      let score = 0;
+      if (name === q) score = 4;
+      else if (other.includes(q)) score = 3;
+      else if (name.startsWith(q)) score = 2;
+      else if (name.includes(q) || other.some(x => x.includes(q))) score = 1;
       if (score) {
         const prev = matches.findIndex(m => normalize(m.term) === name);
         if (prev >= 0) {

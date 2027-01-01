@@ -56,9 +56,11 @@ export function summarizeRequest(req, {pendingInput = true, inputFromEnd = req?.
   const finalUser = pendingInput ? turnInputIndex(messages, inputFromEnd) : -1;
   let images = 0;
   for (const [i, entry] of messages.entries()) {
-    let base = entry?.role === "system" ? "system" : entry?.role === "tool" ? "toolMessages" :
-      entry?.role === "user" && i === finalUser ? "input" :
-      entry?.role === "user" || entry?.role === "assistant" ? "history" : "unattributed";
+    let base = "unattributed";
+    if (entry?.role === "system") base = "system";
+    else if (entry?.role === "tool") base = "toolMessages";
+    else if (entry?.role === "user" && i === finalUser) base = "input";
+    else if (entry?.role === "user" || entry?.role === "assistant") base = "history";
     // The stock merged system frame is not split into a guessed persona size.
     if (typeof entry?.content === "string") classifiedText(entry.content, base, add, !!inputFromEnd);
     else if (Array.isArray(entry?.content)) for (const part of entry.content) {
@@ -200,9 +202,11 @@ export function installRequestAudit(llm, publish = () => {}, {wire = false, dash
         const content = typeof delta?.content === "string" && delta.content.length>0;
         if (content)firstVisibleMs ??= now;
         if (firstMs === undefined) {
-          kind = typeof delta?.reasoning_content === "string" && delta.reasoning_content.length ? "reasoning" :
-            content ? "text" : Array.isArray(delta?.tool_calls) && delta.tool_calls.length ? "tool" : null;
-          if (kind)firstMs = now;
+          if (typeof delta?.reasoning_content === "string" && delta.reasoning_content.length) kind = "reasoning";
+          else if (content) kind = "text";
+          else if (Array.isArray(delta?.tool_calls) && delta.tool_calls.length) kind = "tool";
+          else kind = null;
+          if (kind) firstMs = now;
         }
       } catch {
         if (!deltaMeasurementFailed) {

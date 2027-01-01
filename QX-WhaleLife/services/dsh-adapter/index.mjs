@@ -77,9 +77,11 @@ export function apply(ctx, config = {}) {
         if (event.type !== "turn/end" || event.data.turn !== turn.id)return;
         active.turn = null;
         const reason = event.data.reason?.kind;
-        const status = reason === "completed" ? "ended" : reason === "error" || reason === "blocked" ? "failed" :
-          ["aborted", "interrupted", "max-tokens"].includes(reason) ? "stopped" : null;
-        if (!turn.direct || turn.relay || !status)return;
+        let status = null;
+        if (reason === "completed") status = "ended";
+        else if (reason === "error" || reason === "blocked") status = "failed";
+        else if (["aborted", "interrupted", "max-tokens"].includes(reason)) status = "stopped";
+        if (!turn.direct || turn.relay || !status) return;
         // Only the newest pending status matters. No raw session events, workspace files, or text leave this observer.
         active.pending = {worker, grant: active.grant, sequence: ++active.sequence, status};
         void sendProgress(active);

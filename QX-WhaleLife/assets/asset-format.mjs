@@ -222,7 +222,10 @@ export function acceptFile(input) {
     validateMedia(bytes, mime);
     return {name, kind: mime.split('/')[0], mime, bytes, warning: ''};
   }
-  const kind = mime === 'text/markdown' ? 'markdown' : mime === 'text/plain' ? 'text' : mime === 'application/x-ndjson' ? 'jsonl' :
-    mime === 'application/json' && isConfigName(name) ? 'config' : 'json';
+  let kind = 'json';
+  if (mime === 'text/markdown') kind = 'markdown';
+  else if (mime === 'text/plain') kind = 'text';
+  else if (mime === 'application/x-ndjson') kind = 'jsonl';
+  else if (mime === 'application/json' && isConfigName(name)) kind = 'config';
   return {name, kind, mime, ...cleanText(bytes, kind, name)};
 }

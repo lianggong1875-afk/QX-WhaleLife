@@ -467,9 +467,11 @@ export function parseDialogueFile(name, text, source) {
     if (denied) {
       const channel = provenance(file);
       // Keep only the transport category; never promote rejected body data.
-      return list.map(() => channel === 'delegated' ? {type: 'background', delegated: true} :
-        channel === 'qq-group' || channel === 'qq-private' ? {type: 'background', channel: 'qq',
-          conversationType: channel === 'qq-group' ? 'group' : 'private'} : {type: 'background'});
+      let placeholder = {type: 'background'};
+      if (channel === 'delegated') placeholder = {type: 'background', delegated: true};
+      else if (channel === 'qq-group') placeholder = {type: 'background', channel: 'qq', conversationType: 'group'};
+      else if (channel === 'qq-private') placeholder = {type: 'background', channel: 'qq', conversationType: 'private'};
+      return list.map(() => ({...placeholder}));
     }
     if (source !== 'dsh')return list;
     // A delegated/forked event must not be promoted by export wrappers.

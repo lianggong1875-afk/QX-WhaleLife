@@ -158,7 +158,10 @@ export function grownHours(state, now) {
 export function viewCottage(state, now) {
   const {at, since, crop, pot, laundry, weather} = state;
   const hour = Number(beijing(now).slice(11, 13));
-  const light = hour<5 || hour >= 20 ? 'night' : hour<8 ? 'dawn' : hour<17 ? 'day' : 'dusk';
+  let light = 'dusk';
+  if (hour < 5 || hour >= 20) light = 'night';
+  else if (hour < 8) light = 'dawn';
+  else if (hour < 17) light = 'day';
   const view = {...state, light, placeName: places[at], position: names[at].slice(1),
     sinceBeijing: beijing(utcMs(since)), durationMs: Math.max(0, now-utcMs(since)),
     clockBehind: now<Math.max(utcMs(since), utcMs(weather.since) ?? 0, utcMs(crop?.countedAt) ?? 0)};

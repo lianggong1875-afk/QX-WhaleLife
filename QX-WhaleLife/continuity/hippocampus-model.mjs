@@ -244,7 +244,11 @@ export function projectFact(r, signals, config, at, matchesClaimFn) {
     observedAt: r.observedAt, createdAt: r.createdAt, expiresAt: r.expiresAt, confirmedAt: signal?.confirmedAt ??
       (['owner-statement', 'owner-edit'].includes(r.evidence) ? r.observedAt : null),
     evidence: [r.id], claim: r.claim, evidenceKind: r.evidence, version: r.version, predecessors: r.supersedes,
-    layer: isStable && current ? 'L0' : !active || cold ? 'L4' : score>.6 ? 'L1' : 'L3',
+    layer: (() => {
+      if (isStable && current) return 'L0';
+      if (!active || cold) return 'L4';
+      return score > 0.6 ? 'L1' : 'L3';
+    })(),
     importance: isStable || ['commitment', 'shared', 'fact'].includes(r.facet) ? 'high' : 'normal',
     confidence: r.evidence, stability: basis(r.facet) ?? 'validity', score, cold, why, reason: why,
     reactivatedAt: signal?.at ?? null, trigger: signal?.kind ?? null};

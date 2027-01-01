@@ -43,7 +43,10 @@ function location(root, value, allowRoot = false) {
 
 function item(root, path) {
   const stat = lstatSync(path, { bigint: true });
-  const kind = stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1n) ? 'link' : stat.isFile() ? 'file' : stat.isDirectory() ? 'directory' : 'other';
+  let kind = 'other';
+  if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1n)) kind = 'link';
+  else if (stat.isFile()) kind = 'file';
+  else if (stat.isDirectory()) kind = 'directory';
   return {
     path: relative(root, path).split(sep).join('/'), name: basename(path), kind, source,
     bytes: kind === 'file' ? Number(stat.size) : null, modifiedAt: Number(stat.mtimeMs),

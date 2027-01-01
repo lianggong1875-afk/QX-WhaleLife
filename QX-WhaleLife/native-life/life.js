@@ -219,9 +219,10 @@ function render(payload) {
   const nextBase = world.nextAt === null
     ? '有新约定时会更新这里。' : time(world.nextAt, zone, true) + ' · 下一次唤醒检查（' + zone + '）';
   $('next').textContent = lastWakeText ? `${nextBase} | ${lastWakeText}` : nextBase;
-  const roomMood = quiet ? '小屋处在安静时段。'
-    : paused ? '小屋待机中。'
-      : active ? '现在有一项约定到期。' : '小屋亮着，暂时没有到期约定。';
+  let roomMood = '小屋亮着，暂时没有到期约定。';
+  if (quiet) roomMood = '小屋处在安静时段。';
+  else if (paused) roomMood = '小屋待机中。';
+  else if (active) roomMood = '现在有一项约定到期。';
   $('room-now').textContent = roomMood + '  ' + time(world.now, zone);
   agendaSession = session;
   renderAgenda(world, zone, session);

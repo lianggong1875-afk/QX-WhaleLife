@@ -55,7 +55,7 @@ function createNoteOps(ctx, views, markRestored) {
     const notes = rows.map(r => ({
       id: r.id, rev: r.rev, kind: 'private', scopeId: session, persona: 'qx', project: '', archiveId: r.externalId,
       text: r.text, origin: r.source, importance: Number(r.evidence.split(':')[1]), updatedAt: r.observedAt, expiresAt: r.expiresAt,
-      state: !within(r, t) ? 'expired' : r.status === 'current' ? 'approved' : r.status === 'superseded' ? 'forgotten' : r.status,
+      state: !within(r, t) ? 'expired' : ({current: 'approved', superseded: 'forgotten'}[r.status] ?? r.status),
     }));
     for (const r of archive) {
       if (!inSession(r, session) || selected.has(r.id))continue;

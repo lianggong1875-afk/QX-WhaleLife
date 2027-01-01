@@ -166,16 +166,29 @@ const historicalStates = {expired: '已过期', superseded: '已替代或失效'
 export function recallValue(row, {overview = false, hit, max = 230, originals = false, originalIds = row.originalIds, pendingAt} = {}) {
   const {claim, status} = row;
   const long = claim && [...row.text].length>max;
+  const claimFields = {};
+  if (claim) {
+    claimFields.主体 = subjects[claim.subject];
+    claimFields.环境 = worlds[claim.world];
+    if (row.sourceEvicted) claimFields.依据 = '原文按留存规则移除';
+    else if (claim.certainty === 'uncertain') claimFields.依据 = '有原话但未确定';
+  }
+  const phrasingFields = {};
+  if (claim?.verbatim && row.evidence === 'owner-grounded-model') {
+    phrasingFields.发言者 = '千夏';
+    phrasingFields.表述 = '原话摘录';
+  } else if (row.evidence === 'owner-grounded-model') {
+    phrasingFields.表述 = '模型整理，非逐字原话';
+  } else if (row.evidence === 'persona-timeline') {
+    phrasingFields.表述 = '千星自己的笔记';
+  }
   return {
     类别: overview ? '已生效的历史记忆选摘' : row.kind,
     状态: status === 'current' || status === undefined
-      ? row.kind === 'commitment' ? '截至这条记录仍是计划或约定，非完成事实' : '截至这条记录仍保留'
-      : row.reason === '对话中取消' ? '已取消' : historicalStates[status] ?? '非当前',
-    ...(claim ? {主体: subjects[claim.subject], 环境: worlds[claim.world], ...(row.sourceEvicted ? {依据: '原文按留存规则移除'} : claim.certainty === 'uncertain' ? {依据: '有原话但未确定'} : {})} :
-      {}),
-    ...(claim?.verbatim && row.evidence === 'owner-grounded-model' ? { 发言者: '千夏', 表述: '原话摘录' } :
-      row.evidence === 'owner-grounded-model' ? { 表述: '模型整理，非逐字原话' } :
-      row.evidence === 'persona-timeline' ? { 表述: '千星自己的笔记' } : {}),
+      ? (row.kind === 'commitment' ? '截至这条记录仍是计划或约定，非完成事实' : '截至这条记录仍保留')
+      : (row.reason === '对话中取消' ? '已取消' : historicalStates[status] ?? '非当前'),
+    ...claimFields,
+    ...phrasingFields,
     ...(claim && originals && originalIds?.length ? {原话引用: originalIds} : {}),
     ...(Number.isFinite(row.observedAt) ? {日期: new Date(row.observedAt).toISOString().slice(0, 10)} : {}),
     // A topical match schedules processing; only a semantic decision changes a fact.

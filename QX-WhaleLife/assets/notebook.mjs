@@ -247,10 +247,13 @@ function write(env, op) {
   const {action} = op;
   return env.atomic(() => {
     const at = env.stamp();
-    if (action === 'create')return createEntry(env, op, at);
-    fields(op, 'action', 'id', 'rev', ...(action === 'edit' ? ['title', 'body'] : action === 'discuss' ? ['note'] :
-      ['delete', 'share', 'diary'].includes(action) ? ['confirm'] : []));
-    if (typeof op.id !== 'string' || !ID.test(op.id))fail();
+    if (action === 'create') return createEntry(env, op, at);
+    let extraFields = [];
+    if (action === 'edit') extraFields = ['title', 'body'];
+    else if (action === 'discuss') extraFields = ['note'];
+    else if (['delete', 'share', 'diary'].includes(action)) extraFields = ['confirm'];
+    fields(op, 'action', 'id', 'rev', ...extraFields);
+    if (typeof op.id !== 'string' || !ID.test(op.id)) fail();
     const row = env.getRow.get(env.owner, op.id);
     if (!row)fail('not-found');
     revision(op.rev, row.rev);
