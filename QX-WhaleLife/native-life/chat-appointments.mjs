@@ -514,6 +514,21 @@ export function resolveQQAppointment(world, source, proposal, pending) {
   return choices.length === 1 ? { command: choices[0].command } : askAppointment(action, choices);
 }
 
+export function applyDesktopAppointment(world, command, session, route) {
+  const bound = typeof route?.binding === 'string' && route.binding.length > 0;
+  const allowReview = bound && !!route.current;
+  if (command.nextAction && !allowReview) return null;
+  if (command.action !== 'schedule') return applyAppointment(world, command, allowReview);
+  if (!bound) return applyAppointment(world, command, false);
+  return applyAppointment(world, {
+    ...command,
+    wakeMode: command.nextAction ? 'record' : 'remind',
+    channel: 'web',
+    targetSession: session,
+    targetBinding: route.binding,
+  }, allowReview);
+}
+
 export function applyAppointment(world, command, allowReview = true) {
   if (!command) return null;
   const { action, title, dueAt, id } = command;

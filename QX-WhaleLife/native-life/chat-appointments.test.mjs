@@ -1,9 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLifeEngine} from './world.mjs';
-import { commitQQAppointment, resolveQQAppointment, qqCancelledCommitment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
+import { applyDesktopAppointment, commitQQAppointment, resolveQQAppointment, qqCancelledCommitment, readQQAppointment,applyAppointment,readAppointment,cstMinute,readWhen,appointmentContext} from './chat-appointments.mjs';
 const envelope={type:'message',role:'user',session:'web_test_session',channel:'web',account:'local',persona_id:'qx',
  origin:{plugin:'core',channel:'web',platform:'控制台'},external_message_id:'web_fixture01'};
+test('switching away keeps the original reminder but cannot authorize a review', t => {
+  const world = createLifeEngine(':memory:', { now: () => Date.parse('2026-12-15T08:00:00Z') });
+  t.after(() => world.close());
+  const session = 'web_' + '1'.repeat(32);
+  const command = readAppointment({ ...envelope, session, text: '约定 2026-12-15 18:00 测试事项' });
+  const route = { current: false, binding: 'original' };
+  applyDesktopAppointment(world, command, session, route);
+  const [saved] = world.snapshot().activities;
+  assert.equal(saved.wakeMode, 'remind');
+  assert.equal(saved.targetSession, session);
+  const review = { ...command, id: 'review', nextAction: 'world-review' };
+  assert.equal(applyDesktopAppointment(world, review, session, route), null);
+  applyDesktopAppointment(world, { ...command, id: 'local' }, session, null);
+  const record = world.snapshot().activities.find(row => row.id === 'local');
+  assert.equal(record.wakeMode ?? 'record', 'record');
+  assert.equal(record.targetSession, undefined);
+});
+
 test('only one-line native owner commands admit deterministic replay-safe appointments',()=>{
   const text='约定 2026-12-15 18:00 测试事项';
   const accepted=readAppointment({...envelope,text});

@@ -19,7 +19,7 @@ import { mountNovelArt } from "./novel-native.ts";
 import { openTools } from "./runtime-tools/index.mjs";
 import { createLifeEngine, createLifeScheduler } from "./world.mjs";
 import { createWakeRunner } from "./wake-runner.mjs";
-import { applyAppointment, readAppointment } from "./chat-appointments.mjs";
+import { applyDesktopAppointment, readAppointment } from "./chat-appointments.mjs";
 import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
 import { registerLifeApis, registerLifePages, worldReceiptWriter } from "./life-routes.ts";
@@ -212,25 +212,17 @@ export function apply(ctx: QxContext) {
       const command = readAppointment(row);
       if (!command) return;
       try {
-        let allowReview = false;
-        let route: any = null;
-        if (row.peer === row.session) {
-          route = await ctx.memory.localFacts(row.session, { scopeOnly: true });
-          allowReview = !!route?.current && typeof route.binding === "string";
+        const route = row.peer === row.session
+          ? await ctx.memory.localFacts(row.session, { scopeOnly: true })
+          : null;
+        if (ctx.signal.aborted) return;
+        const saved = applyDesktopAppointment(world, command, row.session, route);
+        if (command.nextAction && !saved) return;
+        if (command.action === "schedule" && !route?.binding && saved) {
+          lastChatActionOutcome = "仅记录约定。原会话绑定不可用，未设置提醒。";
+          return;
         }
-        if (ctx.signal.aborted || (command.nextAction && !allowReview)) return;
-        const enriched = command.action === "schedule" && allowReview
-          ? {
-            ...command,
-            wakeMode: command.nextAction ? "record" : "remind",
-            channel: "web",
-            targetSession: row.session,
-            targetBinding: route.binding,
-          }
-          : command;
-        lastChatActionOutcome = applyAppointment(world, enriched, allowReview)
-          ? "已处理聊天中的明确约定。"
-          : "没有唯一匹配的约定；未修改。";
+        lastChatActionOutcome = saved ? "已处理聊天中的明确约定。" : "没有唯一匹配的约定；未修改。";
       } catch (error) {
         ctx.logger?.warn?.("聊天约定处理失败", error instanceof Error ? error.message : String(error));
         lastChatActionOutcome = "未能处理聊天中的约定；请检查时间或重名事项。";
