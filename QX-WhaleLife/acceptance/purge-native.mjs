@@ -44,11 +44,18 @@ const loop = createServer(async(req, res) => {
       ? {action: 'create', quote: text, text: preferenceMemory, kind: 'preference', subject: 'owner', world: 'real', certainty: 'stated'}
       : {action: 'noop'},
   ]}));
-  const delta = invoke ? {tool_calls: [{id: 'call_'+posts.length, index: 0, type: 'function',
-    function: isStatus ? {name: 'qx_dsh_handoff', arguments: '{"action":"status"}'} :
-      inspect ? {name: 'inspect_execution', arguments: '{"limit":1}'} :
-      {name: 'qx_read_local_memory', arguments: '{"query":"纸舟灯"}'}}]} :
-    {content: decisions ? JSON.stringify({results: decisions}) : plan ? '{"actions":[{"kind":"rest-local","title":"略作休息","delayMinutes":30}]}' : '合成回执。'};
+  let delta;
+  if (invoke) {
+    let fn = {name: 'qx_read_local_memory', arguments: '{"query":"纸舟灯"}'};
+    if (isStatus) fn = {name: 'qx_dsh_handoff', arguments: '{"action":"status"}'};
+    else if (inspect) fn = {name: 'inspect_execution', arguments: '{"limit":1}'};
+    delta = {tool_calls: [{id: 'call_'+posts.length, index: 0, type: 'function', function: fn}]};
+  } else {
+    let content = '合成回执。';
+    if (decisions) content = JSON.stringify({results: decisions});
+    else if (plan) content = '{"actions":[{"kind":"rest-local","title":"略作休息","delayMinutes":30}]}';
+    delta = {content};
+  }
   const emit = (delta, finish_reason) => 'data: '+JSON.stringify({choices: [{index: 0, delta, finish_reason}]})+'\n\n';
   res.writeHead(200, {'Content-Type': 'text/event-stream'}).end(emit(delta, null)+emit({}, invoke ? 'tool_calls' : 'stop')+'data: [DONE]\n\n');
 });

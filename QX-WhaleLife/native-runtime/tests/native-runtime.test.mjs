@@ -536,9 +536,12 @@ test('QQ native console isolates durable room history, owner identity, current m
     }
     const tool = typeof latest === 'string' && latest.match(/(NOTE_QQ|NOTE_BODY|NOTE_GROUP|NOTE_LIST|NOTE_REVISE|NOTE_WEB|NOTE_PRIVATE|NOTE_BLOOM)/u)?.[1];
     if (tool) {
-      const args = tool === 'NOTE_LIST' || tool === 'NOTE_REVISE' ? {action: 'list'} : {action: 'add', text: '寄给明天的自己 '+tool,
-        visibility: tool === 'NOTE_PRIVATE' ? 'self' : tool === 'NOTE_BLOOM' ? 'share' : 'next',
-        ...(tool === 'NOTE_BLOOM' ? {when: '番茄开花'} : {})};
+      let visibility = 'next';
+      if (tool === 'NOTE_PRIVATE') visibility = 'self';
+      else if (tool === 'NOTE_BLOOM') visibility = 'share';
+      const args = tool === 'NOTE_LIST' || tool === 'NOTE_REVISE'
+        ? {action: 'list'}
+        : {action: 'add', text: '寄给明天的自己 '+tool, visibility, ...(tool === 'NOTE_BLOOM' ? {when: '番茄开花'} : {})};
       const follow = data.messages.some(m => m.role === 'tool' && m.tool_call_id === 'life-call');
       const revise = follow && tool === 'NOTE_REVISE';
       if (revise) {
@@ -553,9 +556,12 @@ test('QQ native console isolates durable room history, owner identity, current m
         emit(delta, follow && !revise ? 'stop' : 'tool_calls')+'data: [DONE]\n\n');
     }
     const markers = ['OWNER_RECALL', 'QQ_RETRACT_REFERENCE', 'QQ_PAUSE_REFERENCE'].filter(tag => submitted.includes(tag));
-    const content = prompt === '潮汐格式验收' ? '（动作：靠近你）你好（周五）' : prompt === '潮汐纯动作验收' ? '（动作：靠近你）' :
-      prompt === '我刚才摸了一下你的尾巴，饿了吗？' ? '（动作：抱了抱你）（动作：坐到你身边）我来晚了（周五）' :
-      '答案:'+prompt+markers.map(tag => '·'+tag).join('');
+    const fixedReplies = {
+      '潮汐格式验收': '（动作：靠近你）你好（周五）',
+      '潮汐纯动作验收': '（动作：靠近你）',
+      '我刚才摸了一下你的尾巴，饿了吗？': '（动作：抱了抱你）（动作：坐到你身边）我来晚了（周五）',
+    };
+    const content = fixedReplies[prompt] ?? ('答案:'+prompt+markers.map(tag => '·'+tag).join(''));
     if (prompt.endsWith('_IN_FLIGHT'))await new Promise(ok => {release = ok;});
     if (res.destroyed)return;
     if (data.stream)return res.writeHead(200, {'Content-Type': 'text/event-stream'}).end('data: '+

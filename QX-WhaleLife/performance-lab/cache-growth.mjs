@@ -61,8 +61,13 @@ export function observe() {
       assert.equal(m.tools_changed, toolChanged);
       assert.ok(m.common_prefix_bytes <= exact.prefix && exact.prefix-m.common_prefix_bytes<128);
     }
-    const reason = !previous ? 'cold' : !compare ? 'boundary' : toolChanged ? 'tools' : index === 1 ? 'rules' :
-      index === null ? 'unchanged' : index >= compare.request.messages.length-1 ? 'tail_or_append' : 'history_or_snapshot';
+    let reason = 'history_or_snapshot';
+    if (!previous) reason = 'cold';
+    else if (!compare) reason = 'boundary';
+    else if (toolChanged) reason = 'tools';
+    else if (index === 1) reason = 'rules';
+    else if (index === null) reason = 'unchanged';
+    else if (index >= compare.request.messages.length-1) reason = 'tail_or_append';
     previous = {scope, wire, request, text};
     return {turn, event, input_bytes: m.prefix_bytes, prefix_bytes: exact.prefix, diff_offset: exact.diff,
       diff_message: index, tool_changed: toolChanged, wire_bytes: Buffer.byteLength(wire),
@@ -129,7 +134,11 @@ const requestAt = (arm, input, tailIndex, allowed) => {
   // Demand is an experimental, trusted capability manifest. It is not a
   // permission check, a text-based guess, or the deployed discovery policy.
   const prepared = arm === 'E' ? leanRequest(input, input.messages.at(-1).content) : input;
-  return stableRequest(prepared, {mode: demand ? 'C4' : arm === 'C' ? 'C3' : arm === 'B' ? 'C2' : 'C1',
+  let mode = 'C1';
+  if (demand) mode = 'C4';
+  else if (arm === 'C') mode = 'C3';
+  else if (arm === 'B') mode = 'C2';
+  return stableRequest(prepared, {mode,
     preserveToolOrder: true, tailIndex: arm === 'C' || arm === 'E' ? tailIndex : undefined,
     allowedTools: demand ? allowed : undefined});
 };
@@ -254,7 +263,11 @@ async function runSeries(host, arm, stressful) {
       else if (t>2)assert.ok(reused>0);
     }
     const wire = await host.capture(request);
-    out.push(seen(t, stressful ? stress[t-1] : t === 1 ? 'cold' : t === 7 ? 'midnight' : 'append', wire, scope, host.estimateTokens));
+    let eventKind = 'append';
+    if (stressful) eventKind = stress[t-1];
+    else if (t === 1) eventKind = 'cold';
+    else if (t === 7) eventKind = 'midnight';
+    out.push(seen(t, eventKind, wire, scope, host.estimateTokens));
     if (stressful && t === 15)restartWitness = sha(wire);
     if (stressful && t === 7) {
       // A tool result is NEVER an ordinary historical user message. Preserve

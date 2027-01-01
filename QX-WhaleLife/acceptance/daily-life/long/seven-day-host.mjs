@@ -97,7 +97,10 @@ const provider = createServer(async(req, res) => {
     const header = mergeText(messages[0]);
     const maintenance = header.includes('第一人称') && mergeText(messages[1]).includes('"records"');
     const daily = !maintenance && header.includes('日记') && mergeText(messages[1]).includes('生活事件凭据');
-    const type = maintenance ? 'compression' : daily ? 'life-diary' : last?.role === 'tool' ? 'tool-continuation' : 'chat';
+    let type = 'chat';
+    if (maintenance) type = 'compression';
+    else if (daily) type = 'life-diary';
+    else if (last?.role === 'tool') type = 'tool-continuation';
     appendFileSync(wiresFile, JSON.stringify({wire: ++wires, turn: active?.n ?? null, type, raw})+'\n');
     if (maintenance) {
       compression++;

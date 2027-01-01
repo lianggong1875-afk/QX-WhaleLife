@@ -126,8 +126,10 @@ function oldMemoryPreview(snap, db, host, scope, memory, rows, proof, tag) {
   }
   for (const row of rows) {
     const from = proof.links.get(row.id) ?? [], verified = from.some(id => proof.found.has(id));
-    const key = row.origin === 'owner-note' || reviewed.has(row.id) ? 'ownerConfirmed' :
-      row.origin === 'import' ? 'manualImport' : row.origin === 'automatic' ? 'automatic' : 'unattributed';
+    let key = 'unattributed';
+    if (row.origin === 'owner-note' || reviewed.has(row.id)) key = 'ownerConfirmed';
+    else if (row.origin === 'import') key = 'manualImport';
+    else if (row.origin === 'automatic') key = 'automatic';
     const located = verified || !row.unlocated && (key !== 'automatic' || from.length>0);
     add(key, located, verified);
     if (row.sourceWithdrawn || row.withdrawnAt != null)project(row.id, 'withdrawn-excluded', located, verified);

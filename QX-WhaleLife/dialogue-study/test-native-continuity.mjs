@@ -77,12 +77,27 @@ const server = createServer(async(req, res) => {
       [sourceText.cancel, sourceText.work, sourceText.view].includes(r.text)) : [];
     const viewpoint = diarySources && body.messages.at(-1).content === sourceText.ask;
     if (diarySources && diary && writerFault === 'hold') {writerBlocked(res); return;}
-    const reply = short ? JSON.stringify({summary: body.messages.at(-1).content.includes(otherOriginal) ? otherSummary : inventedSale}) :
-      legacyEvidence ? body.messages.at(-1).content === preservedSpeech ? preservedVoice : '这是合成回执。' :
-      diarySources && diary ? writerFault === 'malformed' ? '{"diary":' :
-      JSON.stringify({diary: sourceText.unsupported+' 我们还聊过颜色。', sources: chosen.map(r => r.id)}) :
-      viewpoint ? sourceText.view : diary ? JSON.stringify({diary: '我与主人聊了五次合成散步见闻。旧对话保留原文，当前输入不属于这篇日记。'}) :
-      diary8k || diarySources ? '收到，这是回环合成回复。' : body.messages.at(-1).content === prompt(12) ? styleSample : actualSSEReply;
+    const lastContent = body.messages.at(-1).content;
+    let reply;
+    if (short) {
+      reply = JSON.stringify({summary: lastContent.includes(otherOriginal) ? otherSummary : inventedSale});
+    } else if (legacyEvidence) {
+      reply = lastContent === preservedSpeech ? preservedVoice : '这是合成回执。';
+    } else if (diarySources && diary) {
+      reply = writerFault === 'malformed'
+        ? '{"diary":'
+        : JSON.stringify({diary: sourceText.unsupported+' 我们还聊过颜色。', sources: chosen.map(r => r.id)});
+    } else if (viewpoint) {
+      reply = sourceText.view;
+    } else if (diary) {
+      reply = JSON.stringify({diary: '我与主人聊了五次合成散步见闻。旧对话保留原文，当前输入不属于这篇日记。'});
+    } else if (diary8k || diarySources) {
+      reply = '收到，这是回环合成回复。';
+    } else if (lastContent === prompt(12)) {
+      reply = styleSample;
+    } else {
+      reply = actualSSEReply;
+    }
     res.writeHead(200, {'Content-Type': 'text/event-stream'});
     res.end('data: '+JSON.stringify({choices: [{index: 0, delta: {content: reply, ...(viewpoint && {reasoning_content: sourceText.hidden})}, finish_reason: null}]})+'\n\n'+
       'data: '+JSON.stringify({choices: [{index: 0, delta: {}, finish_reason: 'stop'}]})+'\n\n'+
@@ -884,7 +899,11 @@ async function runContinuity() {
     stableCompositionControlled: true, rawOriginalsRetained: true, pluginStopTested: true, crossSessionOnCue: true, expressionSampleOnWire: true, historyDisabledVerified: true, reversible: true, localOnly: true};
 }
 try {
-  await (wirePair ? runWirePair() : diary8k ? runDiary8k() : diarySources ? runDiarySources() : legacyEvidence ? runLegacyEvidence() : runContinuity());
+  if (wirePair) await runWirePair();
+  else if (diary8k) await runDiary8k();
+  else if (diarySources) await runDiarySources();
+  else if (legacyEvidence) await runLegacyEvidence();
+  else await runContinuity();
   success = true;
 } catch (error) {
   // Fixtures are synthetic, but report only diagnostic classifications.

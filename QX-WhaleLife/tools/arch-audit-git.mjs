@@ -67,11 +67,18 @@ function workingFiles(root, acceptContent) {
     const absolute = join(root, path), st = lstatSync(absolute, {throwIfNoEntry: false});
     if (!st) continue;
     const old = indexed.get(path), oid = old && !changed.has(path) ? old.oid : null;
-    const type = st.isSymbolicLink() || (oid && old.mode === '120000') ? 'symlink'
-      : st.isFile() ? 'file' : old?.mode === '160000' && st.isDirectory() ? 'submodule' : null;
+    let type = null;
+    if (st.isSymbolicLink() || (oid && old.mode === '120000')) type = 'symlink';
+    else if (st.isFile()) type = 'file';
+    else if (old?.mode === '160000' && st.isDirectory()) type = 'submodule';
     if (!type) continue;
-    const mode = type === 'file' ? (oid && kind(old.mode) === 'file' ? old.mode : st.mode & 0o111 ? '100755' : '100644')
-      : type === 'symlink' ? '120000' : '160000';
+    let mode = '160000';
+    if (type === 'file') {
+      if (oid && kind(old.mode) === 'file') mode = old.mode;
+      else mode = st.mode & 0o111 ? '100755' : '100644';
+    } else if (type === 'symlink') {
+      mode = '120000';
+    }
     const entry = {type, mode, oid, size: type === 'submodule' ? null : st.size};
     if (type === 'file' && acceptContent(path, entry)) capture(entry, readFileSync(absolute));
     files.set(path, entry);

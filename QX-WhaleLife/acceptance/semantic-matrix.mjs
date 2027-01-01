@@ -83,8 +83,11 @@ async function run([source, upstream, capture, candidate, mode, ...extra]) {
     assert.equal(body.model, 'audit-compat'); assert.equal(body.stream, true);
     assert(!bytes.includes('QX_TEST_ONLY_KEY'));
     const kind = writerKind(body);
-    const content = kind === 'semantic-batch' ? batchReply(body) :
-       kind === 'compression' ? diaryAnswer : kind === 'hippocampus' ? memoryAnswer : kind === 'planner' ? planAnswer : story;
+    let content = story;
+    if (kind === 'semantic-batch') content = batchReply(body);
+    else if (kind === 'compression') content = diaryAnswer;
+    else if (kind === 'hippocampus') content = memoryAnswer;
+    else if (kind === 'planner') content = planAnswer;
     audit.push({body, kind, phase, bytes: bytes.length, sha256: sha256(bytes)});
     const part = (delta, finish_reason) => 'data: '+JSON.stringify({choices: [{index: 0, delta, finish_reason}]})+'\n\n';
     const semantic = foreground && phase === 'H-prime' && kind === 'chat' ? foregroundProposal(body) : undefined;
@@ -240,7 +243,13 @@ globalThis.Date=new Proxy(Native,{
    const recalled = messages.filter(m => /^【本轮(?:插件参考资料|参考背景)/u.test(getContent(m)) || getContent(m).startsWith('相关往事（仅供参考）'));
    const segment = (m, i) => {
     const content = getContent(m); const recovered = cases.filter(([, key]) => content.includes(key)).map(([id]) => id);
-    return {i, role: m.role, section: m === messages.at(-1) ? 'probe' : recalled.includes(m) ? 'recall' : content.startsWith(meaningPrefix) ? 'semantic-background' : m.role === 'system' ? 'system' : m.role === 'tool' ? 'tool' : 'history',
+    let section = 'history';
+    if (m === messages.at(-1)) section = 'probe';
+    else if (recalled.includes(m)) section = 'recall';
+    else if (content.startsWith(meaningPrefix)) section = 'semantic-background';
+    else if (m.role === 'system') section = 'system';
+    else if (m.role === 'tool') section = 'tool';
+    return {i, role: m.role, section,
       bytes: Buffer.byteLength(content), markers: recovered, noise: markers.filter(n => content.includes(n))};
    };
    const rows = messages.map(segment);

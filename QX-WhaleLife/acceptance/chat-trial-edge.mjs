@@ -33,7 +33,15 @@ if (!externalCases) {
   assert.equal(spec.cases.length, 14);
   assert.equal(spec.cases.flatMap(c => c.turns).length, 57);
 }
-const selected = mode === 'r2-drafts' ? [] : mode === 'all' ? spec.cases : spec.cases.filter(c => c.id === (['smoke', 'recovery', 'pair', 'stop', 'reconnect', 'queue'].includes(mode) ? 'chat' : mode));
+let selected;
+if (mode === 'r2-drafts') {
+  selected = [];
+} else if (mode === 'all') {
+  selected = spec.cases;
+} else {
+  const targetId = ['smoke', 'recovery', 'pair', 'stop', 'reconnect', 'queue'].includes(mode) ? 'chat' : mode;
+  selected = spec.cases.filter(c => c.id === targetId);
+}
 assert.ok(selected.length || mode === 'r2-drafts', 'Unknown fixture case.');
 const {WebSocket} = createRequire(join(upstream, 'package.json'))('ws');
 const release = JSON.parse(await readFile(join(project, 'desktop-release.json'), 'utf8'));

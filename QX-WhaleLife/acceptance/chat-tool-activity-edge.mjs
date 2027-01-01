@@ -36,8 +36,10 @@ const model = createServer(async(req, res) => {
       return 'data: '+JSON.stringify({choices: [{index: 0, delta, finish_reason}]})+'\n\n';
     }
     const text = last.role === 'user' ? String(last.content) : '';
-    const names = text.includes(sendTool) ? [good, good, bad, fakeTool] : text.includes(nativeRead) ? ['qx_read_local_memory'] :
-      text.includes(stopTool) || text.includes(dropTool) ? [stoppable] : [];
+    let names = [];
+    if (text.includes(sendTool)) names = [good, good, bad, fakeTool];
+    else if (text.includes(nativeRead)) names = ['qx_read_local_memory'];
+    else if (text.includes(stopTool) || text.includes(dropTool)) names = [stoppable];
     if (names.length) {
       assert.ok(names.every(name => name === fakeTool || body.tools.some(x => x.function.name === name)));
       // The pinned host unloads a plugin whose callback throws. Exercise same-name

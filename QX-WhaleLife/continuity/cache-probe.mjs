@@ -48,7 +48,10 @@ const server = createServer(async(req, res) => {
       return;
     }
     const tool = last.role === 'user' && last.content === 'SYNTHETIC_TOOL_ONLY';
-    const code = tool ? 1 : last.role === 'tool' ? 2 : last.content === 'SYNTHETIC_SECOND' ? 3 : 4;
+    let code = 4;
+    if (tool) code = 1;
+    else if (last.role === 'tool') code = 2;
+    else if (last.content === 'SYNTHETIC_SECOND') code = 3;
     if (code === 2) {
       assert.equal(last.tool_call_id, id);
       assert.equal(JSON.parse(last.content).result, 'SYNTHETIC_READ');

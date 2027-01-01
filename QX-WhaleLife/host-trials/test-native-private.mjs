@@ -303,13 +303,24 @@ const server = createServer(async(req, res) => {
     }
     const user = messages.at(-1)?.content;
     const scopedTool = sessionNotesProbe && last.memoryReplies.some(value => value.includes(sessionNoteMarker));
-    const content = succeeded ? dshEcho :
-      sessionNotesProbe && user === oldReplayAsk ? '我还记得原文：蔷薇折扇藏在 '+archivedMarker+'。' :
-      sessionNotesProbe && user === oldShortAsk ? '记得：'+oldShortText :
-      sessionNotesProbe && user === ordinaryAsk ? '窗边的月色真亮。'+ordinaryMarker :
-      scopedTool ? '我从工具读到一把折扇。'+toolAnswerMarker :
-      last.sessionRefs || sessionNotesProbe && repeatAsks.includes(user) &&
-        messages.findLast(m => m.role === 'assistant')?.content?.includes(scopedReply) ? scopedReply : '这是固定合成回复，没有复述任何记忆。';
+    let content = '这是固定合成回复，没有复述任何记忆。';
+    if (succeeded) {
+      content = dshEcho;
+    } else if (sessionNotesProbe && user === oldReplayAsk) {
+      content = '我还记得原文：蔷薇折扇藏在 '+archivedMarker+'。';
+    } else if (sessionNotesProbe && user === oldShortAsk) {
+      content = '记得：'+oldShortText;
+    } else if (sessionNotesProbe && user === ordinaryAsk) {
+      content = '窗边的月色真亮。'+ordinaryMarker;
+    } else if (scopedTool) {
+      content = '我从工具读到一把折扇。'+toolAnswerMarker;
+    } else if (
+      last.sessionRefs ||
+      sessionNotesProbe && repeatAsks.includes(user) &&
+        messages.findLast(m => m.role === 'assistant')?.content?.includes(scopedReply)
+    ) {
+      content = scopedReply;
+    }
     if (body.stream) {
       res.writeHead(200, {'Content-Type': 'text/event-stream'});
       res.end('data: '+JSON.stringify({choices: [{index: 0, delta: {content}, finish_reason: null}]})+'\n\n'+
@@ -2203,8 +2214,19 @@ try {
       session: () => session, send: text => turn(url, cookie, session, text),
       context: () => fetch(url+'/api/session/context?id='+encodeURIComponent(session), {headers: {Cookie: cookie}}).then(r => r.json()),
       save: context => api(url, '/api/session/context', {id: session, context}, cookie)});
-  } else await (sessionNotesProbe ? runSessionNotes() : budgetProbe ? runBudgetProbe() : diaryScheduleProbe || semanticScheduleProbe ? runDiarySchedule() :
-    scheduledReviewProbe ? runScheduledReview() : missedAppointmentProbe ? runMissedAppointment() : run());
+  } else if (sessionNotesProbe) {
+    await runSessionNotes();
+  } else if (budgetProbe) {
+    await runBudgetProbe();
+  } else if (diaryScheduleProbe || semanticScheduleProbe) {
+    await runDiarySchedule();
+  } else if (scheduledReviewProbe) {
+    await runScheduledReview();
+  } else if (missedAppointmentProbe) {
+    await runMissedAppointment();
+  } else {
+    await run();
+  }
   success = true;
 } catch (error) {
   process.stderr.write(JSON.stringify({step, message: String(error.message), stack: String(error.stack).split('\n').slice(0, 4)})+'\n');

@@ -72,10 +72,13 @@ function functionInfo(ts, sf, node, file, lineOf) {
   visit(node.body, 0);
   const parent = node.parent;
   const label = node.name ?? ((ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent)) && parent.name);
-  const name = label ? (ts.isIdentifier(label) || ts.isPrivateIdentifier(label) ? label.text : '<computed>') :
-    ts.isConstructorDeclaration(node) ? 'constructor' : '<closure>';
-  const kind = ts.isArrowFunction(node) ? 'arrow' : ts.isFunctionExpression(node) ? 'function-expr' :
-    ts.isFunctionDeclaration(node) ? 'function' : 'method';
+  let name = '<closure>';
+  if (label) name = ts.isIdentifier(label) || ts.isPrivateIdentifier(label) ? label.text : '<computed>';
+  else if (ts.isConstructorDeclaration(node)) name = 'constructor';
+  let kind = 'method';
+  if (ts.isArrowFunction(node)) kind = 'arrow';
+  else if (ts.isFunctionExpression(node)) kind = 'function-expr';
+  else if (ts.isFunctionDeclaration(node)) kind = 'function';
   const line = lineOf(node.getStart(sf));
   return {file, name, kind, line, lines: lineOf(node.end - 1) - line + 1, parameters: node.parameters.length,
     complexity, depth, test: ts.isCallExpression(parent) && /^(?:it|test|describe)$/.test(parent.expression.getText(sf)),
