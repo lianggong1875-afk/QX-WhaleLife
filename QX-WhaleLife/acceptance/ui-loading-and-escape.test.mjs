@@ -296,11 +296,8 @@ const flushMicrotasks = async (turns = 8) => {
   await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
-test('starmap.js esc() escapes &, <, >, double and single quotes in HTML attributes', async () => {
-  const source = readFileSync(join(ROOT, 'starmap', 'starmap.js'), 'utf8');
-  const match = source.match(/function esc\(s\)\s*\{[\s\S]*?\n\}/u);
-  assert.ok(match, 'starmap.js must define esc(s)');
-  const esc = new Function(`${match[0]}; return esc;`)();
+test('starmap panel-ui esc() escapes &, <, >, double and single quotes in HTML attributes', async () => {
+  const { esc } = await import(pathToFileURL(join(ROOT, 'starmap', 'panel-ui.js')).href);
   assert.equal(
     esc(`a&b<c>d"e'f`),
     'a&amp;b&lt;c&gt;d&quot;e&#39;f',
