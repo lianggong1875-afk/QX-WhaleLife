@@ -108,8 +108,8 @@ async function exactProgram(dir){
     env:{...systemEnv,GIT_OPTIONAL_LOCKS:'0'}}).trim();
   const head=git('rev-parse','--verify','HEAD');
   check(/^[0-9a-f]{40}$/u.test(head),'invalid-checkout');
-  const clean=git('status','--porcelain=v1','--untracked-files=all','--','.',':(exclude)acceptance/q12-cache-ab.mjs',
-    ':(exclude)acceptance/q12-cache-ab.test.mjs',':(exclude)continuity/cache.md');
+  const clean=git('status','--porcelain=v1','--untracked-files=all','--','.',':(exclude)acceptance/cache-ab-benchmark.mjs',
+    ':(exclude)acceptance/cache-ab-benchmark.test.mjs',':(exclude)continuity/cache.md');
   check(clean==='','unclean-native-program');
   return {cwd,head};
 }

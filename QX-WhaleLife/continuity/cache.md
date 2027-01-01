@@ -102,8 +102,8 @@ node continuity/cache-probe.mjs 'C:\path\to\test\whalelife-pinned'
 先用两份干净的程序检出和同一份可信、已准备依赖的固定 WhaleLife 宿主。脚本为两组各建立一个全新的合成会话，通过普通桌面聊天入口发送相同的十轮问题；使用同一回环服务、同一模型标记和相同回执。不读任何日用档案，不加载真实模型凭据，无付费或网络重放选项。Node 至少 24；Windows 可加 `--edge <msedge.exe 绝对路径>`，验证真实 Edge 的原生表单路径（不是 WPF/WebView2 实机）。
 
 ```powershell
-node --test acceptance/q12-cache-ab.test.mjs
-node acceptance/q12-cache-ab.mjs --upstream $Pin --old $Baseline --new $Candidate
+node --test acceptance/cache-ab-benchmark.test.mjs
+node acceptance/cache-ab-benchmark.mjs --upstream $Pin --old $Baseline --new $Candidate
 ```
 
 `--old` 默认要求项目提交 `8d1571e68c957a386d40a377a0641d524d2dd7ac`。同一提交的 A/A 自检用 `--control`，不能当成进步。另可用 `--clock-regression`，把旧端固定在 `f1185b97c49a92789333bc72e0977942b2d551c4`，断言修复前两次工具追问都破坏历史前缀，候选都保留。两组各 12 个预定 POST（其中两个工具各多一条）。只为原生 `timeContext` 固定日期，运行时钟不快进，否则会触发真实的插件心跳保护。两组从本机保存重新打开并检查已记过的合成原话；无法观察到的行不补造。一次无缓存字段和一次确定 HTTP 失败都算已尝试，不重发、不从分母拿掉。输出仅为计数、结构偏移、不含原话的关键信息检查、模拟端的 token 回执和本机计时。无实际账单或 99% 达标结论。
@@ -118,11 +118,11 @@ node acceptance/q12-cache-ab.mjs --upstream $Pin --old $Baseline --new $Candidat
 
 ### 第二阶段的发送次数护栏：本机预演，不是实付开关
 
-`acceptance/q12-attempt-guard.mjs` 只接本测试启动的合成回环监听器与合成认证字样；真实模型连接、真实密钥和其他地址均不进入。每次合法 POST 先把一个名额落盘再发送。一臂仅六个，失败和显式重试都算已尝试；重开护栏不重置，第七次到不了网络。只统计数字和状态，不记录请求正文、认证头或路由配置。本轮用两份合成原生记忆目录验证：固定宿主实际序列化并写入原生日记，故每臂六次包含一次压缩、一次 HTTP 失败、一次刻意的夹具重试；不会为实际失败重发。两组均未接入 WB 或其他服务。已有 4 项汇总测试加这 2 项护栏测试，固定 Windows 宿主 6/6。
+`acceptance/trial-attempt-guard.mjs` 只接本测试启动的合成回环监听器与合成认证字样；真实模型连接、真实密钥和其他地址均不进入。每次合法 POST 先把一个名额落盘再发送。一臂仅六个，失败和显式重试都算已尝试；重开护栏不重置，第七次到不了网络。只统计数字和状态，不记录请求正文、认证头或路由配置。本轮用两份合成原生记忆目录验证：固定宿主实际序列化并写入原生日记，故每臂六次包含一次压缩、一次 HTTP 失败、一次刻意的夹具重试；不会为实际失败重发。两组均未接入 WB 或其他服务。已有 4 项汇总测试加这 2 项护栏测试，固定 Windows 宿主 6/6。
 
 ```powershell
 $env:QX_Q12_UPSTREAM = $Pin
-node --test acceptance/q12-attempt-guard.test.mjs acceptance/q12-cache-ab.test.mjs
+node --test acceptance/trial-attempt-guard.test.mjs acceptance/cache-ab-benchmark.test.mjs
 ```
 
 没有把此护栏装到生产启动器。若开始真实对照，先在独立试验界面保存同一已授权的 WB / DeepSeek V4.1 Flash 连接，只点「保存」而不点连接探测或付费诊断。固定宿主的模型设置接口只回传密钥存在状态，不需要导出或传送密钥。实际路由或是否固定到同一上游仍需从脱敏试验连接和账单单独核实。六次是请求数上限，不等于货币额度；WB 余额、费率、折扣和最终收费不从官方网址或截图推断。未具备完整、经用户同意的实际出站拦截和清晰扣费上界时，不运行第二阶段，不声称真实 99% 或费用下降。

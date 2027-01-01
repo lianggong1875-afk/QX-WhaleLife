@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,readdir,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,isAbsolute,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {ARM_POST_LIMIT,DRY_TOKEN,createDryAttemptGuard} from './q12-attempt-guard.mjs';
+import { ARM_POST_LIMIT, DRY_TOKEN, createDryAttemptGuard } from './trial-attempt-guard.mjs';
 import {openHost,MODEL} from '../dialogue-study/native-frames.mjs';
 import {LIFE,SESSION,ZONE} from '../dialogue-study/stimuli.mjs';
 

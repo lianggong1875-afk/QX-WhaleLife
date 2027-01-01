@@ -14,7 +14,7 @@ param(
 # deliberately a human/Codex step documented in docs/QQ-DEPLOYMENT-SWITCH.md.
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath $Repository).Path
-$module = Join-Path $repo 'native-life/migration/legacy-qq-import.mjs'
+$module = Join-Path $repo 'migration/legacy-qq-import.mjs'
 $node = (Get-Command node -ErrorAction Stop).Source
 $data = (Resolve-Path -LiteralPath $DataRoot).Path
 
@@ -32,7 +32,7 @@ if ($Action -eq 'Prepare') {
   if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'release checkout is not clean; commit reviewed artifacts first' }
   $major = (& $node -p "Number(process.versions.node.split('.')[0])").Trim()
   if ([int]$major -lt 24) { throw 'Node.js 24 or newer is required (node:sqlite and node:zlib zstd).' }
-  Invoke-Node @('--test', (Join-Path $repo 'native-life/migration/legacy-qq-import.test.mjs'))
+  Invoke-Node @('--test', (Join-Path $repo 'migration/legacy-qq-import.test.mjs'))
   $report = Join-Path $data 'legacy-qq-preflight.json'
   Write-Host 'Read-only preflight; only aggregate counts and hashes are written:'
   Invoke-Node @($module,'preflight','--data-root',$data) | Out-File -LiteralPath $report -Encoding utf8

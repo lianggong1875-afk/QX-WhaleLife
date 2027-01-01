@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {summarizeQ12,workload,WORKLOAD_SHA256} from './q12-cache-ab.mjs';
+import { summarizeQ12, workload, WORKLOAD_SHA256 } from './cache-ab-benchmark.mjs';
 import {cacheMetrics} from '../continuity/cache.mjs';
 
 const response=(p,h,{outcome='completed',miss,derive=false}={})=>({

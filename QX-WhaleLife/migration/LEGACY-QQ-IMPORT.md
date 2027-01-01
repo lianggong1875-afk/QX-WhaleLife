@@ -12,26 +12,26 @@
 
 ```powershell
 # 只读预检：只打印聚合数字、哈希和 ID 类型，不写归档
-node native-life/migration/legacy-qq-import.mjs preflight --data-root 'C:\path\to\dsh-data'
+node migration/legacy-qq-import.mjs preflight --data-root 'C:\path\to\dsh-data'
 
 # 首导：原子创建新归档；已有目标会拒绝，不覆盖
-node native-life/migration/legacy-qq-import.mjs import --data-root 'C:\path\to\dsh-data' --out 'C:\path\to\archive\legacy-qq.sqlite'
+node migration/legacy-qq-import.mjs import --data-root 'C:\path\to\dsh-data' --out 'C:\path\to\archive\legacy-qq.sqlite'
 
 # 增量：只重扫压缩字节 SHA 变化的日志；每 session 事务替换，幂等
-node native-life/migration/legacy-qq-import.mjs incremental --data-root 'C:\path\to\dsh-data' --out 'C:\path\to\archive\legacy-qq.sqlite'
+node migration/legacy-qq-import.mjs incremental --data-root 'C:\path\to\dsh-data' --out 'C:\path\to\archive\legacy-qq.sqlite'
 
 # 核对 SQLite、平台 ID 唯一、标签和附件实际 SHA-256；有错非零
-node native-life/migration/legacy-qq-import.mjs verify --out 'C:\path\to\archive\legacy-qq.sqlite'
+node migration/legacy-qq-import.mjs verify --out 'C:\path\to\archive\legacy-qq.sqlite'
 
 # 最近主人私聊（按 occurred_at 升序，供新会话续聊的有限上下文）
-node native-life/migration/legacy-qq-import.mjs recent --out 'C:\path\to\archive\legacy-qq.sqlite' --limit 12
+node migration/legacy-qq-import.mjs recent --out 'C:\path\to\archive\legacy-qq.sqlite' --limit 12
 
 # 按需查原文；默认只查主人私聊，也可显式查群或别的主联系人
-node native-life/migration/legacy-qq-import.mjs history --out 'C:\path\to\archive\legacy-qq.sqlite' --query '关键词' --limit 30
-node native-life/migration/legacy-qq-import.mjs history --out 'C:\path\to\archive\legacy-qq.sqlite' --type group --conversation '群号' --limit 30
+node migration/legacy-qq-import.mjs history --out 'C:\path\to\archive\legacy-qq.sqlite' --query '关键词' --limit 30
+node migration/legacy-qq-import.mjs history --out 'C:\path\to\archive\legacy-qq.sqlite' --type group --conversation '群号' --limit 30
 
 # 为现有统一记忆生成去重/冲突复核计划；不写任何记忆库
-node native-life/migration/legacy-qq-import.mjs memory-plan --out 'C:\path\to\archive\legacy-qq.sqlite' --existing 'C:\path\to\unified-memory-export.jsonl' --plan-out 'C:\path\to\archive\memory-plan.json'
+node migration/legacy-qq-import.mjs memory-plan --out 'C:\path\to\archive\legacy-qq.sqlite' --existing 'C:\path\to\unified-memory-export.jsonl' --plan-out 'C:\path\to\archive\memory-plan.json'
 ```
 
 `recent` 只输出有限条主人私聊，不把全部历史灌入系统提示。新家接管后，将 `recent` 结果（或其中尾部数条）作为历史连续性资料加载到自己的短期上下文/统一记忆检索，而不是继续使用旧工程提示词。
@@ -66,4 +66,4 @@ node native-life/migration/legacy-qq-import.mjs memory-plan --out 'C:\path\to\ar
 
 ## 失败恢复与核对
 
-首导以 `.tmp-<uuid>` 写入，COMMIT 后 rename；任何异常删除临时文件，原目标不受影响。增量在 `BEGIN IMMEDIATE` 事务中完成，异常 `ROLLBACK`。`verify` 检查 SQLite 完整性、外键、消息唯一键、候选标签、每个关联附件的实际 SHA 和字节数。失败时旧归档可用；修复源或环境后重跑增量即可。正式切换流程见 [部署与切换](../../docs/QQ-DEPLOYMENT-SWITCH.md)。
+首导以 `.tmp-<uuid>` 写入，COMMIT 后 rename；任何异常删除临时文件，原目标不受影响。增量在 `BEGIN IMMEDIATE` 事务中完成，异常 `ROLLBACK`。`verify` 检查 SQLite 完整性、外键、消息唯一键、候选标签、每个关联附件的实际 SHA 和字节数。失败时旧归档可用；修复源或环境后重跑增量即可。正式切换流程见 [部署与切换](../docs/QQ-DEPLOYMENT-SWITCH.md)。
