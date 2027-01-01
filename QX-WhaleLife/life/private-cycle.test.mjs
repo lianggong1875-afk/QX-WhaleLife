@@ -410,7 +410,7 @@ test('原话按整条消息取舍，超长句不截掉否定也不挡住晚上�
   let sent;
   v.onChat=req=>{sent=JSON.parse(req.messages[1].content).今天的原话;};
   assert.equal((await s.run()).status,'saved');
-  assert.deepEqual(sent,[{发言者:'千星',时间:new Date(v.time-500000).toISOString(),原话:evening}]);
+  assert.deepEqual(sent,[{发言者:'千星',时间:'2026-12-15 20:22',原话:evening}]);
   assert.equal(JSON.stringify(sent).includes('甲'),false);
   assert.equal(JSON.stringify(sent).includes('签了合同，其'),false);
   v.time+=86400000;
@@ -661,4 +661,138 @@ test('装入私人插件：慢日记不阻塞作息，写入失败有脱敏警�
     assert.equal(wakes,1);
     assert.equal(calls,1);
   }finally{db.close();}
+});
+
+test('仅有自主唤醒活动与手记且无桌面聊天时能写日记；单纯到期噪声不触发写日记', async t => {
+  const { v, open, arm } = fixture(t);
+  let lifeMaterials = { wakes: [], notebooks: [], thoughts: [], works: [] };
+  const cycle = open({ lifeMaterials: async () => lifeMaterials });
+  arm(cycle);
+
+  // Bare became-due without real wake execution is NOT valid evidence.
+  v.events = [{ id: 'due-only', type: 'became-due', class: 'observed', at: v.time - 1000, activityId: 'p1' }];
+  assert.equal((await cycle.run()).status, 'no-evidence');
+  assert.equal(cycle.view().lastCheck?.status, 'no-evidence');
+  assert.match(cycle.view().lastCheck?.reason ?? '', /没有可回顾/);
+  assert.equal(v.calls, 0);
+
+  // Real completed autonomous wake + notebook entry provides valid material even with zero chat!
+  lifeMaterials = {
+    wakes: [{
+      finishedAt: v.time - 3600_000,
+      title: '下午自己画一张云朵草图',
+      status: 'completed',
+      summary: '醒来后写了手记，没有打扰千夏。',
+    }],
+    notebooks: [{
+      kind: 'thought',
+      title: '窗边云朵随笔',
+      body: '今天的云像棉絮一样慢。',
+      at: v.time - 3500_000,
+    }],
+    thoughts: [],
+    works: [],
+  };
+  let payload;
+  v.onChat = (req) => { payload = JSON.parse(req.messages[1].content); };
+  assert.equal((await cycle.run()).status, 'saved');
+  assert.equal(payload.今天自主醒来做的事.length, 1);
+  assert.equal(payload.今天自主醒来做的事[0].事项, '下午自己画一张云朵草图');
+  assert.equal(payload.今天写下的手记与愿望.length, 1);
+  assert.equal(payload.今天写下的手记与愿望[0].标题, '窗边云朵随笔');
+});
+
+test('只有获准 QQ 私聊时按上海日期与说话人写入日记，无桌面原话也能写', async t => {
+  const { v, open, arm } = fixture(t);
+  const cycle = open();
+  arm(cycle);
+  v.transcripts = [
+    { role: 'user', at: v.time - 7200_000, text: '我刚泡了一杯热乌龙茶。', channel: 'qq' },
+    { role: 'assistant', at: v.time - 7199_000, text: '闻起来一定很香。', channel: 'qq' },
+  ];
+  let payload;
+  let instruction;
+  v.onChat = (req) => {
+    instruction = req.messages[0].content;
+    payload = JSON.parse(req.messages[1].content);
+  };
+  assert.equal((await cycle.run()).status, 'saved');
+  assert.match(instruction, /不要猜测或虚构材料中未提及的称呼、性别/);
+  assert.deepEqual(payload.今天的原话.map(x => [x.发言者, x.渠道, x.原话]), [
+    ['千夏', 'QQ 主人私聊', '我刚泡了一杯热乌龙茶。'],
+    ['千星', 'QQ 主人私聊', '闻起来一定很香。'],
+  ]);
+});
+
+test('白日随手记不会挡住晚间成稿并汇入当天日记；补记不覆盖已保存或已撤回历史', async t => {
+  const { v, open, arm } = fixture(t);
+  const cycle = open();
+  arm(cycle);
+
+  // Daytime note before 20:30
+  v.time = Date.parse('2026-12-15T14:00:00+08:00');
+  const note = cycle.addNote('下午阳光照在书桌上，有点想写几行诗。');
+  assert.equal(note.day, '2026-12-15');
+  assert.equal(cycle.view().notesToday.length, 1);
+  assert.equal((await cycle.run()).status, 'disabled-or-not-due');
+
+  // Evening auto diary runs at 20:30 and incorporates the daytime note!
+  v.time = Date.parse('2026-12-15T20:31:00+08:00');
+  let payload;
+  v.onChat = (req) => { payload = JSON.parse(req.messages[1].content); };
+  assert.equal((await cycle.run()).status, 'saved');
+  assert.equal(payload.今天的白日随手记.length, 1);
+  assert.match(payload.今天的白日随手记[0].内容, /阳光照在书桌上/);
+
+  // Next day: backfill an unwritten past day works, but saved/withdrawn day is NEVER overwritten!
+  v.time = Date.parse('2026-12-16T10:00:00+08:00');
+  assert.equal((await cycle.run({ manual: true, day: '2026-12-15' })).status, 'daily-budget-used');
+  assert.equal(cycle.withdrawDiary('2026-12-15'), true);
+  assert.equal((await cycle.run({ manual: true, day: '2026-12-15' })).status, 'daily-budget-used');
+  v.transcripts = [{ role: 'user', at: Date.parse('2026-12-14T18:00:00+08:00'), text: '前天晚上散了步。' }];
+  assert.equal((await cycle.run({ manual: true, day: '2026-12-14' })).status, 'saved');
+  assert.equal(cycle.lookupDiary('2026-12-14 日记')?.day, '2026-12-14');
+});
+
+test('日记模型支持跟随主模型，切主模型后不再静默调用旧服务', async t => {
+  const { v, open } = fixture(t);
+  let activeMain = 'model-a';
+  const requestedModels = [];
+  const cycle = open({
+    mainModel: () => activeMain,
+    models: () => [
+      { id: 'model-a', name: '模型 A', callable: true },
+      { id: 'model-b', name: '模型 B', callable: true },
+    ],
+    connection: (mid) => ({
+      id: mid,
+      type: 'chat',
+      base_url: 'http://127.0.0.1:41111/v1',
+      provider_id: 'synthetic',
+      model: mid,
+      protocol: 'openai-compatible',
+    }),
+    chat: async (req) => {
+      requestedModels.push(req.model);
+      return { text: '跟随主模型写的日记。' };
+    },
+  });
+  cycle.configure({
+    revision: cycle.view().revision,
+    enabled: true,
+    autoMemory: false,
+    recallPaused: false,
+    modelId: '',
+    dailyAt: '20:30',
+  });
+  assert.equal(cycle.view().modelMode, 'follow-main');
+  assert.equal(cycle.view().effectiveModelId, 'model-a');
+  assert.equal(cycle.view().modelReady, true);
+
+  // Switch main persona model to model-b BEFORE diary runs!
+  activeMain = 'model-b';
+  assert.equal(cycle.view().effectiveModelId, 'model-b');
+  v.transcripts = [{ role: 'user', at: v.time - 1000, text: '今天换了新模型。' }];
+  assert.equal((await cycle.run()).status, 'saved');
+  assert.deepEqual(requestedModels, ['model-b']);
 });

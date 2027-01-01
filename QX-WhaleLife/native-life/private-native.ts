@@ -1,5 +1,6 @@
 /** 挂载桌面私聊中枢，编排记忆仲裁、语义采集工具、日记周期与后台整理；HTTP 路由与上下文装配分别委托 private-api/context/tools。 */
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { openArbiter, bindOwnerLedger, admitOwnerTurn } from './continuity/arbiter.mjs';
 import { ownerTurnId } from './continuity/arbiter-schema.mjs';
 import { currentPrivateTurn } from './continuity/turn-scope.mjs';
@@ -12,6 +13,7 @@ import { whaleLifeLocalFactFile } from './migration/whalelife-import.mjs';
 import { digest } from './migration/format.mjs';
 import { openSelfCognition } from './self-cognition.mjs';
 import { registerPrivateTools } from './private-tools.mjs';
+import { isTrustedWakeSession } from './wake-runner.mjs';
 import { openSkillLibrary } from './agent-skills.mjs';
 import { registerAgentTools } from './agent-tools.mjs';
 import { lifePermission, lifePermissionAllows } from './migration/workspace-notes.mjs';
@@ -20,7 +22,8 @@ import { createBiliReader } from './services/tasks/bili.mjs';
 import { registerPrivateApi } from './private-api.mjs';
 import { createPrivateContext } from './private-context.mjs';
 import { qqCancelledCommitment, qqEditableMemoryTargets, syncCancelledCommitments } from './chat-appointments.mjs';
-import { readQQMeaningSources } from './onebot-store.mjs';
+import { readConsentedQQOwnerDay, readQQMeaningSources } from './onebot-store.mjs';
+import { loadQQSettings } from './qq-settings.mjs';
 import { openTimelineService } from './timeline/service.mjs';
 import { registerTimelineTool } from './timeline/tool.mjs';
 import { mountTimelineRoutes } from './timeline/routes.ts';
@@ -289,6 +292,98 @@ function createArchivePreview({ ctx, trusted }: any) {
   };
 }
 
+type DiaryRange = { since: number; at: number };
+
+async function readDiaryTranscripts({ ctx, dataRoot, trusted }: any, { since, at }: DiaryRange) {
+  const combined: any[] = [];
+  if (typeof ctx.memory?.readSession === 'function') {
+    const session = await trusted();
+    if (session) {
+      try {
+        const rows = await ctx.memory.readSession(session, 100, undefined, { life: true });
+        if (Array.isArray(rows)) combined.push(...rows);
+      } catch {
+        ctx.logger?.warn('今天的桌面聊天原话未能读取；本次日记继续使用其他已授权生活材料。');
+      }
+    }
+  }
+  if (existsSync(join(dataRoot, 'qx-qq-settings.json'))) {
+    try {
+      const qqSettings = await loadQQSettings(dataRoot);
+      if (qqSettings?.keepHistory === true && qqSettings?.recall === true && qqSettings?.owner) {
+        const qqLines = readConsentedQQOwnerDay(join(dataRoot, 'qx-qq-receipts.sqlite'), {
+          owner: qqSettings.owner,
+          since,
+          at,
+        });
+        combined.push(...qqLines);
+      }
+    } catch {
+      ctx.logger?.warn('今天的获准 QQ 私聊记录未能读取；本次日记继续使用其他生活材料。');
+    }
+  }
+  return combined;
+}
+
+async function readDiaryMaterials({ ctx, dataRoot, world, notebookRead, galleryList }: any, { since, at }: DiaryRange) {
+  const inDay = (stamp: number) => Number.isSafeInteger(stamp) && stamp >= since && stamp <= at;
+  const wakes = typeof world.wakeRunsInRange === 'function'
+    ? world.wakeRunsInRange(since, at)
+    : [];
+  const notebooks: any[] = [];
+  if (typeof notebookRead === 'function') {
+    for (const kind of ['thought', 'wish']) {
+      try {
+        const page = notebookRead({ kind, offset: 0, limit: 12 });
+        for (const item of page?.items ?? []) {
+          if (item.readOnly || item.status === 'unavailable') continue;
+          const stamp = item.updatedAt ?? item.createdAt;
+          if (inDay(stamp)) {
+            notebooks.push({ kind: item.kind, title: item.title, body: item.body, at: stamp });
+          }
+        }
+      } catch {
+        ctx.logger?.warn('本次日记未能读取部分手记或愿望。');
+      }
+    }
+  }
+  const thoughts: any[] = [];
+  try {
+    const qqSettings = existsSync(join(dataRoot, 'qx-qq-settings.json'))
+      ? await loadQQSettings(dataRoot).catch(() => {
+        ctx.logger?.warn('无法核对 QQ 主人，本次日记只读取本机念头。');
+        return null;
+      })
+      : null;
+    const scopes = new Set(['owner:local', ...(qqSettings?.owner ? ['owner:' + qqSettings.owner] : [])]);
+    for (const scope of scopes) {
+      for (const item of world.thoughts?.view?.(scope) ?? []) {
+        if (item.status === 'withdrawn' || !item.text) continue;
+        if (inDay(item.updated)) {
+          thoughts.push({ author: item.author, text: item.text, at: item.updated });
+        }
+      }
+    }
+  } catch {
+    ctx.logger?.warn('本次日记未能读取部分念头。');
+  }
+  const works: any[] = [];
+  if (typeof galleryList === 'function') {
+    try {
+      const result = galleryList({ offset: 0, limit: 8 });
+      for (const item of result?.items ?? []) {
+        const stamp = item.createdAt ?? item.updatedAt;
+        if (inDay(stamp)) {
+          works.push({ title: item.title || item.name || '未命名作品', at: stamp });
+        }
+      }
+    } catch {
+      ctx.logger?.warn('本次日记未能读取作品列表。');
+    }
+  }
+  return { wakes, notebooks, thoughts, works };
+}
+
 function openPrivateDiaryCycle({
   ctx,
   dataRoot,
@@ -297,10 +392,16 @@ function openPrivateDiaryCycle({
   record,
   trusted,
   outputBudget,
+  notebookRead,
+  galleryList,
 }: any) {
   const cycle = openPrivateCycle(join(dataRoot, 'qx-memory.sqlite'), {
     models: () => ctx.models.list('chat'),
     connection: (id: string) => ctx.models.connection(id),
+    mainModel: () => {
+      const qx = ctx.personas?.list?.().find((persona: any) => persona.id === 'qx');
+      return qx?.model ?? qx?.effectiveModel ?? null;
+    },
     chat: (input: any) => ctx.llm.chat({
       ...input,
       privateTaskData: true,
@@ -308,17 +409,8 @@ function openPrivateDiaryCycle({
     }),
     events: () => world.recentEvents(),
     activities: () => world.snapshot()?.activities ?? [],
-    transcripts: async () => {
-      if (typeof ctx.memory?.readSession !== 'function') return [];
-      const session = await trusted();
-      if (!session) return [];
-      try {
-        return await ctx.memory.readSession(session, 100, undefined, { life: true });
-      } catch {
-        ctx.logger?.warn('今天的聊天原话未能读取；本次日记只使用已整理的事实与生活记录。');
-        return [];
-      }
-    },
+    transcripts: (range: DiaryRange) => readDiaryTranscripts({ ctx, dataRoot, trusted }, range),
+    lifeMaterials: (range: DiaryRange) => readDiaryMaterials({ ctx, dataRoot, world, notebookRead, galleryList }, range),
     memories: () => memory.records().filter((row: any) => String(row.batchId).startsWith('event-')),
     onSaved: (day: string) => record('diary', 'private-diary-' + day, 'diary'),
     outputBudget,
@@ -406,6 +498,7 @@ function createPrivateFacade({
       selection.delete(session);
     },
     projectExperiences: { current: memory.current, search: memory.searchOwnerNotes },
+    recallPaused: () => cycle.recallPaused(),
     memoryOverview() {
       const { total, active, counts } = memory.status();
       return { total, active, pending: counts.candidate, paused: cycle.recallPaused() };
@@ -439,6 +532,7 @@ export function mountPrivate(
     letterShelf,
     readLetter,
     notebookRead,
+    notebookWrite,
     notebookSources,
     galleryList,
     galleryRead,
@@ -478,6 +572,8 @@ export function mountPrivate(
     record,
     trusted,
     outputBudget: () => taskBudget('diary'),
+    notebookRead,
+    galleryList,
   });
   const previews = new Map<string, any>();
   const selection = new Map<string, unknown>();
@@ -563,6 +659,8 @@ export function mountPrivate(
     letterShelf,
     readLetter,
     notebookRead,
+    notebookWrite,
+    onNotebookChanged: changed,
     galleryList,
     galleryRead,
     galleryOriginal,
@@ -579,6 +677,7 @@ export function mountPrivate(
     webSession,
     letterPolicy,
     warn,
+    allowWake: isTrustedWakeSession,
   });
   const turnUserText = (sessionId: string) => toolTurns.get(sessionId)?.userText ?? null;
   const registerWebLookup = registerAgentTools({
@@ -668,6 +767,8 @@ export function mountPrivate(
     letterShelf,
     readLetter,
     notebookRead,
+    notebookWrite,
+    onNotebookChanged: changed,
     galleryList,
     galleryRead,
     galleryOriginal,

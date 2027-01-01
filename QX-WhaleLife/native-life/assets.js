@@ -39,6 +39,10 @@ async function response(res) {
   return reply;
 }
 
+const section = location.hash.slice(1);
+const worldPanel = ['garden', 'kitchen'].includes(section);
+const rhythmPanel = ['reading', 'rest'].includes(section);
+if (worldPanel || rhythmPanel) document.body.dataset.embedded = section;
 const op = (action, rest = {}) => api('assets-state', { action, ...rest });
 const gallery = mountGalleryPanel(api);
 const sessionReady = () => !!session;
@@ -153,7 +157,8 @@ function showRhythm(r) {
   $('rhythm-badge').textContent = rhythmBadge(r);
   $('today-thought').textContent = pending ? a.title : '留点空白也可以';
   $('rhythm-caption').textContent = rhythmCaption(a, pending);
-  $('rhythm-plan').hidden = pending;
+  $('rhythm-plan').hidden = pending || rhythmPanel;
+  $('begin-reading').hidden = pending || r.resting || section !== 'reading';
   $('rhythm-note-row').hidden = a?.status !== 'active';
   const visible = rhythmActionVisibility(r, a, pending);
   document.querySelectorAll('[data-rhythm]').forEach(control => {
@@ -167,7 +172,7 @@ function showRhythm(r) {
 }
 
 function lifeStateText(state) {
-  const labels = { available: '小屋开着', quiet: '现在是安静时间', paused: '休息中' };
+  const labels = { available: '生活进行中', quiet: '现在是安静时间', paused: '休息中' };
   return labels[state] ?? '本机生活';
 }
 
@@ -181,15 +186,16 @@ function showInitialReadFailure() {
 }
 
 async function readSnapshot(current, selected) {
+  const read = (query = {}) => op('read', worldPanel ? { ...query, view: section } : query);
   try {
-    return { snapshot: await op('read', selected.query), offset: selected.query.offset ?? 0 };
+    return { snapshot: await read(selected.query), offset: selected.query.offset ?? 0 };
   } catch (error) {
     if (selected.query.worldId === undefined || error.cause !== 'session-changed') throw error;
     if (current !== readNumber || !selected.current()) return null;
     session = null;
     cottage.show({ worlds: [], canCreate: false });
     status('');
-    return { snapshot: await op('read'), offset: 0 };
+    return { snapshot: await read(), offset: 0 };
   }
 }
 
@@ -211,6 +217,7 @@ async function refresh() {
   if (s.world && selected.current()) {
     cottage.show(s.world, s.world.worldId ? offset : 0);
   }
+  if (worldPanel) return;
   if (s.rhythm && rev === rhythmRevision && !rhythm.inert) showRhythm(s.rhythm);
   $('today-state').textContent = lifeStateText(s.life?.state);
   $('memory-state').textContent = s.memory
@@ -292,6 +299,8 @@ document.querySelectorAll('[data-rhythm]').forEach(control => {
     return sendRhythm(change);
   });
 });
+
+$('begin-reading').onclick = () => run(() => sendRhythm({ action: 'start', reading: true }));
 
 $('rhythm-plan').onsubmit = e => {
   e.preventDefault();
@@ -664,7 +673,8 @@ async function activate(nextTab, artwork) {
   if (!session) {
     await refresh();
     if (visit !== activation) return;
-  } else if (change && nextTab === 'room') {
+  }
+  if (change && nextTab === 'room') {
     return cottage.open();
   }
   if (nextTab === 'files') return files.open();
@@ -689,7 +699,15 @@ $('art-receipt').onsubmit = event => {
 };
 
 const openHomeHash = () => {
-  const target = location.hash.slice(1) || 'today';
+  if (rhythmPanel) {
+    run(async () => {
+      const data = await op('read', { view: 'rhythm' });
+      session = data.session;
+      showRhythm(data.rhythm);
+    });
+    return true;
+  }
+  const target = worldPanel ? 'room' : location.hash.slice(1) || 'today';
   const ticket = /^chat-art=([0-9a-f]{32})$/u.exec(target)?.[1];
   if (ticket) {
     gallery.reset();

@@ -149,6 +149,19 @@ export const group=(rows,key)=>{
   return [...groups];
 };
 
+function reportedCosts(charges) {
+  return group(charges, item => item.currency).map(([currency, items]) => ({
+    currency, requests: items.length,
+    input: all(items, 'input'), output: all(items, 'output'), total: all(items, 'total'),
+  }));
+}
+
+function estimateRange(estimates, key) {
+  const amounts = estimates.map(item => item[key]);
+  if (!amounts.every(Boolean)) return null;
+  return { min: all(amounts, 'min'), max: all(amounts, 'max') };
+}
+
 export function rollup(rows){
   const s={requests:rows.length,failures:rows.filter(x=>!x.ok).length,coverage:{},
     model:rows[0]?.model??null,context_tokens:rows[0]?.prompt_tokens??null,turn_ms:rows[0]?.turn_ms??null};
@@ -160,22 +173,17 @@ export function rollup(rows){
     s.coverage[k]=values.length;
     s[k]=total!==null&&(k.endsWith('_ms')||k.endsWith('_per_second'))?total/values.length:total;
   }
-  const covered=rows.filter(x=>x.prompt_cache_hit_tokens!==null);
+  const covered = rows.filter(row => count(row.prompt_cache_hit_tokens) !== null);
   s.cache_requests=covered.length;
   s.cache_input_tokens=all(covered,'prompt_tokens');
   s.cache_hit_ratio=s.cache_input_tokens?s.prompt_cache_hit_tokens/s.cache_input_tokens:null;
   s.cache_derived=covered.filter(x=>x.cache_basis!=='reported').length;
-  const charged=rows.map(x=>x.reported_cost).filter(Boolean);
-  s.reported_cost=group(charged,x=>x.currency).map(([currency,items])=>({currency,requests:items.length,
-    input:all(items,'input'),output:all(items,'output'),total:all(items,'total')}));
+  s.reported_cost = reportedCosts(rows.map(row => row.reported_cost).filter(Boolean));
   const estimates=rows.map(x=>x.reference_cost).filter(Boolean);
   s.reference_cost=null;
   if(estimates.length){
     const ref={currency:'CNY',basis:'published-estimate',requests:estimates.length};
-    for(const k of ['input','output','total','saved']){
-      const amounts=estimates.map(x=>x[k]);
-      ref[k]=amounts.every(Boolean)?{min:all(amounts,'min'),max:all(amounts,'max')}:null;
-    }
+    for (const key of ['input', 'output', 'total', 'saved']) ref[key] = estimateRange(estimates, key);
     s.reference_cost=ref;
   }
   s.cache_savings=s.reference_cost?.saved?{...s.reference_cost.saved,currency:'CNY',basis:'published-estimate'}:null;
@@ -190,4 +198,392 @@ export function parseRow(json){
     const r=JSON.parse(json);
     return typeof r?.ok==='boolean'?r:null;
   }catch{return null;}
+}
+
+function cstParts(ms) {
+  const shifted = new Date(ms + ZONE);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth() + 1;
+  const date = shifted.getUTCDate();
+  const hour = shifted.getUTCHours();
+  const weekday = shifted.getUTCDay();
+  const pad = n => String(n).padStart(2, '0');
+  const day = `${year}-${pad(month)}-${pad(date)}`;
+  return { day, label: `${pad(month)}-${pad(date)}`, month, hour, weekday };
+}
+
+// Prefer a reported total on each request, including zero. Never combine sources or currencies.
+function costGroups(rows) {
+  const charged = [];
+  const estimated = [];
+  for (const row of rows) {
+    if (row.reported_cost?.total != null) charged.push(row.reported_cost);
+    else if (row.reference_cost?.total) estimated.push(row.reference_cost);
+  }
+  const costs = reportedCosts(charged).map(({ currency, requests, total }) => ({
+    currency, basis: 'reported', requests, min: total, max: total,
+  }));
+  for (const [currency, items] of group(estimated, item => item.currency)) {
+    costs.push({ currency, basis: 'reference', requests: items.length, ...estimateRange(items, 'total') });
+  }
+  return costs.filter(cost => cost.min !== null && cost.max !== null);
+}
+
+function bucketCosts(rows) {
+  const costs = costGroups(rows);
+  const only = costs.length === 1 ? costs[0] : null;
+  return {
+    costs,
+    cost: only ? (only.min + only.max) / 2 : null,
+    costBasis: only?.basis ?? null,
+    costCurrency: only?.currency ?? null,
+  };
+}
+
+const TOKEN_CATEGORY_LABELS = [
+  ['system', '系统提示词与人格'],
+  ['toolDefinitions', '工具定义'],
+  ['input', '用户消息'],
+  ['history', '历史对话'],
+  ['longTermMemory', '长期记忆'],
+  ['summary', '对话摘要'],
+  ['pluginReference', '插件参考与背景'],
+  ['toolMessages', '工具调用结果'],
+  ['unattributed', '未归类输入'],
+  ['outputUnknown', '未拆分输出'],
+  ['reasoning', '模型思考'],
+  ['reply', '模型回复'],
+];
+
+function collectInsightUsage(rows) {
+  const uniqueSessions = new Set();
+  const uniqueTurns = new Set();
+  const turnStats = new Map();
+  const contextSums = Object.fromEntries(TOKEN_CATEGORY_LABELS.map(([key]) => [key, 0]));
+  const totals = {
+    toolRequests: 0,
+    toolCoverage: 0,
+    toolDefinitionsSum: 0,
+    totalRequestMs: 0,
+    waitingMs: 0,
+    waitingCount: 0,
+    generatingMs: 0,
+    generatingCount: 0,
+    unsplitMs: 0,
+    unsplitCount: 0,
+    hasContextBreakdown: rows.length > 0 && rows.every(row => row.context?.tokens),
+    promptTokens: 0,
+    completionTokens: 0,
+    reasoningTokens: 0,
+  };
+  for (const row of rows) {
+    uniqueSessions.add(row.session);
+    const turnKey = row.turnKey ?? `${row.session}:${row.at}`;
+    uniqueTurns.add(turnKey);
+    let turnEntry = turnStats.get(turnKey);
+    if (!turnEntry) {
+      turnEntry = { rounds: 0, expected: row.turnSize, turnMs: null, reqMs: 0, missing: false };
+      turnStats.set(turnKey, turnEntry);
+    }
+    turnEntry.rounds += 1;
+    if (numeric(row.turn_ms) !== null) turnEntry.turnMs = Math.max(turnEntry.turnMs ?? 0, row.turn_ms);
+    if (numeric(row.total_ms) !== null) {
+      turnEntry.reqMs += row.total_ms;
+      totals.totalRequestMs += row.total_ms;
+    } else turnEntry.missing = true;
+    const tools = count(row.tool_count) ?? count(row.context?.toolCount);
+    if (tools !== null) totals.toolCoverage++;
+    if (tools > 0) {
+      totals.toolRequests += 1;
+      totals.toolDefinitionsSum += tools;
+    }
+    accumulateRowTokens(row, totals, contextSums);
+    accumulateRowTiming(row, totals);
+  }
+  return { uniqueSessions, uniqueTurns, turnStats, contextSums, ...totals };
+}
+
+function accumulateRowTokens(row, totals, contextSums) {
+  const prompt = count(row.prompt_tokens) ?? 0;
+  const completion = count(row.completion_tokens) ?? 0;
+  const reasoning = count(row.reasoning_tokens) ?? 0;
+  totals.promptTokens += prompt;
+  totals.completionTokens += completion;
+  totals.reasoningTokens += reasoning;
+  if (count(row.completion_tokens) !== null) {
+    if (count(row.reasoning_tokens) === null) contextSums.outputUnknown += completion;
+    else {
+      contextSums.reasoning += reasoning;
+      contextSums.reply += completion - reasoning;
+    }
+  }
+  if (!totals.hasContextBreakdown) return;
+  const t = row.context.tokens;
+  contextSums.system += t.system ?? 0;
+  contextSums.toolDefinitions += t.toolDefinitions ?? 0;
+  contextSums.input += t.input ?? 0;
+  contextSums.history += t.history ?? 0;
+  contextSums.longTermMemory += t.longTermMemory ?? 0;
+  contextSums.summary += t.summary ?? 0;
+  contextSums.pluginReference += (t.pluginReference ?? 0) + (t.hostTime ?? 0);
+  contextSums.unattributed += t.unattributed ?? 0;
+  contextSums.toolMessages += t.toolMessages ?? 0;
+}
+
+function accumulateRowTiming(row, totals) {
+  const total = numeric(row.total_ms);
+  if (total === null) return;
+  const wait = numeric(row.ttft_ms);
+  if (wait === null || wait > total) {
+    totals.unsplitMs += total;
+    totals.unsplitCount++;
+    return;
+  }
+  totals.waitingMs += wait;
+  totals.waitingCount++;
+  totals.generatingMs += total - wait;
+  totals.generatingCount++;
+}
+
+function summarizeTurnOverheads(turnStats) {
+  let multiRoundTurns = 0;
+  let turnOverheadMs = 0;
+  let turnOverheadCount = 0;
+  let unsplitMs = 0;
+  let unsplitCount = 0;
+  for (const entry of turnStats.values()) {
+    if (entry.rounds > 1) multiRoundTurns += 1;
+    // A filtered-out round must not reappear as tool overhead.
+    if (entry.turnMs === null || entry.expected > entry.rounds) continue;
+    const extra = Math.max(0, entry.turnMs - entry.reqMs);
+    if (entry.missing && extra > 0) {
+      unsplitMs += extra;
+      unsplitCount++;
+    } else if (extra > 0) {
+      turnOverheadMs += extra;
+      turnOverheadCount += 1;
+    }
+  }
+  return { multiRoundTurns, turnOverheadMs, turnOverheadCount, unsplitMs, unsplitCount };
+}
+
+function knownTokenFields(row) {
+  return Number(count(row.prompt_tokens) !== null) + Number(count(row.completion_tokens) !== null);
+}
+
+function buildUsageSeries(rows, period, day) {
+  const periodDays = period === 'today' ? 1 : period === '7d' ? 7 : 30;
+  const dailyMap = new Map();
+  for (let i = periodDays - 1; i >= 0; i--) {
+    const parts = cstParts(day - i * DAY);
+    dailyMap.set(parts.day, {
+      day: parts.day,
+      label: parts.label,
+      requests: 0,
+      turns: new Set(),
+      sessions: new Set(),
+      tokens: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      cacheHitTokens: 0,
+      rows: [],
+    });
+  }
+  const hourlyMap = period === 'today'
+    ? new Map(Array.from({ length: 24 }, (_, hour) => [
+      hour,
+      { hour, label: String(hour).padStart(2, '0') + ':00', requests: 0, tokens: 0, rows: [] },
+    ]))
+    : null;
+  for (const row of rows) {
+    const parts = cstParts(row.at);
+    const prompt = count(row.prompt_tokens) ?? 0;
+    const completion = count(row.completion_tokens) ?? 0;
+    const rowTokens = prompt + completion;
+    const bucket = dailyMap.get(parts.day);
+    if (bucket) {
+      bucket.requests += 1;
+      bucket.turns.add(row.turnKey ?? `${row.session}:${row.at}`);
+      bucket.sessions.add(row.session);
+      bucket.tokens += rowTokens;
+      bucket.promptTokens += prompt;
+      bucket.completionTokens += completion;
+      bucket.cacheHitTokens += count(row.prompt_cache_hit_tokens) ?? 0;
+      bucket.rows.push(row);
+    }
+    const hBucket = hourlyMap?.get(parts.hour);
+    if (hBucket) {
+      hBucket.requests += 1;
+      hBucket.tokens += rowTokens;
+      hBucket.rows.push(row);
+    }
+  }
+  const daily = [...dailyMap.values()].map(item => ({
+    day: item.day,
+    label: item.label,
+    requests: item.requests,
+    turns: item.turns.size,
+    sessions: item.sessions.size,
+    tokens: item.tokens,
+    tokenFields: item.rows.reduce((sum, row) => sum + knownTokenFields(row), 0),
+    promptTokens: item.promptTokens,
+    completionTokens: item.completionTokens,
+    cacheHitTokens: item.cacheHitTokens,
+    ...bucketCosts(item.rows),
+  }));
+  const hourly = hourlyMap
+    ? [...hourlyMap.values()].map(item => ({
+      hour: item.hour,
+      label: item.label,
+      requests: item.requests,
+      tokens: item.tokens,
+      tokenFields: item.rows.reduce((sum, row) => sum + knownTokenFields(row), 0),
+      ...bucketCosts(item.rows),
+    }))
+    : [];
+  return { daily, hourly };
+}
+
+function buildActivityHeatmap(heatmapRows, day) {
+  const heatMap = new Map();
+  for (let i = 29; i >= 0; i--) {
+    const parts = cstParts(day - i * DAY);
+    heatMap.set(parts.day, {
+      day: parts.day,
+      month: parts.month,
+      tokenFields: 0,
+      weekday: parts.weekday,
+      requests: 0,
+      turns: new Set(),
+      sessions: new Set(),
+      tokens: 0,
+    });
+  }
+  for (const row of heatmapRows) {
+    const cell = heatMap.get(cstParts(row.at).day);
+    if (!cell) continue;
+    cell.requests += 1;
+    cell.tokenFields += knownTokenFields(row);
+    cell.turns.add(row.turnKey ?? `${row.session}:${row.at}`);
+    cell.sessions.add(row.session);
+    cell.tokens += (count(row.prompt_tokens) ?? 0) + (count(row.completion_tokens) ?? 0);
+  }
+  return [...heatMap.values()].map(cell => ({
+    day: cell.day,
+    month: cell.month,
+    weekday: cell.weekday,
+    requests: cell.requests,
+    turns: cell.turns.size,
+    sessions: cell.sessions.size,
+    tokens: cell.tokens,
+    tokenFields: cell.tokenFields,
+  }));
+}
+
+function buildInsightBreakdowns(usage, overhead) {
+  const rawTokenSlices = usage.hasContextBreakdown
+    ? TOKEN_CATEGORY_LABELS.map(([key, label]) => ({ key, label, tokens: usage.contextSums[key] }))
+    : [
+      { key: 'cacheHit', label: '缓存命中输入', tokens: usage.cacheHit },
+      { key: 'cacheMiss', label: '非缓存输入', tokens: usage.cacheMiss },
+      { key: 'cacheUnknown', label: '缓存状态未知的输入', tokens: usage.cacheUnknown },
+      { key: 'outputUnknown', label: '未拆分输出', tokens: usage.contextSums.outputUnknown },
+      { key: 'reasoning', label: '模型思考', tokens: usage.contextSums.reasoning },
+      { key: 'reply', label: '模型回复', tokens: usage.contextSums.reply },
+    ];
+  const tokenSliceSum = rawTokenSlices.reduce((acc, item) => acc + item.tokens, 0);
+  const tokenBreakdown = rawTokenSlices
+    .filter(item => item.tokens > 0)
+    .map(item => ({ ...item, share: tokenSliceSum > 0 ? item.tokens / tokenSliceSum : 0 }));
+
+  const unsplitMs = usage.unsplitMs + overhead.unsplitMs;
+  const timingTotalMs = usage.waitingMs + usage.generatingMs + overhead.turnOverheadMs + unsplitMs;
+  const timingBreakdown = [
+    { key: 'waiting', label: '首字与模型等待', ms: usage.waitingMs, count: usage.waitingCount },
+    { key: 'generating', label: '模型生成输出', ms: usage.generatingMs, count: usage.generatingCount },
+    { key: 'unsplit', label: '未拆分耗时', ms: unsplitMs, count: usage.unsplitCount + overhead.unsplitCount },
+    { key: 'overhead', label: '轮次衔接', ms: overhead.turnOverheadMs, count: overhead.turnOverheadCount },
+  ]
+    .filter(item => item.ms > 0)
+    .map(item => ({ ...item, share: timingTotalMs > 0 ? item.ms / timingTotalMs : 0 }));
+
+  return {
+    tokenBreakdown,
+    tokenSliceSum,
+    timingTotalMs,
+    tokenBreakdownBasis: usage.hasContextBreakdown ? 'context+usage' : 'usage-only',
+    timingBreakdown,
+  };
+}
+
+export function buildInsights({
+  rows,
+  heatmapRows,
+  period,
+  from,
+  at,
+  day,
+  page = 1,
+  pageSize = 12,
+  availableModels = [],
+  availableActivities = [],
+}) {
+  const summary = rollup(rows);
+  const usage = collectInsightUsage(rows);
+  usage.cacheHit = summary.prompt_cache_hit_tokens ?? 0;
+  usage.cacheMiss = summary.prompt_cache_miss_tokens ?? 0;
+  usage.cacheUnknown = usage.promptTokens - (summary.cache_input_tokens ?? 0);
+  const costs = costGroups(rows);
+  const overhead = summarizeTurnOverheads(usage.turnStats);
+  const { daily, hourly } = buildUsageSeries(rows, period, day);
+  const heatmap = buildActivityHeatmap(heatmapRows, day);
+  const breakdowns = buildInsightBreakdowns(usage, overhead);
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+
+  return {
+    range: { from, to: at, fromDay: cstParts(from).day, toDay: cstParts(at).day },
+    totals: {
+      sessions: usage.uniqueSessions.size,
+      turns: usage.uniqueTurns.size,
+      requests: rows.length,
+      failures: summary.failures,
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      reasoningTokens: usage.reasoningTokens,
+      totalTokens: usage.promptTokens + usage.completionTokens,
+      cacheHitTokens: usage.cacheHit,
+      cacheMissTokens: usage.cacheMiss,
+      cacheUnknownTokens: usage.cacheUnknown,
+      cacheHitRatio: summary.cache_hit_ratio,
+      cacheCoveredRequests: summary.cache_requests,
+      toolRequests: usage.toolRequests,
+      toolCoverage: usage.toolCoverage,
+      avgToolDefinitions: usage.toolRequests > 0 ? Math.round(usage.toolDefinitionsSum / usage.toolRequests) : 0,
+      multiRoundTurns: overhead.multiRoundTurns,
+      totalMs: breakdowns.timingTotalMs,
+      requestTotalMs: usage.totalRequestMs,
+      ttftAvgMs: summary.ttft_ms,
+      avgTps: summary.generated_tokens_per_second,
+      reportedCost: summary.reported_cost,
+      referenceCost: summary.reference_cost,
+      cacheSavings: summary.cache_savings,
+      costs,
+      costCoveredRequests: costs.reduce((total, cost) => total + cost.requests, 0),
+    },
+    daily,
+    hourly,
+    heatmap,
+    ...breakdowns,
+    pagination: {
+      page: safePage,
+      pageSize,
+      total: rows.length,
+      totalPages,
+      items: rows.slice(start, start + pageSize).map(({ turnKey, turnSize, context, ...rest }) => rest),
+    },
+    availableModels,
+    availableActivities,
+  };
 }

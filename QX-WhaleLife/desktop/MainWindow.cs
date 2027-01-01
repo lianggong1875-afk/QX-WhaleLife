@@ -75,11 +75,6 @@ internal sealed class MainWindow : Window
         reload.Click += async (_, _) => await ConnectAsync(true);
         timer.Tick += async (_, _) => await ConnectAsync(false);
         Closing += OnClosing;
-        StateChanged += (_, _) =>
-        {
-            if (closeToTray && WindowState == WindowState.Minimized)
-                SchedulePark(minimized: true);
-        };
         Closed += (_, _) =>
         {
             closed = true;
@@ -118,6 +113,7 @@ internal sealed class MainWindow : Window
     {
         if (Finishing || exitReason != 0) return;
         var generation = ++visibilityGeneration;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         if (!IsVisible)
         {
             RestoreView(generation);
@@ -126,6 +122,11 @@ internal sealed class MainWindow : Window
             _ = ConnectAsync(false);
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (!IsActive)
+        {
+            Topmost = true;
+            Topmost = false;
+        }
         Activate();
     }
 
@@ -146,12 +147,12 @@ internal sealed class MainWindow : Window
         connection?.Cancel();
     }
 
-    private void SchedulePark(bool minimized = false)
+    private void SchedulePark()
     {
         var generation = visibilityGeneration;
         _ = Dispatcher.BeginInvoke(async () =>
         {
-            if (generation == visibilityGeneration && (!minimized || WindowState == WindowState.Minimized))
+            if (generation == visibilityGeneration)
                 await ParkAsync();
         });
     }

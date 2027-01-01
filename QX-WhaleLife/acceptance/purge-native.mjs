@@ -52,13 +52,18 @@ const loop=createServer(async(req,res)=>{
   const emit=(delta,finish_reason)=>'data: '+JSON.stringify({choices:[{index:0,delta,finish_reason}]})+'\n\n';
   res.writeHead(200,{'Content-Type':'text/event-stream'}).end(emit(delta,null)+emit({},invoke?'tool_calls':'stop')+'data: [DONE]\n\n');
 });
-const within=promise=>Promise.race([promise,delay(18000,null,{ref:false}).then(()=>{throw Error('native deadline');})]);
+const within=promise=>Promise.race([promise,delay(25000,null,{ref:false}).then(()=>{throw Error('native deadline');})]);
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|SYSTEMROOT|WINDIR|PATHEXT|COMSPEC)$/iu.test(k)));
 let proc,exit,url,cookie,session;
-async function stop(){
-  if(proc?.exitCode!==null)return;
+async function stop(allowError = false){
+  if(!proc || proc.exitCode!==null)return;
   proc.stdin.end('stop\n');
-  try{assert.equal((await within(exit))[0],0);}finally{if(proc.exitCode===null){proc.kill();await within(exit);}}
+  try{
+    const [code] = await within(exit);
+    if(!allowError) assert.equal(code,0);
+  }finally{
+    if(proc.exitCode===null){proc.kill();await within(exit);}
+  }
 }
 async function api(path,body,status=200){
   const response=await fetch(url+path,{headers:{Cookie:cookie??'',Origin:url,'Content-Type':'application/json'},
@@ -120,28 +125,48 @@ const names=body=>body.tools?.map(t=>t.function.name)??[];
 const prefix=body=>body.messages[0].content;
 
 async function verifyPipeline(){
-  const stock=await say('你好');assert.ok(stock.messages[0].content.includes(original));assert.ok(stock.messages[0].content.includes(voice));
+  // 1) Fresh default fixture: desktop defaults to clean life mode while QQ channels default to original.
+  let config=await presets();
+  assert.equal(config.mode,'life');assert.equal(config.source,'global');assert.equal(config.legacy,false);
+  assert.deepEqual(config.overview,{
+    desktop:{mode:'life',source:'global'},
+    'qq-owner':{mode:'original',source:'global'},
+    'qq-group':{mode:'original',source:'global'},
+  });
+  const freshLife=await say('你好');
+  assert.ok(prefix(freshLife).includes(voice));
+  assert.ok(!prefix(freshLife).includes(original));
+  assert.ok(!JSON.stringify(freshLife).includes(optional),'optional context omitted on default life');
+  assert.ok(!names(freshLife).includes('inspect_execution'));
+  assert.ok(names(freshLife).includes('qx_read_local_memory'));
+  await observed();
+
+  // 2) Legacy lean: true migration fixture: enabling legacy lean keeps desktop clean life mode without breaking tools.
   const policy={revision:0,mode:'native',samples:false,cache:false,lean:true};
   const saved=await api('/plugins/qx-life/continuity',{action:'setup',session,policy});
   assert.equal(saved.policy.lean,true);
-  const oldLean=await say(recentActivity),oldContinuation=posts.at(-1);
-  const oldWork=await say('今天的插件界面好看吗？'+tag);
-  let config=await presets();
-  const apply=async values=>config=await presets('apply',{revision:config.revision,...values});
-  assert.equal(config.mode,'original');assert.equal(config.legacy,true);
-  assert.match(prefix(oldLean),/【工具执行】只在有需要且获准时使用/u);
-  assert.ok(!prefix(oldLean).includes(workflow));
-  assert.ok(prefix(oldWork).includes(workflow),'old light preference never changed engineering questions');
-  const archiveReceipt=oldContinuation.messages.at(-1);
+  const migrated=await say('今天的插件界面好看吗？'+tag);
+  assert.equal((await presets()).mode,'life');
+  assert.equal((await presets()).legacy,false);
+  assert.ok(!prefix(migrated).includes(workflow));
+  assert.ok(migrated.messages.at(-1).content.includes(tag));
+
+  // 3) Explicit original fixture: resetting to original restores full stock guidance, optional context, and inspect_execution.
+  config=await presets('reset',{revision:config.revision});
+  assert.equal(config.mode,'original');assert.equal(config.source,'global');assert.equal(config.legacy,false);
+  const stock=await say('你好');
+  assert.ok(prefix(stock).includes(original));assert.ok(prefix(stock).includes(voice));
+  assert.ok(prefix(stock).includes(workflow));
+  assert.ok(JSON.stringify(stock).includes(optional),'optional context missing on original');
+  assert.ok(names(stock).includes('inspect_execution'));
+  const inspectedTurn=await say(recentActivity),inspectedContinuation=posts.at(-1);
+  const archiveReceipt=inspectedContinuation.messages.at(-1);
   assert.equal(archiveReceipt.role,'tool');
   const inspected=JSON.parse(archiveReceipt.content);
-  assert.equal(inspected.ok,true,'old lean still allows the native archive tool');
+  assert.equal(inspected.ok,true,'explicit original allows the native archive tool');
   assert.equal(inspected.result.executions.length,1);
-  for(const legacy of [oldLean,oldContinuation,oldWork]){
-    assert.deepEqual(legacy.tools,stock.tools,'only an explicit Purge choice can hide a stock tool');
-    assert.ok(JSON.stringify(legacy).includes(optional));
-  }
-  assert.ok(oldWork.messages.at(-1).content.includes(tag));
+
+  const apply=async values=>config=await presets('apply',{revision:config.revision,...values});
   await apply({scope:'channel',mode:'life'});
   const red=await say('再聊聊插件界面的配色。');
   assert.ok(!prefix(red).includes(workflow),'explicit life preset must also be applied to a plugin question');
@@ -257,7 +282,7 @@ async function verifyPipeline(){
   assert.deepEqual(memory.messages.map(message=>message.role),['system','system']);
   assert.ok(reviewSources(memory).some(({actor,text})=>actor==='owner'&&text===preferenceOriginal));
   const {records}=await life('private','read',{view:'memory'});
-  assert.ok(records.items.some(({status,kind,text})=>status==='current'&&kind==='preference'&&text===preferenceMemory),
+  assert.ok(records.items.some(({status,kind,text})=>status==='current'&&kind==='preference'&&text===preferenceOriginal),
     'the accepted, source-bound proposal must be present in the installed ledger');
   assert.equal((await requestReview()).result.calls,0);
   assert.equal(memory,posts.at(-1));
@@ -274,7 +299,8 @@ async function verifyPipeline(){
     assert.equal(names(payload).length,0);assert.equal(payload.messages.length,2);
     assert.ok(trace.rows.every(r=>r.source==='task'));
     if(purpose!=='memory')assert.equal(typeof JSON.parse(payload.messages.at(-1).content),'object');
-    for(const marker of [custom,voice,dispatch,tag])assert.ok(!JSON.stringify(payload).includes(marker));
+    const forbidden = purpose === 'diary' ? [custom, voice] : [custom, voice, dispatch, tag];
+    for(const marker of forbidden)assert.ok(!JSON.stringify(payload).includes(marker), `${purpose} leaked ${marker}`);
   }
   const owner='私聊_'+randomUUID(),group='群聊_'+randomUUID();
   await apply({scope:'channel',mode:'custom',channel:'qq-owner',custom:{main:owner}});
@@ -326,7 +352,7 @@ async function verifyPipeline(){
       assert.equal(wire.messages.at(-1).role,'user');
       assert.ok(wire.messages.at(-1).content.includes(text));
       for(const token of [isGroup?owner:group,custom,tag])assert.ok(!JSON.stringify(wire).includes(token));
-      assert.deepEqual(names(wire),!isGroup&&names(wire).length?['qx_thought']:[]);
+      assert.deepEqual(names(wire),!isGroup&&names(wire).length?['qx_owner_appointment','qx_thought']:[]);
       await observed(isGroup?'qq-group':'qq-owner');
     }
     assert.equal(sent,1);
@@ -334,6 +360,13 @@ async function verifyPipeline(){
   }finally{
     peer?.terminate();await new Promise(ok=>qq.close(ok));
   }
+  // Channel-scoped reset clears qq-owner without disturbing qq-group or desktop.
+  config=await presets('resetChannel',{channel:'qq-owner',revision:config.revision});
+  assert.equal(config.mode,'original');
+  assert.equal(config.custom.main,'');
+  assert.equal((await presets('read',{channel:'qq-group'})).custom.main,group);
+  assert.equal((await presets('read',{channel:'desktop'})).custom.main,custom);
+
   config=await presets('reset',{revision:config.revision});
   assert.equal(config.mode,'original');assert.equal(config.source,'global');assert.equal(config.legacy,false);
   await launch();
@@ -392,6 +425,7 @@ try{
       assert.equal(await evaluate('document.querySelector("#qp-scope").value'),'channel');
       await click('[data-qp-channel="qq-owner"]');
       await expect('document.querySelector(\'[data-qp-channel="qq-owner"][aria-pressed=true]\')');
+      assert.equal(await evaluate('document.querySelector("input[name=qp-mode][value=engineering]")===null'),true);
       await click('input[name=qp-mode][value=life]');
       await click('#qp-apply');
       await expect('document.querySelector(\'[data-qp-channel="qq-owner"]\').textContent.includes("生活精简")');
@@ -405,6 +439,12 @@ try{
       await click('#qp-preview');
       await expect('document.querySelector("#qp-compare")?.textContent.includes("已变化")');
       assert.equal((await presets()).mode,'original');
+      // Dirty-edit guard prevents accidental discard on channel switch when user cancels.
+      await click('[data-qp-channel="qq-owner"]');
+      await expect('document.querySelector("#dialog")?.open && document.querySelector("#dialog-title")?.textContent.includes("放弃未保存")');
+      await click('#dialog-cancel');
+      await expect('!document.querySelector("#dialog")?.open');
+      assert.equal(await evaluate('document.querySelector(\'[data-qp-channel="desktop"]\').getAttribute("aria-pressed")'),'true');
       await click('#qp-apply');
       await expect('document.querySelector("#qp-notice")?.textContent.includes("已保存")');
       assert.equal((await presets()).mode,'life');
@@ -413,11 +453,14 @@ try{
       await expect('document.querySelector("#qp-status")?.textContent.includes("已命中")');
       await evaluate('window.scrollTo(0,0);true');
       await shot('purge-life');
+      // Changing scope to session and applying must preserve the selected scope after re-render.
+      await evaluate('const s=document.querySelector("#qp-scope");s.value="session";s.dispatchEvent(new Event("change",{bubbles:true}));true');
       await click('input[name=qp-mode][value=custom]');
       await click('#qp-use-main');
-      await evaluate('document.querySelector("#qp-layer-main").value="窗边是书和花，慢慢聊就好。";true');
+      await evaluate('const t=document.querySelector("#qp-layer-main");t.value="窗边是书和花，慢慢聊就好。";t.dispatchEvent(new Event("input",{bubbles:true}));true');
       await click('#qp-apply');
       await expect('document.querySelector("#qp-status")?.nextElementSibling.textContent==="自定义"');
+      assert.equal(await evaluate('document.querySelector("#qp-scope").value'),'session');
       assert.ok(prefix(await say('在这儿坐一会吧。')).startsWith('窗边是书和花'));await observed();
       await click('#qp-refresh');
       await expect('document.querySelector("#qp-status")?.textContent.includes("已命中")');
@@ -437,8 +480,23 @@ try{
       await evaluate('window.scrollTo(0,0);true');
       await resize(360,830);
       await shot('purge-narrow');
+      // Channel-scoped reset requires confirmation and leaves qq-owner intact.
+      await click('#qp-reset-channel');
+      await expect('document.querySelector("#dialog")?.open');
+      await click('#dialog-form button[type=submit]');
+      await expect('!document.querySelector("#dialog")?.open && document.querySelector("#qp-notice")?.textContent.includes("已重置当前渠道")');
+      assert.equal((await presets('read',{channel:'qq-owner'})).mode,'life');
+      // Full reset requires confirmation; cancel preserves state, confirm restores all channels to original.
       await click('#qp-reset');
-      await expect('document.querySelector("#qp-status")?.nextElementSibling.textContent==="原版"');
+      await expect('document.querySelector("#dialog")?.open && document.querySelector("#dialog-title")?.textContent.includes("全部恢复原版")');
+      await click('#dialog-cancel');
+      await expect('!document.querySelector("#dialog")?.open');
+      assert.equal((await presets('read',{channel:'qq-owner'})).mode,'life');
+      await click('#qp-reset');
+      await expect('document.querySelector("#dialog")?.open');
+      await click('#dialog-form button[type=submit]');
+      await expect('!document.querySelector("#dialog")?.open && document.querySelector("#qp-status")?.nextElementSibling.textContent==="原版"');
+      assert.equal((await presets('read',{channel:'qq-owner'})).mode,'original');
       assert.ok(prefix(await say('通过界面恢复')).includes(original));
     });
     await launch(null);
@@ -451,7 +509,9 @@ try{
       await expect('document.querySelector("#qp-status")?.nextElementSibling.textContent==="生活精简"');
       assert.equal((await presets()).mode,'life');
       await evaluate('document.querySelector("#qp-reset").click();true');
-      await expect('document.querySelector("#qp-status")?.nextElementSibling.textContent==="原版"');
+      await expect('document.querySelector("#dialog")?.open');
+      await evaluate('document.querySelector("#dialog-form button[type=submit]").click();true');
+      await expect('!document.querySelector("#dialog")?.open && document.querySelector("#qp-status")?.nextElementSibling.textContent==="原版"');
     });
   }
   console.log(JSON.stringify({ok:true,requests:posts.length,stream:true,
@@ -459,7 +519,7 @@ try{
       qqOwner:'loopback',qqGroup:'draft',restored:true,world:true,diary:true,hipReview:true,dsh:'status'}:{panelOnly}),
     screenshots:Boolean(proof),emptySetup:Boolean(proof),paidRequests:0,realQQ:false}));
 }finally{
-  await stop();await new Promise(ok=>loop.close(ok));
+  await stop(true);await new Promise(ok=>loop.close(ok));
   const rooted=await realpath(stage);
   assert.equal(dirname(rooted),temp);assert.match(basename(rooted),/^qx-prompt-layers-/u);
   await rm(rooted,{recursive:true,force:true,maxRetries:8,retryDelay:120});

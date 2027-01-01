@@ -22,6 +22,48 @@ function fixture(t,at=base){
   return {db,r,clock,now,write,tick,enable,changes};
 }
 
+test('reading starts atomically and uses the same pause, progress, rest and completion receipts', t => {
+  const { r, write } = fixture(t);
+  const original = r.view().rev;
+  write('start', { reading: true });
+  assert.equal(r.presence(), 'reading');
+  assert.equal(r.view().rev, original + 1);
+  assert.throws(() => write('start', { reading: true }), { code: 'activity-unfinished' });
+  write('pause', { note: '第七页' });
+  assert.equal(r.view().activity.bookmark, '第七页');
+  write('continue');
+  assert.equal(r.presence(), 'reading');
+  write('rest');
+  assert.throws(() => write('start', { reading: true }), { code: 'invalid-state' });
+  write('resume');
+  write('continue');
+  assert.equal(r.presence(), 'reading');
+  write('finish', { note: '读完第一章' });
+  assert.equal(r.presence(), null);
+  assert.equal(r.view().latest.event, 'finish');
+  write('plan', { title: '阅读', at: base });
+  write('start');
+  assert.equal(r.presence(), 'active');
+});
+
+test('room presence only reads pending activity or rest, without creating receipts', t => {
+  const { r, write, changes } = fixture(t);
+  assert.equal(r.presence(), null);
+  write('plan', { title: 'private', at: base + hour });
+  assert.equal(r.presence(), 'planned');
+  write('start');
+  assert.equal(r.presence(), 'active');
+  write('rest');
+  assert.equal(r.presence(), 'resting');
+  write('resume');
+  assert.equal(r.presence(), 'paused');
+  write('continue');
+  write('finish', { note: 'private progress' });
+  const before = changes();
+  assert.equal(r.presence(), null);
+  assert.equal(changes(), before);
+});
+
 test('private rhythm: opted out by default, no polling writes, respects host quiet hours and finite owner rests',t=>{
   const {clock,r,tick,write,enable,changes}=fixture(t);
   assert.equal(r.view().enabled,false);

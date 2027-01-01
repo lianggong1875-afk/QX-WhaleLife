@@ -1,6 +1,6 @@
 /** 千星本机生活面板：渲染作息/约定/记忆/作品等视图，并把桌面操作转发到 ./world 等本机接口。 */
 
-import { $, label, control, empty, api } from './life-page-ui.js';
+import { $, label, control, empty, api, hasHome } from './life-page-ui.js';
 import { openStudio, closeStudio, showFeatureSettings } from './studio-ui.js';
 import { createPrivatePanel } from './private-ui.js';
 import { createCapabilityPanel } from './registry-ui.js';
@@ -31,6 +31,29 @@ const reviewOutcomes = {
   'local-action-review-withdrawn': '今天的活动回顾已撤回，未重新整理',
 };
 
+const wakeModeNames = {
+  wake: '到期自主唤醒',
+  remind: '到期唤醒并提醒',
+  record: '仅记录日程',
+};
+
+const wakeStatusNames = {
+  running: '正在唤醒执行',
+  completed: '已完成自主唤醒',
+  quiet: '已唤醒（自主保持安静）',
+  delivered: '已唤醒并送达提醒',
+  failed: '唤醒执行失败',
+  unknown: '唤醒结果未确认（未知）',
+  skipped: '状态已变化，已跳过',
+};
+
+const notifyStatusNames = {
+  none: '未外发通知',
+  delivered: '已送达',
+  failed: '通知未送达',
+  unknown: '送达未确认',
+};
+
 const eventNames = {
   'owner-scheduled': '记下约定',
   'owner-rescheduled': '修改约定',
@@ -40,6 +63,12 @@ const eventNames = {
   'became-missed': '错过约定',
   'local-review': '完成本地回顾',
   'diary-withdrawn': '撤回一则日记',
+  'wake-completed': '完成自主唤醒',
+  'wake-quiet': '自主唤醒后保持安静',
+  'wake-delivered': '到点提醒已送达',
+  'wake-failed': '自主唤醒失败',
+  'wake-unknown': '自主唤醒结果未确认',
+  'wake-skipped': '唤醒前已取消或改期',
   ...reviewOutcomes,
 };
 
@@ -48,6 +77,8 @@ let worldLoaded = false;
 let writing = false;
 let policyRev = null;
 let editing = null;
+let agendaSession = null;
+let editSession = null;
 let view = 'today';
 
 const thoughts = thoughtPane($('view-thoughts'));
@@ -71,27 +102,47 @@ function agendaStatus(item) {
     if (item.state === 'missed') return '已错过，未整理回顾';
     return item.state === 'due' ? '已到期，等待整理活动回顾' : '到期自动整理活动回顾';
   }
+  if (item.lastWake) return wakeStatusNames[item.lastWake.status] ?? item.lastWake.status;
   return stateNames[item.state] ?? item.state;
+}
+
+function wakeSummaryLine(item, zone) {
+  const sourceLabel = item.source === 'owner' ? '千夏的约定' : '千星自己的计划';
+  const modeLabel = wakeModeNames[item.wakeMode ?? 'record'] ?? '仅记录日程';
+  const parts = [time(item.dueAt, zone, true), zone, sourceLabel, modeLabel];
+  if (item.lastWake) {
+    const notifyText = notifyStatusNames[item.lastWake.notifyStatus] ?? item.lastWake.notifyStatus;
+    const when = time(item.lastWake.finishedAt ?? item.lastWake.startedAt, zone, true);
+    const detail = item.lastWake.error || item.lastWake.summary || '';
+    parts.push(`上次唤醒：${when}（${notifyText}${detail ? ' · ' + detail : ''}）`);
+  } else if (item.state === 'due' || item.state === 'missed') {
+    parts.push('上次唤醒：未知（无唤醒回执）');
+  }
+  return parts.join(' · ');
 }
 
 function renderAgenda(world, zone, session) {
   const agenda = $('agenda');
   agenda.replaceChildren();
   const pending = world.activities.filter((a) => ['scheduled', 'due', 'missed'].includes(a.state));
-  if (!pending.length) empty(agenda, '暂无约定。可以直接在对话里说，也可以从这里添加。');
-  for (const item of pending) {
+  const recentWoken = world.activities.filter((a) => a.state === 'completed' && a.lastWake).slice(0, 6);
+  const shown = [...pending, ...recentWoken];
+  if (!shown.length) empty(agenda, '暂无约定。可以直接在对话里说，也可以从这里添加。');
+  for (const item of shown) {
     const li = document.createElement('li');
     const row = document.createElement('div');
     row.className = 'row-text';
     row.append(label('strong', item.title), label('span', agendaStatus(item), 'badge'));
     const actions = document.createElement('div');
-    if (!item.actionOutcome) actions.append(control('修改', () => edit(item)));
-    actions.append(control('取消', () => perform({ action: 'cancel', id: item.id, rev: item.rev })));
-    if (!item.nextAction && (item.state === 'due' || item.state === 'missed')) {
-      const completed = { action: 'complete', id: item.id, rev: item.rev, session };
-      actions.prepend(control('确认完成', () => perform(completed)));
+    if (['scheduled', 'due', 'missed'].includes(item.state)) {
+      if (!item.actionOutcome) actions.append(control('修改', () => edit(item)));
+      actions.append(control('取消', () => perform({ action: 'cancel', id: item.id, rev: item.rev })));
+      if (!item.nextAction && (item.state === 'due' || item.state === 'missed')) {
+        const completed = { action: 'complete', id: item.id, rev: item.rev, session };
+        actions.prepend(control('确认完成', () => perform(completed)));
+      }
     }
-    li.append(row, label('p', time(item.dueAt, zone, true), 'meta'), actions);
+    li.append(row, label('p', wakeSummaryLine(item, zone), 'meta'), actions);
     agenda.append(li);
   }
 }
@@ -160,12 +211,19 @@ function render(payload) {
   $('current-state').textContent = active ? '约定到期' : { quiet: '休息', paused: '暂停' }[world.state] ?? '等待';
   const idleNow = quiet ? '正在安静时段' : paused ? '自动生活已暂停' : '现在没有到期约定';
   $('current').textContent = active ? active.title : idleNow;
-  $('next').textContent = world.nextAt === null
-    ? '有新约定时会更新这里。' : time(world.nextAt, zone, true) + ' · 下一次本地检查';
+  const lastWakeText = world.lastWake
+    ? `上次唤醒：${time(world.lastWake.finishedAt ?? world.lastWake.startedAt, zone, true)} · ` +
+      `${wakeStatusNames[world.lastWake.status] ?? world.lastWake.status}` +
+      `${world.lastWake.error ? '（' + world.lastWake.error + '）' : ''}`
+    : '';
+  const nextBase = world.nextAt === null
+    ? '有新约定时会更新这里。' : time(world.nextAt, zone, true) + ' · 下一次唤醒检查（' + zone + '）';
+  $('next').textContent = lastWakeText ? `${nextBase} | ${lastWakeText}` : nextBase;
   const roomMood = quiet ? '小屋处在安静时段。'
     : paused ? '小屋待机中。'
       : active ? '现在有一项约定到期。' : '小屋亮着，暂时没有到期约定。';
   $('room-now').textContent = roomMood + '  ' + time(world.now, zone);
+  agendaSession = session;
   renderAgenda(world, zone, session);
   renderRecentEvents(world, zone);
   renderDiaries(world);
@@ -232,16 +290,19 @@ async function perform(body = { action: 'read' }, silent = false) {
 
 function edit(item = null) {
   editing = item;
+  editSession = agendaSession;
   $('plan-form').hidden = false;
   $('plan-title').value = item?.title ?? '';
   $('plan-time').value = localInput(item?.dueAt ?? Date.now() + 3600000);
-  $('plan-next-action').value = item?.nextAction ?? '';
-  $('plan-next-action').disabled = Boolean(item);
+  $('plan-next-action').value = item?.nextAction ?? (item?.wakeMode && item.wakeMode !== 'record' ? item.wakeMode : '');
+  $('plan-next-action').disabled = Boolean(item?.nextAction);
+  if ($('plan-note')) $('plan-note').value = item?.note ?? '';
   $('plan-title').focus();
 }
 
 function closeEdit() {
   editing = null;
+  editSession = null;
   $('plan-form').hidden = true;
 }
 
@@ -252,9 +313,17 @@ $('plan-form').onsubmit = (e) => {
     $('feedback').textContent = '请检查约定时间。';
     return;
   }
-  const nextAction = $('plan-next-action').value;
-  const extra = editing ? { id: editing.id, rev: editing.rev } : nextAction ? { nextAction } : {};
-  perform({ action: editing ? 'reschedule' : 'plan', title: $('plan-title').value, dueAt, ...extra });
+  const choice = $('plan-next-action').value;
+  const note = ($('plan-note')?.value ?? '').trim();
+  const wakeMode = choice === 'wake' || choice === 'remind' ? choice : 'record';
+  const nextAction = choice === 'world-review' ? 'world-review' : undefined;
+  const extra = editing
+    ? { id: editing.id, rev: editing.rev, wakeMode, ...(note ? { note } : {}) }
+    : { ...(nextAction ? { nextAction } : { wakeMode }), ...(note ? { note } : {}) };
+  perform({
+    action: editing ? 'reschedule' : 'plan', session: editSession,
+    title: $('plan-title').value, dueAt, ...extra,
+  });
 };
 
 policyForm.oninput = () => {
@@ -568,10 +637,22 @@ function selectView(tab, studioTab = 'search') {
   renderIdeas();
   if (view !== 'room') $('room-stage').replaceChildren();
   if (view === 'room' && !$('room-stage').firstChild) {
-    const frame = document.createElement('iframe');
-    frame.title = 'World Room 千星小屋';
-    frame.src = './room/room.html';
-    $('room-stage').append(frame);
+    const stage = $('room-stage');
+    const pending = label('p', '正在连接房间…');
+    stage.append(pending);
+    void hasHome().then(active => {
+      if (!pending.isConnected) return;
+      if (active) {
+        const studio = '/plugins/home/studio';
+        if (location.hash === '#room') location.replace(studio);
+        else location.assign(studio);
+        return;
+      }
+      const frame = document.createElement('iframe');
+      frame.title = 'World Room 千星小屋';
+      frame.src = './room/room.html';
+      pending.replaceWith(frame);
+    }).catch(() => { pending.textContent = '暂时无法读取插件状态，请重新打开家。'; });
   }
   showFeatureSettings(view === 'capabilities');
   capabilityPanel.setActive(view === 'capabilities');
@@ -589,6 +670,7 @@ function selectView(tab, studioTab = 'search') {
 }
 
 for (const tab of document.querySelectorAll('[data-view]')) tab.onclick = () => selectView(tab);
+if (location.hash === '#room') document.querySelector('[data-view=room]').click();
 if (location.hash === '#memory') document.querySelector('[data-view=memory]').click();
 if (['#thoughts', '#contact'].includes(location.hash)) {
   document.querySelector('[data-view=thoughts]').click();
@@ -635,8 +717,8 @@ async function scoped(route, action, data = {}) {
   return result;
 }
 
-function selectOptions(el, items, selected) {
-  el.replaceChildren(new Option('未选择', ''), ...items.map((item) => new Option(item.name, item.id)));
+function selectOptions(el, items, selected, emptyLabel = '未选择') {
+  el.replaceChildren(new Option(emptyLabel, ''), ...items.map((item) => new Option(item.name, item.id)));
   el.value = selected ?? '';
 }
 

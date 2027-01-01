@@ -18,10 +18,11 @@ import { mountPlanner } from "./planner-native.ts";
 import { mountNovelArt } from "./novel-native.ts";
 import { openTools } from "./runtime-tools/index.mjs";
 import { createLifeEngine, createLifeScheduler } from "./world.mjs";
-import { applyAppointment, readAppointment } from "./chat-appointments.mjs";
+import { createWakeRunner } from "./wake-runner.mjs";
+import { applyDesktopAppointment, readAppointment } from "./chat-appointments.mjs";
 import { mountCapabilities } from "./capabilities/catalog.mjs";
 import { bookmarksCapability } from "./capabilities/bookmarks/index.mjs";
-import { registerLifeApis, registerLifePages } from "./life-routes.ts";
+import { registerLifeApis, registerLifePages, worldReceiptWriter } from "./life-routes.ts";
 import { openArbiter } from "./continuity/arbiter.mjs";
 import { QX_OWNER as owner } from "./continuity/settings.mjs";
 import type { QxContext } from "./host-types.ts";
@@ -152,6 +153,7 @@ export function apply(ctx: QxContext) {
       letterShelf: assets.letterShelf,
       readLetter: assets.readLetter,
       notebookRead: assets.notebookRead,
+      notebookWrite: (change: any) => assets.notebook.write(change),
       notebookSources: assets.notebookSources,
       galleryList: assets.galleryList,
       galleryRead: assets.galleryRead,
@@ -159,6 +161,7 @@ export function apply(ctx: QxContext) {
     });
 
     mountLifeAssetRoutes(ctx, assets, {
+      recordActivity: worldReceiptWriter(ctx, ledger, normal),
       ownerMemory: () => normal.memoryOverview(),
       starReview: () => normal.starReview(),
       onChanged: () => normal.invalidateSelf(),
@@ -178,6 +181,11 @@ export function apply(ctx: QxContext) {
       normal.projectExperiences,
       normal.turnUserText,
       normal.taskBudget,
+      () => ({
+        recallPaused: normal.recallPaused(),
+        rhythm: assets.rhythmStore.presence(),
+        ...assets.roomStatus(),
+      }),
     );
     mountNovelArt(ctx, dataRoot, localSwitches);
 
@@ -191,9 +199,12 @@ export function apply(ctx: QxContext) {
       world,
     });
     const considerContact = mountThoughts(ctx, world, qq, assets.rhythm, dataRoot, normal.taskBudget);
+    const wakeRunner = createWakeRunner({ ctx, world, qq, taskBudget: normal.taskBudget });
+    ctx.effect(() => () => wakeRunner.close());
     normal.startIdleCycle((snapshot: any) => {
       assets.tick(snapshot);
       considerContact();
+      wakeRunner.trigger();
     });
 
     ctx.on("channel/message", async (row: any) => {
@@ -201,15 +212,17 @@ export function apply(ctx: QxContext) {
       const command = readAppointment(row);
       if (!command) return;
       try {
-        let allowReview = false;
-        if (row.peer === row.session && (command.nextAction || command.action !== "schedule")) {
-          const route = await ctx.memory.localFacts(row.session, { scopeOnly: true });
-          allowReview = !!route?.current && typeof route.binding === "string";
+        const route = row.peer === row.session
+          ? await ctx.memory.localFacts(row.session, { scopeOnly: true })
+          : null;
+        if (ctx.signal.aborted) return;
+        const saved = applyDesktopAppointment(world, command, row.session, route);
+        if (command.nextAction && !saved) return;
+        if (command.action === "schedule" && !route?.binding && saved) {
+          lastChatActionOutcome = "仅记录约定。原会话绑定不可用，未设置提醒。";
+          return;
         }
-        if (ctx.signal.aborted || (command.nextAction && !allowReview)) return;
-        lastChatActionOutcome = applyAppointment(world, command, allowReview)
-          ? "已处理聊天中的明确约定。"
-          : "没有唯一匹配的约定；未修改。";
+        lastChatActionOutcome = saved ? "已处理聊天中的明确约定。" : "没有唯一匹配的约定；未修改。";
       } catch (error) {
         ctx.logger?.warn?.("聊天约定处理失败", error instanceof Error ? error.message : String(error));
         lastChatActionOutcome = "未能处理聊天中的约定；请检查时间或重名事项。";

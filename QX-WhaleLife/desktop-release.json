@@ -1,8 +1,8 @@
 {
   "version": "0.14.0",
   "nativeDataFormat": "QX_WHALELIFE_NATIVE_HOST_V1",
-  "whaleLifeCommit": "a799a639199eccde7e8f7bf527f23e9b213d2bd5",
+  "whaleLifeCommit": "5d44ab2861bcbaffe2034e65d7fcb8e5e486d3b4",
   "updateChannel": "main",
   "whaleLifeBase": "1e68207c3e7322013bb1d575ffbcf9e8471091aa",
-  "whaleLifeTree": "0323403af798c32c7625f9620c163cf02adfa1a4"
+  "whaleLifeTree": "14efc55a60dba450f20466531a867c744eecec55"
 }

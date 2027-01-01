@@ -117,8 +117,12 @@ test('P1-7: free-form prose never direct-schedules World; traceable qx_life_plan
     const tools = new Map();
     const sid = 'web_11111111111111111111111111111111';
     const toolTurns = new Map([[sid, { messageId: 'm-99', userText: '明天下午三点提醒我给阳台上的盆栽浇水顺便收衣服' }]]);
+    let binding = null;
     registerPrivateTools({
-      ctx: { tools: { registerTransient: def => { tools.set(def.name, def); return () => {}; } } },
+      ctx: {
+        tools: { registerTransient: def => { tools.set(def.name, def); return () => {}; } },
+        memory: { localFacts: async id => ({ current: id === sid, binding }) },
+      },
       dataRoot: dir, world, cycle: { recallPaused: () => false }, toolTurns,
       trusted: async () => sid, webSession: id => id === sid, warn: () => {},
     });
@@ -128,18 +132,29 @@ test('P1-7: free-form prose never direct-schedules World; traceable qx_life_plan
     assert.equal(missingQuote.receipt.status, 'missing-quote');
     assert.equal(world.snapshot().activities.length, 0);
 
-    const ok = await plan.run({
+    const request = {
       action: 'appointment',
       title: '给阳台上的盆栽浇水顺便收衣服',
       when: '明天下午三点',
       quote: '明天下午三点提醒我给阳台上的盆栽浇水顺便收衣服',
-    }, sess);
+    };
+    const unbound = await plan.run(request, sess);
+    assert.equal(unbound.receipt.status, 'missing-reminder-origin');
+    binding = 'new-binding';
+    toolTurns.get(sid).binding = 'original';
+    const changed = await plan.run(request, sess);
+    assert.equal(changed.receipt.status, 'superseded');
+    assert.equal(world.snapshot().activities.length, 0);
+    binding = 'original';
+    const ok = await plan.run(request, sess);
     assert.equal(ok.receipt.changed, true);
     const saved = world.snapshot().activities.find(a => a.id === ok.receipt.id);
     assert.equal(saved?.title, '给阳台上的盆栽浇水顺便收衣服');
     assert.equal(saved?.dueAt, cstMinute('2026-12-19 15:00'));
     assert.equal(saved?.kind, 'appointment');
     assert.equal(saved?.source, 'owner');
+    assert.equal(saved?.targetSession, sid);
+    assert.equal(saved?.wakeMode, 'remind');
     // Owner appointment remains protected from autonomous cancellation
     const denied = await plan.run({ action: 'cancel', id: saved.id, rev: saved.rev }, sess);
     assert.equal(denied.receipt.status, 'owner-agreement');

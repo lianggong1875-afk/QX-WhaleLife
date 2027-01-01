@@ -37,8 +37,8 @@
         <TextBlock Margin="0,0,0,14" FontSize="19" FontWeight="SemiBold" Foreground="#25253E">千星在这台电脑上</TextBlock>
         <Border CornerRadius="12" Background="White" Padding="18,16">
             <StackPanel>
-                <CheckBox x:Name="CloseChoice">关闭或最小化时留在托盘</CheckBox>
-                <TextBlock>本机提醒和已连接的 QQ 继续运行。双击托盘图标或桌面快捷方式，就能回到原窗口。</TextBlock>
+                <CheckBox x:Name="CloseChoice">关闭窗口时留在托盘</CheckBox>
+                <TextBlock>最小化时保留任务栏图标。关闭窗口后，本机提醒和已连接的 QQ 继续运行。单击托盘图标或打开桌面快捷方式可恢复窗口。</TextBlock>
                 <Border BorderThickness="0,1,0,0" BorderBrush="#E9E9F3" Margin="0,15"/>
                 <CheckBox x:Name="LoginChoice">登录 Windows 后在后台启动</CheckBox>
                 <TextBlock>启动时只显示托盘图标，不弹出窗口。不会自动连接 QQ，也不会开启回复或主动联系。</TextBlock>

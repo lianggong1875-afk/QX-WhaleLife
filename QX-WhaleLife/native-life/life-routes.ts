@@ -54,14 +54,20 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
     ["dispatch-ui.js", "text/javascript"], ["life-page-ui.js", "text/javascript"], ["studio-ui.js", "text/javascript"],
     ["private-ui.js","text/javascript"],["novel-ui.js","text/javascript"],["life.css","text/css"],
     ["registry-ui.js","text/javascript"],["continuity-ui.js","text/javascript"],["continuity-tools-ui.js","text/javascript"],
+    ["insights.html","text/html"],["insights.css","text/css"],["insights.js","text/javascript"],["pager-ui.js","text/javascript"],
   ];
   for(const [part,type] of assets){
+    const nav = part === "life.html"
+      ? { title: "千星生活", navigation: true }
+      : part === "insights.html"
+        ? { title: "上下文洞察", navigation: true }
+        : undefined;
     ctx.web.page(base+part, async (_req:any,res:any) => {
       const content=await readFile(new URL(part,import.meta.url));
       res.writeHead(200,{...headers,"Content-Type":type+"; charset=utf-8",
         "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(content);
-    },part==="life.html"?{title:"千星生活",navigation:true}:undefined);
+    },nav);
   }
   ctx.web.page(base + "capabilities", (_req: any, res: any) => {
     res.writeHead(302, { ...headers, Location: base + "life.html#registry-detail" }).end();
@@ -71,7 +77,26 @@ export function registerLifePages(ctx:any,isolatedMove:boolean){
   },{title:"千星·私人记忆"});
 }
 
+// Only callers holding a committed local operation supply these fixed descriptions.
+export function worldReceiptWriter(ctx: any, ledger: any, normal: any) {
+  return (session: string, id: string, at: number, description: string) => {
+    const when = new Date(at).toISOString().slice(0, 16);
+    const source = { type: 'activity-completed', id: 'world-' + id };
+    try {
+      ledger.record({ kind: 'private', scopeId: session, persona: 'qx' }, {
+        id, text: description + '（' + when + ' UTC）。', occurredAt: at,
+        tier: 'daily', classification: 'experience', importance: 2,
+      }, source);
+      return Boolean(normal?.registerWorldReceipt(source.id));
+    } catch (error) {
+      ctx.logger?.warn?.('保存生活凭据失败', error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+}
+
 export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,normal,isolatedMove,scheduler,getWorldMeta,considerContact}:any){
+  const recordActivity = worldReceiptWriter(ctx, ledger, normal);
   ctx.web.api(base+"memory",async (req:any,res:any,{signal}:any)=>{
     try {
       const v=await readBoundedJson(req,res,signal,8192);
@@ -102,7 +127,8 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(v.action==="read"){
         const derived=ledger.snapshot({kind:"private",id:session,persona}).records
           .filter((row:any)=>row.state==="approved"&&row.text)
-          .map((row:any)=>({...row,origin:"本机约定完成凭据",derived:true}));
+          .map((row:any)=>({...row, derived: true,
+            origin: row.id.startsWith('garden-') ? '菜圃操作凭据' : '本机约定完成凭据'}));
         const archive=review.list(spec);
         const notes=normal?normal.sessionNotes(session,archive):archive;
         return send(res,200,{...room,notes:[...notes,...derived]});
@@ -132,31 +158,53 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(await ctx.sessions.currentPersona()!=="qx")return send(res,403,{error:"请先在原生对话里切换到千星。"});
       const session=await ctx.sessions.current();
       signal.throwIfAborted();
-      const allowed:any={read:["session"],plan:["title","dueAt","nextAction","session"],reschedule:["id","title","dueAt","rev","session"],cancel:["id","rev","session"],
+      const allowed:any={read:["session"],plan:["title","dueAt","nextAction","wakeMode","note","session"],reschedule:["id","title","dueAt","wakeMode","note","rev","session"],cancel:["id","rev","session"],
         complete:["id","rev","session"],policy:["paused","quietStart","quietEnd","rev","session"],review:["session"],withdraw:["date","session"]};
       if(!Object.hasOwn(allowed,v.action)||Object.keys(v).some(k=>k!=="action"&&!allowed[v.action].includes(k)))
         return send(res,400,{error:"无效操作"});
       if(v.session!==undefined&&v.session!==session)return send(res,409,{error:"当前会话已变化，请刷新后再操作。"});
-      if(v.action==="plan")world.schedule({title:v.title,dueAt:v.dueAt,kind:"appointment",source:"owner",nextAction:v.nextAction});
-      if(v.action==="reschedule")world.reschedule(v.id,{title:v.title,dueAt:v.dueAt,rev:v.rev});
+      if(v.action==="plan"){
+        const wakeMode = v.nextAction ? "record" : (v.wakeMode ?? "record");
+        let origin: any = {};
+        if (v.session === session && isPrivateWebId(session)) {
+          const route = await ctx.memory.localFacts(session, { scopeOnly: true });
+          signal.throwIfAborted();
+          if (route?.current && route.binding) {
+            origin = { channel: "web", targetSession: session, targetBinding: route.binding };
+          }
+        }
+        if (wakeMode !== "record" && !origin.targetBinding) {
+          return send(res,409,{error:"请在原桌面私聊中重新打开日程后设置唤醒。"});
+        }
+        world.schedule({
+          title: v.title,
+          dueAt: v.dueAt,
+          kind: "appointment",
+          source: "owner",
+          nextAction: v.nextAction,
+          wakeMode,
+          note: v.note,
+          ...origin,
+        });
+      }
+      if(v.action==="reschedule"){
+        if (v.wakeMode === "remind" && v.session !== session) {
+          return send(res,409,{error:"请重新打开日程后设置提醒。"});
+        }
+        world.reschedule(v.id, {
+          title: v.title,
+          dueAt: v.dueAt,
+          rev: v.rev,
+          ...(v.wakeMode !== undefined ? { wakeMode: v.wakeMode } : {}),
+          ...(v.note !== undefined ? { note: v.note } : {}),
+        });
+      }
       if(v.action==="cancel")world.cancel(v.id,v.rev);
       let evidenceSaved:null|boolean=null;
       if(v.action==="complete"){
         if(!validId(session)||v.session!==session)return send(res,409,{error:"当前会话已变化，请刷新后再确认完成。"});
         const entry=world.complete(v.id,v.rev);
-        // Persist only the confirmed fact of completion, not a freeform subject that
-        // could contain sensitive details. Never promote model text to real evidence.
-        const proof="completion-"+entry.id;
-        const when=new Date(entry.updatedAt).toISOString().slice(0,16);
-        try{
-          ledger.record({kind:"private",scopeId:session,persona:"qx"},
-            {id:proof,text:"你确认完成了一项本机约定（"+when+" UTC）。",occurredAt:entry.updatedAt,tier:"daily",classification:"experience",importance:2},
-            {type:"activity-completed",id:"world-"+proof});
-          evidenceSaved=Boolean(normal?.registerWorldReceipt("world-"+proof));
-        } catch (error) {
-          ctx.logger?.warn?.("保存约定完成凭据失败", error instanceof Error ? error.message : String(error));
-          evidenceSaved = false;
-        }
+        evidenceSaved = recordActivity(session, 'completion-' + entry.id, entry.updatedAt, '你确认完成了一项本机约定');
       }
       if(v.action==="policy")world.policy({paused:v.paused,quietStart:v.quietStart,quietEnd:v.quietEnd,rev:v.rev});
       if(v.action==="review")world.tick({reviewNow:true});
@@ -169,6 +217,7 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       return send(res,200,{world:world.snapshot(),lastChatActionOutcome,scheduler:schedulerState,schedulerFault,evidenceSaved,session});
     }catch(error:any){
       if(signal.aborted||res.writableEnded)return;
+      if (error?.code === "missing-reminder-origin") return send(res,409,{error:error.message});
       const code=[400,403,404,409].includes(error?.statusCode)?error.statusCode:error instanceof SyntaxError?400:500;
       return send(res,code,{error:code===409?"状态已变化，请刷新后重试。":code===404?"该项目已不存在。":code===500?"此时不能处理生活记录。":"请检查输入和约定时间。"});
     }

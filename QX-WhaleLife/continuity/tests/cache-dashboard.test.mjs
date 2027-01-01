@@ -42,6 +42,7 @@ test('multiple tool rounds are one turn; no retries, cross-session fallback or r
   assert.equal(dash.finish(done(1)),true);
   assert.equal(dash.finish(done(1,9001)),false);
   const turn=dash.view({period:'turn',nativeSessionId:sid});
+  assert.equal(turn.insights.heatmap.reduce((n, cell) => n + cell.requests, 0), 2);
   assert.equal(turn.summary.requests,2);assert.equal(turn.summary.turn_ms,160);
   assert.equal(turn.summary.cache_hit_ratio,100/300);
   assert.equal(turn.summary.context_tokens,200);
@@ -390,4 +391,147 @@ test('finished private turn keeps normalized memory evidence, exposes anonymous 
   assert.equal(snapshot.turns[0].diagnostics.correlationId,correlationId);
   assert.equal(snapshot.turns[0].diagnostics.anonymous.findings.some(f=>f.code==='recall-timeout'),true);
   assert.equal(reopened.contextView(other).turns.length,0);
+});
+
+test('insights separates uncovered input from misses, including zero misses and conflicting reports', t => {
+  const { dash } = fixture(t);
+  const missing = cacheMetrics({ prompt_tokens: 100 });
+  dash.record({ ...desktop(1), ...missing }, meta);
+  const view = () => dash.view({ period: 'today' }).insights;
+  assert.equal(view().totals.cacheHitRatio, null);
+  assert.deepEqual(view().tokenBreakdown.map(x => [x.key, x.tokens]), [['cacheUnknown', 100]]);
+  dash.record(desktop(2, { hit: 100 }), meta);
+  assert.equal(view().totals.cacheHitRatio, 1);
+  assert(!view().tokenBreakdown.some(x => x.key === 'cacheMiss'));
+  dash.record(desktop(3, { hit: 60 }), meta);
+  dash.record({ ...desktop(4), ...cacheMetrics({
+    prompt_tokens: 20, prompt_cache_hit_tokens: 18, prompt_cache_miss_tokens: 3,
+  }) }, meta);
+  const { totals, tokenBreakdown } = view();
+  assert.equal(totals.cacheHitRatio, 0.8);
+  assert.equal(totals.cacheCoveredRequests, 2);
+  assert.equal(totals.cacheUnknownTokens, 120);
+  assert.deepEqual(tokenBreakdown.slice(0, 3).map(x => x.tokens), [160, 40, 120]);
+  assert.equal(tokenBreakdown.reduce((n, x) => n + x.tokens, 0), totals.totalTokens);
+});
+
+test('insights prices each request once and separates currencies and sources in hourly and daily charts', t => {
+  const { dash } = fixture(t);
+  const estimate = (min, max = min) => ({
+    basis: 'published-estimate', currency: 'CNY', price_date: '2026-12-15',
+    period: 'off_peak', total: { min, max },
+  });
+  dash.record(desktop(1, { cost: { currency: 'USD', cost: 1 } }), meta);
+  dash.record({ ...desktop(2), reference_cost: estimate(2) }, meta);
+  const view = () => dash.view({ period: 'today', pageSize: 1 }).insights;
+  const { totals, daily, hourly } = view();
+  assert.equal(totals.costCoveredRequests, 2);
+  for (const bucket of [daily[0], hourly[8]]) {
+    assert.equal(bucket.cost, null);
+    assert.equal(bucket.costBasis, null);
+    assert.deepEqual(bucket.costs, [
+      { currency: 'USD', basis: 'reported', min: 1, max: 1, requests: 1 },
+      { currency: 'CNY', basis: 'reference', min: 2, max: 2, requests: 1 },
+    ]);
+    assert.deepEqual(bucket.costs, totals.costs);
+  }
+  dash.record(desktop(3, { cost: { currency: 'CNY', cost: 0 } }), meta);
+  dash.record({ ...desktop(4), reference_cost: estimate(1, 3) }, meta);
+  dash.record({ ...desktop(5), reference_cost: null }, meta);
+  const mixed = view().totals;
+  assert.equal(mixed.costCoveredRequests, 4);
+  assert.deepEqual(mixed.costs.find(x => x.basis === 'reference'),
+    { currency: 'CNY', basis: 'reference', min: 3, max: 5, requests: 2 });
+  assert(mixed.costs.some(x => x.currency === 'CNY' && x.basis === 'reported' && x.max === 0));
+  const week = dash.view({ period: '7d' }).insights;
+  assert.deepEqual(week.daily.at(-1).costs, mixed.costs);
+  assert.deepEqual(week.daily[0].costs, []);
+});
+
+test('insights keeps known durations without inventing generation speed or borrowing filtered rounds', t => {
+  const { dash } = fixture(t);
+  const more = { total_ms: 100, ttft_ms: null, first_visible_ms: null, generated_tokens_per_second: null };
+  dash.record(desktop(1, { more }), meta);
+  dash.finish(done(1, 150));
+  dash.record(desktop(2, { more }), meta);
+  const { totals, timingBreakdown } = dash.view().insights;
+  assert.equal(totals.totalMs, 250);
+  assert.equal(totals.avgTps, null);
+  assert.deepEqual(timingBreakdown.map(x => [x.key, x.ms]), [['unsplit', 200], ['overhead', 50]]);
+
+  dash.record(desktop(3, { more }), meta);
+  assert(dash.record(desktop(3, { more, round: 2 }), { ...meta, publicModel: null, modelKey: 'e'.repeat(64) }));
+  dash.finish({ ...done(3, 500), rounds: 2 });
+  const filtered = dash.view({ model: dash.view().rows[0].model }).insights;
+  assert.equal(filtered.totals.totalMs, 100);
+  assert.equal(filtered.timingBreakdown.length, 1);
+  assert.equal(filtered.timingBreakdown[0].key, 'unsplit');
+  assert.equal(dash.view().insights.totals.totalMs, 750);
+});
+
+test('insights does not attribute unknown output to replies or omit inputs without context', t => {
+  const { dash } = fixture(t);
+  const context = {
+    version: 1, images: 0, messageCount: 1, toolCount: 0,
+    tokens: { system: 60, pluginReference: 0, history: 0, longTermMemory: 0, summary: 0,
+      input: 0, toolMessages: 0, toolDefinitions: 0, hostTime: 0, unattributed: 5 },
+  };
+  dash.record(desktop(1, { completion: 10, more: { reasoning_tokens: null } }), { ...meta, context });
+  const rich = dash.view().insights;
+  assert.equal(rich.tokenSliceSum, 75);
+  assert.equal(rich.totals.totalTokens, 110);
+  assert(rich.tokenBreakdown.some(x => x.key === 'unattributed' && x.tokens === 5));
+  dash.record(desktop(2, { completion: 10, more: { reasoning_tokens: null } }), meta);
+  const mixed = dash.view({ page: 99, pageSize: 1 }).insights;
+  assert.equal(mixed.tokenBreakdownBasis, 'usage-only');
+  assert.equal(mixed.tokenSliceSum, 220);
+  assert.equal(mixed.pagination.page, 2);
+  assert.deepEqual(mixed.tokenBreakdown.map(x => [x.key, x.tokens]),
+    [['cacheHit', 160], ['cacheMiss', 40], ['outputUnknown', 20]]);
+});
+
+test('insights aggregates daily series, 30-day heatmap, token/timing breakdowns, and paginated request rows', t => {
+  const { dash, clock } = fixture(t);
+  const richMeta = {
+    ...meta,
+    wire: { attempts: 1, messageCount: 6, toolCount: 11, serializedBytes: 14000, local_token_estimate: 3200 },
+    context: {
+      version: 1,
+      tokens: {
+        system: 400, pluginReference: 300, history: 1200, longTermMemory: 250,
+        summary: 100, input: 150, toolMessages: 200, toolDefinitions: 1800,
+        hostTime: 50, unattributed: 0,
+      },
+      images: 0, messageCount: 6, toolCount: 11,
+    },
+  };
+  for (let i = 1; i <= 5; i++) {
+    clock.value = first + i * 3_600_000;
+    const ev = desktop(i, {
+      prompt: 2000 + i * 100,
+      hit: 1500,
+      completion: 240,
+      reasoning: 80,
+      more: { ttft_ms: 420, total_ms: 1920, generated_tokens_per_second: 160 },
+    });
+    assert.equal(dash.record(ev, richMeta), true);
+    assert.equal(dash.finish({ stage: 'private-turn', turn: i, ok: true, total_ms: 2300, rounds: 1 }), true);
+  }
+  const page1 = dash.view({ period: '7d', page: 1, pageSize: 2 });
+  const page3 = dash.view({ period: '7d', page: 3, pageSize: 2 });
+  assert.equal(page1.insights.totals.requests, 5);
+  assert.equal(page1.insights.totals.turns, 5);
+  assert.equal(page1.insights.totals.sessions, 1);
+  assert.equal(page1.insights.totals.toolRequests, 5);
+  assert.equal(page1.insights.daily.length, 7);
+  assert.equal(page1.insights.heatmap.length, 30);
+  assert.equal(page1.insights.tokenBreakdownBasis, 'context+usage');
+  assert.ok(page1.insights.tokenBreakdown.some(item => item.key === 'toolDefinitions' && item.tokens === 9000));
+  assert.ok(page1.insights.tokenBreakdown.some(item => item.key === 'reasoning' && item.tokens === 400));
+  assert.ok(page1.insights.timingBreakdown.some(item => item.key === 'waiting' && item.ms === 2100));
+  assert.ok(page1.insights.timingBreakdown.some(item => item.key === 'overhead' && item.ms === 1900));
+  assert.equal(page1.insights.pagination.page, 1);
+  assert.equal(page1.insights.pagination.totalPages, 3);
+  assert.equal(page1.insights.pagination.items.length, 2);
+  assert.equal(page3.insights.pagination.items.length, 1);
 });

@@ -1,5 +1,5 @@
 diff --git a/core/ui/app.js b/core/ui/app.js
-index 6a3f55c..7c6d3b7 100644
+index 6a3f55c..11b4e70 100644
 --- a/core/ui/app.js
 +++ b/core/ui/app.js
 @@ -2,13 +2,13 @@
@@ -18,7 +18,7 @@ index 6a3f55c..7c6d3b7 100644
  import { renderStore, bindStore } from "./plugin-store.js";
  import { resetHostUpdateSession } from "./host-updates.js";
  import { togglePassword } from "./console-access.js";
-@@ -26,35 +26,1102 @@ import {
+@@ -26,35 +26,1296 @@ import {
    bindLogs,
  } from "./views.js";
  
@@ -594,10 +594,11 @@ index 6a3f55c..7c6d3b7 100644
 +  const artFront={
 +    life:['M3.5 10 12 3.5l8.5 6.5M5.5 9v11h13V9M10 20v-6h4v6'],
 +    qq:['M7 5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-4l-5 3v-3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3ZM8 11h.02m4 0h.02m4 0h.02'],
++    insights:['M4 19h16M7 16v-5M12 16V7M17 16v-8'],
 +  };
 +  const pathKey=part=>'extension:'+encodeURIComponent('/plugins/qx-life/'+part);
 +  const designated=[['life',pathKey('life.html')],['qq',pathKey('qq.html')]];
-+  const qxRoutes=new Set([pathKey('life.html'),pathKey('qq.html'),pathKey('assets.html'),pathKey('starmap/starmap.html')]);
++  const qxRoutes=new Set([pathKey('life.html'),pathKey('qq.html'),pathKey('assets.html'),pathKey('starmap/starmap.html'),pathKey('insights.html'),pathKey('timeline/timeline.html')]);
 +  chat.dataset.qxDestination='chat';memory.dataset.qxDestination='memory';
 +  memory.firstElementChild?.replaceWith(stroke(['M5 5h12a2 2 0 0 1 2 2v12H7a2 2 0 0 1-2-2V5Zm0 12a2 2 0 0 1 2-2h12M9 9h6m-6 3h4']));
 +
@@ -670,6 +671,12 @@ index 6a3f55c..7c6d3b7 100644
 +      }
 +      daily.replaceChildren(...[chat,moved.life,memory,moved.qq].filter(Boolean));
 +      side.replaceChildren(...existing.filter(a=>!Object.values(moved).includes(a)));
++      const insightsLink=side.querySelector('a[data-page="'+pathKey('insights.html')+'"]');
++      if(insightsLink){
++        insightsLink.dataset.qxDestination='insights';
++        insightsLink.querySelector(':scope > .icon')?.replaceWith(stroke(artFront.insights));
++        side.prepend(insightsLink);
++      }
 +      sideTitle.hidden=!side.childElementCount;side.hidden=!side.childElementCount;
 +      extensions.replaceChildren(daily,sideTitle,side);
 +    }
@@ -678,156 +685,302 @@ index 6a3f55c..7c6d3b7 100644
 +      app.state.page==='memory'&&app.state.status?.persona==='qx');
 +  };
 +})("\n#qx-local-project-note{white-space:pre-line;overflow-wrap:anywhere}\n#shell[data-qx-shell=ready]{--accent:#5346a9;--accent-hover:#43368d;--accent-soft:#eeebfc;--muted:#5f6477;\n  --bg:#f5f5fa;--line:#e0e0ee;--text:#24253c;color:var(--text);background:var(--bg)}\n#shell[data-qx-shell=ready] .sidebar{padding:18px 14px 15px;background:#fbfaff}\n#shell[data-qx-shell=ready] .brand{gap:11px;padding:5px 4px 18px;font-size:19px;line-height:1.18;letter-spacing:0}\n#shell[data-qx-shell=ready] .brand small{color:var(--muted);font-size:11px;letter-spacing:0;margin:3px 0 0}\n#shell[data-qx-shell=ready] .brand .brand-mark{width:36px;height:36px;color:#5645a7;background:#ebe6fd;border-radius:11px}\n#shell[data-qx-shell=ready] .brand .brand-mark svg{width:25px;height:25px}\n#shell[data-qx-shell=ready] #extension-nav-group > .nav-group,\n#shell[data-qx-shell=ready] .qx-extra-title,\n#shell[data-qx-shell=ready] .sidebar > .nav-group{font-size:11px;font-weight:650;letter-spacing:.09em;color:#565c74;padding:9px 9px 6px}\n#shell[data-qx-shell=ready] .sidebar > .nav-group{border-top:1px solid var(--line);margin-top:12px;padding-top:13px}\n#shell[data-qx-shell=ready] #extension-nav,#shell[data-qx-shell=ready] .sidebar > nav,\n#shell[data-qx-shell=ready] :is(.qx-daily-nav,.qx-extra-nav){display:grid;gap:3px}\n#shell[data-qx-shell=ready] :is(.qx-extra-title,.qx-extra-nav)[hidden]{display:none}\n#shell[data-qx-shell=ready] .sidebar nav a{min-height:36px;min-width:0;padding:7px 10px;gap:9px;line-height:1.45;\n  font-size:13px;color:#4e5269;border:1px solid transparent;border-radius:8px}\n#shell[data-qx-shell=ready] .sidebar nav a:hover{background:#f0eef9}\n#shell[data-qx-shell=ready] .sidebar nav a:focus-visible{outline-offset:-2px}\n#shell[data-qx-shell=ready] .sidebar nav a[aria-current=page]{background:var(--accent-soft);color:#413484;font-weight:650;border-color:#ded8f2}\n#shell[data-qx-shell=ready] .sidebar nav a.active:before{top:8px;bottom:8px;left:0;border-radius:5px;width:3px}\n#shell[data-qx-shell=ready] .qx-daily-nav a{min-height:43px;font-size:14px;font-weight:610;color:var(--text)}\n#shell[data-qx-shell=ready] .sidebar nav a>.icon{width:18px;height:18px}\n#shell[data-qx-shell=ready] .sidebar-bottom{margin-top:auto;padding:13px 7px 0;color:var(--muted)}\n#shell[data-qx-shell=ready] .sidebar-bottom small{color:var(--muted)}\n#shell[data-qx-shell=ready] .topbar-left:has(.qx-offline:not([hidden])) .breadcrumb{display:none}\n#shell[data-qx-shell=ready] .qx-offline:not([hidden]){padding:5px 8px;color:#704819;background:#fff1d4;font-size:13px;border-radius:8px}\n@media(max-width:960px){#shell[data-qx-shell=ready] .qx-offline span{display:none}}\n#shell[data-qx-shell=ready] .sidebar nav a[role=button]{cursor:pointer}\n#shell[data-qx-shell=ready] .topbar{background:#fbfaff;border-color:var(--line);gap:8px;min-width:0}\n#shell[data-qx-shell=ready] .topbar-left,#shell[data-qx-shell=ready] .breadcrumb{min-width:0;gap:8px}\n#shell[data-qx-shell=ready] .topbar :is(.icon-btn,.avatar){flex:none}\n#shell[data-qx-shell=ready] .breadcrumb{white-space:nowrap;overflow:hidden;color:var(--muted)}\n#shell[data-qx-shell=ready] .breadcrumb strong{overflow:hidden;text-overflow:ellipsis;color:var(--text);font-weight:610}\n#shell[data-qx-shell=ready] .topbar-right{flex:none}\n#shell[data-qx-shell=ready] .avatar{background:var(--accent-soft);color:var(--accent)}\n#shell[data-qx-shell=ready] .qx-nav-close{display:none}\n/* Match the host's chat viewport strategy: resize the QX page shell so\n   the iframe owns content scrolling, without masking document overflow. */\n#shell[data-qx-shell=ready].qx-feature-page .workspace:has(> #content > .extension-panel){\n  height:100dvh;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)\n}\n#shell[data-qx-shell=ready].qx-feature-page #content:has(> .extension-panel){\n  width:100%;min-width:0;min-height:0;padding-block:clamp(12px,2dvh,22px);\n  display:grid;grid-template-rows:auto minmax(0,1fr)\n}\n#shell[data-qx-shell=ready].qx-feature-page #content>.extension-panel{min-height:0;min-width:0}\n#shell[data-qx-shell=ready].qx-feature-page #content>.page-heading{align-items:center;gap:10px;margin-bottom:14px}\n#shell[data-qx-shell=ready].qx-feature-page #content>.page-heading p{display:none}\n#shell[data-qx-shell=ready].qx-feature-page #content>.page-heading>.btn{font-size:12px;padding:6px 10px}\n#shell[data-qx-shell=ready].qx-feature-page #content>.extension-panel>.extension-frame{height:100%;min-height:0}\n@media(max-width:760px){\n  #shell[data-qx-shell=ready] .sidebar{width:min(265px,calc(100vw - 38px));padding:13px 12px 14px}\n  #shell[data-qx-shell=ready] .brand{padding-right:32px}\n  #shell[data-qx-shell=ready] .qx-nav-close{display:inline-flex;position:absolute;right:11px;top:12px}\n  #shell[data-qx-shell=ready] .topbar{padding-inline:10px}\n  #shell[data-qx-shell=ready] .topbar-right{gap:5px}\n}\n@media(pointer:coarse){\n  #shell[data-qx-shell=ready] .sidebar nav a{min-height:44px}\n}\n@media(prefers-reduced-motion:reduce){\n  #shell[data-qx-shell=ready] :is(.sidebar,.workspace){transition:none}\n}\n@media(forced-colors:active){\n  #shell[data-qx-shell=ready] .sidebar nav a[aria-current=page]{border-color:Highlight}\n}\n");
-+function bindQxPrompt(app){
-+  const root=app.content.querySelector('#qx-prompts'),session=app.state.session;
-+  const modes={original:'原版',life:'生活精简',engineering:'工程',custom:'自定义',off:'停用预设',inherit:'跟随上级'};
-+  const help={original:'保留宿主默认说明',life:'只留日常所需',engineering:'补充进度与执行说明',custom:'逐层决定带什么'};
-+  const channels={desktop:'桌面私聊','qq-owner':'QQ 主人私聊','qq-group':'QQ 群聊'};
-+  const scopes={session:'当前会话',channel:'当前渠道',model:'指定模型',global:'全局默认'};
-+  const labels={main:'开场说明',boost:'场景增强',protocol:'工具用法说明',source:'资料来源',environment:'时间与环境',
-+    persona:'人格',host:'宿主附加',history:'历史',input:'当轮输入',tool:'工具往返',tools:'工具定义',
-+    context:'动态背景',memory:'记忆',plugins:'插件参考',task:'任务',clock:'本轮时间',tide:'潮汐'};
-+  const purposes={world:'生活唤醒',diary:'私人日记',memory:'记忆整理',compression:'会话压缩'};
-+  const models=Object.fromEntries(app.state.config.models.filter(x=>x.type==='chat'&&x.enabled!==false).map(m=>[m.id,m.name||m.id]));
-+  const $=id=>root.querySelector('#qp-'+id);
-+  const options=(items,value)=>Object.entries(items).map(([k,v])=>`<option value="${e(k)}" ${k===value?'selected':''}>${e(v)}</option>`).join('');
-+  const check=(key,label,checked)=>`<label class="qp-flag"><input id="qp-${key}" type="checkbox" ${checked?'checked':''}> ${label}</label>`;
-+  const priority=r=>r.choices.map(([s,m])=>scopes[s]+' · '+modes[m]).join('  ›  ')+(r.excluded?'  ›  已排除，使用原版':'');
-+  const summarize=r=>{
-+    const seen=r.hit,ok=seen?.match&&seen.status>=200&&seen.status<300;
-+    return `<div class="qp-tally"><span class="qp-status ${ok?'seen':''}" id="qp-status">${!seen?'待观察下一轮':seen.unsupported?'仅记录大小':!seen.match?'实际前缀不符':ok?'请求已命中':'HTTP '+seen.status}</span>
-+      <b>${modes[r.mode]}</b> · ${scopes[r.source]}</div><p>${r.legacy?'沿用旧版偏好：千星生活开启时，日常短聊只改变工具说明，不减少工具或参考资料。':
-+        r.choices.length>1||r.excluded?priority(r):'Purge · 分开管理开场说明、场景增强与工具用法，保留当前人格。'}</p>`;
++const QX_PROMPT_COPY = {
++  modes: { original: '原版', life: '生活精简', engineering: '工程', custom: '自定义', off: '停用预设', inherit: '跟随上级' },
++  desktopHelp: {
++    original: '保留宿主默认说明、插件参考与检查工具',
++    life: '只留千星日常私聊所需，去掉宿主八股与检查工具',
++    engineering: '补充工程进度与工具执行说明，保留全部参考与工具',
++    custom: '逐层决定文字内容、可选插件参考与检查工具',
++  },
++  qqHelp: {
++    original: '保持 QQ 默认提示词与消息顺序',
++    life: '只留人格原文并把动态背景移到本轮输入前（利于缓存）',
++    engineering: '与 QQ 生活精简层一致，仅用于展示已有上级覆盖',
++    custom: '保留人格原文，并按层追加自定义说明文字',
++  },
++  channels: { desktop: '桌面私聊', 'qq-owner': 'QQ 主人私聊', 'qq-group': 'QQ 群聊' },
++  scopes: { session: '当前会话', channel: '当前渠道', model: '指定模型', global: '全局默认' },
++  labels: {
++    main: '开场说明', boost: '场景增强', protocol: '工具用法说明', source: '资料来源', environment: '时间与环境',
++    persona: '人格', host: '宿主附加', history: '历史', input: '当轮输入', tool: '工具往返', tools: '工具定义',
++    context: '动态背景', memory: '记忆', plugins: '插件参考', task: '任务', clock: '本轮时间', tide: '潮汐',
++  },
++  purposes: { world: '生活唤醒', diary: '私人日记', memory: '记忆整理', compression: '会话压缩' },
++};
++
++const qxPromptOptions = (items, value) => Object.entries(items)
++  .map(([k, v]) => `<option value="${e(k)}" ${k === value ? 'selected' : ''}>${e(v)}</option>`)
++  .join('');
++
++const qxPromptCheck = (key, label, checked) =>
++  `<label class="qp-flag"><input id="qp-${key}" type="checkbox" ${checked ? 'checked' : ''}> ${label}</label>`;
++
++const qxPromptPriority = r => r.choices
++  .map(([s, m]) => QX_PROMPT_COPY.scopes[s] + ' · ' + QX_PROMPT_COPY.modes[m])
++  .join('  ›  ') + (r.excluded ? '  ›  已排除，使用原版' : '');
++
++function qxPromptSummaryHtml(r) {
++  const { modes, scopes } = QX_PROMPT_COPY;
++  const seen = r.hit;
++  const ok = seen?.match && seen.status >= 200 && seen.status < 300;
++  const statusText = !seen ? '待观察下一轮'
++    : seen.unsupported ? '仅记录大小'
++    : !seen.match ? '实际前缀不符'
++    : ok ? '请求已命中'
++    : 'HTTP ' + seen.status;
++  const desc = r.legacy
++    ? '沿用旧版偏好：千星生活开启时，日常短聊只改变工具说明，不减少工具或参考资料。'
++    : r.choices.length > 1 || r.excluded
++      ? qxPromptPriority(r)
++      : 'Purge · 分开管理开场说明、场景增强与工具用法，保留当前人格。';
++  return `<div class="qp-tally"><span class="qp-status ${ok ? 'seen' : ''}" id="qp-status">${statusText}</span>
++    <b>${modes[r.mode]}</b> · ${scopes[r.source]}</div><p>${desc}</p>`;
++}
++
++function qxPromptReportHtml({ hit, background }) {
++  const { labels, purposes } = QX_PROMPT_COPY;
++  const row = r => `<div class="qp-wire"><b>${labels[r.source]}${r.count > 1 ? ' × ' + r.count : ''}</b><code>${e(r.role)}</code><span>${r.bytes.toLocaleString()} B</span><span>≈${r.tokens.toLocaleString()} 词元</span></div>`;
++  const lines = [];
++  for (const item of hit?.rows ?? []) {
++    if (item.source !== 'history') { lines.push(row(item)); continue; }
++    let block = lines.at(-1);
++    if (!Array.isArray(block)) { block = []; lines.push(block); }
++    block.push(item);
++  }
++  const rows = lines.map(x => Array.isArray(x) && x.length > 2
++    ? `<details><summary>历史 · ${x.reduce((n, r) => n + r.count, 0)} 条 · ${x.reduce((n, r) => n + r.bytes, 0).toLocaleString()} B</summary>${x.map(row).join('')}</details>`
++    : Array.isArray(x) ? x.map(row).join('') : x).join('');
++  return `<section><div class="qp-head"><h2>最近一次请求</h2><button class="btn small" id="qp-refresh">刷新</button></div>
++    ${hit?.unsupported ? `<p>HTTP ${hit.status} · ${hit.bytes.toLocaleString()} B · 本次没有分层数据。</p>` : hit ? `<p>${new Date(hit.at).toLocaleTimeString()} · HTTP ${hit.status} · ${hit.stream ? '流式' : '非流式'} · ${hit.bytes.toLocaleString()} B · ${hit.tools} 项工具 · ${hit.duplicates} 处重复</p>
++    <div class="qp-rows">${rows}</div>` : '<p>这个组合还没有回执。发一条消息后刷新，就能看到实际发送的内容结构。</p>'}
++    <p>仅统计本次启动后的请求。字节数来自实际请求体，分项词元按内容估算，不含封装。</p>
++    ${Object.keys(background).length ? `<h3>独立后台任务</h3>${Object.entries(background).map(([key, x]) => `<p>${purposes[key]} · HTTP ${x.status} · ${x.bytes} B · ${x.tools ?? '—'} 项工具</p>`).join('')}` : ''}</section>`;
++}
++
++function qxPromptCompareHtml(r) {
++  const { modes, labels } = QX_PROMPT_COPY;
++  const blocks = Object.entries(r.after).map(([key, after]) => {
++    const before = r.before[key];
++    const changed = before.text !== after.text;
++    const item = x => `<div><small>${x.bytes} B · ≈${x.tokens} 词元</small><pre>${e(x.text) || '不添加'}</pre></div>`;
++    return `<div><h3>${labels[key]} · ${changed ? '已变化' : '保留'}</h3><div class="qp-pair">${changed ? item(before) : ''}${item(after)}</div></div>`;
++  }).join('');
++  const flags = ['plugins', 'directory'].filter(k => r.parts[k] !== r.previous[k]).map(k =>
++    `<p>${k === 'plugins' ? '可选插件参考' : '执行检查工具'} · ${r.previous[k] ? '已开启 → 关闭' : '已关闭 → 开启'}</p>`).join('');
++  return `<h2>仅预览 · ${modes[r.mode]}</h2><p>${qxPromptPriority(r)}</p>
++    <p>变化项按「当前 → 预览」排列。人格用占位符替代，不显示私人正文。</p>${flags}${blocks}`;
++}
++
++function qxPromptPageHtml(r, notice, models, enabledScopes, activeScope) {
++  const { modes, desktopHelp, qqHelp, channels, scopes, labels } = QX_PROMPT_COPY;
++  const desktop = r.channel === 'desktop';
++  const help = desktop ? desktopHelp : qqHelp;
++  const hasEngineeringOverride = r.mode === 'engineering' || r.choices.some(([, m]) => m === 'engineering');
++  const visibleModes = desktop || hasEngineeringOverride
++    ? ['original', 'life', 'engineering', 'custom']
++    : ['original', 'life', 'custom'];
++  const radio = visibleModes.map(k =>
++    `<label class="qp-choice"><input type="radio" name="qp-mode" value="${k}"><span><b>${modes[k]}</b><small>${help[k]}</small></span></label>`);
++  const edit = Object.entries(r.custom).filter(([, v]) => typeof v === 'string').map(([k, v]) => `<div>
++    ${qxPromptCheck('use-' + k, labels[k], !!v && !r.custom.muted?.includes(k))}<textarea id="qp-layer-${k}" maxlength="2048" rows="2" placeholder="写下你想保留的说明" aria-label="${labels[k]}" ${v ? '' : 'disabled'}>${e(v)}</textarea></div>`);
++  const exclusions = ['life', 'engineering', 'custom'].map(k => qxPromptCheck('exclude-' + k, modes[k], r.excludedPresets.includes(k)));
++  const desktopModel = r.overviewModels?.desktop;
++  const channelButtons = Object.entries(channels).map(([key, label]) => {
++    const { mode, source } = r.overview[key];
++    const cardModel = r.overviewModels?.[key];
++    const showModel = cardModel && (source === 'model' || (desktopModel && cardModel !== desktopModel));
++    const modelHint = showModel ? ' · ' + e(models[cardModel] || cardModel) : '';
++    return `<button data-qp-channel="${key}" aria-pressed="${key === r.channel}">
++      <b>${label}</b><small>${modes[mode]} · ${scopes[source]}${modelHint}</small></button>`;
++  }).join('');
++  return `<div class="qp-head"><div><a href="#bindings">‹ 使用配置</a><h1>Purge · 提示与预设</h1></div>
++    <button class="btn" id="qp-export">导出设置摘要</button></div>
++    <p>选择要调整的渠道，下方显示所选模型的生效设置。聊天模型不会随之切换。</p>
++    <div class="qp-channels" role="group" aria-label="对话渠道">${channelButtons}</div>
++    <div class="qp-hero">${qxPromptSummaryHtml(r)}</div>
++    <div class="qp-layout"><div><section>
++    <div class="qp-filters">
++    <label>查看模型<select id="qp-model" ${Object.keys(models).length ? '' : 'disabled'}>${r.model ? '' : '<option value="">未选择模型</option>'}${qxPromptOptions(models, r.model)}</select></label>
++    <label>应用范围<select id="qp-scope">${qxPromptOptions(enabledScopes, activeScope)}</select></label></div>
++    <div class="qp-modes">${radio.join('')}</div>
++    <div class="qp-head"><label><input type="radio" name="qp-mode" value="off"> 此范围停用</label>
++    <label id="qp-inherit"><input type="radio" name="qp-mode" value="inherit"> 跟随上级</label></div>
++    <p>优先顺序为会话、渠道、模型、全局。跟随上级会移除当前范围的单独设置。</p>
++    <div id="qp-edit"><h3>${channels[r.channel]} · 自定义内容</h3>
++    <p>同一渠道共用这些文字。取消勾选就不添加该层，不会改变实际工具权限。</p>
++    <div class="qp-fields">${edit.join('')}</div>
++    ${desktop ? qxPromptCheck('plugins', '附带其他插件的可选参考', r.custom.plugins) + qxPromptCheck('directory', '列出执行检查工具', r.custom.directory) : ''}</div>
++    <details><summary>全局排除${r.excludedPresets.length ? ' · ' + r.excludedPresets.map(k => modes[k]).join('、') : ''}</summary>
++      <p>匹配到这些预设时改用原版，不再往下匹配。</p>${exclusions.join('')}</details>
++    <div class="qp-actions"><button class="btn primary" id="qp-apply">应用</button><button class="btn" id="qp-preview">对比</button>
++      <button class="btn link" id="qp-reset-channel" title="只清除当前渠道的单独预设、自定义文字与当前会话覆盖，不影响其他渠道">重置当前渠道</button>
++      <button class="btn link" id="qp-reset" title="清除所有渠道、模型、会话覆盖与自定义内容，恢复宿主原版">全部恢复原版</button></div>
++    <p id="qp-notice" role="status">${e(notice)}</p></section>
++    <section id="qp-compare" hidden></section></div>${qxPromptReportHtml(r)}</div>`;
++}
++
++function readQxPromptForm(root, qp, r, desktop) {
++  const activeMode = root.querySelector('[name=qp-mode]:checked')?.value;
++  const custom = { muted: [] };
++  if (activeMode === 'custom') {
++    for (const k of Object.keys(r.custom)) {
++      if (qp('layer-' + k)) {
++        custom[k] = qp('layer-' + k).value;
++        if (!qp('use-' + k).checked) custom.muted.push(k);
++      } else if (desktop && qp(k)) {
++        custom[k] = qp(k).checked;
++      }
++    }
++  }
++  return {
++    scope: qp('scope').value,
++    mode: activeMode,
++    ...(activeMode === 'custom' ? { custom } : {}),
++    excluded: ['life', 'engineering', 'custom'].filter(k => qp('exclude-' + k).checked),
 +  };
-+  function report({hit,background}){
-+    const row=r=>`<div class="qp-wire"><b>${labels[r.source]}${r.count>1?' × '+r.count:''}</b><code>${e(r.role)}</code><span>${r.bytes.toLocaleString()} B</span><span>≈${r.tokens.toLocaleString()} 词元</span></div>`;
-+    const lines=[];
-+    for(const item of hit?.rows??[]){
-+      if(item.source!=='history'){lines.push(row(item));continue;}
-+      let block=lines.at(-1);
-+      if(!Array.isArray(block)){block=[];lines.push(block);}
-+      block.push(item);
++}
++
++function bindQxPromptEvents(app, root, qp, r, run) {
++  const { channels, scopes } = QX_PROMPT_COPY;
++  const desktop = r.channel === 'desktop';
++  const currentModel = r.model || '';
++  let dirty = false;
++  const syncFields = () => {
++    const activeMode = root.querySelector('[name=qp-mode]:checked')?.value;
++    qp('compare').hidden = true;
++    qp('edit').hidden = activeMode !== 'custom';
++    for (const k of Object.keys(r.custom)) {
++      if (qp('layer-' + k)) qp('layer-' + k).disabled = !qp('use-' + k).checked;
 +    }
-+    const rows=lines.map(x=>Array.isArray(x)&&x.length>2?
-+      `<details><summary>历史 · ${x.reduce((n,r)=>n+r.count,0)} 条 · ${x.reduce((n,r)=>n+r.bytes,0).toLocaleString()} B</summary>${x.map(row).join('')}</details>`:
-+      Array.isArray(x)?x.map(row).join(''):x).join('');
-+    return `<section><div class="qp-head"><h2>最近一次请求</h2><button class="btn small" id="qp-refresh">刷新</button></div>
-+      ${hit?.unsupported?`<p>HTTP ${hit.status} · ${hit.bytes.toLocaleString()} B · 本次没有分层数据。</p>`:hit?`<p>${new Date(hit.at).toLocaleTimeString()} · HTTP ${hit.status} · ${hit.stream?'流式':'非流式'} · ${hit.bytes.toLocaleString()} B · ${hit.tools} 项工具 · ${hit.duplicates} 处重复</p>
-+      <div class="qp-rows">${rows}</div>`:'<p>这个组合还没有回执。发一条消息后刷新，就能看到实际发送的内容结构。</p>'}
-+      <p>仅统计本次启动后的请求。字节数来自实际请求体，分项词元按内容估算，不含封装。</p>
-+      ${Object.keys(background).length?`<h3>独立后台任务</h3>${Object.entries(background).map(([key,x])=>`<p>${purposes[key]} · HTTP ${x.status} · ${x.bytes} B · ${x.tools??'—'} 项工具</p>`).join('')}`:''}</section>`;
++  };
++  const syncScope = () => {
++    const scope = qp('scope').value;
++    const selection = new Map(r.choices).get(scope) ?? 'inherit';
++    const target = root.querySelector('[value="' + selection + '"][name=qp-mode]')
++      ?? root.querySelector('[value="inherit"][name=qp-mode]')
++      ?? root.querySelector('[name=qp-mode]');
++    if (target) target.checked = true;
++    qp('inherit').hidden = scope === 'global';
++    qp('apply').textContent = '应用到' + (scope === 'channel' ? channels[r.channel] : scopes[scope]);
++    syncFields();
++  };
++  const guardDiscard = (actionLabel, proceed) => {
++    if (!dirty) return void proceed();
++    app.dialog(
++      '放弃未保存的修改？',
++      `<p>当前有尚未应用的 Purge 修改。${e(actionLabel)}会丢弃这些草稿，确定继续吗？</p>`,
++      async () => { dirty = false; await proceed(); },
++      '放弃并继续',
++      true,
++    );
++  };
++  syncScope();
++  root.oninput = event => {
++    if (event.target.id === 'qp-model' || event.target.id === 'qp-scope') return;
++    dirty = true;
++    qp('notice').textContent = '已修改，尚未应用';
++    syncFields();
++  };
++  qp('scope').onchange = () => {
++    syncScope();
++    if (!dirty) qp('notice').textContent = '当前编辑范围 · ' + scopes[qp('scope').value];
++  };
++  for (const button of root.querySelectorAll('[data-qp-channel]')) {
++    button.onclick = () => {
++      const nextChannel = button.dataset.qpChannel;
++      if (nextChannel !== r.channel) guardDiscard('切换渠道', () => run('read', { channel: nextChannel }, qp('scope').value));
++    };
 +  }
-+  function compare(r){
-+    const blocks=Object.entries(r.after).map(([key,after])=>{
-+      const before=r.before[key],changed=before.text!==after.text;
-+      const item=x=>`<div><small>${x.bytes} B · ≈${x.tokens} 词元</small><pre>${e(x.text)||'不添加'}</pre></div>`;
-+      return `<div><h3>${labels[key]} · ${changed?'已变化':'保留'}</h3><div class="qp-pair">${changed?item(before):''}${item(after)}</div></div>`;
-+    }).join('');
-+    const flags=['plugins','directory'].filter(k=>r.parts[k]!==r.previous[k]).map(k=>
-+      `<p>${k==='plugins'?'可选插件参考':'执行检查工具'} · ${r.previous[k]?'已开启 → 关闭':'已关闭 → 开启'}</p>`).join('');
-+    $('compare').innerHTML=`<h2>仅预览 · ${modes[r.mode]}</h2><p>${priority(r)}</p>
-+      <p>变化项按「当前 → 预览」排列。人格用占位符替代，不显示私人正文。</p>${flags}${blocks}`;
-+    $('compare').hidden=false;$('compare').scrollIntoView({block:'nearest'});
-+  }
-+  function render(r,notice){
-+    const desktop=r.channel==='desktop';
-+    const enabledScopes={...scopes};if(!desktop)delete enabledScopes.session;
-+    if(!r.model)delete enabledScopes.model;
-+    if(!desktop) help.life='沿用 QQ 自带的精简说明，额外文字请选自定义';
-+    else help.life='只留日常所需';
-+    const radio=Object.entries(help).map(([k,v])=>`<label class="qp-choice"><input type="radio" name="qp-mode" value="${k}"><span><b>${modes[k]}</b><small>${v}</small></span></label>`);
-+    const edit=Object.entries(r.custom).filter(([,v])=>typeof v==='string').map(([k,v])=>`<div>
-+      ${check('use-'+k,labels[k],!!v&&!r.custom.muted?.includes(k))}<textarea id="qp-layer-${k}" maxlength="2048" rows="2" placeholder="写下你想保留的说明" aria-label="${labels[k]}" ${v?'':'disabled'}>${e(v)}</textarea></div>`);
-+    const exclusions=['life','engineering','custom'].map(k=>check('exclude-'+k,modes[k],r.excludedPresets.includes(k)));
-+    root.innerHTML=`<div class="qp-head"><div><a href="#bindings">‹ 使用配置</a><h1>Purge · 提示与预设</h1></div>
-+      <button class="btn" id="qp-export">导出设置摘要</button></div>
-+      <p>选择要调整的渠道，下方显示所选模型的生效设置。聊天模型不会随之切换。</p>
-+      <div class="qp-channels" role="group" aria-label="对话渠道">
-+        ${Object.entries(channels).map(([key,label])=>{
-+          const {mode,source}=r.overview[key];
-+          return `<button data-qp-channel="${key}" aria-pressed="${key===r.channel}">
-+            <b>${label}</b><small>${modes[mode]} · ${scopes[source]}</small></button>`;
-+        }).join('')}
-+      </div>
-+      <div class="qp-hero">${summarize(r)}</div>
-+      <div class="qp-layout"><div><section>
-+      <div class="qp-filters">
-+      <label>查看模型<select id="qp-model" ${Object.keys(models).length?'':'disabled'}>${r.model?'':'<option value="">未选择模型</option>'}${options(models,r.model)}</select></label>
-+      <label>应用范围<select id="qp-scope">${options(enabledScopes,'channel')}</select></label></div>
-+      <div class="qp-modes">${radio.join('')}</div>
-+      <div class="qp-head"><label><input type="radio" name="qp-mode" value="off"> 此范围停用</label>
-+      <label id="qp-inherit"><input type="radio" name="qp-mode" value="inherit"> 跟随上级</label></div>
-+      <p>优先顺序为会话、渠道、模型、全局。跟随上级会移除当前范围的单独设置。</p>
-+      <div id="qp-edit"><h3>${channels[r.channel]} · 自定义内容</h3>
-+      <p>同一渠道共用这些文字。取消勾选就不添加该层，不会改变实际工具权限。</p>
-+      <div class="qp-fields">${edit.join('')}</div>
-+      ${desktop?check('plugins','附带其他插件的可选参考',r.custom.plugins)+check('directory','列出执行检查工具',r.custom.directory):''}</div>
-+      <details><summary>全局排除${r.excludedPresets.length?' · '+r.excludedPresets.map(k=>modes[k]).join('、'):''}</summary>
-+        <p>匹配到这些预设时改用原版，不再往下匹配。</p>${exclusions.join('')}</details>
-+      <div class="qp-actions"><button class="btn primary" id="qp-apply">应用</button><button class="btn" id="qp-preview">对比</button>
-+        <button class="btn link" id="qp-reset" title="清除所有范围与自定义内容，恢复宿主原版">全部恢复原版</button></div>
-+      <p id="qp-notice" role="status">${e(notice)}</p></section>
-+      <section id="qp-compare" hidden></section></div>${report(r)}</div>`;
-+    const mode=()=>root.querySelector('[name=qp-mode]:checked')?.value;
-+    function fields(){
-+      $('compare').hidden=true;$('edit').hidden=mode()!=='custom';
-+      for(const k of Object.keys(r.custom))if($('layer-'+k))$('layer-'+k).disabled=!$('use-'+k).checked;
-+    }
-+    function choose(){
-+      const scope=$('scope').value;
-+      const selection=new Map(r.choices).get(scope)??'inherit';
-+      root.querySelector('[value="'+selection+'"][name=qp-mode]').checked=true;
-+      $('inherit').hidden=scope==='global';
-+      $('apply').textContent='应用到'+(scope==='channel'?channels[r.channel]:scopes[scope]);
-+      fields();
-+    }
-+    function form(){
-+      const custom={muted:[]};
-+      if(mode()==='custom')for(const k of Object.keys(r.custom)){
-+        if($('layer-'+k)){
-+          custom[k]=$('layer-'+k).value;
-+          if(!$('use-'+k).checked)custom.muted.push(k);
-+        }else if(desktop&&$(k))custom[k]=$(k).checked;
++  qp('model').onchange = () => {
++    const nextModel = qp('model').value || undefined;
++    if (!dirty) return void run('read', { model: nextModel }, qp('scope').value);
++    qp('model').value = currentModel;
++    guardDiscard('切换查看模型', () => run('read', { model: nextModel }, qp('scope').value));
++  };
++  qp('refresh').onclick = () => guardDiscard('刷新请求回执', () => run('read', {}, qp('scope').value));
++  qp('reset-channel').onclick = () => app.dialog(
++    `重置${channels[r.channel]}？`,
++    `<p>将清除「${e(channels[r.channel])}」的单独预设、自定义文字${desktop ? '与当前会话覆盖' : ''}，恢复跟随上级或渠道默认。</p><p class="hint">其他渠道的设置与自定义内容保持不变。</p>`,
++    async () => { dirty = false; await run('resetChannel', {}, qp('scope').value); },
++    '重置当前渠道',
++    true,
++  );
++  qp('reset').onclick = () => app.dialog(
++    '全部恢复原版？',
++    '<p>将清除桌面私聊、QQ 主人私聊、QQ 群聊所有范围的预设、模型覆盖和自定义文字，并把全局默认设为宿主原版。</p><p class="hint">下一轮对话生效，不会改动千星人格原文或历史记忆。</p>',
++    async () => { dirty = false; await run('reset', {}, qp('scope').value); },
++    '全部恢复原版',
++    true,
++  );
++  qp('export').onclick = () => run('export');
++  qp('apply').onclick = () => {
++    const selectedScope = qp('scope').value;
++    dirty = false;
++    void run('apply', readQxPromptForm(root, qp, r, desktop), selectedScope);
++  };
++  qp('preview').onclick = () => run('preview', readQxPromptForm(root, qp, r, desktop));
++  root.dataset.revision = r.revision;
++}
++
++function bindQxPrompt(app) {
++  const root = app.content.querySelector('#qx-prompts');
++  const session = app.state.session;
++  const models = Object.fromEntries(
++    app.state.config.models.filter(x => x.type === 'chat' && x.enabled !== false).map(m => [m.id, m.name || m.id]),
++  );
++  const qp = id => root.querySelector('#qp-' + id);
++  const render = (r, notice, preferredScope = 'channel') => {
++    const enabledScopes = { ...QX_PROMPT_COPY.scopes };
++    if (r.channel !== 'desktop') delete enabledScopes.session;
++    if (!r.model) delete enabledScopes.model;
++    const activeScope = Object.hasOwn(enabledScopes, preferredScope) ? preferredScope : 'channel';
++    root.innerHTML = qxPromptPageHtml(r, notice, models, enabledScopes, activeScope);
++    bindQxPromptEvents(app, root, qp, r, run);
++  };
++  async function run(action, change = {}, preferredScope = 'channel') {
++    root.inert = true;
++    try {
++      const payload = {
++        session,
++        action,
++        channel: root.querySelector('[data-qp-channel][aria-pressed=true]')?.dataset.qpChannel,
++        model: qp('model')?.value || undefined,
++        revision: Number(root.dataset.revision),
++        ...change,
++      };
++      const data = await api('/api/qx/prompts', payload);
++      if (!root.isConnected) return;
++      if (action === 'preview') {
++        qp('compare').innerHTML = qxPromptCompareHtml(data);
++        qp('compare').hidden = false;
++        qp('compare').scrollIntoView({ block: 'nearest' });
++        return;
 +      }
-+      return {scope:$('scope').value,mode:mode(),...(mode()==='custom'?{custom}:{}),
-+        excluded:['life','engineering','custom'].filter(k=>$('exclude-'+k).checked)};
-+    }
-+    choose();
-+    root.oninput=()=>{$('notice').textContent='已修改，尚未应用';fields();};
-+    $('scope').onchange=()=>{choose();$('notice').textContent='当前编辑范围 · '+scopes[$('scope').value];};
-+    for(const button of root.querySelectorAll('[data-qp-channel]')){
-+      button.onclick=()=>run('read',{channel:button.dataset.qpChannel});
-+    }
-+    $('model').onchange=$('refresh').onclick=()=>run('read');
-+    $('reset').onclick=()=>run('reset');
-+    $('export').onclick=()=>run('export');
-+    $('apply').onclick=()=>run('apply',form());
-+    $('preview').onclick=()=>run('preview',form());
-+    root.dataset.revision=r.revision;
-+  }
-+  async function run(action,change={}){
-+    root.inert=true;
-+    try{
-+      const data=await api('/api/qx/prompts',{session,action,channel:root.querySelector('[data-qp-channel][aria-pressed=true]')?.dataset.qpChannel,model:$('model')?.value||undefined,
-+        revision:Number(root.dataset.revision),...change});
-+      if(!root.isConnected)return;
-+      if(action==='preview')return compare(data);
-+      if(action==='export'){
-+        const a=document.createElement('a');
-+        a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-+        a.download='qx-prompt-modes.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
-+        $('notice').textContent='已导出设置摘要，不含正文、会话或账号。';return;
++      if (action === 'export') {
++        const a = document.createElement('a');
++        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
++        a.download = 'qx-prompt-modes.json';
++        a.click();
++        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
++        qp('notice').textContent = '已导出设置摘要，不含正文、会话或账号。';
++        return;
 +      }
-+      const status=action==='read'?'应用后从下一轮生效，无需重启。':'已保存 · 下一轮生效，无需重启。';
-+      render(data,data.model?status:'尚未绑定模型。可以先保存预设，在使用配置里选择模型后再验证。');
-+    }catch(error){
-+      ($('notice')??root).textContent=error.message;
-+    }finally{root.inert=false;}
++      const status = action === 'read' ? '应用后从下一轮生效，无需重启。'
++        : action === 'resetChannel' ? '已重置当前渠道 · 下一轮生效，其他渠道未受影响。'
++        : action === 'reset' ? '已全部恢复原版 · 下一轮生效，无需重启。'
++        : '已保存 · 下一轮生效，无需重启。';
++      render(data, data.model ? status : '尚未绑定模型。可以先保存预设，在使用配置里选择模型后再验证。', preferredScope);
++    } catch (error) {
++      (qp('notice') ?? root).textContent = error.message;
++    } finally {
++      root.inert = false;
++    }
 +  }
 +  void run('read');
 +}
  const pages = {
-+  "qx-prompts": { name:"Purge · 提示与预设", render:()=>"<style>\n#qx-prompts{--ink:#24223e;--faded:#656781;--line:#e3e4f2;--indigo:#5442b7;max-width:1370px;margin:auto;color:var(--ink);overflow-wrap:anywhere;container-type:inline-size}\n#qx-prompts [hidden]{display:none}\n#qx-prompts .qp-channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;margin-top:16px}\n#qx-prompts .qp-channels button{display:grid;text-align:left;background:white;color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:14px;padding:14px 18px;cursor:pointer}\n#qx-prompts .qp-channels button:hover{border-color:var(--indigo)}\n#qx-prompts .qp-channels [aria-pressed=true]{color:var(--indigo);background:#f1efff;border-color:var(--indigo)}\n#qx-prompts .qp-channels small{margin:2px 0 0}\n#qx-prompts h1{margin:6px 0 0;font-size:27px;letter-spacing:.02em}\n#qx-prompts h2{font-size:17px;margin:0}\n#qx-prompts h3{font-size:15px;margin:18px 0 6px}\n#qx-prompts :is(p,small){font-size:13px;line-height:1.6;color:var(--faded);margin:8px 0 0}\n#qx-prompts a{color:var(--indigo);text-decoration:none;font-weight:600;font-size:13px}\n#qx-prompts .qp-head,#qx-prompts .qp-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}\n#qx-prompts .qp-hero{background:radial-gradient(ellipse at 96% 35%,#e0f6fe,transparent 54%),linear-gradient(110deg,#ebe6ff,#f3f4ff);border:1px solid #dfdef2;padding:18px 22px;border-radius:18px;margin:18px 0}\n#qx-prompts .qp-tally{font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n#qx-prompts .qp-tally b{font-size:18px}\n#qx-prompts .qp-status{border-radius:99px;color:#594f8a;background:#fff9;font-size:13px;font-weight:600;padding:6px 12px;margin-right:6px}\n#qx-prompts .qp-status.seen{color:#126453;background:#cfefe4}\n#qx-prompts section{min-width:0;background:#ffffffef;border:1px solid var(--line);padding:22px;border-radius:18px;box-shadow:0 4px 16px #31276905}\n#qx-prompts :is(.qp-layout,.qp-fields,.qp-filters,.qp-modes,.qp-pair){display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-layout{grid-template-columns:minmax(0,1.55fr) minmax(360px,1fr);gap:18px;align-items:start}\n#qx-prompts .qp-filters{grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-modes{margin:22px auto;gap:10px}\n#qx-prompts .qp-fields{margin:16px auto}\n#qx-prompts .qp-choice{padding:14px;border:1px solid var(--line);border-radius:13px;display:flex;gap:8px;cursor:pointer;align-items:baseline}\n#qx-prompts .qp-choice:has(input:checked){background:#f5f3ff;border-color:#7664e3;color:var(--indigo);box-shadow:0 0 0 1px #7664e3}\n#qx-prompts .qp-choice small{display:block;margin-top:2px}\n#qx-prompts :is(textarea,select){max-width:100%;width:100%;font:inherit;margin-top:7px;border:1px solid #dcddea;background:white;border-radius:9px;color:var(--ink);padding:9px;resize:vertical}\n#qx-prompts textarea:disabled{background:#f3f4fa;color:var(--faded)}\n#qx-prompts input{accent-color:var(--indigo)}\n#qx-prompts :is(label,summary){font-size:14px}\n#qx-prompts .qp-flag{display:inline-flex;gap:6px;align-items:center;margin:6px 14px 0 0}\n#qx-prompts details{padding-block:15px;border-block:1px solid var(--line);margin:18px 0}\n#qx-prompts summary{color:var(--indigo);cursor:pointer}\n#qx-prompts .qp-actions{justify-content:flex-start}\n#qx-prompts #qp-reset{margin-inline-start:auto;color:var(--faded)}\n#qx-prompts .qp-rows{margin:14px 0 20px}\n#qx-prompts .qp-wire{display:grid;grid-template-columns:minmax(70px,1fr) 65px minmax(50px,.8fr) minmax(77px,.8fr);align-items:center;gap:5px;font-size:12px;line-height:19px;border-top:1px solid var(--line);padding:9px 0}\n#qx-prompts .qp-wire span:last-child{color:var(--faded)}\n#qx-prompts .qp-wire span{text-align:right}\n#qx-prompts code{color:var(--indigo);font-size:12px}\n#qx-prompts .qp-pair>div:only-child{grid-column:1/-1}\n#qx-prompts #qp-compare{margin-top:18px}\n#qx-prompts pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7fc;padding:10px;border-radius:8px;font-size:14px;line-height:1.65;font-family:inherit}\n@container(max-width:880px){\n #qx-prompts .qp-layout{grid-template-columns:minmax(0,1fr)}\n}\n@container(max-width:530px){\n #qx-prompts :is(.qp-filters,.qp-fields,.qp-pair,.qp-modes){grid-template-columns:minmax(0,1fr)}\n #qx-prompts :is(section,.qp-hero){padding:14px}\n #qx-prompts .qp-choice{padding:10px}\n #qx-prompts #qp-reset{margin-inline-start:0}\n #qx-prompts .qp-wire{grid-template-columns:1fr auto}\n #qx-prompts .qp-wire span{text-align:left}\n}\n</style><div id=\"qx-prompts\" aria-label=\"Purge · 提示与预设\">读取当前设置…</div>", bind: bindQxPrompt },
++  "qx-prompts": { name:"Purge · 提示与预设", render:()=>"<style>\n#qx-prompts{--ink:#24223e;--faded:#656781;--line:#e3e4f2;--indigo:#5442b7;max-width:1370px;margin:auto;color:var(--ink);overflow-wrap:anywhere;container-type:inline-size}\n#qx-prompts [hidden]{display:none}\n#qx-prompts .qp-channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;margin-top:16px}\n#qx-prompts .qp-channels button{display:grid;text-align:left;background:white;color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:14px;padding:14px 18px;cursor:pointer}\n#qx-prompts .qp-channels button:hover{border-color:var(--indigo)}\n#qx-prompts .qp-channels [aria-pressed=true]{color:var(--indigo);background:#f1efff;border-color:var(--indigo)}\n#qx-prompts .qp-channels small{margin:2px 0 0}\n#qx-prompts h1{margin:6px 0 0;font-size:27px;letter-spacing:.02em}\n#qx-prompts h2{font-size:17px;margin:0}\n#qx-prompts h3{font-size:15px;margin:18px 0 6px}\n#qx-prompts :is(p,small){font-size:13px;line-height:1.6;color:var(--faded);margin:8px 0 0}\n#qx-prompts a{color:var(--indigo);text-decoration:none;font-weight:600;font-size:13px}\n#qx-prompts .qp-head,#qx-prompts .qp-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}\n#qx-prompts .qp-hero{background:radial-gradient(ellipse at 96% 35%,#e0f6fe,transparent 54%),linear-gradient(110deg,#ebe6ff,#f3f4ff);border:1px solid #dfdef2;padding:18px 22px;border-radius:18px;margin:18px 0}\n#qx-prompts .qp-tally{font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n#qx-prompts .qp-tally b{font-size:18px}\n#qx-prompts .qp-status{border-radius:99px;color:#594f8a;background:#fff9;font-size:13px;font-weight:600;padding:6px 12px;margin-right:6px}\n#qx-prompts .qp-status.seen{color:#126453;background:#cfefe4}\n#qx-prompts section{min-width:0;background:#ffffffef;border:1px solid var(--line);padding:22px;border-radius:18px;box-shadow:0 4px 16px #31276905}\n#qx-prompts :is(.qp-layout,.qp-fields,.qp-filters,.qp-modes,.qp-pair){display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-layout{grid-template-columns:minmax(0,1.55fr) minmax(360px,1fr);gap:18px;align-items:start}\n#qx-prompts .qp-filters{grid-template-columns:repeat(2,minmax(0,1fr))}\n#qx-prompts .qp-modes{margin:22px auto;gap:10px}\n#qx-prompts .qp-fields{margin:16px auto}\n#qx-prompts .qp-choice{padding:14px;border:1px solid var(--line);border-radius:13px;display:flex;gap:8px;cursor:pointer;align-items:baseline}\n#qx-prompts .qp-choice:has(input:checked){background:#f5f3ff;border-color:#7664e3;color:var(--indigo);box-shadow:0 0 0 1px #7664e3}\n#qx-prompts .qp-choice small{display:block;margin-top:2px}\n#qx-prompts :is(textarea,select){max-width:100%;width:100%;font:inherit;margin-top:7px;border:1px solid #dcddea;background:white;border-radius:9px;color:var(--ink);padding:9px;resize:vertical}\n#qx-prompts textarea:disabled{background:#f3f4fa;color:var(--faded)}\n#qx-prompts input{accent-color:var(--indigo)}\n#qx-prompts :is(label,summary){font-size:14px}\n#qx-prompts .qp-flag{display:inline-flex;gap:6px;align-items:center;margin:6px 14px 0 0}\n#qx-prompts details{padding-block:15px;border-block:1px solid var(--line);margin:18px 0}\n#qx-prompts summary{color:var(--indigo);cursor:pointer}\n#qx-prompts .qp-actions{justify-content:flex-start}\n#qx-prompts #qp-reset-channel{margin-inline-start:auto;color:var(--faded)}\n#qx-prompts #qp-reset{color:var(--faded)}\n#qx-prompts .qp-rows{margin:14px 0 20px}\n#qx-prompts .qp-wire{display:grid;grid-template-columns:minmax(70px,1fr) 65px minmax(50px,.8fr) minmax(77px,.8fr);align-items:center;gap:5px;font-size:12px;line-height:19px;border-top:1px solid var(--line);padding:9px 0}\n#qx-prompts .qp-wire span:last-child{color:var(--faded)}\n#qx-prompts .qp-wire span{text-align:right}\n#qx-prompts code{color:var(--indigo);font-size:12px}\n#qx-prompts .qp-pair>div:only-child{grid-column:1/-1}\n#qx-prompts #qp-compare{margin-top:18px}\n#qx-prompts pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7fc;padding:10px;border-radius:8px;font-size:14px;line-height:1.65;font-family:inherit}\n@container(max-width:880px){\n #qx-prompts .qp-layout{grid-template-columns:minmax(0,1fr)}\n}\n@container(max-width:530px){\n #qx-prompts :is(.qp-filters,.qp-fields,.qp-pair,.qp-modes){grid-template-columns:minmax(0,1fr)}\n #qx-prompts :is(section,.qp-hero){padding:14px}\n #qx-prompts .qp-choice{padding:10px}\n #qx-prompts #qp-reset-channel{margin-inline-start:0}\n #qx-prompts #qp-reset{margin-inline-start:0}\n #qx-prompts .qp-wire{grid-template-columns:1fr auto}\n #qx-prompts .qp-wire span{text-align:left}\n}\n</style><div id=\"qx-prompts\" aria-label=\"Purge · 提示与预设\">读取当前设置…</div>", bind: bindQxPrompt },
 +  "session-context": { name: "会话与上下文",
 +    render: () => '<div class="page-heading"><div><h1>会话与上下文</h1><p>管理当前会话的历史范围和原生日记，不改变千星的记忆。</p></div><a class="btn" href="#memory">返回记忆管理</a></div><section id="qx-context-inspector" class="panel" aria-labelledby="qx-stat-title"></section><div id="qx-session-context"></div>',
 +    bind: bindQxSessionContext },
@@ -842,8 +995,47 @@ index 6a3f55c..7c6d3b7 100644
    logs: { name: "运行日志", render: renderLogs, bind: bindLogs },
  };
  const $ = (id) => document.getElementById(id);
-+const qxToolLabels = Object.freeze({running:"调用中",completed:"调用完成",failed:"调用失败",interrupted:"调用中断",unknown:"状态未确认"});
++const qxToolLabels = Object.freeze({running:"执行中",completed:"已完成",failed:"失败",interrupted:"已中断",unknown:"待确认"});
++const qxToolNames = Object.freeze({
++  qx_read_local_memory: "查阅本机记忆",
++  qx_life_plan: "安排日程与提醒",
++  qx_notebook: "读写千星手记",
++  qx_thought: "整理念头",
++  qx_diary: "查看/写日记",
++  qx_home_file: "查看小屋文件",
++  qx_skill: "沉淀技能",
++  qx_life_timeline: "翻阅人生时间线",
++  qx_web_search: "检索网页资料",
++  qx_web_fetch: "读取网页内容",
++  qx_dsh_handoff: "协同 DSH 工程",
++  qx_notify_owner: "送达主人提醒",
++  qx_owner_appointment: "登记主人约定",
++  qx_review_candidates: "核对候选记忆",
++  inspect_execution: "核对执行记录",
++});
++function syncQxAgentPill(app) {
++  const pill = $("qx-agent-status");
++  if (!pill) return;
++  const items = app.qxToolActivity?.session === app.state.session ? [...app.qxToolActivity.items.values()].reverse() : [];
++  const runningTool = items.find(item => item.phase === "running");
++  let state = "ready";
++  let text = "在线就绪";
++  if (!app.chatConnected) {
++    state = "offline";
++    text = "连接中";
++  } else if (runningTool) {
++    state = "tool";
++    text = "正在" + (qxToolNames[runningTool.name] || runningTool.name);
++  } else if (app.state.chatBusy) {
++    state = "busy";
++    text = "正在思考";
++  }
++  pill.dataset.state = state;
++  const label = pill.querySelector("span");
++  if (label && label.textContent !== text) label.textContent = text;
++}
 +function paintQxToolActivity(app) {
++  syncQxAgentPill(app);
 +  const messages = $("messages");
 +  const body = typeof messages?.closest === "function" ? messages.closest(".chat-body") : null;
 +  if (!body) return;
@@ -859,12 +1051,14 @@ index 6a3f55c..7c6d3b7 100644
 +    body.before(bar);
 +  }
 +  const current = items[0];
-+  bar.querySelector(".qx-tool-title").textContent = current.phase === "running" ? "工具" : "最近工具";
++  bar.querySelector(".qx-tool-title").textContent = current.phase === "running" ? "正在行动" : "本轮行动";
 +  const list = bar.querySelector("ul");
-+  list.innerHTML = items.map(({name,phase}) =>
-+    '<li data-phase="'+phase+'" title="'+e(name)+' · '+qxToolLabels[phase]+'"><b>'+e(name)+'</b><span>'+qxToolLabels[phase]+'</span></li>').join("");
++  list.innerHTML = items.map(({name,phase}) => {
++    const label = qxToolNames[name] || name;
++    return '<li data-phase="'+phase+'" title="'+e(name)+' · '+qxToolLabels[phase]+'"><i class="qx-step-dot" aria-hidden="true"></i><b>'+e(label)+'</b><span>'+qxToolLabels[phase]+'</span></li>';
++  }).join("");
 +  const announcement = bar.querySelector('[role="status"]');
-+  const next = current.name + " " + qxToolLabels[current.phase];
++  const next = (qxToolNames[current.name] || current.name) + " " + qxToolLabels[current.phase];
 +  if (announcement.textContent !== next) announcement.textContent = next;
 +}
 +function readQxToolActivity(app, data) {
@@ -1124,7 +1318,7 @@ index 6a3f55c..7c6d3b7 100644
        if (list.length) entries[id] = list;
      }
    } catch {}
-@@ -83,6 +1150,7 @@ function plainText(text) {
+@@ -83,6 +1344,7 @@ function plainText(text) {
  }
  
  class ConsoleApp {
@@ -1132,7 +1326,7 @@ index 6a3f55c..7c6d3b7 100644
    content = $("content");
    chatWS = null;
    logWS = null;
-@@ -112,6 +1180,7 @@ class ConsoleApp {
+@@ -112,6 +1374,7 @@ class ConsoleApp {
      logFollow: true,
      chatBusy: false,
      chatDraft: "",
@@ -1140,7 +1334,7 @@ index 6a3f55c..7c6d3b7 100644
      session: null,
      sessions: [],
      memorySession: null,
-@@ -150,10 +1219,14 @@ class ConsoleApp {
+@@ -150,10 +1413,14 @@ class ConsoleApp {
        if (this.authenticated) {
          this.render();
          this.syncView();
@@ -1156,7 +1350,7 @@ index 6a3f55c..7c6d3b7 100644
        const link = event.target.closest('a[href="#market"]');
        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
        event.preventDefault();
-@@ -459,13 +1532,33 @@ class ConsoleApp {
+@@ -459,13 +1726,33 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ id });
@@ -1191,7 +1385,15 @@ index 6a3f55c..7c6d3b7 100644
    async syncSession(input, options = {}) {
      if (this.state.chatBusy || (!input && this.sessionChanging)) return;
      const sequence = ++this.sessionSync;
-@@ -502,6 +1595,18 @@ class ConsoleApp {
+@@ -475,6 +1762,7 @@ class ConsoleApp {
+       ? { id: input.id }
+       : await api("/api/session/current", input ??
+       (this.sessionReady ? undefined : { legacyId: localStorage.whaleSession }));
++    if (sequence !== this.sessionSync || this.state.chatBusy) return;
+     // 刷新时按上次读到的条数取回同样多，不然只会拿回最后一页、位置全丢
+     if (id === this.state.session) this.saveChatView();
+     const savedView = this.savedView(id);
+@@ -502,6 +1790,18 @@ class ConsoleApp {
      if (sequence !== this.sessionSync || this.state.chatBusy) return;
      this.sessionReady = true;
      if (this.state.session !== id) {
@@ -1210,7 +1412,7 @@ index 6a3f55c..7c6d3b7 100644
        this.state.sessionContext = null;
        // 换个会话，上一份「查看模型原文」的展开状态就不作数了
        this.detailsOpen = new Set();
-@@ -516,6 +1621,7 @@ class ConsoleApp {
+@@ -516,6 +1816,7 @@ class ConsoleApp {
      const reasoningById = new Map(this.state.session === id
        ? this.state.messages.filter(m => m.role === "assistant" && m.id && m.reasoning).map(m => [m.id, m.reasoning])
        : []);
@@ -1218,7 +1420,7 @@ index 6a3f55c..7c6d3b7 100644
      this.state.session = id;
      this.state.sessions = choices.items;
      this.state.sessionName = choices.items.find(item => item.id === id)?.name || id;
-@@ -525,16 +1631,14 @@ class ConsoleApp {
+@@ -525,16 +1826,14 @@ class ConsoleApp {
        this.state.memoryLoadedTab = null;
      }
      localStorage.whaleSession = id;
@@ -1239,7 +1441,7 @@ index 6a3f55c..7c6d3b7 100644
      this.renderPendingImages();
  
  
-@@ -1047,17 +2151,21 @@ class ConsoleApp {
+@@ -1047,19 +2346,29 @@ class ConsoleApp {
    }
    async refreshSessionContext() {
      const id = this.state.session;
@@ -1271,8 +1473,16 @@ index 6a3f55c..7c6d3b7 100644
 +      target.innerHTML = renderContextMeter(value, true, this.state.status?.persona === "qx");
      }
    }
++  finishViewSync() {
++    this.syncing = false;
++    if (!this.pendingChatRefresh) return;
++    this.pendingChatRefresh = false;
++    if (this.state.page === "chat" && !this.sessionChanging) void this.syncView();
++  }
    async syncView(options) {
-@@ -1068,7 +2176,15 @@ class ConsoleApp {
+     if ($("store-drawer").open) return;
+     const page = this.state.page;
+@@ -1068,7 +2377,15 @@ class ConsoleApp {
        if (!this.authenticated || this.syncing || this.state.chatBusy) return;
        this.syncing = true;
        try {
@@ -1288,7 +1498,43 @@ index 6a3f55c..7c6d3b7 100644
          if (page === "chat") {
            await this.refreshSessionContext();
            await this.reconcileSession();
-@@ -1133,7 +2249,7 @@ class ConsoleApp {
+@@ -1076,7 +2393,7 @@ class ConsoleApp {
+       } catch (error) {
+         if (error.status === 401) this.requireLogin();
+       } finally {
+-        this.syncing = false;
++        this.finishViewSync();
+       }
+       return;
+     }
+@@ -1087,7 +2404,7 @@ class ConsoleApp {
+         await this.refreshStatus();
+         if (this.state.page === page && before !== extensionSignature(this.state.status)) this.render(true);
+       } catch (error) { this.toast(error.message, true); }
+-      finally { this.syncing = false; }
++      finally { this.finishViewSync(); }
+       return;
+     }
+     if (
+@@ -1101,13 +2418,14 @@ class ConsoleApp {
+     this.syncing = true;
+     try {
+       await this.load();
+-      if (this.state.page === page && !this.state.chatBusy &&
+-          !(page === "overview" && this.content.querySelector("[data-console-access] :focus"))) this.render();
++      // 其他页的同步也可能切换当前会话。期间若已进入聊天，要同步更新发送目标。
++      if ((this.state.page === page || this.state.page === "chat") && !this.state.chatBusy &&
++          !(this.state.page === "overview" && this.content.querySelector("[data-console-access] :focus"))) this.render();
+     } catch (error) {
+       if (error.status === 401) this.requireLogin();
+       else this.toast(error.message, true);
+     } finally {
+-      this.syncing = false;
++      this.finishViewSync();
+     }
+   }
+   /**
+@@ -1133,7 +2451,7 @@ class ConsoleApp {
      button.disabled = true;
      try {
        await this.load();
@@ -1297,7 +1543,7 @@ index 6a3f55c..7c6d3b7 100644
        this.render(extensionActiveKey(this.state.status, this.state.page).startsWith("plugin:"));
        this.toast("状态已刷新");
      } catch (error) {
-@@ -1150,6 +2266,7 @@ class ConsoleApp {
+@@ -1150,6 +2468,7 @@ class ConsoleApp {
        $("extension-nav-group").hidden = !navigation;
        this.navigationMarkup = navigation;
      }
@@ -1305,7 +1551,7 @@ index 6a3f55c..7c6d3b7 100644
      const active = extensionActiveKey(this.state.status, this.state.page);
      $("sidebar").querySelectorAll("[data-page]").forEach((a) => {
        a.classList.toggle("active", a.dataset.page === active);
-@@ -1161,7 +2278,8 @@ class ConsoleApp {
+@@ -1161,7 +2480,8 @@ class ConsoleApp {
    render(preserveExtension = false) {
      if ($("store-drawer").open) return;
      if (!this.state.config || !this.state.status) return;
@@ -1315,7 +1561,7 @@ index 6a3f55c..7c6d3b7 100644
      this.renderNavigation();
      $("breadcrumb").textContent = page.name;
      document.title = page.name + " · WhaleLife";
-@@ -1169,10 +2287,38 @@ class ConsoleApp {
+@@ -1169,10 +2489,38 @@ class ConsoleApp {
      $("nav-model-count").textContent = count;
      $("nav-model-count").title = `${count} 个已启用且配置有效的模型`;
      $("nav-model-count").setAttribute("aria-label", `${count} 个可用模型`);
@@ -1323,7 +1569,7 @@ index 6a3f55c..7c6d3b7 100644
 +    const sameControls = this.renderedChatRevision === this.state.config.revision &&
 +      this.renderedChatPersona === this.state.status.persona;
 +    const keepComposer = isChat && sameControls && this.renderedChatSession === this.state.session &&
-+      document.activeElement?.closest("#chat-form");
++      Boolean(this.content.querySelector("#chat-form"));
      const markup = page.render(this);
 -    if (!preserveExtension || !updateExtensionContent(this.content, markup)) this.content.innerHTML = markup;
 -    page.bind?.(this);
@@ -1356,7 +1602,7 @@ index 6a3f55c..7c6d3b7 100644
    }
    configDraft() {
      const c = structuredClone(this.state.config);
-@@ -1235,6 +2381,7 @@ class ConsoleApp {
+@@ -1235,6 +2583,7 @@ class ConsoleApp {
    }
    closeDialog() {
      if (this.dialogBusy) return;
@@ -1364,7 +1610,7 @@ index 6a3f55c..7c6d3b7 100644
      $("dialog").close();
      $("dialog-content").replaceChildren();
    }
-@@ -1250,7 +2397,8 @@ class ConsoleApp {
+@@ -1250,7 +2599,8 @@ class ConsoleApp {
        if (!current()) return;
        if (kind === "logs") this.state.logs = [];
        this.updateConnection();
@@ -1374,7 +1620,7 @@ index 6a3f55c..7c6d3b7 100644
          this.syncView();
        if (this.state.page === "chat") this.updateChatControls();
        if (this.state.page === "logs") this.render();
-@@ -1265,39 +2413,10 @@ class ConsoleApp {
+@@ -1265,39 +2615,16 @@ class ConsoleApp {
          return;
        }
        if (data.type === "append") {
@@ -1408,15 +1654,20 @@ index 6a3f55c..7c6d3b7 100644
 -            }
 -          }
 -          if (this.state.page === "chat") this.renderMessages();
--        }
 +        this.receiveNudge(data);
++        return;
++      }
++      if (data.type === "session_updated") {
++        if (data.session === this.state.session && !this.state.chatBusy) {
++          this.syncView();
+         }
          return;
        }
 +      if (data.type === "qx-tool-activity") { readQxToolActivity(this,data); return; }
        if (data.type === "started") {
          // 记住这一轮的 id：两个窗口跑同一会话时，补充要落到自己那一轮上
          this.turn = typeof data.turn === "string" ? data.turn : null;
-@@ -1319,6 +2438,7 @@ class ConsoleApp {
+@@ -1319,6 +2646,7 @@ class ConsoleApp {
            return;
          }
          this.replyPersonaName = data.personaName;
@@ -1424,7 +1675,7 @@ index 6a3f55c..7c6d3b7 100644
          this.state.status.persona = data.personaId;
          this.state.status.personaName = data.personaName;
          if (this.state.page === "chat") this.render();
-@@ -1354,10 +2474,13 @@ class ConsoleApp {
+@@ -1354,10 +2682,13 @@ class ConsoleApp {
          return;
        }
        if (data.type === "done" || data.type === "error") {
@@ -1441,7 +1692,7 @@ index 6a3f55c..7c6d3b7 100644
          if (data.type === "done") {
            const sent = this.pendingSend;
            this.pendingSend = null;
-@@ -1380,7 +2503,8 @@ class ConsoleApp {
+@@ -1380,7 +2711,8 @@ class ConsoleApp {
            // 服务端说 entered 的这轮已经交给会话了：历史里可能已经有这一条、工具也可能
            // 已经跑过。这时再撤气泡回填，等于让用户顺手把同一条再发一遍。勘 2026-12-08
            const sid = pending?.session || this.state.session;
@@ -1451,7 +1702,7 @@ index 6a3f55c..7c6d3b7 100644
            // 输入框里已经有字的话，"文字请从上面复制"这句就是废话；
            // 纯图消息根本没有文字可复制，两种情况都不提。勘 2026-12-09
            const textNote =
-@@ -1388,6 +2512,7 @@ class ConsoleApp {
+@@ -1388,6 +2720,7 @@ class ConsoleApp {
                ? "；这条已经送进去了，别急着再发，文字请从上面那条气泡里复制"
                : "";
            if (!data.entered) {
@@ -1459,7 +1710,18 @@ index 6a3f55c..7c6d3b7 100644
              // 确认真没发出去：撤掉乐观上屏的气泡，把原文放回输入框，省得重打一遍
              if (pending && this.state.messages[pending.index]?.role === "user")
                this.state.messages.splice(pending.index, 1);
-@@ -1415,14 +2540,19 @@ class ConsoleApp {
+@@ -1407,7 +2740,9 @@ class ConsoleApp {
+         }
+         this.state.chatBusy = false;
+         this.reply = null;
+-        this.syncView();
++        // 回执可能比切页时的旧历史先到。只合并刷新需求，绝不重发消息。
++        if (this.syncing && this.state.page === "chat") this.pendingChatRefresh = true;
++        else this.syncView();
+         this.updateChatControls();
+       }
+       if (this.state.page === "chat") this.renderMessages();
+@@ -1415,14 +2750,19 @@ class ConsoleApp {
      ws.onclose = () => {
        if (!current()) return;
        this.updateConnection();
@@ -1480,7 +1742,7 @@ index 6a3f55c..7c6d3b7 100644
          this.state.chatBusy = false;
          this.reply = null;
          this.turn = null;
-@@ -1450,9 +2580,11 @@ class ConsoleApp {
+@@ -1450,9 +2790,11 @@ class ConsoleApp {
      const wasUpdating = resetHostUpdateSession(this);
      this.reloadAfterHostUpdate = wasUpdating;
      this.authenticated = false;
@@ -1492,17 +1754,31 @@ index 6a3f55c..7c6d3b7 100644
      this.state.messages = [];
      this.detailsOpen = new Set();
      delete this.consoleAccess;
-@@ -1494,16 +2626,27 @@ class ConsoleApp {
-       button.innerHTML =
-         (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
-     }
+@@ -1473,6 +2815,7 @@ class ConsoleApp {
+     const online = this.chatConnected && this.logConnected;
+     $("connection-state").innerHTML =
+       `<i class="status-dot" style="${online ? "" : "background:#c5ac72"}"></i> ${online ? "核心已连接" : "正在连接"}`;
++    syncQxAgentPill(this);
+   }
+   updateChatControls() {
+     const activePersona = $("active-persona");
+@@ -1491,19 +2834,31 @@ class ConsoleApp {
+       );
+       // 本轮还在跑时按钮不禁用，改成「补充」：这句话并进当前回合，不另起一轮。
+       button.disabled = this.sessionChanging || !this.state.session || !this.chatConnected || !selected;
+-      button.innerHTML =
+-        (this.state.chatBusy ? "补充" : "发送") + " " + icon("send");
++      const label = this.state.chatBusy ? "补充" : "发送";
++      if (button.textContent?.trim() !== label) button.innerHTML = label + " " + icon("send");
++    }
 +    const stop = $("stop");
 +    if (stop) {
 +      stop.hidden = !this.state.chatBusy;
 +      stop.disabled = !this.state.chatBusy || !this.chatConnected;
-+    }
+     }
      if ($("new-session")) $("new-session").disabled = this.state.chatBusy || this.sessionChanging;
 +    qxChatFiles.paint(this);
++    syncQxAgentPill(this);
    }
    composerImages() {
      return [...(this.state.pendingImages || [])];
@@ -1523,7 +1799,25 @@ index 6a3f55c..7c6d3b7 100644
      // 同一轮会回调两次（先 error 再 onclose），按 clientId 认成同一条；
      // 不同轮各占一条，谁也不盖谁。勘 2026-12-11
      const seat = clientId ? list.findIndex((item) => item.clientId === clientId) : -1;
-@@ -1558,19 +2701,104 @@ class ConsoleApp {
+@@ -1514,6 +2869,17 @@ class ConsoleApp {
+   }
+   savePendingAttachments(newest) {
+     const entries = this.state.pendingAttachmentsBySession;
++    // 一条待确认都没有了：直接删键，别再写 "{}"——会话存储被别的数据占满时，
++    // 连两个字节也写不进去，会把 saveFailed 重新立起来，发送成功后警告一直挂着。勘 2026-12-27
++    if (!Object.values(entries).some((list) => (list || []).length)) {
++      try {
++        sessionStorage.removeItem(pendingAttachmentsKey);
++        this.pendingAttachmentsSaveFailed = false;
++      } catch {
++        this.pendingAttachmentsSaveFailed = true;
++      }
++      return;
++    }
+     const imageRounds = Object.values(entries).flat().reverse()
+       .filter(entry => entry.images.length)
+       .sort((a, b) => b.at - a.at || Number(b === newest) - Number(a === newest));
+@@ -1558,19 +2924,104 @@ class ConsoleApp {
    pendingRoundKey(entry, index) {
      return entry?.clientId || "idx" + index;
    }
@@ -1601,11 +1895,10 @@ index 6a3f55c..7c6d3b7 100644
 +    if (session === this.state.session) {
 +      if (input) input.value = draft;
 +      this.state.chatDraft = draft;
-     }
++    }
 +    drafts[session] = draft;
-     this.savePendingAttachments();
-   }
--  // 把某一轮待确认的图放回待发区，放不下的留在原处。勘 2026-12-11
++    this.savePendingAttachments();
++  }
 +  onDraftInput(value) {
 +    const session = this.state.session;
 +    this.state.chatDraft = value;
@@ -1627,14 +1920,15 @@ index 6a3f55c..7c6d3b7 100644
 +      delete edited.sentText;
 +      keep.push(edited);
 +      this.state.pendingAttachmentsBySession[session] = keep;
-+    }
-+    this.savePendingAttachments();
-+  }
+     }
+     this.savePendingAttachments();
+   }
+-  // 把某一轮待确认的图放回待发区，放不下的留在原处。勘 2026-12-11
 +  // 把某一轮待确认的图和文件放回待发区，放不下的留在原处。勘 2026-12-11
    restorePendingRound(session, key) {
      const list = this.state.pendingAttachmentsBySession[session] || [];
      const pending = list.find((entry, index) => this.pendingRoundKey(entry, index) === key);
-@@ -1587,11 +2815,20 @@ class ConsoleApp {
+@@ -1587,11 +3038,20 @@ class ConsoleApp {
        this.toast(`一次最多发送 4 张图片，先恢复 ${back.length} 张，还剩 ${left.length} 张留在这里`, true);
        return;
      }
@@ -1655,17 +1949,48 @@ index 6a3f55c..7c6d3b7 100644
        if (hasDraft) this.toast("原配文已追加到输入框末尾");
      }
      this.clearPendingAttachments(session, key);
-@@ -1605,7 +2842,8 @@ class ConsoleApp {
+@@ -1605,9 +3065,27 @@ class ConsoleApp {
    }
    renderPendingAttachments() {
      const session = this.state.session;
 -    const list = this.state.pendingAttachmentsBySession[session] || [];
-+    // 已自动还原为当前草稿的条目不重复显示“恢复/丢弃”横幅。
-+    const list = (this.state.pendingAttachmentsBySession[session] || []).filter((entry) => !entry.autoDraft);
++    // 刚发出去、这一轮还在跑的那条不算「待确认」：发送时就记下它是为了刷新后还能找回，
++    // 不滤掉的话消息一发出去，输入框下面就冒出「上次那一轮的图还没确认」。勘 2026-12-27
++    const inflight = this.pendingSend?.session === session ? this.pendingSend.clientId : null;
++    // 键按滤之前的下标算：pendingRoundKey 对没有 clientId 的老条目用 idx+下标，
++    // 先 filter 再编号会让下标错位，按钮带着错键回来，restorePendingRound 找不到人。勘 2026-12-27
++    const all = (this.state.pendingAttachmentsBySession[session] || [])
++      .map((entry, index) => ({ entry, key: this.pendingRoundKey(entry, index) }));
++    // 已自动还原为当前草稿及仍在发送中的条目不显示“恢复/丢弃”横幅。
++    const list = all.filter(({ entry }) => !entry.autoDraft && (!inflight || entry.clientId !== inflight));
++    const inflightWarning = all
++      .filter(({ entry }) => inflight && entry.clientId === inflight && entry.imagesDegraded === true)
++      .map(({ entry }) => entry.images.length
++        ? '<p class="pending-note" role="alert">这一轮的图只在当前页面有效，刷新后无法恢复</p>'
++        : '<p class="pending-note" role="alert">这一轮的图未能保存，刷新后无法恢复</p>')
++      .join("");
++    const anyPending = Object.values(this.state.pendingAttachmentsBySession || {})
++      .some((items) => (items || []).length);
++    const warning = (this.pendingAttachmentsSaveFailed && anyPending
++      ? '<p class="pending-note" role="alert">待确认附件未能保存，刷新前请处理。</p>' : "") + inflightWarning;
      let banner = $("pending-attachments");
-     if (!list.length) {
+-    if (!list.length) {
++    if (!list.length && !warning) {
        banner?.remove?.();
-@@ -1628,15 +2866,23 @@ class ConsoleApp {
+       return;
+     }
+@@ -1618,25 +3096,30 @@ class ConsoleApp {
+       banner.id = "pending-attachments";
+       input.before(banner);
+     }
+-    const warning = this.pendingAttachmentsSaveFailed
+-      ? '<p class="pending-note" role="alert">待确认附件未能保存，刷新前请处理。</p>' : "";
+-    banner.innerHTML = warning + list.map((pending, index) => {
+-      const key = this.pendingRoundKey(pending, index);
++    banner.innerHTML = warning + list.map(({ entry: pending, key }, index) => {
+       const when = list.length > 1
+         ? (index === list.length - 1 ? "最近那一轮" : "更早的一轮")
+         : "上次那一轮";
        const degradedNote = pending.imagesDegraded === true
          ? `<p class="pending-note">${pending.images.length ? "这一轮的图只在当前页面有效，刷新后无法恢复" : "这一轮的图未能保存，刷新后无法恢复"}</p>`
          : "";
@@ -1691,7 +2016,7 @@ index 6a3f55c..7c6d3b7 100644
          ${degradedNote}
          <div class="composer-images">${pending.images.map(image =>
            `<figure class="pending-image"><img src="${e(image.dataUrl)}" alt="待确认图片"></figure>`,
-@@ -1655,50 +2901,86 @@ class ConsoleApp {
+@@ -1655,50 +3138,86 @@ class ConsoleApp {
        else this.discardPendingRound(session, key);
      };
    }
@@ -1788,7 +2113,7 @@ index 6a3f55c..7c6d3b7 100644
          persona: this.state.status.persona,
          ...(images.length
            ? { images: images.map((image) => ({ mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) })) }
-@@ -1815,6 +3097,8 @@ class ConsoleApp {
+@@ -1815,6 +3334,8 @@ class ConsoleApp {
        }
        this.addImages(files);
      };
@@ -1797,7 +2122,7 @@ index 6a3f55c..7c6d3b7 100644
    }
    async newSession() {
      if (this.state.chatBusy || this.sessionChanging) return;
-@@ -1822,7 +3106,6 @@ class ConsoleApp {
+@@ -1822,7 +3343,6 @@ class ConsoleApp {
      this.updateChatControls();
      try {
        await this.syncSession({ create: true });
@@ -1805,7 +2130,7 @@ index 6a3f55c..7c6d3b7 100644
        this.render();
      } catch (error) {
        this.toast(error.message, true);
-@@ -1850,7 +3133,7 @@ class ConsoleApp {
+@@ -1850,7 +3370,7 @@ class ConsoleApp {
    }
    streamingReply() {
      if (!this.reply) {
@@ -1814,7 +2139,7 @@ index 6a3f55c..7c6d3b7 100644
        this.state.messages.push(this.reply);
      }
      return this.reply;
-@@ -1863,6 +3146,7 @@ class ConsoleApp {
+@@ -1863,6 +3383,7 @@ class ConsoleApp {
      const personaName = this.state.status.personaName || "助手";
      const box = $("messages");
      if (!box) return;
@@ -1822,7 +2147,41 @@ index 6a3f55c..7c6d3b7 100644
      // 重画会整块换掉 innerHTML，滚动位置跟着归零。这里先记住：贴底才跟到底，
      // 否则原地不动——否则定时刷新一次就把正在读的旧消息甩到最新。
      const prevTop = box.scrollTop;
-@@ -1887,9 +3171,10 @@ class ConsoleApp {
+@@ -1872,9 +3393,32 @@ class ConsoleApp {
+     const keyOf = (m, index) => (this.state.session || "-") + ":" +
+       (m.reasoning?.rounds.some(r => r.visible) ? m.reasoning.turn : m.id || "i" + index);
+     if (!this.state.messages.length) {
+-      box.innerHTML = `<div class="chat-empty"><span class="brand-mark">${whale}</span><h3>今天想和${e(personaName)}聊点什么？</h3><p>从一句问候开始，或试试「记下这个」。</p></div>`;
++      const qxMode = this.state.status.persona === "qx";
++      const starters = qxMode
++        ? `<div class="qx-starters" role="group" aria-label="快捷开场">
++            <button type="button" class="qx-starter-chip" data-qx-prompt="看看我们今天有什么安排和提醒？">看看今天的安排</button>
++            <button type="button" class="qx-starter-chip" data-qx-prompt="帮我记一条随手记：">记一条随手记</button>
++            <button type="button" class="qx-starter-chip" data-qx-prompt="最近你记住了哪些关于我的事？">翻翻最近记忆</button>
++            <a class="qx-starter-chip" href="#extension:${encodeURIComponent("/plugins/qx-life/insights.html")}">打开上下文洞察 →</a>
++          </div>`
++        : "";
++      box.innerHTML = `<div class="chat-empty"><span class="brand-mark">${whale}</span><h3>今天想和${e(personaName)}聊点什么？</h3><p>${qxMode ? "可以直接交代日程提醒、随手记、查资料，或随时聊日常。" : "从一句问候开始，或试试「记下这个」。"}</p>${starters}</div>`;
++      for (const chip of box.querySelectorAll("[data-qx-prompt]")) {
++        chip.onclick = () => {
++          const promptText = chip.dataset.qxPrompt || "";
++          const input = $("chat-input");
++          if (!input) return;
++          input.value = promptText;
++          this.onDraftInput(promptText);
++          input.focus();
++          if (!promptText.endsWith("：")) {
++            $("chat-form")?.requestSubmit();
++          }
++        };
++      }
+       this.ensureChatScroll();
+       this.renderOutline();
++      syncQxAgentPill(this);
+       return;
+     }
+     // 整页重画会换掉 #messages，状态必须存在实例上，不能只读当前这个盒子
+@@ -1887,24 +3431,40 @@ class ConsoleApp {
        const disclosure = thoughts
          ? `<details class="chat-reasoning"><summary>思考过程</summary><div class="chat-reasoning-text">${e(thoughts)}</div></details>`
          : "";
@@ -1831,11 +2190,27 @@ index 6a3f55c..7c6d3b7 100644
 +      const answer = answerBody + qxChatFiles.bubbles(this,m,e);
        parts.push(
 -        `<div class="message ${m.role === "user" ? "user" : m.role === "error" ? "error" : ""}${m.nudge ? " nudge" : ""}" data-index="${index}" data-mid="${e(String(m.id || index))}" data-detail-key="${e(keyOf(m, index))}"${m === this.reply ? ' data-streaming="1"' : ""}><span class="mini-avatar" title="${e(m.personaName || "助手")}">${m.role === "user" ? "我" : m.role === "error" ? "!" : e(avatarLabel(m.personaName))}</span><div class="bubble">${disclosure}${answer}${m.protocolOriginal ? `<details><summary>查看模型原文</summary><div>${e(m.protocolOriginal)}</div></details>` : ""}${m.protocolNote ? '<div class="protocol-note">上面是模型把工具调用写进正文，已替换为说明，没有执行任何工具。</div>' : ""}</div></div>`,
-+        `<div class="message ${m.role === "user" ? "user" : m.role === "error" ? "error" : ""}${m.nudge ? " nudge" : ""}" data-index="${index}" data-mid="${e(String(m.id || index))}" data-detail-key="${e(keyOf(m, index))}"${m === this.reply ? ' data-streaming="1"' : ""}><span class="mini-avatar"${m.role === "assistant" && m.personaId === "qx" ? " data-qx-portrait" : ""} title="${e(m.personaName || "助手")}">${m.role === "user" ? "我" : m.role === "error" ? "!" : e(avatarLabel(m.personaName))}</span><div class="bubble">${disclosure}${answer}${m.protocolOriginal ? `<details><summary>查看模型原文</summary><div>${e(m.protocolOriginal)}</div></details>` : ""}${m.protocolNote ? '<div class="protocol-note">上面是模型把工具调用写进正文，已替换为说明，没有执行任何工具。</div>' : ""}${m.role==="assistant" && m.id && this.state.status.persona==="qx" ? `<button class="qx-detail" type="button" data-qx-detail="${e(m.id)}">本轮详情</button>` : ""}${m.qxRewind && this.state.status.persona==="qx" && this.state.qxHistoryRevision && !this.state.chatBusy ? `<button class="qx-chat-rewind" type="button" data-qx-rewind="${e(m.id)}" aria-label="回退到这条消息" data-tip="回退"><span aria-hidden="true">↶</span></button>` : ""}</div></div>`,
++        `<div class="message ${m.role === "user" ? "user" : m.role === "error" ? "error" : ""}${m.nudge ? " nudge" : ""}" data-index="${index}" data-mid="${e(String(m.id || index))}" data-detail-key="${e(keyOf(m, index))}"${m === this.reply ? ' data-streaming="1"' : ""}><span class="mini-avatar"${m.role === "assistant" && m.personaId === "qx" ? " data-qx-portrait" : ""} title="${e(m.personaName || "助手")}">${m.role === "user" ? "我" : m.role === "error" ? "!" : e(avatarLabel(m.personaName))}</span><div class="bubble">${disclosure}${answer}${m.protocolOriginal ? `<details><summary>查看模型原文</summary><div>${e(m.protocolOriginal)}</div></details>` : ""}${m.protocolNote ? '<div class="protocol-note">上面是模型把工具调用写进正文，已替换为说明，没有执行任何工具。</div>' : ""}<div class="qx-msg-actions">${m.text && m !== this.reply ? `<button class="qx-copy-msg" type="button" data-qx-copy="${index}" title="复制正文">复制</button>` : ""}${m.role==="assistant" && m.id && this.state.status.persona==="qx" ? `<button class="qx-detail" type="button" data-qx-detail="${e(m.id)}">本轮详情</button>` : ""}${m.qxRewind && this.state.status.persona==="qx" && this.state.qxHistoryRevision && !this.state.chatBusy ? `<button class="qx-chat-rewind" type="button" data-qx-rewind="${e(m.id)}" aria-label="回退到这条消息" data-tip="回退"><span aria-hidden="true">↶</span></button>` : ""}</div></div></div>`,
        );
      });
      box.innerHTML = parts.join("");
-@@ -1899,12 +3184,13 @@ class ConsoleApp {
++    for (const btn of box.querySelectorAll("[data-qx-copy]")) {
++      btn.onclick = async () => {
++        const idx = Number(btn.dataset.qxCopy);
++        const rawText = this.state.messages[idx]?.text;
++        if (!rawText) return;
++        try {
++          await navigator.clipboard.writeText(rawText);
++          btn.textContent = "已复制";
++          setTimeout(() => { if (btn.isConnected) btn.textContent = "复制"; }, 1400);
++        } catch {
++          this.toast("剪贴板不可用", true);
++        }
++      };
++    }
+     applyDetailsState(box, open);
+     if (this.state.chatBusy && !this.replyVisible())
+       box.insertAdjacentHTML(
          "beforeend",
          `<div class="message" data-thinking="1"><span class="mini-avatar" title="${e(personaName)}">${e(avatarLabel(personaName))}</span><div class="bubble thinking"><i></i><i></i><i></i><span>思考中 <em class="think-face">${pickThinkingFace()}</em></span></div></div>`,
        );
@@ -1850,7 +2225,7 @@ index 6a3f55c..7c6d3b7 100644
    }
    takeScrollPin() {
      const pin = this.pendingScrollBottom === true;
-@@ -1977,6 +3263,8 @@ class ConsoleApp {
+@@ -1977,6 +3537,8 @@ class ConsoleApp {
          hasMore: page.hasMore,
        };
        const rows = messageRows(page.items, page.positions);
@@ -1859,7 +2234,7 @@ index 6a3f55c..7c6d3b7 100644
        // 只有拉到顶（start 0）才敢说「前面没有更早的了」，这时已加载的轮序就是全会话轮序。
        // 中间那几页只攒了个半截数，不能拿去显示成绝对轮号，宁可继续标「已加载」。（勘 2026-11-26 修）
        this.railPrefix = page.start === 0 ? 0 : undefined;
-@@ -2022,13 +3310,96 @@ class ConsoleApp {
+@@ -2022,13 +3584,96 @@ class ConsoleApp {
      if (nearBottom) box.scrollTop = box.scrollHeight;
      this.syncRail();
    }
@@ -1958,7 +2333,7 @@ index 6a3f55c..7c6d3b7 100644
      if (!list.length) {
        bar.hidden = true;
        bar.innerHTML = "";
-@@ -2036,13 +3407,14 @@ class ConsoleApp {
+@@ -2036,13 +3681,14 @@ class ConsoleApp {
      }
      bar.hidden = false;
      bar.innerHTML =
@@ -1978,7 +2353,7 @@ index 6a3f55c..7c6d3b7 100644
          )
          .join("");
      if (bar.dataset.bound) return;
-@@ -2051,21 +3423,19 @@ class ConsoleApp {
+@@ -2051,21 +3697,19 @@ class ConsoleApp {
        const resend = event.target.closest("[data-nudge-resend]");
        const drop = event.target.closest("[data-nudge-drop]");
        if (!resend && !drop) return;
@@ -2011,7 +2386,7 @@ index 6a3f55c..7c6d3b7 100644
      });
    }
    filteredLogs() {
-@@ -2130,10 +3500,15 @@ function messageRows(rows, positions) {
+@@ -2130,10 +3774,15 @@ function messageRows(rows, positions) {
        const conflictingChannels = originChannel != null && channel != null && originChannel !== channel;
        return {
          id: row.id || (positions ? "historical-line:" + positions[index] : undefined),
@@ -2175,7 +2550,7 @@ index 0000000..15aceb1
 +  }
 +}
 diff --git a/core/ui/context.js b/core/ui/context.js
-index a7e8a08..83a39fb 100644
+index a7e8a08..091f19e 100644
 --- a/core/ui/context.js
 +++ b/core/ui/context.js
 @@ -3,43 +3,92 @@
@@ -2304,7 +2679,7 @@ index a7e8a08..83a39fb 100644
 +      <div class="context-reading">${e(estimateLine)}${e(compression)}</div>
 +      <div class="context-reading">请求耗时：${e(milliseconds(timing?.total_ms))}；整次请求平均输出 TPS（含等待）：${e(tps)}。</div>
 +      ${value && !value.error && !limit ? '<a href="#models">填写模型容量</a> · ' : ""}
-+      <a href="${href}">会话与上下文设置</a></div></div>`;
++      ${qx ? `<a href="#extension:${encodeURIComponent("/plugins/qx-life/insights.html")}">上下文洞察</a> · ` : ""}<a href="${href}">会话与上下文设置</a></div></div>`;
    }
    if (!value) return '<p class="muted">正在读取上下文统计…</p>';
    if (value.error) return `<p class="muted">${e(value.error)}</p>`;
@@ -2342,10 +2717,32 @@ index 984df50..a6e98e5 100644
    download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
  };
 diff --git a/core/ui/memory.js b/core/ui/memory.js
-index fc63168..b812947 100644
+index fc63168..9947e0c 100644
 --- a/core/ui/memory.js
 +++ b/core/ui/memory.js
-@@ -295,7 +295,7 @@ function renderKnowledge(s, data) {
+@@ -271,7 +271,7 @@ function renderKnowledge(s, data) {
+   };
+   return `<h2>所选档案的记忆</h2><p class="muted">检索本会话及已加入的共享空间。自动检索会补充相关片段；归档后不再自动召回，原文仍保留。</p><form id="knowledge-search-form" class="row memory-knowledge-search"><input name="query" type="search" aria-label="搜索记忆" placeholder="输入关键词、名称或旧事" value="${e(s.knowledgeQuery || "")}"><label><input type="checkbox" name="archived" ${s.knowledgeArchived ? "checked" : ""}>包含已归档、已替代与待复核</label><button class="btn" type="submit">搜索</button></form><div class="memory-table">${
+     (data.items || [])
+-      .map((item) => {
++      .map((item, index) => {
+         if (item.kind === "plugin_context") return renderBackground(item, s.knowledgeQuery);
+         const archived = item.status === "archived";
+         const actionButton = (action, title) => `<button class="btn small" data-knowledge-action="${action}" data-record-id="${e(item.id)}">${title}</button>`;
+@@ -291,11 +291,19 @@ function renderKnowledge(s, data) {
+         const fresh = Number.isFinite(item.freshness)
+           ? `${(Math.max(0, Math.min(1, item.freshness)) * 100).toFixed(0)}%`
+           : "—";
+-        return `<article class="memory-knowledge-item"><div class="row"><strong>${e(kinds[item.kind] || item.kind || "记忆")}</strong><span class="badge">${e(statuses[item.status] || item.status || "有效")}</span>${item.pinned ? '<span class="badge green">已置顶</span>' : ""}<div class="spacer"></div><small>${e(time(item.ts))}</small></div>${renderExperienceText(item)}<small class="muted">来源：${e(sourceLabel(item.source))} · 鲜活度 ${fresh}${Number.isFinite(item.score) ? ` · 相关得分 ${item.score.toFixed(2)}` : ""}</small>${item.reason ? `<p class="memory-recall-reason">召回依据：${e(typeof item.reason === "string" ? item.reason : JSON.stringify(item.reason))}</p>` : ""}${item.evidence?.length ? `<details><summary>来源引用（${item.evidence.length}）</summary><pre class="memory-preview">${e(item.evidence.map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join("\n"))}</pre></details>` : ""}${revisionNote}<div class="row memory-record-actions"><button class="btn small" data-knowledge-action="${item.pinned ? "unpin" : "pin"}" data-record-id="${e(item.id)}">${item.pinned ? "取消置顶" : "置顶"}</button>${maintenanceActions}${joinedSpaces(data).length ? `<button class="btn small" data-knowledge-share="${e(item.id)}">分享到空间</button>` : ""}</div></article>`;
++        const shared = item.shared_space || (item.session && item.session !== s.memoryLoadedSession);
++        const controls = shared
++          ? `<small class="muted">来自共享空间${item.shared_space ? "「" + e(item.shared_space) + "」" : ""} · 只读，请在原会话中操作</small>`
++          : actionButton(item.pinned ? "unpin" : "pin", item.pinned ? "取消置顶" : "置顶") + maintenanceActions +
++            (joinedSpaces(data).length ? `<button class="btn small" data-knowledge-share="${e(item.id)}">分享到空间</button>` : "");
++        const body = item.match_excerpt ? `<p class="memory-knowledge-text">${e(item.match_excerpt)}</p>` : renderExperienceText(item);
++        const preview = item.truncated
++          ? `<div class="row"><small class="muted">${item.match_excerpt ? "仅显示命中片段" : "仅显示开头部分"}</small><button type="button" class="btn small" data-knowledge-full>查看全文</button></div>` : "";
++        return `<article class="memory-knowledge-item" data-knowledge-index="${index}"><div class="row"><strong>${e(kinds[item.kind] || item.kind || "记忆")}</strong><span class="badge">${e(statuses[item.status] || item.status || "有效")}</span>${item.pinned ? '<span class="badge green">已置顶</span>' : ""}<div class="spacer"></div><small>${e(time(item.ts))}</small></div>${body}${preview}<small class="muted">来源：${e(sourceLabel(item.source))} · 鲜活度 ${fresh}${Number.isFinite(item.score) ? ` · 相关得分 ${item.score.toFixed(2)}` : ""}</small>${item.reason ? `<p class="memory-recall-reason">召回依据：${e(typeof item.reason === "string" ? item.reason : JSON.stringify(item.reason))}</p>` : ""}${item.evidence?.length ? `<details><summary>来源引用（${item.evidence.length}）</summary><pre class="memory-preview">${e(item.evidence.map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join("\n"))}</pre></details>` : ""}${revisionNote}<div class="row memory-record-actions">${controls}</div></article>`;
        })
        .join("") ||
      '<p class="empty">暂无匹配记忆。可以调整关键词；没有相关内容时不会强行带入。</p>'
@@ -2354,6 +2751,131 @@ index fc63168..b812947 100644
  }
  function renderSpaces(s, data) {
    const joined = new Set(joinedSpaces(data).map((space) => space.id));
+@@ -423,16 +431,25 @@ export function bindMemory(app) {
+       return loadMemory(app, { knowledgeOnly: true });
+     };
+   });
++  const details = s.memoryDetails;
++  const currentRecord = (button) => {
++    assertSession();
++    const index = button.closest("[data-knowledge-index]")?.dataset.knowledgeIndex;
++    const item = details?.items?.[index];
++    if (button.isConnected === false || details !== s.memoryDetails || s.page !== "memory" ||
++        s.memoryTab !== "knowledge" || !item || !item.session || !item.record_revision)
++      throw Error("记忆列表已变化，请刷新后重试");
++    return item;
++  };
++  const target = (item) => ({
++    id: loadedSession, record_id: item.id, source_session: item.session, record_revision: item.record_revision,
++  });
+   root.querySelectorAll("[data-knowledge-action]").forEach((button) => {
+     button.onclick = async () => {
+       button.disabled = true;
+       try {
+-        assertSession();
+-        await api("/api/memory/knowledge", {
+-          id: loadedSession,
+-          record_id: button.dataset.recordId,
+-          action: button.dataset.knowledgeAction,
+-        });
++        const item = currentRecord(button);
++        await api("/api/memory/knowledge", { ...target(item), action: button.dataset.knowledgeAction });
+         if (loadedSession === viewedSession(s) && s.memoryTab === "knowledge")
+           await loadMemory(app, { knowledgeOnly: true });
+         app.toast("记忆已更新");
+@@ -442,31 +459,48 @@ export function bindMemory(app) {
+       }
+     };
+   });
+-  root.querySelectorAll("[data-knowledge-share]").forEach((button) => {
+-    button.onclick = () =>
++  let previewRequest = 0;
++  const showRecord = async (button, share) => {
++    const request = ++previewRequest;
++    button.disabled = true;
++    try {
++      const item = currentRecord(button);
++      const { text } = item.truncated
++        ? await api("/api/memory/knowledge/record?" + new URLSearchParams(target(item)))
++        : item;
++      if (request !== previewRequest || button.isConnected === false || details !== s.memoryDetails ||
++          globalThis.document?.getElementById?.("dialog")?.open) return;
++      if (currentRecord(button) !== item || typeof text !== "string")
++        throw Error("无法读取记忆全文，请刷新后重试");
++      const preview = `<div class="memory-knowledge-text memory-record-preview" tabindex="0">${e(text)}</div>`;
++      if (!share) return app.dialog("记忆全文", preview);
+       app.dialog(
+         "分享到共享空间",
+-        `<label>目标空间<select name="space_id">${joinedSpaces(s.memoryDetails)
+-          .map(
+-            (space) =>
+-              `<option value="${e(space.id)}">${e(space.name || space.id)}</option>`,
+-          )
+-          .join(
+-            "",
+-          )}</select></label><p class="muted">加入该空间的其他会话将可以检索这条记忆。</p>`,
++        `<label>目标空间<select name="space_id">${joinedSpaces(details)
++          .map(space => `<option value="${e(space.id)}">${e(space.name || space.id)}</option>`)
++          .join("")}</select></label><p>其他成员会话将可以检索以下整条记忆，包括搜索预览中未显示的内容。</p>${preview}`,
+         async (data) => {
+           assertSession();
+           await api("/api/memory/knowledge", {
+-            id: loadedSession,
+-            record_id: button.dataset.knowledgeShare,
+-            action: "share",
+-            space_id: data.get("space_id"),
++            ...target(item), action: "share", space_id: data.get("space_id"),
+           });
+           await loadMemory(app);
+           app.toast("记忆已分享到空间");
+         },
+         "分享记忆",
+       );
++    } catch (error) {
++      if (request === previewRequest && button.isConnected !== false && details === s.memoryDetails)
++        app.toast(error.message, true);
++    } finally {
++      button.disabled = false;
++    }
++  };
++  root.querySelectorAll("[data-knowledge-full]").forEach(button => {
++    button.onclick = () => showRecord(button, false);
++  });
++  root.querySelectorAll("[data-knowledge-share]").forEach(button => {
++    button.onclick = () => showRecord(button, true);
+   });
+   const settingsForm = root.querySelector("#memory-settings-form");
+   if (settingsForm)
+@@ -485,9 +519,6 @@ export function bindMemory(app) {
+             recall_tokens: Number(data.get("recall_tokens")),
+             daily_memory_tokens: Number(data.get("daily_memory_tokens")),
+           },
+-          memberships:
+-            s.memoryDetails.memberships ||
+-            joinedSpaces(s.memoryDetails).map((space) => space.id),
+         });
+         await loadMemory(app);
+         app.toast("记忆设置已保存");
+@@ -514,17 +545,10 @@ export function bindMemory(app) {
+       button.disabled = true;
+       try {
+         assertSession();
+-        const memberships = new Set(
+-          s.memoryDetails.memberships ||
+-            joinedSpaces(s.memoryDetails).map((space) => space.id),
+-        );
+-        if (button.dataset.spaceJoined === "true")
+-          memberships.delete(button.dataset.spaceToggle);
+-        else memberships.add(button.dataset.spaceToggle);
++        const joined = button.dataset.spaceJoined !== "true";
+         await api("/api/memory/settings", {
+           id: loadedSession,
+-          settings: s.memoryDetails.settings,
+-          memberships: [...memberships],
++          membership: { space_id: button.dataset.spaceToggle, joined },
+         });
+         await loadMemory(app);
+         app.toast(
 diff --git a/core/ui/models.css b/core/ui/models.css
 index 2dff05f..cb820e8 100644
 --- a/core/ui/models.css
@@ -2765,7 +3287,7 @@ index 0000000..85fc2d3
 +  return load(app);
 +}
 diff --git a/core/ui/styles.css b/core/ui/styles.css
-index 6bbb4f4..7e0dfa7 100644
+index 6bbb4f4..25b661a 100644
 --- a/core/ui/styles.css
 +++ b/core/ui/styles.css
 @@ -824,7 +824,7 @@ label.pref-title { cursor: pointer; }
@@ -2844,10 +3366,417 @@ index 6bbb4f4..7e0dfa7 100644
  .pref-detail a, .pref-description a { color: var(--accent); overflow-wrap: anywhere; }
  .pref-detail.access-warning { color: #805b20; overflow-wrap: anywhere; }
  .pref-links { min-width: 0; }
-@@ -1992,15 +2051,7 @@ html:has(#store-drawer[open]) { overflow: hidden; }
-   min-height: 60px;
-   font-size: 13px;
+@@ -1837,34 +1896,167 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+   overflow-wrap: anywhere;
  }
+ .chat-panel {
+-  height: calc(100vh - 225px);
+-  min-height: 430px;
++  height: calc(100vh - 210px);
++  min-height: 450px;
+   display: flex;
+   flex-direction: column;
+   overflow: hidden;
++  border-radius: 18px;
++  box-shadow: 0 10px 32px rgba(35, 39, 74, 0.06);
++  background: linear-gradient(180deg, #ffffff 0%, #f8f9fe 100%);
+ }
+ .chat-header {
+-  padding: 14px 22px;
++  padding: 13px 20px;
+   border-bottom: 1px solid var(--line);
++  background: rgba(255, 255, 255, 0.88);
++  backdrop-filter: blur(8px);
+   display: flex;
+   align-items: center;
+   gap: 12px;
+ }
++.chat-head-meta {
++  display: grid;
++  gap: 1px;
++  min-width: 0;
++}
++.chat-head-row {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  flex-wrap: wrap;
++}
++.chat-head-links {
++  display: flex;
++  align-items: center;
++  gap: 6px;
++  flex-wrap: wrap;
++}
++.chat-header .btn.ghost {
++  background: var(--accent-soft);
++  border-color: transparent;
++  color: #463a94;
++  font-weight: 550;
++}
++.chat-header .btn.ghost:hover {
++  background: #e3defc;
++}
++.qx-agent-pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 5px;
++  padding: 2px 9px;
++  border-radius: 999px;
++  font-size: 11px;
++  font-weight: 600;
++  background: #eaf8f2;
++  color: #167659;
++  border: 1px solid #cdeee0;
++}
++.qx-agent-pill[data-state="busy"] {
++  background: #eeebfc;
++  color: #5346a9;
++  border-color: #d7d0fa;
++}
++.qx-agent-pill[data-state="tool"] {
++  background: #fff4df;
++  color: #9b5908;
++  border-color: #f9dfa9;
++}
++.qx-agent-pill[data-state="offline"] {
++  background: #f2f3f7;
++  color: #6b7184;
++  border-color: #dfe2eb;
++}
++.qx-agent-dot {
++  width: 6px;
++  height: 6px;
++  border-radius: 50%;
++  background: currentColor;
++  display: inline-block;
++}
++.qx-agent-pill[data-state="busy"] .qx-agent-dot,
++.qx-agent-pill[data-state="tool"] .qx-agent-dot {
++  animation: think-fade 1.2s infinite ease-in-out;
++}
+ .chat-header h3 {
+-  font-size: 13px;
++  font-size: 14.5px;
++  font-weight: 650;
+ }
+ .chat-header small {
+-  font-size: 10px;
++  font-size: 11.5px;
++  color: var(--muted);
+ }
+ .chat-header .avatar {
+-  width: 34px;
+-  height: 34px;
++  width: 36px;
++  height: 36px;
++  border-radius: 11px;
++}
++#qx-tool-activity {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  padding: 9px 18px;
++  border-bottom: 1px solid #e6e7f4;
++  background: linear-gradient(90deg, #f4f2ff, #f7f9ff);
++  font-size: 12px;
++}
++#qx-tool-activity .qx-tool-title {
++  font-weight: 650;
++  color: #4b3ea1;
++  white-space: nowrap;
++}
++#qx-tool-activity ul {
++  display: flex;
++  align-items: center;
++  gap: 7px;
++  flex-wrap: wrap;
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
++#qx-tool-activity li {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  padding: 3px 10px;
++  border-radius: 999px;
++  background: #ffffff;
++  border: 1px solid #dedff0;
++  color: #353953;
++}
++#qx-tool-activity li[data-phase="running"] {
++  border-color: #b7adfa;
++  background: #f5f2ff;
++  color: #4536a1;
++}
++#qx-tool-activity li[data-phase="completed"] {
++  border-color: #bcebd9;
++  background: #effcf7;
++  color: #146c50;
++}
++#qx-tool-activity li[data-phase="failed"] {
++  border-color: #f6c4cc;
++  background: #fff3f5;
++  color: #b03a4b;
++}
++#qx-tool-activity .qx-step-dot {
++  width: 6px;
++  height: 6px;
++  border-radius: 50%;
++  background: currentColor;
++}
++#qx-tool-activity li[data-phase="running"] .qx-step-dot {
++  animation: think-fade 1s infinite ease-in-out;
++}
++#qx-tool-activity li span {
++  opacity: 0.78;
++  font-size: 11px;
+ }
+ .messages {
+   flex: 1;
+   min-height: 0;
+   overflow: auto;
+-  padding: 22px 28px;
++  padding: 24px clamp(16px, 3vw, 34px);
+   scroll-behavior: smooth;
+ }
+ .chat-empty {
+@@ -1873,41 +2065,77 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+   align-items: center;
+   justify-content: center;
+   flex-direction: column;
+-  gap: 10px;
+-  color: #aaa7bc;
++  gap: 12px;
++  color: #7c819b;
++  text-align: center;
++  padding: 20px;
+ }
+ .chat-empty .brand-mark {
+   width: 64px;
+   height: 64px;
+   border-radius: 20px;
+-  margin-bottom: 6px;
++  margin-bottom: 4px;
++  box-shadow: 0 10px 26px rgba(83, 70, 169, 0.14);
+ }
+ .chat-empty .brand-mark svg {
+   width: 54px;
+   height: 54px;
+ }
+ .chat-empty h3 {
+-  color: #6e7085;
+-  font-weight: 500;
++  color: #2b2d47;
++  font-weight: 650;
++  font-size: 18px;
+ }
+ .chat-empty p {
+-  font-size: 12px;
++  font-size: 13px;
++  max-width: 420px;
++}
++.qx-starters {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: center;
++  gap: 8px;
++  margin-top: 8px;
++  max-width: 560px;
++}
++.qx-starter-chip {
++  display: inline-flex;
++  align-items: center;
++  padding: 8px 14px;
++  border-radius: 999px;
++  border: 1px solid #dfe1f2;
++  background: #ffffff;
++  color: #363858;
++  font-size: 12.5px;
++  font-weight: 550;
++  box-shadow: 0 2px 8px rgba(45, 42, 92, 0.04);
++  transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, color 140ms ease;
++}
++.qx-starter-chip:hover {
++  transform: translateY(-1px);
++  border-color: #9e93ea;
++  background: #f5f3ff;
++  color: #4637a2;
+ }
+ .message {
+   display: flex;
+-  gap: 10px;
+-  margin: 20px 0;
++  gap: 11px;
++  margin: 18px 0;
+   align-items: flex-start;
+ }
+ .message .bubble {
++  position: relative;
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+-  background: #f4f5f9;
+-  border-radius: 0 12px 12px;
+-  padding: 12px 16px;
+-  max-width: 82%;
+-  font-size: 13px;
+-  line-height: 1.9;
++  background: #ffffff;
++  border: 1px solid #e7e9f4;
++  box-shadow: 0 2px 10px rgba(31, 35, 68, 0.04);
++  border-radius: 4px 16px 16px 16px;
++  padding: 13px 17px;
++  max-width: min(84%, 780px);
++  font-size: 14px;
++  line-height: 1.8;
++  color: #23263d;
+ }
+ .message.user {
+   flex-direction: row-reverse;
+@@ -1915,45 +2143,85 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+ /* 中途补充：虚线框 + 斜体，和正常发言区分开，表示这句并进了正在跑的那一轮 */
+ .message.nudge .bubble {
+   font-style: italic;
+-  opacity: 0.8;
++  opacity: 0.84;
+   outline: 1px dashed currentColor;
+   outline-offset: 2px;
+ }
+ .message.user .bubble {
+-  background: var(--accent-soft);
+-  border-radius: 12px 0 12px 12px;
+-  color: #574c85;
++  background: linear-gradient(135deg, #f1eeff 0%, #e8e4fd 100%);
++  border-color: #dcd5fb;
++  border-radius: 16px 4px 16px 16px;
++  color: #362c6e;
++  box-shadow: 0 2px 10px rgba(83, 70, 169, 0.08);
+ }
+ .message .mini-avatar {
+-  width: 27px;
+-  height: 27px;
+-  border-radius: 8px;
++  width: 30px;
++  height: 30px;
++  border-radius: 10px;
+   display: grid;
+   place-items: center;
+-  background: #edeaf7;
+-  color: #8a7eb4;
+-  font-size: 10px;
++  background: #edeaf9;
++  color: #5f50b5;
++  font-size: 11px;
++  font-weight: 650;
+   flex: none;
+ }
+ .message.error .bubble {
+-  background: #fff3f4;
+-  color: #b04b58;
++  background: #fff3f5;
++  border-color: #f6ccd3;
++  color: #a93c4c;
++}
++.qx-msg-actions {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  margin-top: 6px;
++  opacity: 0.62;
++  transition: opacity 140ms ease;
++}
++.message:hover .qx-msg-actions,
++.message:focus-within .qx-msg-actions {
++  opacity: 1;
++}
++.qx-msg-actions:empty {
++  display: none;
++}
++.qx-copy-msg {
++  border: 1px solid #e2e4f2;
++  background: #f8f9fd;
++  color: #5e637e;
++  border-radius: 6px;
++  padding: 2px 8px;
++  font-size: 11px;
++}
++.qx-copy-msg:hover {
++  border-color: #b7b0ec;
++  color: #45379e;
++  background: #f1eeff;
+ }
+ .chat-reasoning {
+-  color: var(--muted);
+-  font-size: 12px;
++  color: #5c617d;
++  font-size: 12.5px;
++  background: #f6f5fd;
++  border: 1px solid #e5e2f8;
++  border-radius: 10px;
++  padding: 8px 12px;
++  margin-bottom: 10px;
+ }
+ .chat-reasoning summary {
+   cursor: pointer;
+   font-weight: 600;
++  color: #5245a3;
++  user-select: none;
+ }
+ .chat-reasoning-text {
+-  margin-top: 6px;
+-  padding-inline-start: 10px;
+-  border-inline-start: 2px solid var(--line);
++  margin-top: 8px;
++  padding-inline-start: 11px;
++  border-inline-start: 2px solid #c9c1f2;
++  line-height: 1.7;
+ }
+ .chat-reasoning + .chat-answer:not(:empty) {
+-  margin-top: 8px;
++  margin-top: 6px;
+ }
+ /* 补充被拒、又没处放的原文排在这里：能重发，也能显式丢掉。 */
+ .nudge-unsent {
+@@ -1961,8 +2229,8 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+   flex-wrap: wrap;
+   align-items: center;
+   gap: 8px;
+-  padding: 8px 10px;
+-  margin: 0 0 8px;
++  padding: 8px 12px;
++  margin: 0 18px 8px;
+   border: 1px dashed #c5ac72;
+   border-radius: 10px;
+   font-size: 12px;
+@@ -1979,9 +2247,17 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+ }
+ 
+ .composer {
+-  border-top: 1px solid var(--line);
+-  padding: 16px 22px;
+-  background: white;
++  margin: 0 16px 14px;
++  border: 1px solid #dfe2f0;
++  border-radius: 16px;
++  padding: 13px 16px 10px;
++  background: #ffffff;
++  box-shadow: 0 6px 20px rgba(36, 39, 76, 0.06);
++  transition: border-color 140ms ease, box-shadow 140ms ease;
++}
++.composer:focus-within {
++  border-color: #9e93ea;
++  box-shadow: 0 8px 24px rgba(83, 70, 169, 0.12);
+ }
+ .composer textarea {
+   width: 100%;
+@@ -1989,18 +2265,11 @@ html:has(#store-drawer[open]) { overflow: hidden; }
+   box-shadow: none;
+   resize: none;
+   padding: 0;
+-  min-height: 60px;
+-  font-size: 13px;
+-}
 -.composer-footer {
 -  display: flex;
 -  align-items: center;
@@ -2856,12 +3785,15 @@ index 6bbb4f4..7e0dfa7 100644
 -.composer-footer small {
 -  font-size: 10px;
 -  color: #b2b5c1;
--}
++  min-height: 54px;
++  font-size: 14px;
++  line-height: 1.65;
+ }
 +
  .logs-toolbar {
    display: flex;
    align-items: center;
-@@ -2331,9 +2382,7 @@ dialog::backdrop {
+@@ -2331,9 +2600,7 @@ dialog::backdrop {
    .composer {
      padding: 14px 16px;
    }
@@ -2872,7 +3804,21 @@ index 6bbb4f4..7e0dfa7 100644
    .message .bubble {
      max-width: 86%;
      font-size: 12px;
-@@ -2467,6 +2516,30 @@ dialog::backdrop {
+@@ -2461,12 +2728,44 @@ dialog::backdrop {
+   overflow-wrap: anywhere;
+   margin: 10px 0;
+ }
++.memory-record-preview {
++  max-height: min(40vh, 340px);
++  overflow: auto;
++  padding: 12px;
++  background: var(--surface);
++  border: 1px solid var(--line);
++  border-radius: 8px;
++}
+ .memory-background { overflow-wrap: anywhere; }
+ .memory-background .row { flex-wrap: wrap; }
+ .memory-background-full { margin: 10px 0; }
  .memory-background-full summary { color: var(--accent); cursor: pointer; }
  .memory-background-excerpt { color: var(--text); white-space: pre-wrap; }
  .memory-background-full[open] .memory-background-excerpt { display: none; }
@@ -2903,7 +3849,7 @@ index 6bbb4f4..7e0dfa7 100644
  .memory-recall-reason,
  .memory-usage {
    font-size: 13px;
-@@ -2533,8 +2606,7 @@ dialog::backdrop {
+@@ -2533,8 +2832,7 @@ dialog::backdrop {
  .pending-image { position: relative; margin: 0; }
  .pending-image img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.12); }
  .pending-image button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 13px; line-height: 20px; cursor: pointer; }
@@ -2913,7 +3859,7 @@ index 6bbb4f4..7e0dfa7 100644
  .msg-audio { display: block; width: min(320px, 100%); margin-top: 8px; }
  
  /* 思考中提示 */
-@@ -2795,3 +2867,179 @@ dialog::backdrop {
+@@ -2795,3 +3093,179 @@ dialog::backdrop {
      display: none;
    }
  }
@@ -3094,7 +4040,7 @@ index 6bbb4f4..7e0dfa7 100644
 +  #context-summary-button > span { display: none; }
 +}
 diff --git a/core/ui/views.js b/core/ui/views.js
-index 230b447..3274337 100644
+index 230b447..8437a13 100644
 --- a/core/ui/views.js
 +++ b/core/ui/views.js
 @@ -12,23 +12,18 @@ import {
@@ -3148,7 +4094,7 @@ index 230b447..3274337 100644
        <a class="btn primary store-launch" href="#market" aria-haspopup="dialog" aria-controls="store-drawer">${icon("cube")}插件商店</a></div>
    </header>
    <section id="installed-plugins" aria-label="已安装插件">
-@@ -285,16 +284,52 @@ export function bindPlugins(app) {
+@@ -285,24 +284,63 @@ export function bindPlugins(app) {
  export function renderChat(app) {
    const model = activeChat(app);
    const personaName = app.state.status.personaName || "助手";
@@ -3162,8 +4108,8 @@ index 230b447..3274337 100644
 +      ${icon("edit")}改名</button><a class="btn" href="#bindings"><span title="${e(label)}">${e(label)}</span>
 +      ${icon("sliders")}</a></div></div>
 +    <section class="panel chat-panel"><div class="chat-header"><span class="avatar">${e(personaName.slice(0, 1))}</span>
-+      <div><h3>${e(personaName)}</h3><small>${e(model?.name || "请先选择对话模型")}</small></div>
-+      <div class="spacer"></div></div>
++      <div class="chat-head-meta"><div class="chat-head-row"><h3>${e(personaName)}</h3>${qx ? `<span class="qx-agent-pill" id="qx-agent-status" data-state="${app.state.chatBusy ? "busy" : app.chatConnected ? "ready" : "offline"}"><i class="qx-agent-dot"></i><span>${app.state.chatBusy ? "正在思考" : app.chatConnected ? "在线就绪" : "连接中"}</span></span>` : ""}</div><small>${e(model?.name || "请先选择对话模型")}</small></div>
++      <div class="spacer"></div>${qx ? `<div class="chat-head-links"><a class="btn small ghost" href="#extension:${encodeURIComponent("/plugins/qx-life/insights.html")}" title="查看 Token、缓存与耗时洞察">上下文洞察</a><a class="btn small ghost" href="#qx-prompts" title="管理 Purge 提示词与预设">Purge</a></div>` : ""}</div>
 +      <div class="chat-body"><div id="chat-rail" class="chat-rail" role="navigation" aria-label="会话导航" hidden></div>
 +      <div id="messages" class="messages" aria-live="polite"></div></div><div id="nudge-unsent" class="nudge-unsent" hidden></div>
 +      <form id="chat-form" class="composer"><div id="composer-images" class="composer-images" hidden></div>
@@ -3190,6 +4136,7 @@ index 230b447..3274337 100644
 +  if (keepComposer) return;
 +  bindChatControls(app);
    const input = document.querySelector("#chat-input");
++  const session = app.state.session;
    input.value = app.state.chatDraft || "";
 -  input.oninput = () => (app.state.chatDraft = input.value);
 +  input.oninput = () => app.onDraftInput(input.value);
@@ -3204,3 +4151,13 @@ index 230b447..3274337 100644
    input.onkeydown = (event) => {
      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
        event.preventDefault();
++      if (event.repeat) return;
+       document.querySelector("#chat-form").requestSubmit();
+     }
+   };
+   document.querySelector("#chat-form").onsubmit = (event) => {
+     event.preventDefault();
++    if (app.sessionChanging || app.state.session !== session) return;
+     app.sendMessage();
+   };
+ }

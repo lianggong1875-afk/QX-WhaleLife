@@ -31,7 +31,7 @@ const accepted = {
   revoke: ['revision'],
   lifeSettings: ['settings'],
   budgetSettings: ['settings'],
-  diaryNow: [],
+  diaryNow: ['day'],
   diaryWithdraw: ['day'],
   review: ['id', 'approved'],
 };
@@ -259,7 +259,8 @@ async function dispatchPrivateAction(deps, { v, session, origin, signal, res }) 
     return response(res, 200, { withdrawn: true });
   }
   if (v.action === 'diaryNow') {
-    const result = await cycle.run({ manual: true, signal });
+    const day = typeof v.day === 'string' && v.day.trim() ? v.day.trim() : null;
+    const result = await cycle.run({ manual: true, day, signal });
     if (session !== await trusted()) {
       return response(res, 409, { error: '会话已切换，请刷新此页。' });
     }

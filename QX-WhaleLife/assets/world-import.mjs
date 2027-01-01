@@ -3,7 +3,7 @@
 import {randomInt} from 'node:crypto';
 import {assetReadProblem} from './asset-format.mjs';
 import {clean, fail, fields, privateStore} from './private-store.mjs';
-import {HOUR, atFields, beijing, digest, grownHours, origin, parseCottage, places,
+import {HOUR, cropModel, cropOptions, atFields, beijing, digest, grownHours, origin, parseCottage, places,
   projectLife, projectRecord, projectSettings, utcMs, validDay, viewCottage, weatherTypes} from './world-schema.mjs';
 
 const schema = `
@@ -162,6 +162,7 @@ function load(vault,db,owner,now,worldId,offset,limit,roomOnly,allowMissing){
     inventory:[],furniture:[],life:{plans:[]},history:[],historyCount:0,nextOffset:null,
     diaries:[],settings:null,issues:[],issueCount:0
   };
+  if (!roomOnly) out.cropOptions = cropOptions;
   if(!group)return {out};
   const {files,id}=group;
   const descriptions={
@@ -338,7 +339,9 @@ function operate(state,now,action,value){
 }
 
 export function writeWorld(vault,change,options){
-  fields(change,'worldId','revision','action','value');
+  fields(change, 'worldId', 'revision', 'action', 'value', 'style');
+  if (change.style !== undefined && (change.action !== 'sow' || typeof change.style !== 'string' ||
+    (!Object.hasOwn(cropOptions, change.style) && !cropModel(change.style)))) fail();
   const {db,owner,atomic,load,now}=open(vault,options);
   const {worldId,action,revision}=change;
   if(typeof action!=='string')fail();
@@ -361,6 +364,7 @@ export function writeWorld(vault,change,options){
     const mutable=['at','since','pot','crop','laundry','weather','inventory','furniture'];
     const prior=mutable.map(k=>JSON.stringify(current[k]));
     const title=operate(current,now,action,value);
+    if (change.style) current.crop.style = change.style;
     for(const [i,k] of mutable.entries()){
       if(prior[i]!==JSON.stringify(current[k]))diff[k]=current[k];
     }

@@ -22,6 +22,39 @@ function caseAt(t,start,zone='UTC'){
   return {open,advance:s=>now=at(s),root,path};
 }
 
+test('Home follows confirmed World facts without sharing text or producing events', t => {
+  const clock = caseAt(t, '2026-01-01T17:40');
+  const world = clock.open();
+  const home = () => world.roomSnapshot('home');
+  const dueAt = at('2026-01-01T17:45');
+  world.schedule({ id: 'a', title: 'private subject', dueAt });
+  assert.deepEqual(home(), {
+    state: 'available', plannedAt: dueAt, timeZone: 'UTC', due: false, completed: false, reviewed: false,
+  });
+  clock.advance('2026-01-01T18:00');
+  assert.equal(home().due, false);
+  world.tick();
+  const before = world.snapshot();
+  assert.equal(home().due, true);
+  assert.equal(home().completed, false);
+  assert.deepEqual(world.snapshot(), before);
+  world.policy({ paused: true });
+  assert.equal(home().state, 'paused');
+  world.policy({ paused: false, quietStart: '17:00', quietEnd: '19:00' });
+  assert.equal(home().state, 'quiet');
+  world.complete('a', before.activities[0].rev);
+  assert.equal(home().completed, true);
+  assert.equal(home().due, false);
+  clock.advance('2026-01-01T21:00');
+  world.tick();
+  assert.equal(home().reviewed, true);
+  world.revokeDiary('2026-01-01');
+  assert.equal(home().reviewed, false);
+  clock.advance('2026-01-02T08:00');
+  assert.equal(home().completed, false);
+  assert.equal(Object.hasOwn(world.roomSnapshot(), 'completed'), false);
+});
+
 test('owner appointments are idempotent and never recorded as completed merely because they became due',t=>{
   const fixture=caseAt(t,'2026-01-01T17:40');
   const e=fixture.open();

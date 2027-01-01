@@ -1,4 +1,5 @@
 /** 小屋与菜圃面板：拥有已选存档、活动页、场景及操作回执，不自行切换宿主会话。 */
+import { hasHome } from './life-page-ui.js';
 import { $, node, button, run, nice, status, replaceList } from './assets-dom.js';
 
 const room = document.querySelector('[data-panel=room]');
@@ -12,7 +13,7 @@ const growthPhases = { sprout: '发芽期', growing: '成长期', ripe: '已成�
 
 function showRoomFrame(worldId) {
   const host = $('asset-room-frame');
-  if (!worldId) {
+  if (!worldId || !room.classList.contains('legacy-room')) {
     host.replaceChildren();
     return;
   }
@@ -32,7 +33,7 @@ function paintWorldSelector(view, available) {
   const select = $('world-select');
   select.replaceChildren();
   if (view.selectionMissing && view.worlds.length) {
-    const prompt = node('option', '请选择小屋');
+    const prompt = node('option', '请选择存档');
     prompt.value = '';
     prompt.disabled = true;
     select.append(prompt);
@@ -46,8 +47,8 @@ function paintWorldSelector(view, available) {
   select.disabled = select.options.length <= 1;
   document.querySelector('[data-world=create]').hidden = !view.canCreate;
   $('world-source').textContent = available
-    ? (view.mode === 'imported' ? '沿用已有小屋的存档' : '本机建立的小屋')
-    : '未打开小屋';
+    ? (view.mode === 'imported' ? '沿用已有小屋的存档' : '本机建立的存档')
+    : '未打开存档';
 }
 
 function worldEmptyReason(view, cottageIssue) {
@@ -57,11 +58,11 @@ function worldEmptyReason(view, cottageIssue) {
       : '原选小屋已不在当前资料中。';
   }
   if (view.issues?.some(i => i.code === 'ambiguous-world-file')) {
-    return '这个家的存档有重名文件，未自动选用。可在小屋活动中核对来源，原件没有改动。';
+    return '这个家的存档有重名文件，未自动选用。可在活动记录中核对来源，原件没有改动。';
   }
   if (cottageIssue?.message) return cottageIssue.message;
   return view.canCreate
-    ? '可查看已有的本机资料，或创建一间新小屋。'
+    ? '可查看已有的本机资料，或新建菜圃存档。'
     : '已保留现有原件，请先核对下方的存档提示。';
 }
 
@@ -70,7 +71,7 @@ function todayCropText(view, c, crop) {
     return crop.name + ' · ' + growthPhases[crop.stage] + (crop.thirsty ? '，该浇水了。' : '。');
   }
   if (c) return '菜圃空着，想种点什么？';
-  return view.worldId ? '这间小屋暂未打开。' : '还没有选择小屋。';
+  return view.worldId ? '这份存档暂未打开。' : '还没有选择存档。';
 }
 
 function historyStatusText(item) {
@@ -180,6 +181,10 @@ function paintWorldInventory(view) {
         ? ' ×' + entry.count
         : '（' + (view.places[entry.at] ?? '已摆放') + '）'
     );
+    if (room.classList.contains('home-active')) {
+      li.textContent = label;
+      return li;
+    }
     li.append(button(label, () => {
       $('world-item').value = entry.name;
       syncRoomControls(view);
@@ -187,6 +192,30 @@ function paintWorldInventory(view) {
     }));
     return li;
   });
+}
+
+async function loadCropModels() {
+  const group = $('crop-glbs');
+  try {
+    const response = await fetch('/plugins/home/furniture', { cache: 'no-store', redirect: 'error' });
+    if (!response.ok) throw Error('家素材库暂不可用');
+    const { assets } = await response.json();
+    const options = new Map();
+    for (const { name, model, id } of assets) {
+      if (!model || model.builtin || id.startsWith('material-')) continue;
+      options.set(model.hash, new Option(name, 'glb:' + model.hash));
+    }
+    const select = $('crop-style');
+    const selected = select.value;
+    group.replaceChildren(...options.values());
+    group.hidden = !options.size;
+    $('crop-model-error').hidden = true;
+    select.value = selected;
+    if (select.selectedIndex < 0) select.value = '';
+  } catch (error) {
+    $('crop-model-error').hidden = false;
+    console.warn('无法更新庭院 GLB 选项，仍可使用内置外观', error);
+  }
 }
 
 function paintWorldCottage(view, c, crop) {
@@ -200,6 +229,10 @@ function paintWorldCottage(view, c, crop) {
   $('room-spot').textContent = '位置：' + c.placeName;
   $('room-since').textContent = '记录于 ' + nice(c.since);
   $('room-weather').textContent = lightNames[c.light] + ' · ' + weatherNames[c.weather.kind];
+  const styles = $('crop-presets');
+  if (view.cropOptions && !styles.childElementCount) {
+    for (const [id, label] of Object.entries(view.cropOptions)) styles.append(new Option(label, id));
+  }
   $('crop-name').textContent = crop?.name ?? '暂无植物';
   plant.textContent = crop ? growthPhases[crop.stage] : '空地';
   $('crop-start').textContent = crop ? '原种植时间 · ' + nice(crop.sownAt) : '';
@@ -257,6 +290,7 @@ function syncRoomControls(view) {
   if (!c) return;
   const crop = c.crop;
   const atGarden = c.at === 'garden';
+  $('garden-consent').hidden = !atGarden || c.clockBehind;
   const ripe = crop?.stage === 'ripe';
   const rain = c.weather.kind === 'rain';
   const itemName = $('world-item').value.trim();
@@ -286,78 +320,15 @@ function syncRoomControls(view) {
   }
 }
 
-export function mountCottage({ op, sessionReady, refresh }) {
-  let space = null;
-  let worldPage = 0;
-  let selectionRevision = 0;
+function showSaveStatus(harvested, evidenceSaved) {
+  const message = harvested ? harvested + ' 已收入物品柜。' : '存档已更新。';
+  if (evidenceSaved === false) return status(message + '未能确认记忆凭据，请在记忆页核对。');
+  status(message + (evidenceSaved ? '已记入当前私聊。' : ''), true);
+}
 
-  function show(view, offset = 0) {
-    space = view;
-    worldPage = offset;
-    paintWorld(view, offset);
-  }
-
-  // A late dashboard read must not replace a newer selection or an in-flight move.
-  function readSelection() {
-    const whenRequested = selectionRevision;
-    const worldId = space?.selectionMissing ? null : space?.worldId ?? undefined;
-    return {
-      query: worldId === undefined ? {} : { worldId, offset: worldPage },
-      current: () => whenRequested === selectionRevision && !room.inert,
-    };
-  }
-
-  async function open() {
-    if (space?.worldId) await updateWorld({ worldId: space.worldId, offset: 0 });
-  }
-
-  for (const id of new Set(Object.values(actionInput))) {
-    $(id).addEventListener('input', () => syncRoomControls(space));
-  }
-
-  async function updateWorld(request, offset = 0) {
-    if (room.inert) return;
-    if (!sessionReady()) throw Error('请先刷新生活状态。');
-    room.inert = true;
-    selectionRevision++;
-    try {
-      const saved = (await op(request.change ? 'worldWrite' : 'world', request)).world;
-      const harvested = request.change?.action === 'harvest' && space?.cottage?.crop?.name;
-      show(saved, offset);
-      if (request.change && !room.hidden) {
-        if (request.change.action === 'cook') $('world-dish').value = '';
-        status(harvested ? '已保存，' + harvested + ' 已收入物品柜。' : '小屋状态已保存。', true);
-      }
-    } finally {
-      $('world-select').value = space?.worldId ?? '';
-      room.inert = false;
-    }
-  }
-
-  $('world-select').onchange = e => run(() => updateWorld({ worldId: e.target.value, offset: 0 }));
-  for (const direction of ['prev', 'next']) {
-    $('world-history-' + direction).onclick = () => run(() => {
-      const offset = direction === 'next' ? space?.nextOffset : Math.max(0, worldPage - 100);
-      if (space?.worldId && Number.isSafeInteger(offset)) {
-        return updateWorld({ worldId: space.worldId, offset }, offset);
-      }
-    });
-  }
-
-  function changeWorld(action, value) {
-    return updateWorld({
-      change: {
-        action,
-        revision: space?.revision ?? 0,
-        ...(space?.worldId ? { worldId: space.worldId } : {}),
-        ...(value === undefined ? {} : { value }),
-      },
-    });
-  }
-
-  $('world-refresh').onclick = () => run(refresh);
-
+function bindLegacyRoom(current, changeWorld) {
   window.addEventListener('message', e => {
+    const space = current();
     const frame = $('asset-room-frame').firstElementChild;
     const fromRoom = !room.hidden
       && e.origin === location.origin
@@ -379,6 +350,109 @@ export function mountCottage({ op, sessionReady, refresh }) {
       run(() => changeWorld('go', place));
     }
   });
+}
+
+export function mountCottage({ op, sessionReady, refresh }) {
+  let space = null;
+  let worldPage = 0;
+  let selectionRevision = 0;
+  let dishTimer;
+
+  function show(view, offset = 0) {
+    $('garden-remember').checked = false;
+    space = view;
+    worldPage = offset;
+    paintWorld(view, offset);
+    clearTimeout(dishTimer);
+    const pot = view.cottage?.pot;
+    if (location.hash === '#kitchen' && pot && !pot.ready && !view.cottage.clockBehind) {
+      const delay = Date.parse(pot.readyAt) - view.now;
+      dishTimer = setTimeout(() => run(refresh), Math.min(delay + 100, 2147483647));
+    }
+  }
+
+  // A late dashboard read must not replace a newer selection or an in-flight move.
+  function readSelection() {
+    const whenRequested = selectionRevision;
+    const worldId = space?.selectionMissing ? null : space?.worldId ?? undefined;
+    return {
+      query: worldId === undefined ? {} : { worldId, offset: worldPage },
+      current: () => whenRequested === selectionRevision && !room.inert,
+    };
+  }
+
+  async function open() {
+    const kitchen = location.hash === '#kitchen';
+    const active = kitchen || location.hash === '#garden' || await hasHome();
+    if (room.hidden) return;
+    room.classList.toggle('home-active', active);
+    room.classList.toggle('legacy-room', !active);
+    $('room-heading').textContent = active ? '菜圃与旧存档' : '小屋与菜圃';
+    if (kitchen) {
+      $('room-heading').textContent = '厨房与餐桌';
+      room.querySelector('[data-world=create]').textContent = '新建生活存档';
+    }
+    if (active) showRoomFrame(null);
+    if (active && !kitchen) void loadCropModels();
+    if (space?.cottage) paintWorldInventory(space);
+    if (space?.worldId) await updateWorld({ worldId: space.worldId, offset: 0 });
+  }
+
+  for (const id of new Set(Object.values(actionInput))) {
+    $(id).addEventListener('input', () => syncRoomControls(space));
+  }
+
+  async function updateWorld(request, offset = 0) {
+    if (room.inert) return;
+    if (!sessionReady()) throw Error('请先刷新生活状态。');
+    room.inert = true;
+    selectionRevision++;
+    try {
+      const result = await op(request.change ? 'worldWrite' : 'world', request);
+      const saved = result.world;
+      const harvested = request.change?.action === 'harvest' && space?.cottage?.crop?.name;
+      show(saved, offset);
+      if (request.change && !room.hidden) {
+        if (request.change.action === 'sow') $('crop-style').value = '';
+        if (request.change.action === 'cook') $('world-dish').value = '';
+        showSaveStatus(harvested, result.evidenceSaved);
+      }
+    } finally {
+      $('world-select').value = space?.worldId ?? '';
+      room.inert = false;
+    }
+  }
+
+  $('world-select').onchange = e => run(() => updateWorld({ worldId: e.target.value, offset: 0 }));
+  for (const direction of ['prev', 'next']) {
+    $('world-history-' + direction).onclick = () => run(() => {
+      const offset = direction === 'next' ? space?.nextOffset : Math.max(0, worldPage - 100);
+      if (space?.worldId && Number.isSafeInteger(offset)) {
+        return updateWorld({ worldId: space.worldId, offset }, offset);
+      }
+    });
+  }
+
+  function changeWorld(action, value) {
+    const remember = $('garden-remember').checked && ['sow', 'water', 'harvest'].includes(action);
+    $('garden-remember').checked = false;
+    return updateWorld({
+      ...(remember ? { remember: true } : {}),
+      change: {
+        action,
+        revision: space?.revision ?? 0,
+        ...(action === 'sow' && $('crop-style').value ? { style: $('crop-style').value } : {}),
+        ...(space?.worldId ? { worldId: space.worldId } : {}),
+        ...(value === undefined ? {} : { value }),
+      },
+    });
+  }
+
+  $('world-refresh').onclick = () => run(refresh);
+
+  if (!['#garden', '#kitchen'].includes(location.hash)) {
+    bindLegacyRoom(() => space, changeWorld);
+  }
 
   room.querySelectorAll('[data-world-destination]').forEach(destinationButton => {
     destinationButton.onclick = () => run(() => changeWorld('go', destinationButton.dataset.worldDestination));
