@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const ACTIVE_WAKE_TOKENS = new Set();
+const ACTIVE_WAKE_TOKENS = new Map();
 const WAKE_TOOL_NAMES = new Set([
   'qx_read_local_memory',
   'qx_life_plan',
@@ -54,9 +54,10 @@ const NOTIFY_OWNER_TOOL = {
   },
 };
 
-function createWakeSession({ sessionId, runId, signal }) {
+function createWakeSession({ origin, runId, signal }) {
   const token = randomUUID();
-  ACTIVE_WAKE_TOKENS.add(token);
+  ACTIVE_WAKE_TOKENS.set(token, origin);
+  const sessionId = origin?.targetSession;
   const session = {
     id: sessionId || 'wake_local',
     channel: 'web',
@@ -81,6 +82,10 @@ export function isTrustedWakeSession(session) {
     typeof session.qxWakeToken === 'string' &&
     ACTIVE_WAKE_TOKENS.has(session.qxWakeToken),
   );
+}
+
+export function wakeDesktopOrigin(session) {
+  return ACTIVE_WAKE_TOKENS.get(session?.qxWakeToken);
 }
 
 function formatLocalClock(ms, timeZone = 'Asia/Shanghai') {
@@ -196,18 +201,11 @@ function resolveQxModel(ctx) {
   }
 }
 
-async function resolveTargetDesktopSession(ctx, meta) {
-  if (meta.targetSession) {
-    return { sessionId: meta.targetSession, binding: meta.targetBinding, pinned: true };
-  }
-  const current = await ctx.sessions?.current?.();
-  const persona = await ctx.sessions?.currentPersona?.();
-  if (persona !== 'qx' || typeof current !== 'string' || !/^web_[a-f0-9]{32}$/u.test(current)) {
+function desktopOrigin(meta) {
+  if (meta.channel !== 'web' || !meta.targetBinding || !/^web_[a-f0-9]{32}$/u.test(meta.targetSession)) {
     return null;
   }
-  const route = await ctx.memory?.localFacts?.(current, { scopeOnly: true });
-  if (!route?.current || typeof route.binding !== 'string') return null;
-  return { sessionId: current, binding: route.binding, pinned: false };
+  return { channel: 'web', targetSession: meta.targetSession, targetBinding: meta.targetBinding };
 }
 
 async function deliverToOrigin({ ctx, world, qq }, claim, text, deliveryState) {
@@ -228,9 +226,9 @@ async function deliverToOrigin({ ctx, world, qq }, claim, text, deliveryState) {
   deliveryState.attempted = true;
   const { meta, runId } = claim;
   if (meta.channel === 'qq') {
-    if (typeof qq?.sendReminder !== 'function') {
+    if (!meta.targetScope || typeof qq?.sendReminder !== 'function') {
       deliveryState.status = 'failed';
-      deliveryState.error = 'QQ 主动提醒通道未接入。';
+      deliveryState.error = meta.targetScope ? 'QQ 主动提醒通道未接入。' : '缺少原 QQ 会话，未发送提醒。';
       return { ok: false, status: 'failed', error: deliveryState.error };
     }
     const res = await qq.sendReminder(runId, body, meta.targetScope);
@@ -238,8 +236,8 @@ async function deliverToOrigin({ ctx, world, qq }, claim, text, deliveryState) {
     deliveryState.error = res.error ?? null;
     return { ok: res.status === 'delivered', status: res.status, ...(res.error ? { error: res.error } : {}) };
   }
-  const desktop = await resolveTargetDesktopSession(ctx, meta);
-  if (!desktop || !desktop.binding) {
+  const desktop = desktopOrigin(meta);
+  if (!desktop) {
     deliveryState.status = 'failed';
     deliveryState.error = meta.targetSession
       ? '原桌面私聊会话已不可用或已重新绑定，未向其他会话发送。'
@@ -252,8 +250,8 @@ async function deliverToOrigin({ ctx, world, qq }, claim, text, deliveryState) {
     return { ok: false, status: 'failed', error: deliveryState.error };
   }
   try {
-    const saved = await ctx.memory.appendLifeWake(desktop.sessionId, {
-      binding: desktop.binding,
+    const saved = await ctx.memory.appendLifeWake(desktop.targetSession, {
+      binding: desktop.targetBinding,
       text: body,
       turn: runId,
       action: meta.wakeMode === 'remind' ? '到点提醒' : '自主唤醒',
@@ -423,8 +421,6 @@ async function runWakeSession({ deps, claim, options, resolvedModel, voice, tool
   const registeredTools = (ctx.tools?.list?.() ?? []).filter(tool => WAKE_TOOL_NAMES.has(tool?.function?.name));
   const offeredNames = new Set(registeredTools.map(tool => tool.function.name));
   const tools = [...registeredTools, NOTIFY_OWNER_TOOL];
-  const origin = meta.channel === 'web' ? meta.targetSession : null;
-  const desktopTarget = origin ?? (await resolveTargetDesktopSession(ctx, meta))?.sessionId ?? null;
   const messages = [
     { role: 'system', content: voice },
     { role: 'system', content: buildWakeEventMessage(claim, options.now()) },
@@ -432,7 +428,7 @@ async function runWakeSession({ deps, claim, options, resolvedModel, voice, tool
   const maxTokens = typeof options.taskBudget === 'function' ? options.taskBudget('thought') : null;
 
   const { session: wakeSession, release: releaseWakeSession } = createWakeSession({
-    sessionId: desktopTarget,
+    origin: desktopOrigin(meta),
     runId,
     signal,
   });

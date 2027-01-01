@@ -283,7 +283,7 @@ function openQQ(ctx: any, database: string, normal: any, v: any, onRevoked: (inf
         return { status: 'failed', error: '尚未绑定主人 QQ 私聊账号，未发送。' };
       }
       const allowedScopes = new Set(['private:' + rt.owner, rt.ownerScope, rt.pictureKey('private:' + rt.owner)]);
-      if (expectedScope && !allowedScopes.has(expectedScope)) {
+      if (!expectedScope || !allowedScopes.has(expectedScope)) {
         return { status: 'failed', error: '提醒绑定的 QQ 主人会话与当前连接不匹配，未发送。' };
       }
       if (rt.s.paused) {

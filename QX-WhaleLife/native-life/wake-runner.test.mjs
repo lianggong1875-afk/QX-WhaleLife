@@ -186,6 +186,78 @@ test('autonomous plan wakes once, writes notebook with trusted wake session, and
   assert.equal(reopened.snapshot().lastWake?.status, 'completed');
 });
 
+test('unbound records cannot be redirected by upgrading them to reminders', t => {
+  const f = createFixture(t, '2026-12-30T04:00:00');
+  const world = f.openWorld();
+  const dueAt = f.now() + 60000;
+  const { id, rev } = world.schedule({ title: 'legacy', dueAt, wakeMode: 'record' });
+  assert.throws(() => world.reschedule(id, {
+    rev, dueAt: dueAt + 60000, wakeMode: 'remind', channel: 'web',
+    targetSession: 'web_' + 'b'.repeat(32), targetBinding: 'new',
+  }), { code: 'missing-reminder-origin' });
+  const row = world.snapshot().activities[0];
+  assert.equal(row.rev, rev);
+  assert.equal(row.dueAt, dueAt);
+  assert.equal(row.wakeMode ?? 'record', 'record');
+});
+
+for (const [label, origin] of [
+  ['legacy', {}],
+  ['missing binding', { channel: 'web', targetSession: 'web_' + 'a'.repeat(32) }],
+  ['unscoped QQ', { channel: 'qq' }],
+  ['mismatched channel', { channel: 'none', targetSession: 'web_' + 'a'.repeat(32), targetBinding: 'old' }],
+]) {
+  test(label + ' reminders never use the active desktop or default QQ recipient', async t => {
+    const f = createFixture(t, '2026-12-30T04:00:00');
+    const world = f.openWorld();
+    const sessions = [];
+    const toolsMap = new Map([['qx_notebook', {
+      run: async (_, session) => { sessions.push(session.id); return { content: 'ok' }; },
+    }]]);
+    const h = makeHarness({
+      world, toolsMap,
+      chat: async (_, round) => round === 1
+        ? { text: '', toolCalls: [{ name: 'qx_notebook', arguments: '{}', id: 'note' }] }
+        : { text: 'synthetic reminder', toolCalls: [] },
+    });
+    let sends = 0;
+    const qq = { sendReminder: async () => { sends++; return { status: 'delivered' }; } };
+    const runner = createWakeRunner({ ctx: h.ctx, world, qq, now: f.now });
+    t.after(() => runner.close());
+    world.schedule({ title: label, dueAt: f.now() + 60000, wakeMode: 'remind', ...origin });
+    f.advanceMs(60000);
+    world.tick();
+    await waitFor(() => world.snapshot().activities[0].lastWake?.status === 'failed');
+    assert.deepEqual(sessions, ['wake_local']);
+    assert.deepEqual(h.deliveredWeb, []);
+    assert.equal(sends, 0);
+  });
+}
+
+test('upgraded record keeps its binding after restart and host rejection never retries elsewhere', async t => {
+  const f = createFixture(t, '2026-12-30T04:00:00');
+  const previous = f.openWorld();
+  const targetSession = 'web_' + '1'.repeat(32);
+  const dueAt = f.now() + 60000;
+  const { id, rev } = previous.schedule({
+    title: 'pinned', dueAt, wakeMode: 'record', channel: 'web', targetSession, targetBinding: 'original',
+  });
+  f.closeWorld(previous);
+  const world = f.openWorld();
+  world.reschedule(id, { rev, dueAt, wakeMode: 'remind', targetBinding: 'replacement' });
+  const attempts = [];
+  const h = makeHarness({
+    world, chat: async () => ({ text: 'synthetic reminder', toolCalls: [] }),
+    appendLifeWake: async (session, input) => { attempts.push([session, input.binding]); return false; },
+  });
+  const runner = createWakeRunner({ ctx: h.ctx, world, now: f.now });
+  t.after(() => runner.close());
+  f.advanceMs(60000);
+  world.tick();
+  await waitFor(() => world.snapshot().activities[0].lastWake?.status === 'failed');
+  assert.deepEqual(attempts, [[targetSession, 'original']]);
+});
+
 test('desktop reminder returns strictly to originating session even after user switches window', async (t) => {
   const f = createFixture(t, '2026-12-30T04:00:00');
   const world = f.openWorld();

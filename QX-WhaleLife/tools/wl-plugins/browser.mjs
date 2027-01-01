@@ -290,6 +290,8 @@ export async function browser({ url, cookie, api, session, root }, upstream, pro
     const title = 'private-test-appointment';
     const plan = await world('plan', { title, dueAt: Date.now() + 600000 });
     const pending = plan.world.activities.find(row => row.title === title);
+    assert.equal(pending.targetChannel, 'web');
+    assert.equal(pending.targetSession, session);
     await pose('window');
     const due = await world('reschedule', { id: pending.id, rev: pending.rev, dueAt: Date.now() - 1000 });
     const task = due.world.activities.find(row => row.id === pending.id);

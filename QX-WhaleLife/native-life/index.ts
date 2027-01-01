@@ -219,10 +219,10 @@ export function apply(ctx: QxContext) {
           allowReview = !!route?.current && typeof route.binding === "string";
         }
         if (ctx.signal.aborted || (command.nextAction && !allowReview)) return;
-        const enriched = command.action === "schedule" && !command.nextAction && typeof route?.binding === "string"
+        const enriched = command.action === "schedule" && allowReview
           ? {
             ...command,
-            wakeMode: "remind",
+            wakeMode: command.nextAction ? "record" : "remind",
             channel: "web",
             targetSession: row.session,
             targetBinding: route.binding,

@@ -525,6 +525,11 @@ function changeActivity(context, id, next, expectedRevision) {
     return formatActivity(statements.getActivity.get(id));
   });
 }
+function hasReminderOrigin(meta) {
+  if (meta?.channel === 'qq') return Boolean(meta.targetScope);
+  return meta?.channel === 'web' && meta.targetSession && meta.targetBinding;
+}
+
 function rescheduleActivity(context, id, input) {
   checkKey(id);
   const at = checkTime(context.now());
@@ -543,6 +548,11 @@ function rescheduleActivity(context, id, input) {
     if (!changed) fail(409, '计划已变化，请刷新后重试');
     if (nextWakeMode !== undefined || nextNote !== undefined) {
       const prevMeta = statements.getMeta.get(id);
+      if (nextWakeMode === 'remind' && !hasReminderOrigin(prevMeta)) {
+        throw Object.assign(Error('缺少原会话绑定，请在目标会话重新创建提醒。'), {
+          statusCode: 409, code: 'missing-reminder-origin',
+        });
+      }
       statements.upsertMeta.run(
         id,
         nextWakeMode ?? prevMeta?.wakeMode ?? 'record',

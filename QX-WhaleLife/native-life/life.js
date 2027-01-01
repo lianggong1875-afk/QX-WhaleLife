@@ -77,6 +77,8 @@ let worldLoaded = false;
 let writing = false;
 let policyRev = null;
 let editing = null;
+let agendaSession = null;
+let editSession = null;
 let view = 'today';
 
 const thoughts = thoughtPane($('view-thoughts'));
@@ -221,6 +223,7 @@ function render(payload) {
     : paused ? '小屋待机中。'
       : active ? '现在有一项约定到期。' : '小屋亮着，暂时没有到期约定。';
   $('room-now').textContent = roomMood + '  ' + time(world.now, zone);
+  agendaSession = session;
   renderAgenda(world, zone, session);
   renderRecentEvents(world, zone);
   renderDiaries(world);
@@ -287,6 +290,7 @@ async function perform(body = { action: 'read' }, silent = false) {
 
 function edit(item = null) {
   editing = item;
+  editSession = agendaSession;
   $('plan-form').hidden = false;
   $('plan-title').value = item?.title ?? '';
   $('plan-time').value = localInput(item?.dueAt ?? Date.now() + 3600000);
@@ -298,6 +302,7 @@ function edit(item = null) {
 
 function closeEdit() {
   editing = null;
+  editSession = null;
   $('plan-form').hidden = true;
 }
 
@@ -315,7 +320,10 @@ $('plan-form').onsubmit = (e) => {
   const extra = editing
     ? { id: editing.id, rev: editing.rev, wakeMode, ...(note ? { note } : {}) }
     : { ...(nextAction ? { nextAction } : { wakeMode }), ...(note ? { note } : {}) };
-  perform({ action: editing ? 'reschedule' : 'plan', title: $('plan-title').value, dueAt, ...extra });
+  perform({
+    action: editing ? 'reschedule' : 'plan', session: editSession,
+    title: $('plan-title').value, dueAt, ...extra,
+  });
 };
 
 policyForm.oninput = () => {

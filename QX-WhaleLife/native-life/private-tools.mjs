@@ -10,7 +10,7 @@ import {
 } from './migration/workspace-notes.mjs';
 import { letterRestriction, letterPage, readLetterPage } from './migration/letter-access.mjs';
 import { cstMinute, readWhen } from './chat-appointments.mjs';
-import { isTrustedWakeSession } from './wake-runner.mjs';
+import { isTrustedWakeSession, wakeDesktopOrigin } from './wake-runner.mjs';
 
 const noRead = (status, detail) => ({
   content: { 状态: '未读取', 说明: detail }, receipt: { status },
@@ -521,6 +521,7 @@ async function runReadLocalMemory(deps, args, session) {
         ctx.sessions.currentPersona(),
       ]);
       route = foundRoute ?? route;
+      if (wake && route.binding !== wakeDesktopOrigin(session)?.targetBinding) return supersededRead();
       if (!wake && (persona !== 'qx' || !route.current || route.binding == null)) return outOfScopeRead();
     } else if (!wake) {
       return outOfScopeRead();
@@ -545,10 +546,11 @@ async function runReadLocalMemory(deps, args, session) {
   }
 }
 async function resolveDesktopOrigin(deps, session) {
+  if (isTrustedWakeSession(session)) return wakeDesktopOrigin(session) ?? { channel: 'none' };
   if (!deps.webSession(session?.id)) return { channel: 'none', targetSession: null, targetBinding: null };
   try {
     const route = await deps.ctx.memory.localFacts(session.id, { scopeOnly: true });
-    if (typeof route?.binding === 'string') {
+    if (route?.current && route.binding) {
       return { channel: 'web', targetSession: session.id, targetBinding: route.binding };
     }
   } catch {
@@ -556,66 +558,42 @@ async function resolveDesktopOrigin(deps, session) {
   }
   return { channel: 'none', targetSession: null, targetBinding: null };
 }
-async function recordOwnPlan(deps, session, args) {
-  const { world } = deps;
-  const title = typeof args.title === 'string' ? args.title.trim() : '';
-  const resolved = resolveAppointmentTime(args, world);
-  if (!title || !Number.isSafeInteger(resolved)) {
-    return noChange('invalid', '新建计划需要标题和明确时间（when 或 dueAt）。');
-  }
-  const wakeMode = ['wake', 'remind', 'record'].includes(args.mode) ? args.mode : 'wake';
-  const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined;
-  const origin = await resolveDesktopOrigin(deps, session);
-  const saved = world.schedule({
-    title,
-    dueAt: resolved,
-    kind: 'plan',
-    source: 'local-policy',
-    wakeMode,
-    channel: origin.channel,
-    targetSession: origin.targetSession,
-    targetBinding: origin.targetBinding,
-    note,
-  });
-  world.tick();
-  return {
-    content: { 状态: '已记入千星自己的计划', 计划: saved, 当前: lifeWorld(world) },
-    receipt: { changed: true, id: saved.id, wakeMode },
-  };
-}
-async function recordOwnerAppointment(deps, session, args) {
+async function recordPlan(deps, session, args) {
   const { world, toolTurns } = deps;
-  const turn = toolTurns.get(session.id);
+  const owner = args.action === 'appointment';
+  const turn = isTrustedWakeSession(session) ? null : toolTurns.get(session.id);
   const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
-  if (!turn || typeof turn.userText !== 'string' || !quote || !turn.userText.includes(quote)) {
+  if (owner && (!quote || !turn?.userText?.includes(quote))) {
     return noChange('missing-quote', '记入主人约定必须引用本轮主人原话中的有效依据 quote。');
   }
   const title = typeof args.title === 'string' ? args.title.trim() : '';
-  const resolved = resolveAppointmentTime(args, world);
-  if (!title || !Number.isSafeInteger(resolved)) {
-    return noChange('invalid', '记入主人约定需要标题和明确时间（when 或 dueAt）。');
+  const dueAt = resolveAppointmentTime(args, world);
+  if (!title || !Number.isSafeInteger(dueAt)) {
+    return noChange('invalid', '新建计划需要标题和明确时间（when 或 dueAt）。');
   }
-  const wakeMode = ['wake', 'remind', 'record'].includes(args.mode) ? args.mode : 'remind';
+  const defaultMode = owner ? 'remind' : 'wake';
+  const wakeMode = ['wake', 'remind', 'record'].includes(args.mode) ? args.mode : defaultMode;
   const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : undefined;
   const origin = await resolveDesktopOrigin(deps, session);
-  const id = 'web-appt-' + digest([session.id, turn.messageId ?? '', title, resolved], 40);
-  const originRef = 'web-' + digest([session.id, turn.messageId ?? ''], 48);
-  const saved = world.schedule({
-    id,
-    title,
-    dueAt: resolved,
-    kind: 'appointment',
-    source: 'owner',
-    originRef,
-    wakeMode,
-    channel: origin.channel,
-    targetSession: origin.targetSession,
-    targetBinding: origin.targetBinding,
-    note,
-  });
+  session.signal?.throwIfAborted();
+  if (turn && (turn !== toolTurns.get(session.id) || (turn.binding && turn.binding !== origin.targetBinding))) {
+    return noChange('superseded', '会话或本轮消息已变化，未创建计划。');
+  }
+  if (wakeMode === 'remind' && !origin.targetBinding) {
+    return noChange('missing-reminder-origin', '缺少原会话绑定，未创建提醒。');
+  }
+  const source = owner ? {
+    id: 'web-appt-' + digest([session.id, turn.messageId ?? '', title, dueAt], 40),
+    originRef: 'web-' + digest([session.id, turn.messageId ?? ''], 48),
+    kind: 'appointment', source: 'owner',
+  } : { kind: 'plan', source: 'local-policy' };
+  const saved = world.schedule({ title, dueAt, wakeMode, note, ...origin, ...source });
   world.tick();
+  const result = owner
+    ? { 状态: '已记入主人约定', 约定: saved }
+    : { 状态: '已记入千星自己的计划', 计划: saved };
   return {
-    content: { 状态: '已记入主人约定', 约定: saved, 当前: lifeWorld(world) },
+    content: { ...result, 当前: lifeWorld(world) },
     receipt: { changed: true, id: saved.id, wakeMode },
   };
 }
@@ -626,7 +604,7 @@ function mutateOwnPlan(world, toolTurns, session, action, args) {
   if (!row) return noChange('not-found', '当前找不到这项计划；可能已被整理或撤回。');
   const isOwnerAgreement = row.kind !== 'plan' || row.source !== 'local-policy';
   if (isOwnerAgreement) {
-    const turn = toolTurns.get(session.id);
+    const turn = isTrustedWakeSession(session) ? null : toolTurns.get(session.id);
     const quote = typeof args.quote === 'string' ? args.quote.trim() : '';
     const canOwnerMutate = (action === 'cancel' || action === 'reschedule') &&
       turn && typeof turn.userText === 'string' && !!quote && turn.userText.includes(quote);
@@ -672,10 +650,10 @@ async function runLifePlan(deps, args, session) {
         receipt: { world: true },
       };
     }
-    if (action === 'plan') return await recordOwnPlan(deps, session, args);
-    if (action === 'appointment') return await recordOwnerAppointment(deps, session, args);
+    if (action === 'plan' || action === 'appointment') return await recordPlan(deps, session, args);
     return mutateOwnPlan(world, toolTurns, session, action, args);
   } catch (error) {
+    if (error?.code === 'missing-reminder-origin') return noChange(error.code, error.message);
     if (session.signal?.aborted) return noChange('superseded', '本轮已结束或被中断。');
     if (error?.statusCode === 409) {
       return noChange('conflict', '计划状态已变化或修订号过期，未执行修改。');

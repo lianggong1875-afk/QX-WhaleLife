@@ -166,12 +166,15 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       if(v.action==="plan"){
         const wakeMode = v.nextAction ? "record" : (v.wakeMode ?? "record");
         let origin: any = {};
-        if (wakeMode !== "record" && isPrivateWebId(session)) {
+        if (v.session === session && isPrivateWebId(session)) {
           const route = await ctx.memory.localFacts(session, { scopeOnly: true });
           signal.throwIfAborted();
-          if (typeof route?.binding === "string") {
+          if (route?.current && route.binding) {
             origin = { channel: "web", targetSession: session, targetBinding: route.binding };
           }
+        }
+        if (wakeMode !== "record" && !origin.targetBinding) {
+          return send(res,409,{error:"请在原桌面私聊中重新打开日程后设置唤醒。"});
         }
         world.schedule({
           title: v.title,
@@ -185,6 +188,9 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
         });
       }
       if(v.action==="reschedule"){
+        if (v.wakeMode === "remind" && v.session !== session) {
+          return send(res,409,{error:"请重新打开日程后设置提醒。"});
+        }
         world.reschedule(v.id, {
           title: v.title,
           dueAt: v.dueAt,
@@ -211,6 +217,7 @@ export function registerLifeApis(ctx:any,{review,world,ledger,tools,semantic,nor
       return send(res,200,{world:world.snapshot(),lastChatActionOutcome,scheduler:schedulerState,schedulerFault,evidenceSaved,session});
     }catch(error:any){
       if(signal.aborted||res.writableEnded)return;
+      if (error?.code === "missing-reminder-origin") return send(res,409,{error:error.message});
       const code=[400,403,404,409].includes(error?.statusCode)?error.statusCode:error instanceof SyntaxError?400:500;
       return send(res,code,{error:code===409?"状态已变化，请刷新后重试。":code===404?"该项目已不存在。":code===500?"此时不能处理生活记录。":"请检查输入和约定时间。"});
     }
