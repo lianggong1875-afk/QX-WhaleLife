@@ -825,56 +825,9 @@ async function completeDiaryAttempt(ctx, {
     signal.removeEventListener('abort', cancel);
     state.interrupted = null;
   }
-  // 存储失败不能算模型失败；配置或租约撤销后迟到的回答也不能保存。
-  const usage = reply?.usage;
-  const completion = tokenCount(usage?.completion_tokens);
-  const reasoning = tokenCount(
-    usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens,
-  );
-  const visibleChars = typeof reply?.text === 'string' ? [...reply.text].length : 0;
-  const finish = reply?.finish_reason;
-  const detail = { finishReason: finish, completion, reasoning, visibleChars };
-  let body = null;
-  let failure = null;
-  if (!reply) {
-    failure = classifyDiaryError(error, { state, outerSignal, controller, manual });
-  } else if (controller.signal.aborted) {
-    failure = diaryFailure('configuration_changed', false, detail);
-  } else if (state.closed) {
-    failure = diaryFailure('cancelled', !manual, detail);
-  } else if (outerSignal?.aborted) {
-    failure = diaryFailure('cancelled', false, detail);
-  } else if (!active(manual)) {
-    failure = diaryFailure('interrupted', !manual, detail);
-  } else {
-    const currentResolved = resolveDiaryModel(ctx, selected);
-    const currentModel = currentResolved.model;
-    if (
-      !currentModel ||
-      stmts.options.get().revision !== selected.revision ||
-      configHash(currentModel) !== configHash(model)
-    ) {
-      failure = diaryFailure('configuration_changed', false, detail);
-    } else if (reply.toolCalls?.length) {
-      failure = diaryFailure('unexpected_tool_call', false, detail);
-    } else if (finish === 'length') {
-      failure = diaryFailure(visibleChars > 0 ? 'truncated_reply' : 'output_budget_exhausted', false, detail);
-    } else if (finish !== undefined && finish !== 'stop') {
-      failure = diaryFailure('provider_stopped', false, detail);
-    } else if (typeof reply.text !== 'string' || !reply.text.trim()) {
-      const exhausted = completion !== null && completion >= maxTokens;
-      failure = diaryFailure(exhausted ? 'output_budget_exhausted' : 'empty_reply', false, detail);
-    } else if (secret.test(reply.text)) {
-      failure = diaryFailure('unsafe_output', false, detail);
-    } else {
-      const latest = new Map(memories().map(r => [r.id, r.text]));
-      if (captured.every(r => latest.get(r.id) === r.text)) {
-        body = reply.text.trim();
-      } else {
-        failure = diaryFailure('capture_changed', true, detail);
-      }
-    }
-  }
+  const { body, failure, detail } = evaluateDiaryReply(ctx, {
+    reply, error, controller, outerSignal, manual, selected, model, maxTokens, captured,
+  });
   if (!body) {
     settleDiary(ctx, day, attempt, 'uncertain', null, failure);
     recordDiaryCheck(ctx, { day, manual, status: 'uncertain', reason: failure.code });
@@ -893,6 +846,47 @@ async function completeDiaryAttempt(ctx, {
   recordDiaryCheck(ctx, { day, manual, status: 'saved', reason: null });
   onSaved?.(day);
   return { status: 'saved', day };
+}
+
+function evaluateDiaryReply(ctx, { reply, error, controller, outerSignal, manual, selected, model, maxTokens, captured }) {
+  const { stmts, state, active, memories } = ctx;
+  const usage = reply?.usage;
+  const completion = tokenCount(usage?.completion_tokens);
+  const reasoning = tokenCount(
+    usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens,
+  );
+  const visibleChars = typeof reply?.text === 'string' ? [...reply.text].length : 0;
+  const finish = reply?.finish_reason;
+  const detail = { finishReason: finish, completion, reasoning, visibleChars };
+
+  if (!reply) return { body: null, failure: classifyDiaryError(error, { state, outerSignal, controller, manual }), detail };
+  if (controller.signal.aborted) return { body: null, failure: diaryFailure('configuration_changed', false, detail), detail };
+  if (state.closed) return { body: null, failure: diaryFailure('cancelled', !manual, detail), detail };
+  if (outerSignal?.aborted) return { body: null, failure: diaryFailure('cancelled', false, detail), detail };
+  if (!active(manual)) return { body: null, failure: diaryFailure('interrupted', !manual, detail), detail };
+
+  const currentModel = resolveDiaryModel(ctx, selected).model;
+  if (!currentModel || stmts.options.get().revision !== selected.revision || configHash(currentModel) !== configHash(model)) {
+    return { body: null, failure: diaryFailure('configuration_changed', false, detail), detail };
+  }
+  if (reply.toolCalls?.length) return { body: null, failure: diaryFailure('unexpected_tool_call', false, detail), detail };
+  if (finish === 'length') {
+    return { body: null, failure: diaryFailure(visibleChars > 0 ? 'truncated_reply' : 'output_budget_exhausted', false, detail), detail };
+  }
+  if (finish !== undefined && finish !== 'stop') {
+    return { body: null, failure: diaryFailure('provider_stopped', false, detail), detail };
+  }
+  if (typeof reply.text !== 'string' || !reply.text.trim()) {
+    const exhausted = completion !== null && completion >= maxTokens;
+    return { body: null, failure: diaryFailure(exhausted ? 'output_budget_exhausted' : 'empty_reply', false, detail), detail };
+  }
+  if (secret.test(reply.text)) return { body: null, failure: diaryFailure('unsafe_output', false, detail), detail };
+
+  const latest = new Map(memories().map((r) => [r.id, r.text]));
+  if (!captured.every((r) => latest.get(r.id) === r.text)) {
+    return { body: null, failure: diaryFailure('capture_changed', true, detail), detail };
+  }
+  return { body: reply.text.trim(), failure: null, detail };
 }
 
 function hasAnyEvidence(evidence) {

@@ -1,7 +1,7 @@
 /** 私人信匣提及检测、当轮访问拒绝门禁与按页读取逻辑；禁止自动预读信件正文，仅在模型按需调工具且未遭显式拒绝时分页放行。 */
 // Daily letter metadata detection, turn-access gating, and paged reading.
 // No automatic body pre-reading. The read tool honors the current turn and any explicit session hold.
-import {PRIVATE_SECRET_RE as secrets} from '../memory/core/select.mjs';
+import { PRIVATE_SECRET_RE as secrets } from './format.mjs';
 
 // 单字“信”要在书信称谓中，不能拿别的词中间的一两个字当作提及信匣。
 const letterSource=/(?:私人信[匣箱]|信匣|信件|书信|旧信|(?:把|将)信(?=念给|读给|翻开|打开|发给|传给)|(?:^|[^\p{L}\p{N}])信[里中]|(?:来|封|给(?:你|我|自己)(?:(?:留|寄|写)(?:下|了|过|的)*|的)|我写的|我的|你留的|你写的|(?:读|看|拆开?|打开)(?:一下)?)信(?=$|[^\p{L}\p{N}]|[里中上的了呢吗吧呀啊给我你还都能请再先要写说讲读看有是]|打开|正文|原文|内容|标题|数量))/u;

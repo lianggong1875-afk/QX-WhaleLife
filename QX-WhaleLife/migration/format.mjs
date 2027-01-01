@@ -5,6 +5,7 @@ import {createHash} from "node:crypto";
 
 export const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const folded = value => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+export const PRIVATE_SECRET_RE = /(?:api[ _-]?key|access[ _-]?token|password|cookie|密钥|密码|验证码)\s*[:：=]|\bBearer\s|\bsk-[\w-]{12,}|-----BEGIN .*PRIVATE KEY-----/iu;
 const fields = (row, ...names) => {
   for (const name of names) if (Object.hasOwn(row,name) && row[name] != null && row[name] !== "") return row[name];
 };

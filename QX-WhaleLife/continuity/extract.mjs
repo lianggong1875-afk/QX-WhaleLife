@@ -50,74 +50,108 @@ const alias=new Map(Object.entries({
 }));
 // A provenance label comes only from transport fields. The body may itself
 // mention a different channel or contain a transcript: never route on prose.
-function provenance(row){
-  const contexts=[row,row?.header,row?.identity,row?.origin,row?.routing,row?.context,
-    row?.source,row?.source?.identity,row?.metadata,row?.meta,row?.metadata?.identity,row?.meta?.identity,
-    row?.origin?.identity,row?.metadata?.origin,row?.meta?.origin,row?.routing?.identity];
-  let delegated=false,group=false,qq=false,privateChat=false,foreign=false;
-  for(const x of contexts){
-    if(!record(x))continue;
-    delegated||=Boolean(x.delegated||x.isDelegated||x.delegate||x.subagent||x.delegationDepth||x.parentAgentId||
-      [x.origin,x.kind,x.type,x.branch,x.source,x.origin?.kind].some(k=>['subagent','delegated','delegation','delegate'].includes(k)));
-    group||=Boolean(x.group_id!=null||x.groupId!=null||x.group!=null||x.isGroup||x.is_group||
-      [x.chatType,x.conversationType,x.message_type,x.scope].includes('group'));
-    const channel=x.channel??x.platform;
-    qq||=typeof channel==='string'&&/^(?:qq|onebot)(?:$|[-_:])/iu.test(channel);
-    privateChat||=[x.chatType,x.conversationType,x.message_type,x.scope].includes('private');
-    foreign||=Boolean(x.channel!=null&&x.channel!=='web');
+function contextObjects(row, includeRouting = true) {
+  const candidates = [
+    row, row?.header, row?.identity, row?.origin, row?.routing, row?.context,
+    row?.source, row?.source?.identity, row?.metadata, row?.meta,
+    row?.metadata?.identity, row?.meta?.identity,
+  ];
+  if (includeRouting) {
+    candidates.push(row?.origin?.identity, row?.metadata?.origin, row?.meta?.origin, row?.routing?.identity);
   }
-  if(delegated)return 'delegated';
-  if(qq&&group)return 'qq-group';
-  if(qq&&privateChat)return 'qq-private';
-  if(group||qq||foreign)return 'unknown';
+  return candidates.filter(record);
+}
+
+function provenance(row) {
+  let delegated = false;
+  let group = false;
+  let qq = false;
+  let privateChat = false;
+  let foreign = false;
+  for (const x of contextObjects(row, true)) {
+    delegated ||= Boolean(
+      x.delegated || x.isDelegated || x.delegate || x.subagent || x.delegationDepth || x.parentAgentId
+      || [x.origin, x.kind, x.type, x.branch, x.source, x.origin?.kind]
+        .some((k) => ['subagent', 'delegated', 'delegation', 'delegate'].includes(k)),
+    );
+    group ||= Boolean(
+      x.group_id != null || x.groupId != null || x.group != null || x.isGroup || x.is_group
+      || [x.chatType, x.conversationType, x.message_type, x.scope].includes('group'),
+    );
+    const channel = x.channel ?? x.platform;
+    qq ||= typeof channel === 'string' && /^(?:qq|onebot)(?:$|[-_:])/iu.test(channel);
+    privateChat ||= [x.chatType, x.conversationType, x.message_type, x.scope].includes('private');
+    foreign ||= Boolean(x.channel != null && x.channel !== 'web');
+  }
+  if (delegated) return 'delegated';
+  if (qq && group) return 'qq-group';
+  if (qq && privateChat) return 'qq-private';
+  if (group || qq || foreign) return 'unknown';
   return null;
 }
-const nonLife=/^(?:task|isolated|automation|scheduled|cron|project|engineering|subagent|background|tool|public|guest|plugin|group|channel|report|virtual)$/iu;
-const automationFlags=['delegated','transient','context_scope','contextScope','automated','is_automation','subagent','delegationDepth','reviewOnlyTurn','inherited'];
-const pendingFlags=['shared_space','context_excluded','deleted','withdrawn','revoked','interrupted','failed'];
-const validStatuses=new Set(['complete','completed','sent','delivered','saved','active']);
-const foreignMetaFlags=['deleted','revoked','excluded','withdrawn','shared_space','context_excluded','isGroup','is_group','sender','speakerId'];
-const foreignNullFlags=['revokedAt','withdrawnAt','group_id','groupId','group'];
-const hasTruthy=(obj,keys)=>keys.some(k=>Boolean(obj[k]));
-const hasNonNull=(obj,keys)=>keys.some(k=>obj[k]!=null);
-const matchLabel=label=>alias.get(label)??(typeof label==='string'&&nonLife.test(label)?'foreign':null);
 
-function hasForeignContext(r){
-  const contexts=[r,r.identity,r.source?.identity,r.metadata,r.meta,r.origin,r.context,r.routing,r.header,r.metadata?.identity,r.meta?.identity];
-  for(const x of contexts){
-    if(!record(x))continue;
-    if(hasTruthy(x,foreignMetaFlags)||hasNonNull(x,foreignNullFlags)||
-      (x.channel&&x.channel!=='web')||(x.conversationType&&x.conversationType!=='private')||
-      (x.chatType&&x.chatType!=='private')||(x.message_type&&x.message_type!=='private')||
-      (x.scope&&!['private','life','personal'].includes(x.scope)))return true;
+const nonLife = /^(?:task|isolated|automation|scheduled|cron|project|engineering|subagent|background|tool|public|guest|plugin|group|channel|report|virtual)$/iu;
+const automationFlags = ['delegated', 'transient', 'context_scope', 'contextScope', 'automated', 'is_automation', 'subagent', 'delegationDepth', 'reviewOnlyTurn', 'inherited'];
+const pendingFlags = ['shared_space', 'context_excluded', 'deleted', 'withdrawn', 'revoked', 'interrupted', 'failed'];
+const validStatuses = new Set(['complete', 'completed', 'sent', 'delivered', 'saved', 'active']);
+const foreignMetaFlags = ['deleted', 'revoked', 'excluded', 'withdrawn', 'shared_space', 'context_excluded', 'isGroup', 'is_group', 'sender', 'speakerId'];
+const foreignNullFlags = ['revokedAt', 'withdrawnAt', 'group_id', 'groupId', 'group'];
+const hasTruthy = (obj, keys) => keys.some((k) => Boolean(obj[k]));
+const hasNonNull = (obj, keys) => keys.some((k) => obj[k] != null);
+const matchLabel = (label) => alias.get(label) ?? (typeof label === 'string' && nonLife.test(label) ? 'foreign' : null);
+
+function hasForeignContext(r) {
+  for (const x of contextObjects(r, false)) {
+    if (
+      hasTruthy(x, foreignMetaFlags)
+      || hasNonNull(x, foreignNullFlags)
+      || (x.channel && x.channel !== 'web')
+      || (x.conversationType && x.conversationType !== 'private')
+      || (x.chatType && x.chatType !== 'private')
+      || (x.message_type && x.message_type !== 'private')
+      || (x.scope && !['private', 'life', 'personal'].includes(x.scope))
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
-function barrier(r,liveContact=false){
-  if(!record(r))return 'pending';
-  const channel=provenance(r);
-  if(channel==='delegated')return 'automation';
-  if(r.type==='tool')return Object.hasOwn(r,'result')?'tool-result':'tool-call';
-  if(alias.has(r.type))return alias.get(r.type);
-  if(r.role==='tool'||r.tool_call_id||r.toolCallId)return 'tool-result';
-  if(r.tool_calls?.length||r.toolCalls?.length||r.function_call)return 'tool-call';
-  if(r.role==='background'||r.role==='system'||r.role==='developer')return alias.get(r.role);
-  if(r.wechatDelivery||r.delivery_id||r.deliveryId)return 'receipt';
-  if(r.surfaceOp?.op==='replace'||r.is_summary===true||r.summary===true)return 'summary';
-  for(const label of [r.kind,r.eventType,r.event_type,r.origin?.kind,r.origin,r.source?.kind,r.source,r.purpose,r.domain,r.branch]){
-    const hit=matchLabel(label);
-    if(hit)return hit;
+function barrier(r, liveContact = false) {
+  if (!record(r)) return 'pending';
+  const channel = provenance(r);
+  if (channel === 'delegated') return 'automation';
+  if (r.type === 'tool') return Object.hasOwn(r, 'result') ? 'tool-result' : 'tool-call';
+  if (alias.has(r.type)) return alias.get(r.type);
+  if (r.role === 'tool' || r.tool_call_id || r.toolCallId) return 'tool-result';
+  if (r.tool_calls?.length || r.toolCalls?.length || r.function_call) return 'tool-call';
+  if (r.role === 'background' || r.role === 'system' || r.role === 'developer') return alias.get(r.role);
+  if (r.wechatDelivery || r.delivery_id || r.deliveryId) return 'receipt';
+  if (r.surfaceOp?.op === 'replace' || r.is_summary === true || r.summary === true) return 'summary';
+  for (const label of [r.kind, r.eventType, r.event_type, r.origin?.kind, r.origin, r.source?.kind, r.source, r.purpose, r.domain, r.branch]) {
+    const hit = matchLabel(label);
+    if (hit) return hit;
   }
-  if(hasTruthy(r,automationFlags))return 'automation';
-  if(r.plugin||r.pluginId||r.plugin_id||(r.origin?.plugin&&r.origin.plugin!=='core'&&!liveContact))return 'plugin';
-  if(hasTruthy(r,pendingFlags)||r.withdrawnAt!=null||r.revokedAt!=null||r.excluded===true||
-    (r.status!=null&&!validStatuses.has(r.status)))return 'pending';
-  if(channel||hasForeignContext(r))return 'foreign';
-  for(const x of [r.meta,r.metadata]){
-    if(!record(x))continue;
-    if(x.plugin||x.automated||x.context_scope||x.tool_call_id||
-      [x.kind,x.source,x.type,x.purpose,x.branch].some(v=>matchLabel(v)))return 'pending';
+  if (hasTruthy(r, automationFlags)) return 'automation';
+  if (r.plugin || r.pluginId || r.plugin_id || (r.origin?.plugin && r.origin.plugin !== 'core' && !liveContact)) return 'plugin';
+  if (
+    hasTruthy(r, pendingFlags)
+    || r.withdrawnAt != null
+    || r.revokedAt != null
+    || r.excluded === true
+    || (r.status != null && !validStatuses.has(r.status))
+  ) {
+    return 'pending';
+  }
+  if (channel || hasForeignContext(r)) return 'foreign';
+  for (const x of [r.meta, r.metadata]) {
+    if (!record(x)) continue;
+    if (
+      x.plugin || x.automated || x.context_scope || x.tool_call_id
+      || [x.kind, x.source, x.type, x.purpose, x.branch].some((v) => matchLabel(v))
+    ) {
+      return 'pending';
+    }
   }
   return null;
 }

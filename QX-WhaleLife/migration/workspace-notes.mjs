@@ -4,7 +4,7 @@ import {join,dirname,isAbsolute,resolve,relative,sep} from 'node:path';
 import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {isNoRecallTurn,noRecallText,recallTopic} from './recall.mjs';
-import {PRIVATE_SECRET_RE as secrets} from '../memory/core/select.mjs';
+import { PRIVATE_SECRET_RE as secrets } from './format.mjs';
 
 export {parseOrdinal,mentionsLetters,letterTurnAccess,parseLetterRef,letterPage} from './letter-access.mjs';
 

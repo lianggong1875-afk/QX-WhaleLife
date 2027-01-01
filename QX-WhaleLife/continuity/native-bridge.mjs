@@ -14,7 +14,7 @@ import {installPrivateCache} from './cache.mjs';
 import {currentPrivateTurn} from './turn-scope.mjs';
 import {createScopedMemory} from '../memory/core/store.mjs';
 import {openCacheDashboard} from './cache-dashboard.mjs';
-import {chatDocumentsOf} from '../native-runtime/qx-chat-documents.mjs';
+import { chatDocumentsOf } from './chat-documents.mjs';
 import {noteSources,createSessionDecorator} from './native-bridge-session.mjs';
 import {mountLocalRoutes} from './native-bridge-local.mjs';
 import {createTurnHooks} from './native-bridge-turns.mjs';
