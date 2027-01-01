@@ -126,60 +126,60 @@ async function connectQQ(
   }
 }
 
-export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,stop,persist,openQQ,chatModels}){
-  for(const [file,mime] of [['qq.html','text/html'],['qq.css','text/css'],['qq.js','text/javascript']]){
-    ctx.web.page(base+file,async(_req,res)=>{
-      const data=await readFile(new URL(file,import.meta.url));
-      res.writeHead(200,{...headers,'Content-Type':mime+'; charset=utf-8',
-        'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
+export function registerQQConsoleRoutes(ctx, {root, database, normal, state, ready, stop, persist, openQQ, chatModels}) {
+  for (const [file, mime] of [['qq.html', 'text/html'], ['qq.css', 'text/css'], ['qq.js', 'text/javascript']]) {
+    ctx.web.page(base+file, async(_req, res) => {
+      const data = await readFile(new URL(file, import.meta.url));
+      res.writeHead(200, {...headers, 'Content-Type': mime+'; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"});
       res.end(data);
-    },file==='qq.html'?{title:'千星·QQ',navigation:true}:undefined);
+    }, file === 'qq.html' ? {title: '千星·QQ', navigation: true} : undefined);
   }
-  ctx.web.api(base+'qq',async(req,res,{signal})=>{
-    const send=(status,value)=>{
-      res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});
+  ctx.web.api(base+'qq', async(req, res, {signal}) => {
+    const send = (status, value) => {
+      res.writeHead(status, {...headers, 'Content-Type': 'application/json; charset=utf-8'});
       res.end(JSON.stringify(value));
     };
-    try{
+    try {
       await ready;
-      if(req.headers.origin!=='http://'+req.headers.host)return send(403,{error:'请从本机千星打开。'});
-      const v=await readJson(req,signal,16000);
-      const session=await ctx.sessions.current();
-      if(!isPrivateWebId(session)||await ctx.sessions.currentPersona()!=='qx')
-        return send(403,{error:'请先切换到千星私聊。'});
-      const locate=v.action==='locate';
+      if (req.headers.origin !== 'http://'+req.headers.host)return send(403, {error: '请从本机千星打开。'});
+      const v = await readJson(req, signal, 16000);
+      const session = await ctx.sessions.current();
+      if (!isPrivateWebId(session) || await ctx.sessions.currentPersona() !== 'qx')
+        return send(403, {error: '请先切换到千星私聊。'});
+      const locate = v.action === 'locate';
       signal.throwIfAborted();
-      if(!locate&&(v.session!==session||((state.instance||v.action!=='read')&&v.connection!==(state.instance?.connection??null))))
-        return send(409,{error:'连接或会话已切换，请刷新。'});
-      let extra={};
-      const settings=!v.singleRoom&&!v.room&&['read','tide','switch-model'].includes(v.action);
-      const tide=settings?state.instance?.tide:undefined;
-      if(v.action==='tide'){
-        if(!tide)return send(400,{error:'请先连接并验证主人私聊。'});
-        try{tide.set(v.option,v.value);}
-        catch{return send(400,{error:'未能保存潮汐设置，请检查数值与本机存储。'});}
-      }else if(v.action==='switch-model'&&settings&&state.instance){
-        if(!state.instance.switchModel(v.model,v.modelVersion))
-          return send(400,{error:'这个选择不在当前私聊授权范围内。更换接收方或续接范围，请断开后重新选择。'});
-        if(state.saved){
-          state.saved.model=v.model;
-          state.saved.updatedAt=Date.now();
+      if (!locate && (v.session !== session || ((state.instance || v.action !== 'read') && v.connection !== (state.instance?.connection ?? null))))
+        return send(409, {error: '连接或会话已切换，请刷新。'});
+      let extra = {};
+      const settings = !v.singleRoom && !v.room && ['read', 'tide', 'switch-model'].includes(v.action);
+      const tide = settings ? state.instance?.tide : undefined;
+      if (v.action === 'tide') {
+        if (!tide)return send(400, {error: '请先连接并验证主人私聊。'});
+        try {tide.set(v.option, v.value);}
+        catch {return send(400, {error: '未能保存潮汐设置，请检查数值与本机存储。'});}
+      } else if (v.action === 'switch-model' && settings && state.instance) {
+        if (!state.instance.switchModel(v.model, v.modelVersion))
+          return send(400, {error: '这个选择不在当前私聊授权范围内。更换接收方或续接范围，请断开后重新选择。'});
+        if (state.saved) {
+          state.saved.model = v.model;
+          state.saved.updatedAt = Date.now();
           await persist();
         }
-      }else if(v.action==='discover'){
-        extra={choices:await discoverQQ(root)};
-        if(session!==await ctx.sessions.current()||await ctx.sessions.currentPersona()!=='qx')
-          return send(409,{error:'会话已切换，请刷新。'});
+      } else if (v.action === 'discover') {
+        extra = {choices: await discoverQQ(root)};
+        if (session !== await ctx.sessions.current() || await ctx.sessions.currentPersona() !== 'qx')
+          return send(409, {error: '会话已切换，请刷新。'});
         signal.throwIfAborted();
-      }else if(v.action==='archives')extra=readSavedQQ(database,v.savedRoom);
-      else if(v.action==='set-picture'){
-        if(v.savedRoom!==undefined){
-          writeQQPicture(database,v.savedRoom,v.image,true);
-          extra={...readSavedQQ(database),pictures:state.instance?.pictures()};
-        }else if(state.instance){
-          writeQQPicture(database,state.instance.pictureKey(v.liveRoom),v.image,false);
-          extra={pictures:state.instance.pictures()};
-        }else return send(409,{error:'这个会话已断开。'});
+      } else if (v.action === 'archives')extra = readSavedQQ(database, v.savedRoom);
+      else if (v.action === 'set-picture') {
+        if (v.savedRoom !== undefined) {
+          writeQQPicture(database, v.savedRoom, v.image, true);
+          extra = {...readSavedQQ(database), pictures: state.instance?.pictures()};
+        } else if (state.instance) {
+          writeQQPicture(database, state.instance.pictureKey(v.liveRoom), v.image, false);
+          extra = {pictures: state.instance.pictures()};
+        } else return send(409, {error: '这个会话已断开。'});
       } else if (v.action === 'connect' || v.action === 'connect-local') {
         const connected = await connectQQ(
           ctx,
@@ -188,37 +188,37 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
         );
         if (connected.error) return send(connected.status, { error: connected.error });
         extra = connected.extra;
-      }else if(v.action==='pause'&&state.instance){
-        const previous=state.saved?.paused,updatedAt=state.saved?.updatedAt;
+      } else if (v.action === 'pause' && state.instance) {
+        const previous = state.saved?.paused, updatedAt = state.saved?.updatedAt;
         state.instance.pause();
-        if(state.saved){
-          state.saved.paused=true;state.saved.updatedAt=Date.now();
-          try{await persist();}
-          catch(error){state.instance.resume();state.saved.paused=previous;state.saved.updatedAt=updatedAt;throw error;}
+        if (state.saved) {
+          state.saved.paused = true; state.saved.updatedAt = Date.now();
+          try {await persist();}
+          catch (error) {state.instance.resume(); state.saved.paused = previous; state.saved.updatedAt = updatedAt; throw error;}
         }
-      }else if(v.action==='resume'&&state.instance){
-        const previous=state.saved?.paused,updatedAt=state.saved?.updatedAt;
+      } else if (v.action === 'resume' && state.instance) {
+        const previous = state.saved?.paused, updatedAt = state.saved?.updatedAt;
         state.instance.resume();
-        if(state.saved){
-          state.saved.paused=false;state.saved.updatedAt=Date.now();
-          try{await persist();}
-          catch(error){state.instance.pause();state.saved.paused=previous;state.saved.updatedAt=updatedAt;throw error;}
+        if (state.saved) {
+          state.saved.paused = false; state.saved.updatedAt = Date.now();
+          try {await persist();}
+          catch (error) {state.instance.pause(); state.saved.paused = previous; state.saved.updatedAt = updatedAt; throw error;}
         }
-      }else if(v.action==='reconnect'&&state.instance){
-        if(!state.instance.reconnect())return send(409,{error:'当前连接不需要重连。'});
-        extra={retrying:true};
-      }else if(locate&&state.instance)extra={pictures:state.instance.pictures(v.singleRoom)};
-      else if(v.action==='stop'&&state.instance)await stop();
-      else if(v.action==='clear'&&v.confirmed===true){
+      } else if (v.action === 'reconnect' && state.instance) {
+        if (!state.instance.reconnect())return send(409, {error: '当前连接不需要重连。'});
+        extra = {retrying: true};
+      } else if (locate && state.instance)extra = {pictures: state.instance.pictures(v.singleRoom)};
+      else if (v.action === 'stop' && state.instance)await stop();
+      else if (v.action === 'clear' && v.confirmed === true) {
         await stop();
-        try{normal.semantic?.clearQQ();clearQQHistory(database);}
-        catch{return send(500,{error:'连接已停止，但本机 QQ 记录未能清除。'});}
-      }else if(!locate&&v.action!=='read')return send(400,{error:'无效操作。'});
-      const models=(locate||!state.instance)?chatModels(ctx):undefined;
-      const dialogue=settings?await state.instance?.modelView(signal):undefined;
-      if(dialogue&&(v.connection!==state.instance?.connection||session!==await ctx.sessions.current()||await ctx.sessions.currentPersona()!=='qx'))
-        return send(409,{error:'会话已切换，请刷新。'});
-      const info=state.instance?.read(v.action==='read'?v.room:undefined,v.revision)??{connection:null,state:state.disconnected,rooms:[]};
+        try {normal.semantic?.clearQQ(); clearQQHistory(database);}
+        catch {return send(500, {error: '连接已停止，但本机 QQ 记录未能清除。'});}
+      } else if (!locate && v.action !== 'read')return send(400, {error: '无效操作。'});
+      const models = (locate || !state.instance) ? chatModels(ctx) : undefined;
+      const dialogue = settings ? await state.instance?.modelView(signal) : undefined;
+      if (dialogue && (v.connection !== state.instance?.connection || session !== await ctx.sessions.current() || await ctx.sessions.currentPersona() !== 'qx'))
+        return send(409, {error: '会话已切换，请刷新。'});
+      const info = state.instance?.read(v.action === 'read' ? v.room : undefined, v.revision) ?? {connection: null, state: state.disconnected, rooms: []};
       if (v.inspectRoom && info.room?.key.startsWith('private:')) {
         const instance = state.instance;
         extra.roomFeatures = {
@@ -230,11 +230,11 @@ export function registerQQConsoleRoutes(ctx,{root,database,normal,state,ready,st
         if (instance !== state.instance || session !== await ctx.sessions.current() ||
             await ctx.sessions.currentPersona() !== 'qx') return send(409, { error: '连接或会话已切换，请刷新。' });
       }
-      send(200,{session,models,...info,...extra,dialogue,tide:tide?.snapshot(),
-        saved:publicQQSettings(state.saved),...(state.lastRestoreError?{restoreError:state.lastRestoreError}:{})});
-    }catch(err){
+      send(200, {session, models, ...info, ...extra, dialogue, tide: tide?.snapshot(),
+        saved: publicQQSettings(state.saved), ...(state.lastRestoreError ? {restoreError: state.lastRestoreError} : {})});
+    } catch (err) {
       ctx.logger?.warn?.('QQ 控制台请求被拒绝', { action: req.method, error: err?.message ?? String(err) });
-      if(!signal.aborted&&!res.writableEnded)send(400,{error:'QQ 操作未完成；请检查本机 OneBot 地址、账号、独立令牌、群号、模型授权和本机设置存储。'});
+      if (!signal.aborted && !res.writableEnded)send(400, {error: 'QQ 操作未完成；请检查本机 OneBot 地址、账号、独立令牌、群号、模型授权和本机设置存储。'});
     }
   });
 }

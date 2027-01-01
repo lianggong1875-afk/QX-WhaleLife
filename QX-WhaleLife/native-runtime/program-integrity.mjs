@@ -4,7 +4,7 @@ import {TextDecoder} from 'node:util';
 
 // Only these reviewed files ship in the managed plugin. Bare names live
 // in native-life; all other paths are relative to the project directory.
-export const managedProgramFiles=Object.freeze([
+export const managedProgramFiles = Object.freeze([
   'data-files.mjs',
   'chat-appointments.mjs',
   'self-cognition.mjs',
@@ -120,7 +120,7 @@ export const managedProgramFiles=Object.freeze([
   'move/trial-gate.mjs',
   'move/ledger.mjs',
   'move/format.mjs',
-  'onebot.mjs','onebot-store.mjs','qq-native.ts','qq-turn.mjs','qq-api.mjs','qq-settings.mjs','qq-tide.mjs','qq-discovery.mjs','qq.html','qq.css','qq.js',
+  'onebot.mjs', 'onebot-store.mjs', 'qq-native.ts', 'qq-turn.mjs', 'qq-api.mjs', 'qq-settings.mjs', 'qq-tide.mjs', 'qq-discovery.mjs', 'qq.html', 'qq.css', 'qq.js',
   'registry-ui.js',
   'registry-native.ts',
   'registry/sdk.mjs',
@@ -171,37 +171,37 @@ export const managedProgramFiles=Object.freeze([
   'runtime-tools/index.mjs',
   'world.mjs',
   'wake-runner.mjs',
-  'thoughts.mjs','thought-native.ts','thought-ui.js','initiative.mjs','LICENSE-drop-by.txt',
+  'thoughts.mjs', 'thought-native.ts', 'thought-ui.js', 'initiative.mjs', 'LICENSE-drop-by.txt',
 ]);
-const EOL_REVIEWED_PATHS=new Set(managedProgramFiles.filter(path=>!path.endsWith('.png')));
-const decode=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const EOL_REVIEWED_PATHS = new Set(managedProgramFiles.filter(path => !path.endsWith('.png')));
+const decode = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
-export function fingerprintProgramFile(path,bytes,reviewedText=EOL_REVIEWED_PATHS){
-  return reviewedText.has(path)?fingerprintReviewedText(bytes):{raw:sha(bytes)};
+export function fingerprintProgramFile(path, bytes, reviewedText = EOL_REVIEWED_PATHS) {
+  return reviewedText.has(path) ? fingerprintReviewedText(bytes) : {raw: sha(bytes)};
 }
-export function fingerprintReviewedText(bytes){
-  const raw=sha(bytes);
+export function fingerprintReviewedText(bytes) {
+  const raw = sha(bytes);
   let text;
-  try{text=decode.decode(bytes);}catch{return {raw};}
-  if(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u.test(text))return {raw};
-  if(!text.includes('\r'))return {raw,lf:raw};
+  try {text = decode.decode(bytes);} catch {return {raw};}
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u.test(text))return {raw};
+  if (!text.includes('\r'))return {raw, lf: raw};
   // Git autocrlf converts a uniformly LF file to uniformly CRLF.
   // Preserve BOM, UTF-8 bytes, final-newline presence and all other content.
-  const normalized=text.replace(/\r\n/gu,'\n');
-  if(normalized.includes('\r')||/((?:^|[^\r])\n)/u.test(text))return {raw};
-  return {raw,lf:sha(Buffer.from(normalized,'utf8'))};
+  const normalized = text.replace(/\r\n/gu, '\n');
+  if (normalized.includes('\r') || /((?:^|[^\r])\n)/u.test(text))return {raw};
+  return {raw, lf: sha(Buffer.from(normalized, 'utf8'))};
 }
-export function sameProgramTree(actual,expected){
-  if(!actual||!expected)return false;
-  const keys=Object.keys(expected);
-  if(Object.keys(actual).length!==keys.length)return false;
-  return keys.every(key=>{
-    if(!Object.hasOwn(actual,key))return false;
-    const a=actual[key],b=expected[key];
-    if(!a||!b)return false;
-    if(a.raw===(typeof b==='string'?b:b.raw))return true;
-    if(!a.lf)return false;
-    return a.lf===(typeof b==='string'?b:b.lf);
+export function sameProgramTree(actual, expected) {
+  if (!actual || !expected)return false;
+  const keys = Object.keys(expected);
+  if (Object.keys(actual).length !== keys.length)return false;
+  return keys.every(key => {
+    if (!Object.hasOwn(actual, key))return false;
+    const a = actual[key], b = expected[key];
+    if (!a || !b)return false;
+    if (a.raw === (typeof b === 'string' ? b : b.raw))return true;
+    if (!a.lf)return false;
+    return a.lf === (typeof b === 'string' ? b : b.lf);
   });
 }
