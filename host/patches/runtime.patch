@@ -4730,19 +4730,62 @@ index 0000000..7ee1cbd
 +  }
 +}
 diff --git a/core/official-package-files.ts b/core/official-package-files.ts
-index 0213d8d..e1393cd 100644
+index 0213d8d..a1e545f 100644
 --- a/core/official-package-files.ts
 +++ b/core/official-package-files.ts
-@@ -8,7 +8,7 @@ import { cp, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, r
+@@ -8,18 +8,19 @@ import { cp, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, r
  import { basename, dirname, join, resolve } from "node:path";
  import { fileURLToPath } from "node:url";
  import { createGunzip } from "node:zlib";
 -import { directoryAt } from "./instance-directory.ts";
+-import { recoverReplacementDirectories, replacementIdentity, replacementFormat, replacementName,
+-  retireReplacement, type ReplacementJournal } from "./plugin-replacement-recovery.ts";
 +import { directoryAt, renameDirectory } from "./instance-directory.ts";
- import { recoverReplacementDirectories, replacementIdentity, replacementFormat, replacementName,
-   retireReplacement, type ReplacementJournal } from "./plugin-replacement-recovery.ts";
++import {
++  recoverReplacementDirectories,
++  replacementIdentity,
++  replacementFormat,
++  replacementName,
++  retireReplacement,
++  validPackagePath as safePath,
++  type OfficialPackageSpec,
++  type ReplacementJournal,
++} from "./plugin-replacement-recovery.ts";
  
-@@ -516,13 +516,14 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+-export { directoryAt };
+-
+-export interface OfficialPackageSpec {
+-  directory: string;
+-  sha256: string;
+-  recognitionOnly?: boolean;
+-  preserve?: readonly string[];
+-}
++export { directoryAt, type OfficialPackageSpec };
+ export interface OfficialFileState {
+   state: "absent" | "installed" | "blocked";
+   reason?: string;
+@@ -40,11 +41,6 @@ const persistent = new Set(["data", "config", "config.json", "config.yml", "conf
+ 
+ function missing(error: unknown) { return (error as NodeJS.ErrnoException)?.code === "ENOENT"; }
+ function errorText(error: unknown) { return error instanceof Error ? error.message : String(error); }
+-function safePath(value: unknown): value is string {
+-  return typeof value === "string" && value.length > 0 && value.length <= 4096 && value.normalize("NFC") === value &&
+-    value.split("/").every(part => part && !/[. ]$/.test(part) && !/[\\<>:"|?*\x00-\x1f]/.test(part) &&
+-      !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part) && !/~\d+(?:\.|$)/.test(part));
+-}
+ export function isPackageDataPath(path: string, preserve: readonly string[] = []) {
+   const lower = path.toLowerCase();
+   if (preserve.some(value => lower === value.toLowerCase() || lower.startsWith(value.toLowerCase() + "/"))) return true;
+@@ -434,7 +430,7 @@ export async function recoverPendingPluginReplacements(root: string) {
+   root = resolve(root);
+   return serialized(root, async () => {
+     const cache = await directoryAt(root, ".artifacts/official-packages");
+-    return cache ? recoverReplacementDirectories(root, cache, liveReplacements) : [];
++    return cache ? recoverReplacementDirectories(root, cache, liveReplacements, verifyReplacementTree) : [];
+   });
+ }
+ 
+@@ -516,13 +512,14 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
      const base = join(root, directory);
      if (!await directoryAt(root, directory)) throw Error("原版本程序文件缺失，无法安全更新。");
      const {independent} = await replacementPaths(root, base, oldFiles, next.inventory);
@@ -4758,7 +4801,7 @@ index 0213d8d..e1393cd 100644
      const removeBackup = async (keepTrial = false) => {
        const archive = await retireReplacement(stage, next.cache, keepTrial);
        if (keepTrial) cleanupWarning = "试运行文件有其他改动，已将副本保留在 " + archive;
-@@ -532,7 +533,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+@@ -532,7 +529,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
        if (published) {
          if (await directoryAt(root, directory) !== base || await replacementIdentity(base) !== trialIdentity)
            throw Error("更新后目标目录发生变化，已保留更新前备份：" + original);
@@ -4767,7 +4810,7 @@ index 0213d8d..e1393cd 100644
          published = false;
          childSource = failed;
        }
-@@ -541,12 +542,12 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+@@ -541,12 +538,12 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
          if (!await directoryAt(childSource, parent)) throw Error("独立子插件的父目录已变化：" + path);
          await directoryAt(original, parent, true);
          await vacant(join(original, path));
@@ -4782,7 +4825,7 @@ index 0213d8d..e1393cd 100644
        displaced = false;
      };
      await mkdir(stage);
-@@ -554,7 +555,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+@@ -554,7 +551,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
      try {
        await mkdir(candidate);
        trialIdentity = await replacementIdentity(candidate);
@@ -4791,7 +4834,7 @@ index 0213d8d..e1393cd 100644
        const journal: ReplacementJournal = {
          format: replacementFormat, transactionId, old: oldFiles, next: newFiles, oldIdentity, trialIdentity,
          stageIdentity: await replacementIdentity(stage), parentIdentity: await replacementIdentity(dirname(base)), children: independent,
-@@ -562,10 +563,9 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+@@ -562,10 +559,9 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
        await writeFile(join(stage, "transaction.json"), JSON.stringify(journal), { flag: "wx", mode: 0o600, flush: true });
        await readPackage(next.archive, candidate, next.inventory);
        if (!await directoryAt(root, directory) || await replacementIdentity(base) !== oldIdentity) throw Error("更新前插件路径已变化。");
@@ -4803,7 +4846,7 @@ index 0213d8d..e1393cd 100644
        if (independent.length !== retained.independent.length || retained.independent.some(child => identities.get(child.path) !== child.identity))
          throw Error("更新前独立子插件目录已变化。");
        const stamps = new Map<string, string>();
-@@ -578,7 +578,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+@@ -578,7 +574,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
          const target = join(candidate, path);
          await directoryAt(candidate, path.slice(0, path.lastIndexOf("/")), true);
          await vacant(target);
@@ -4812,7 +4855,7 @@ index 0213d8d..e1393cd 100644
          children.add(path);
        }
        for (const [path, stamp] of stamps) {
-@@ -588,7 +588,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
+@@ -588,7 +584,7 @@ export async function replaceOfficialFiles(root: string, oldSpec: OfficialPackag
            (await inspectTree(stage, { ...newFiles, directory: "candidate" }, next.inventory)).state !== "installed")
          throw Error("切换前新版文件已变化。");
        await vacant(base);
@@ -4983,21 +5026,45 @@ index bb49f28..46bf9f8 100644
          let timer: NodeJS.Timeout | undefined;
          try { await Promise.race([this.peer.call("entry", "stop"), new Promise<void>((r) => { timer = setTimeout(r, this.options.stopTimeoutMs); })]); }
 diff --git a/core/plugin-replacement-recovery.ts b/core/plugin-replacement-recovery.ts
-index c01cd0f..bc84ba9 100644
+index c01cd0f..842ae82 100644
 --- a/core/plugin-replacement-recovery.ts
 +++ b/core/plugin-replacement-recovery.ts
-@@ -3,8 +3,9 @@
+@@ -3,9 +3,32 @@
   * Additional terms under AGPLv3 Section 7: see LICENSE-ADDITIONAL.
   */
  import { randomUUID } from "node:crypto";
 -import { lstat, readFile, readdir, rename, rm } from "node:fs/promises";
 +import { lstat, readFile, readdir, rm } from "node:fs/promises";
  import { join } from "node:path";
-+import { directoryIdentity as replacementIdentity, renameDirectory } from "./instance-directory.ts";
- import { directoryAt, validPackagePath, verifyReplacementTree, type OfficialPackageSpec } from "./official-package-files.ts";
+-import { directoryAt, validPackagePath, verifyReplacementTree, type OfficialPackageSpec } from "./official-package-files.ts";
++import {
++  directoryAt,
++  directoryIdentity as replacementIdentity,
++  renameDirectory,
++} from "./instance-directory.ts";
++
++export interface OfficialPackageSpec {
++  directory: string;
++  sha256: string;
++  recognitionOnly?: boolean;
++  preserve?: readonly string[];
++}
++
++export function validPackagePath(value: unknown): value is string {
++  return typeof value === "string" && value.length > 0 && value.length <= 4096 && value.normalize("NFC") === value &&
++    value.split("/").every(part => part && !/[. ]$/.test(part) && !/[\\<>:"|?*\x00-\x1f]/.test(part) &&
++      !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part) && !/~\d+(?:\.|$)/.test(part));
++}
++
++export type VerifyReplacementTree = (
++  root: string,
++  tree: string,
++  spec: OfficialPackageSpec,
++) => Promise<{ children: string[] }>;
  
  export const replacementFormat = "whalelife.plugin-replacement/1";
-@@ -21,12 +22,7 @@ const allowedFiles = new Set(["original", "candidate", "trial", "transaction.jso
+ export type ReplacementJournal = {
+@@ -21,12 +44,7 @@ const allowedFiles = new Set(["original", "candidate", "trial", "transaction.jso
  const text = (error: unknown) => error instanceof Error ? error.message : String(error);
  export const replacementName = (directory: string) => "updating-" + directory.replaceAll("/", ".");
  
@@ -5011,7 +5078,7 @@ index c01cd0f..bc84ba9 100644
  async function existingIdentity(path: string) {
    try { return await replacementIdentity(path); }
    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-@@ -65,7 +61,7 @@ function validate(j: ReplacementJournal) {
+@@ -65,12 +83,17 @@ function validate(j: ReplacementJournal) {
  /** A quarantined trial can contain unrecognized local changes. Only the cleanup prefix is eligible for deletion. */
  export async function retireReplacement(stage: string, cache: string, quarantine = false) {
    const target = join(cache, (quarantine ? "settled-" : "cleanup-plugin-") + randomUUID());
@@ -5020,7 +5087,33 @@ index c01cd0f..bc84ba9 100644
    if (!quarantine) await rm(target, {recursive:true, force:true, maxRetries:3});
    return target;
  }
-@@ -128,7 +124,7 @@ async function recoverOne(root: string, cache: string, name: string): Promise<Re
+ 
+-async function recoverOne(root: string, cache: string, name: string): Promise<Recovery> {
++async function recoverOne(
++  root: string,
++  cache: string,
++  name: string,
++  verifyTree: VerifyReplacementTree,
++): Promise<Recovery> {
+   const stage = join(cache, name), cleaning = name.startsWith("cleanup-plugin-");
+   let directory = cleaning ? "" : name.slice("updating-".length).replaceAll(".", "/");
+   try {
+@@ -114,12 +137,12 @@ async function recoverOne(root: string, cache: string, name: string): Promise<Re
+       throw Error("找不到可确认归属的原版本目录。");
+     let preserveTrial = false;
+     if (oldTree) {
+-      const retained = await verifyReplacementTree(root, oldTree, j.old);
++      const retained = await verifyTree(root, oldTree, j.old);
+       if (committed && oldTree === original && retained.children.length) preserveTrial = true;
+     }
+     if (newTree) {
+       try {
+-        const paths = await verifyReplacementTree(root, newTree, j.next);
++        const paths = await verifyTree(root, newTree, j.next);
+         if (newTree !== base || !committed) preserveTrial ||= paths.children.some(path => !j.children.some(c =>
+           path === c.path || c.path.startsWith(path + "/")));
+       } catch (error) {
+@@ -128,7 +151,7 @@ async function recoverOne(root: string, cache: string, name: string): Promise<Re
        }
      }
      if (committed && live !== j.trialIdentity) throw Error("已提交回执与实际安装目录不一致。");
@@ -5029,7 +5122,7 @@ index c01cd0f..bc84ba9 100644
      for (const child of j.children) {
        const owner = async (tree: string | undefined) => {
          if (!tree || !await directoryAt(tree, child.path.slice(0, child.path.lastIndexOf("/")))) return;
-@@ -137,19 +133,19 @@ async function recoverOne(root: string, cache: string, name: string): Promise<Re
+@@ -137,19 +160,19 @@ async function recoverOne(root: string, cache: string, name: string): Promise<Re
        const [a, b] = await Promise.all([owner(oldTree), owner(newTree)]);
        if ((a && a !== child.identity) || (b && b !== child.identity) || (!a && !b) || (a && b) || (committed && !b))
          throw Error("无法唯一确认独立子插件：" + child.path);
@@ -5054,6 +5147,25 @@ index c01cd0f..bc84ba9 100644
      } else if (moved.length && !committed) throw Error("独立子插件仍在试运行目录，原目录已被移动。");
      const status = committed ? "committed" : "restored";
      let message = committed ? "已确认提交的新版。" : "已恢复更新前的插件程序和资料。";
+@@ -165,11 +188,16 @@ async function recoverOne(root: string, cache: string, name: string): Promise<Re
+   }
+ }
+ 
+-export async function recoverReplacementDirectories(root: string, cache: string, live: ReadonlySet<string>) {
++export async function recoverReplacementDirectories(
++  root: string,
++  cache: string,
++  live: ReadonlySet<string>,
++  verifyTree: VerifyReplacementTree,
++) {
+   const results: Recovery[] = [];
+   for (const name of (await readdir(cache)).sort()) {
+     if ((!name.startsWith("updating-") && !name.startsWith("cleanup-plugin-")) || live.has(join(cache, name))) continue;
+-    results.push(await recoverOne(root, cache, name));
++    results.push(await recoverOne(root, cache, name, verifyTree));
+   }
+   return results;
+ }
 diff --git a/core/plugin-rpc.ts b/core/plugin-rpc.ts
 index c25cda8..95300ea 100644
 --- a/core/plugin-rpc.ts
