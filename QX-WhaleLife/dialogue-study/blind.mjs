@@ -1,64 +1,64 @@
-import {createHash,randomBytes,randomInt} from 'node:crypto';
-import {lstatSync,readFileSync} from 'node:fs';
+import {createHash, randomBytes, randomInt} from 'node:crypto';
+import {lstatSync, readFileSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
 
-const fields=['natural','continuity','grounding','intrusion'];
-const randomId=()=>randomBytes(12).toString('hex');
-const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
-const validId=v=>typeof v==='string'&&/^[a-f0-9]{24}$/u.test(v);
-const validArm=arm=>/^(?:A[0-5]|B[1-5]|D[1-6])$/u.test(arm);
+const fields = ['natural', 'continuity', 'grounding', 'intrusion'];
+const randomId = () => randomBytes(12).toString('hex');
+const digest = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const validId = v => typeof v === 'string' && /^[a-f0-9]{24}$/u.test(v);
+const validArm = arm => /^(?:A[0-5]|B[1-5]|D[1-6])$/u.test(arm);
 
 // Finite rubric, no arbitrary HTML/JS, inline data escaped even inside a
 // script element. The mapping never appears in the exported ballot.
 export function makeBlind(entries) {
-  if(!entries.length||entries.length>17)throw Error('invalid-batch');
-  const batch=randomId();
-  const rows=entries.map(({arm,question,answer})=>{
-    if(!validArm(arm)||typeof question!=='string'||typeof answer!=='string'||
-      !answer.trim()||answer.length>8192)throw Error('invalid-blind-entry');
-    return {arm,card:{id:randomId(),question,answer}};
+  if (!entries.length || entries.length>17)throw Error('invalid-batch');
+  const batch = randomId();
+  const rows = entries.map(({arm, question, answer}) => {
+    if (!validArm(arm) || typeof question !== 'string' || typeof answer !== 'string' ||
+      !answer.trim() || answer.length>8192)throw Error('invalid-blind-entry');
+    return {arm, card: {id: randomId(), question, answer}};
   });
-  if(new Set(rows.map(x=>x.arm)).size!==rows.length)throw Error('duplicate-arm');
-  for(let i=rows.length-1;i>0;i--){
-    const j=randomInt(i+1);[rows[i],rows[j]]=[rows[j],rows[i]];
+  if (new Set(rows.map(x => x.arm)).size !== rows.length)throw Error('duplicate-arm');
+  for (let i = rows.length-1; i>0; i--) {
+    const j = randomInt(i+1); [rows[i], rows[j]] = [rows[j], rows[i]];
   }
-  const ballot={batch,cards:rows.map(r=>r.card)};
-  const key={batch,commitment:digest(ballot),ids:rows.map(r=>({arm:r.arm,id:r.card.id}))};
-  const data=JSON.stringify({...ballot,commitment:key.commitment})
-    .replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026')
-    .replaceAll('\u2028','\\u2028').replaceAll('\u2029','\\u2029');
-  return {key,html:page.replace('/*BALLOT*/',()=>data)};
+  const ballot = {batch, cards: rows.map(r => r.card)};
+  const key = {batch, commitment: digest(ballot), ids: rows.map(r => ({arm: r.arm, id: r.card.id}))};
+  const data = JSON.stringify({...ballot, commitment: key.commitment})
+    .replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026')
+    .replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
+  return {key, html: page.replace('/*BALLOT*/', () => data)};
 }
 
 function readJSON(file) {
-  if(!isAbsolute(file))throw Error('absolute-path-required');
-  const stat=lstatSync(file);
-  if(!stat.isFile()||stat.nlink!==1||stat.size>65536)throw Error('invalid-score-file');
-  return JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/u,''));
+  if (!isAbsolute(file))throw Error('absolute-path-required');
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size>65536)throw Error('invalid-score-file');
+  return JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 }
-export function reveal(key,grades) {
-  if(!validId(key?.batch)||key.batch!==grades?.batch||!/^[a-f0-9]{64}$/u.test(key.commitment)||
-     key.commitment!==grades.commitment||!Array.isArray(grades.rows)||!Array.isArray(key.ids)||
-     key.ids.length<1||key.ids.length>17||grades.rows.length!==key.ids.length||
-     !key.ids.every(x=>validArm(x?.arm)&&validId(x.id))||
-     new Set(key.ids.map(x=>x.arm)).size!==key.ids.length||new Set(key.ids.map(x=>x.id)).size!==key.ids.length)
+export function reveal(key, grades) {
+  if (!validId(key?.batch) || key.batch !== grades?.batch || !/^[a-f0-9]{64}$/u.test(key.commitment) ||
+     key.commitment !== grades.commitment || !Array.isArray(grades.rows) || !Array.isArray(key.ids) ||
+     key.ids.length<1 || key.ids.length>17 || grades.rows.length !== key.ids.length ||
+     !key.ids.every(x => validArm(x?.arm) && validId(x.id)) ||
+     new Set(key.ids.map(x => x.arm)).size !== key.ids.length || new Set(key.ids.map(x => x.id)).size !== key.ids.length)
     throw Error('incomplete-or-mismatched-batch');
-  const scores=new Map();
-  for(const row of grades.rows) {
-    if(!validId(row?.id)||scores.has(row.id)||!fields.every(f=>Number.isInteger(row[f])&&row[f]>=1&&row[f]<=5))
+  const scores = new Map();
+  for (const row of grades.rows) {
+    if (!validId(row?.id) || scores.has(row.id) || !fields.every(f => Number.isInteger(row[f]) && row[f] >= 1 && row[f] <= 5))
       throw Error('invalid-or-repeated-rating');
-    scores.set(row.id,Object.fromEntries(fields.map(f=>[f,row[f]])));
+    scores.set(row.id, Object.fromEntries(fields.map(f => [f, row[f]])));
   }
-  const rows=key.ids.map(({id,arm})=>{
-    if(!scores.has(id))throw Error('missing-rating');
-    return {arm,...scores.get(id)};
-  }).sort((a,b)=>a.arm.localeCompare(b.arm));
-  return {schema:'qx.blind.v1',basis:'human-entered-not-authenticated',rows,
-    note:'1–5；自然、衔接、依据越高越好，工程腔干扰越低越好。未做加权总分。'};
+  const rows = key.ids.map(({id, arm}) => {
+    if (!scores.has(id))throw Error('missing-rating');
+    return {arm, ...scores.get(id)};
+  }).sort((a, b) => a.arm.localeCompare(b.arm));
+  return {schema: 'qx.blind.v1', basis: 'human-entered-not-authenticated', rows,
+    note: '1–5；自然、衔接、依据越高越好，工程腔干扰越低越好。未做加权总分。'};
 }
-export const revealFiles=(key,grades)=>reveal(readJSON(key),readJSON(grades));
+export const revealFiles = (key, grades) => reveal(readJSON(key), readJSON(grades));
 
-const page=`<!doctype html>
+const page = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
