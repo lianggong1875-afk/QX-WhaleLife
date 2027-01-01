@@ -251,6 +251,172 @@ function buildIndexedLayer(events) {
   };
 }
 
+function parseQueryOptions(options = {}) {
+  const mode = VALID_MODES.has(options.mode) ? options.mode : 'life';
+  const includeGroup = options.includeGroup === true;
+  const sort = options.sort === 'asc' ? 'asc' : 'desc';
+  const offset = Number.isSafeInteger(options.offset) && options.offset >= 0 ? options.offset : 0;
+  const limit = Number.isSafeInteger(options.limit) && options.limit > 0
+    ? Math.min(MAX_LIMIT, options.limit)
+    : 40;
+  const rawQuery = typeof options.query === 'string' ? options.query.trim().slice(0, 160) : '';
+  const terms = rawQuery ? folded(rawQuery).split(/\s+/u).filter(Boolean) : [];
+  const category = TIMELINE_CATEGORIES.includes(options.category) ? options.category : '';
+
+  const filterOpts = {
+    mode,
+    category,
+    from: typeof options.from === 'string' ? options.from.trim() : '',
+    to: typeof options.to === 'string' ? options.to.trim() : '',
+    date: typeof options.date === 'string' ? options.date.trim() : '',
+    yearMonth: typeof options.yearMonth === 'string' ? options.yearMonth.trim() : '',
+    includeHistory: options.includeHistory === true,
+    includeGroup,
+    onlyPinned: options.onlyPinned === true,
+    onlyUnknown: options.onlyUnknown === true,
+    subject: typeof options.subject === 'string' ? options.subject.trim() : '',
+    world: typeof options.world === 'string' ? options.world.trim() : '',
+    originEra: typeof options.originEra === 'string' ? options.originEra.trim() : '',
+    terms,
+  };
+  return { mode, includeGroup, sort, offset, limit, filterOpts };
+}
+
+function paginateLayerEvents(layer, { mode, sort, offset, limit, filterOpts }) {
+  const { desc, datedCount, searchCache } = layer;
+  const pageEnd = offset + limit;
+  const slice = [];
+  let total = 0;
+
+  const visit = (ev) => {
+    if (!matchesFilter(ev, filterOpts, searchCache)) return;
+    if (total >= offset && total < pageEnd) slice.push(ev);
+    total++;
+  };
+
+  const wantsOnlyUnknown = filterOpts.onlyUnknown || filterOpts.date === 'unknown' || filterOpts.yearMonth === 'unknown';
+  if (wantsOnlyUnknown) {
+    for (let i = datedCount; i < desc.length; i++) visit(desc[i]);
+  } else {
+    // Narrow dated range via O(log N) binary search whenever date / yearMonth / from / to is specified.
+    let minDay = '';
+    let maxDay = '';
+    if (filterOpts.date) {
+      minDay = normSortDay(filterOpts.date);
+      maxDay = minDay;
+    } else {
+      if (filterOpts.yearMonth) {
+        minDay = `${filterOpts.yearMonth}-00`;
+        maxDay = `${filterOpts.yearMonth}-99`;
+      }
+      if (filterOpts.from && (!minDay || filterOpts.from > minDay)) {
+        minDay = filterOpts.from.slice(0, 7) + '-00';
+      }
+      if (filterOpts.to && (!maxDay || filterOpts.to < maxDay)) {
+        maxDay = filterOpts.to;
+      }
+    }
+    const [lo, hi] = (minDay || maxDay)
+      ? binaryDayBoundsDesc(desc, datedCount, minDay, maxDay)
+      : [0, datedCount];
+    const includeUnknown = !filterOpts.date && !filterOpts.yearMonth && !filterOpts.from && !filterOpts.to;
+
+    if (sort === 'asc') {
+      for (let i = hi - 1; i >= lo; i--) visit(desc[i]);
+    } else {
+      for (let i = lo; i < hi; i++) visit(desc[i]);
+    }
+    if (includeUnknown) {
+      for (let i = datedCount; i < desc.length; i++) visit(desc[i]);
+    }
+  }
+
+  const groups = [];
+  const groupMap = new Map();
+  for (const ev of slice) {
+    let group = groupMap.get(ev.dayKey);
+    if (!group) {
+      group = { dayKey: ev.dayKey, heading: formatDayHeading(ev.dayKey), items: [] };
+      groupMap.set(ev.dayKey, group);
+      groups.push(group);
+    }
+    group.items.push(ev);
+  }
+
+  return {
+    mode,
+    sort,
+    total,
+    offset,
+    limit,
+    hasMore: offset + slice.length < total,
+    nextOffset: offset + slice.length < total ? offset + slice.length : null,
+    items: slice,
+    groups,
+  };
+}
+
+function collectRelatedEvents(layer, memory, target, idOrDay, max) {
+  if (!target) {
+    const dayItems = layer.getDaySlice(idOrDay)
+      .filter((ev) => ev.scope !== 'group' && ev.importance !== 'raw')
+      .slice(0, max);
+    return { anchor: null, dayKey: idOrDay, sameDay: dayItems, linked: [] };
+  }
+
+  const sameDay = target.dayKey !== 'unknown'
+    ? layer.getDaySlice(target.dayKey)
+      .filter((ev) => ev.id !== target.id && ev.scope !== 'group' && ev.importance !== 'raw')
+      .slice(0, max)
+    : [];
+
+  const linkedIds = new Set();
+  for (const memId of target.related?.memories ?? []) linkedIds.add(`mem:${memId}`);
+  if (target.related?.diary) {
+    linkedIds.add(`pdiary:${target.related.diary}`);
+    linkedIds.add(`vdiary:${target.related.diary}`);
+    linkedIds.add(`wdiary:${target.related.diary}`);
+  }
+  if (target.source?.kind === 'memory') {
+    const hist = memory.history(target.source.id);
+    for (const pred of hist?.predecessors ?? []) linkedIds.add(`mem:${pred}`);
+    for (const succ of hist?.successors ?? []) linkedIds.add(`mem:${succ}`);
+  }
+  linkedIds.delete(target.id);
+
+  const byId = layer.getById();
+  const linked = [];
+  for (const lid of linkedIds) {
+    const found = byId.get(lid);
+    if (found) linked.push(found);
+    if (linked.length >= max) break;
+  }
+
+  return { anchor: target, dayKey: target.dayKey, sameDay, linked };
+}
+
+function applyMemoryRevision(memory, { eventId, text, reason, expectedVersion, actor = 'owner', sourceId }) {
+  if (typeof eventId !== 'string' || !eventId.startsWith('mem:')) {
+    throw Object.assign(Error('目前只支持修订记忆账本中的认识或补记事件。'), { statusCode: 400 });
+  }
+  const memId = eventId.slice(4);
+  const hist = memory.history(memId);
+  if (!hist?.record) {
+    throw Object.assign(Error('找不到要修订的记录。'), { statusCode: 404 });
+  }
+  if (actor === 'persona' && hist.record.evidence !== 'persona-timeline') {
+    throw Error('这条不是千星的自记。千夏的修订请用 qx_organize_memory 按原话整理。');
+  }
+  const version = expectedVersion ?? hist.record.version;
+  const next = memory.correct(memId, {
+    sourceId,
+    text,
+    reason: reason || '修正之前的认识',
+    expectedVersion: version,
+  }, actor);
+  return `mem:${next.id}`;
+}
+
 /**
  * @param {{
  *   memory: any,
@@ -365,106 +531,9 @@ export function openTimelineService({
   }
 
   function queryEvents(options = {}) {
-    const mode = VALID_MODES.has(options.mode) ? options.mode : 'life';
-    const includeGroup = options.includeGroup === true;
-    const layer = ensureSnapshot(mode === 'all' || includeGroup);
-    const sort = options.sort === 'asc' ? 'asc' : 'desc';
-    const offset = Number.isSafeInteger(options.offset) && options.offset >= 0 ? options.offset : 0;
-    const limit = Number.isSafeInteger(options.limit) && options.limit > 0
-      ? Math.min(MAX_LIMIT, options.limit)
-      : 40;
-    const rawQuery = typeof options.query === 'string' ? options.query.trim().slice(0, 160) : '';
-    const terms = rawQuery ? folded(rawQuery).split(/\s+/u).filter(Boolean) : [];
-    const category = TIMELINE_CATEGORIES.includes(options.category) ? options.category : '';
-
-    const filterOpts = {
-      mode,
-      category,
-      from: typeof options.from === 'string' ? options.from.trim() : '',
-      to: typeof options.to === 'string' ? options.to.trim() : '',
-      date: typeof options.date === 'string' ? options.date.trim() : '',
-      yearMonth: typeof options.yearMonth === 'string' ? options.yearMonth.trim() : '',
-      includeHistory: options.includeHistory === true,
-      includeGroup,
-      onlyPinned: options.onlyPinned === true,
-      onlyUnknown: options.onlyUnknown === true,
-      subject: typeof options.subject === 'string' ? options.subject.trim() : '',
-      world: typeof options.world === 'string' ? options.world.trim() : '',
-      originEra: typeof options.originEra === 'string' ? options.originEra.trim() : '',
-      terms,
-    };
-
-    const { desc, datedCount, searchCache } = layer;
-    const pageEnd = offset + limit;
-    const slice = [];
-    let total = 0;
-
-    const visit = (ev) => {
-      if (!matchesFilter(ev, filterOpts, searchCache)) return;
-      if (total >= offset && total < pageEnd) slice.push(ev);
-      total++;
-    };
-
-    const wantsOnlyUnknown = filterOpts.onlyUnknown || filterOpts.date === 'unknown' || filterOpts.yearMonth === 'unknown';
-    if (wantsOnlyUnknown) {
-      for (let i = datedCount; i < desc.length; i++) visit(desc[i]);
-    } else {
-      // Narrow dated range via O(log N) binary search whenever date / yearMonth / from / to is specified.
-      let minDay = '';
-      let maxDay = '';
-      if (filterOpts.date) {
-        minDay = normSortDay(filterOpts.date);
-        maxDay = minDay;
-      } else {
-        if (filterOpts.yearMonth) {
-          minDay = `${filterOpts.yearMonth}-00`;
-          maxDay = `${filterOpts.yearMonth}-99`;
-        }
-        if (filterOpts.from && (!minDay || filterOpts.from > minDay)) {
-          minDay = filterOpts.from.slice(0, 7) + '-00';
-        }
-        if (filterOpts.to && (!maxDay || filterOpts.to < maxDay)) {
-          maxDay = filterOpts.to;
-        }
-      }
-      const [lo, hi] = (minDay || maxDay)
-        ? binaryDayBoundsDesc(desc, datedCount, minDay, maxDay)
-        : [0, datedCount];
-      const includeUnknown = !filterOpts.date && !filterOpts.yearMonth && !filterOpts.from && !filterOpts.to;
-
-      if (sort === 'asc') {
-        for (let i = hi - 1; i >= lo; i--) visit(desc[i]);
-      } else {
-        for (let i = lo; i < hi; i++) visit(desc[i]);
-      }
-      if (includeUnknown) {
-        for (let i = datedCount; i < desc.length; i++) visit(desc[i]);
-      }
-    }
-
-    const groups = [];
-    const groupMap = new Map();
-    for (const ev of slice) {
-      let group = groupMap.get(ev.dayKey);
-      if (!group) {
-        group = { dayKey: ev.dayKey, heading: formatDayHeading(ev.dayKey), items: [] };
-        groupMap.set(ev.dayKey, group);
-        groups.push(group);
-      }
-      group.items.push(ev);
-    }
-
-    return {
-      mode,
-      sort,
-      total,
-      offset,
-      limit,
-      hasMore: offset + slice.length < total,
-      nextOffset: offset + slice.length < total ? offset + slice.length : null,
-      items: slice,
-      groups,
-    };
+    const parsed = parseQueryOptions(options);
+    const layer = ensureSnapshot(parsed.mode === 'all' || parsed.includeGroup);
+    return paginateLayerEvents(layer, parsed);
   }
 
   function calendar(options = {}) {
@@ -491,43 +560,7 @@ export function openTimelineService({
   function readRelated(idOrDay, { limit = 12 } = {}) {
     const max = Number.isSafeInteger(limit) && limit > 0 ? Math.min(40, limit) : 12;
     const { ev: target, layer } = lookupEvent(idOrDay);
-
-    if (!target) {
-      const dayItems = layer.getDaySlice(idOrDay)
-        .filter((ev) => ev.scope !== 'group' && ev.importance !== 'raw')
-        .slice(0, max);
-      return { anchor: null, dayKey: idOrDay, sameDay: dayItems, linked: [] };
-    }
-
-    const sameDay = target.dayKey !== 'unknown'
-      ? layer.getDaySlice(target.dayKey)
-        .filter((ev) => ev.id !== target.id && ev.scope !== 'group' && ev.importance !== 'raw')
-        .slice(0, max)
-      : [];
-
-    const linkedIds = new Set();
-    for (const memId of target.related?.memories ?? []) linkedIds.add(`mem:${memId}`);
-    if (target.related?.diary) {
-      linkedIds.add(`pdiary:${target.related.diary}`);
-      linkedIds.add(`vdiary:${target.related.diary}`);
-      linkedIds.add(`wdiary:${target.related.diary}`);
-    }
-    if (target.source?.kind === 'memory') {
-      const hist = memory.history(target.source.id);
-      for (const pred of hist?.predecessors ?? []) linkedIds.add(`mem:${pred}`);
-      for (const succ of hist?.successors ?? []) linkedIds.add(`mem:${succ}`);
-    }
-    linkedIds.delete(target.id);
-
-    const byId = layer.getById();
-    const linked = [];
-    for (const lid of linkedIds) {
-      const found = byId.get(lid);
-      if (found) linked.push(found);
-      if (linked.length >= max) break;
-    }
-
-    return { anchor: target, dayKey: target.dayKey, sameDay, linked };
+    return collectRelatedEvents(layer, memory, target, idOrDay, max);
   }
 
   function readEventDetail(eventId, { letterAccess = null, recallPaused = false } = {}) {
@@ -568,31 +601,13 @@ export function openTimelineService({
     return { ...saved, event: created ?? null };
   }
 
-  function revise({ eventId, text, reason, expectedVersion, actor = 'owner', sourceId }) {
-    if (typeof eventId !== 'string' || !eventId.startsWith('mem:')) {
-      throw Object.assign(Error('目前只支持修订记忆账本中的认识或补记事件。'), { statusCode: 400 });
-    }
-    const memId = eventId.slice(4);
-    const hist = memory.history(memId);
-    if (!hist?.record) {
-      throw Object.assign(Error('找不到要修订的记录。'), { statusCode: 404 });
-    }
-    if (actor === 'persona' && hist.record.evidence !== 'persona-timeline') {
-      throw Error('这条不是千星的自记。千夏的修订请用 qx_organize_memory 按原话整理。');
-    }
-    const version = expectedVersion ?? hist.record.version;
-    const next = memory.correct(memId, {
-      sourceId,
-      text,
-      reason: reason || '修正之前的认识',
-      expectedVersion: version,
-    }, actor);
+  function revise(input) {
+    const newEventId = applyMemoryRevision(memory, input);
     snapshot = null;
     onChanged?.();
-    const newEventId = `mem:${next.id}`;
     const { ev: updated } = lookupEvent(newEventId);
     return {
-      previousEventId: eventId,
+      previousEventId: input.eventId,
       eventId: newEventId,
       event: updated ?? null,
     };

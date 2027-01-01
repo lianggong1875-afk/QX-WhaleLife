@@ -47,6 +47,152 @@ function cleanOptionalNote(value) {
   return trimmed;
 }
 
+function validateMarkInput({ eventId, pinned, importance, note, actor, expectedUpdatedAt }) {
+  if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 200 || unsafe.test(eventId)) {
+    throw Error('事件标识无效。');
+  }
+  if (!ACTORS.has(actor)) throw Error('操作者身份无效。');
+  if (importance !== undefined && importance !== null && importance !== '' && !IMPORTANCE_LEVELS.includes(importance)) {
+    throw Error('重要性级别无效。');
+  }
+  if (pinned !== undefined && typeof pinned !== 'boolean') {
+    throw Error('收藏标记必须是布尔值。');
+  }
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && !Number.isSafeInteger(expectedUpdatedAt)) {
+    throw Error('并发版本时间戳无效。');
+  }
+  return cleanOptionalNote(note);
+}
+
+function prepareRecordedEvent(owner, {
+  text,
+  title,
+  kind = 'event',
+  occurredAt = null,
+  subject,
+  world = 'real',
+  certainty = 'stated',
+  actor = 'owner',
+  importance = null,
+  pinned = false,
+  note = null,
+}) {
+  if (!ACTORS.has(actor)) throw Error('操作者身份无效。');
+  const resolvedSubject = subject ?? (actor === 'persona' ? 'persona' : 'joint');
+  if (!MEMORY_KINDS.has(kind)) throw Error('事件记忆类型无效。');
+  if (!SUBJECTS.has(resolvedSubject)) throw Error('主体归属无效。');
+  if (!WORLDS.has(world)) throw Error('场景归属无效。');
+  if (!CERTAINTIES.has(certainty)) throw Error('确定性标记无效。');
+
+  const cleanedTitle = title ? cleanText(String(title).replace(/[\r\n\t]/gu, ' '), 120) : null;
+  const rawBody = typeof text === 'string' && text.trim() ? text : cleanedTitle ?? '';
+  const cleanedBody = cleanText(rawBody.replace(/[\r\n\t]+/gu, ' '), 512);
+  if (!cleanedBody) throw Error('事件内容不能为空或包含非法字符。');
+  const finalText = cleanedTitle && cleanedTitle !== cleanedBody && !cleanedBody.startsWith(cleanedTitle)
+    ? `${cleanedTitle}：${cleanedBody}`.slice(0, 512)
+    : cleanedBody;
+
+  const parsedTime = parseExplicitTime(occurredAt);
+  if (!parsedTime) throw Error('日期格式无效，请使用 YYYY-MM-DD、YYYY-MM 或精确时间。');
+  if (importance !== null && importance !== '' && !IMPORTANCE_LEVELS.includes(importance)) {
+    throw Error('重要性级别无效。');
+  }
+  const cleanedNote = cleanOptionalNote(note);
+
+  const sourceLabel = actor === 'persona' ? '千星时间线自记' : '主人时间线补记';
+  const evidenceLabel = actor === 'persona' ? 'persona-timeline' : 'owner-timeline';
+  const fileLabel = actor === 'persona' ? '千星时间线' : '桌面时间线';
+  const externalId = 'timeline-' + randomUUID();
+
+  const { item } = normalize({
+    id: externalId,
+    kind,
+    text: finalText,
+    source: sourceLabel,
+    evidence: evidenceLabel,
+    status: 'current',
+    ...(parsedTime.occurredAt && parsedTime.precision !== 'unknown'
+      ? { observedAt: parsedTime.precision === 'month' ? `${parsedTime.occurredAt}-01` : parsedTime.occurredAt.split('..')[0] }
+      : {}),
+  }, { file: fileLabel, line: 1, scopeId: owner, automatic: false });
+
+  return {
+    item,
+    finalText,
+    parsedTime,
+    resolvedSubject,
+    world,
+    certainty,
+    kind,
+    actor,
+    importance,
+    pinned,
+    cleanedNote,
+    sourceLabel,
+  };
+}
+
+function insertRecordedEvent(db, owner, upsertMark, payload, at) {
+  const {
+    item, finalText, parsedTime, resolvedSubject, world, certainty,
+    kind, actor, importance, pinned, cleanedNote, sourceLabel,
+  } = payload;
+  const observedMs = parsedTime.occurredMs ?? at;
+  const batchId = 'note-' + item.id.slice(4);
+  const existingBatch = db.prepare('SELECT 1 FROM qx_batches WHERE owner=? AND batchId=?').get(owner, batchId);
+  if (existingBatch) {
+    const prior = db.prepare('SELECT id, text, status FROM qx_memories WHERE owner=? AND id=?').get(owner, item.id);
+    return { id: item.id, eventId: `mem:${item.id}`, inserted: false, text: prior?.text ?? finalText };
+  }
+
+  db.prepare('INSERT INTO qx_batches VALUES(?,?,?,?,?,NULL,1,1)')
+    .run(owner, batchId, item.id, 'owner-note', at);
+  db.prepare('INSERT INTO qx_memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(
+      owner, item.id, batchId, item.externalId, item.kind, item.text, item.source,
+      item.sourceId, item.file, item.line, item.evidence, observedMs, null,
+      parsedTime.occurredAt ?? null, null, 'current', 'current', '[]', at,
+    );
+  const changeRes = db.prepare("INSERT INTO qx_memory_changes(owner,id,action,at,successor) VALUES(?,?,'created',?,NULL)")
+    .run(owner, item.id, at);
+  db.prepare('INSERT INTO qx_rulings(seq,actor,reason,ref) VALUES(?,?,?,NULL)')
+    .run(changeRes.lastInsertRowid, actor, sourceLabel);
+
+  const hasFactTimes = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qx_fact_times'").get(),
+  );
+  if (hasFactTimes) {
+    db.prepare('INSERT OR REPLACE INTO qx_fact_times VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(owner, item.id, at, parsedTime.occurredAt, parsedTime.precision, observedMs, null, at, null, at, at);
+  }
+
+  const hasClaims = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qx_semantic_claims'").get(),
+  );
+  if (hasClaims) {
+    const receiptId = 'tl-' + digest([owner, item.id]).slice(0, 32);
+    const claimBody = JSON.stringify({
+      subject: resolvedSubject,
+      world,
+      certainty,
+      evidenceIds: [receiptId],
+      persistence: kind === 'state' ? 'temporary' : 'lasting',
+      ...(parsedTime.occurredAt ? { eventAt: parsedTime.occurredAt } : {}),
+    });
+    db.prepare("INSERT OR IGNORE INTO qx_semantic_receipts VALUES(?,?,?,?,?,?,?,?,'applied')")
+      .run(owner, receiptId, 'timeline', 'timeline', item.id, digest(folded(item.text)), receiptId, at);
+    db.prepare('INSERT OR REPLACE INTO qx_semantic_claims VALUES(?,?,?,?)')
+      .run(owner, item.id, receiptId, claimBody);
+  }
+
+  const eventId = `mem:${item.id}`;
+  const markImportance = importance || null;
+  if (pinned || markImportance || cleanedNote) {
+    upsertMark().run(owner, eventId, pinned ? 1 : 0, markImportance, cleanedNote ?? null, actor, at);
+  }
+  return { id: item.id, eventId, inserted: true, text: item.text, at };
+}
+
 export function openTimelineStore({ memory, owner, now = Date.now, readOnly = false }) {
   const ledger = bindOwnerLedger(memory, owner);
   const { db, tx, read } = ledger;
@@ -104,20 +250,7 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
 
   function setMark({ eventId, pinned, importance, note, actor = 'owner', expectedUpdatedAt = undefined }) {
     if (readOnly) throw Error('当前时间线为只读模式。');
-    if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 200 || unsafe.test(eventId)) {
-      throw Error('事件标识无效。');
-    }
-    if (!ACTORS.has(actor)) throw Error('操作者身份无效。');
-    if (importance !== undefined && importance !== null && importance !== '' && !IMPORTANCE_LEVELS.includes(importance)) {
-      throw Error('重要性级别无效。');
-    }
-    if (pinned !== undefined && typeof pinned !== 'boolean') {
-      throw Error('收藏标记必须是布尔值。');
-    }
-    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && !Number.isSafeInteger(expectedUpdatedAt)) {
-      throw Error('并发版本时间戳无效。');
-    }
-    const cleanedNote = cleanOptionalNote(note);
+    const cleanedNote = validateMarkInput({ eventId, pinned, importance, note, actor, expectedUpdatedAt });
 
     return tx(() => {
       const existing = stmts.getMark()?.get(owner, eventId) ?? null;
@@ -150,146 +283,10 @@ export function openTimelineStore({ memory, owner, now = Date.now, readOnly = fa
    * 通过权威 qx_memories + qx_fact_times + qx_semantic_claims 写入手动补记或千星自主记录的事件。
    * 绝不创建第二套记忆生命周期。
    */
-  function recordEvent({
-    text,
-    title,
-    kind = 'event',
-    occurredAt = null,
-    subject,
-    world = 'real',
-    certainty = 'stated',
-    actor = 'owner',
-    importance = null,
-    pinned = false,
-    note = null,
-  }) {
+  function recordEvent(input) {
     if (readOnly) throw Error('当前时间线为只读模式。');
-    if (!ACTORS.has(actor)) throw Error('操作者身份无效。');
-    const resolvedSubject = subject ?? (actor === 'persona' ? 'persona' : 'joint');
-    if (!MEMORY_KINDS.has(kind)) throw Error('事件记忆类型无效。');
-    if (!SUBJECTS.has(resolvedSubject)) throw Error('主体归属无效。');
-    if (!WORLDS.has(world)) throw Error('场景归属无效。');
-    if (!CERTAINTIES.has(certainty)) throw Error('确定性标记无效。');
-
-    const cleanedTitle = title ? cleanText(String(title).replace(/[\r\n\t]/gu, ' '), 120) : null;
-    const rawBody = typeof text === 'string' && text.trim() ? text : cleanedTitle ?? '';
-    const cleanedBody = cleanText(rawBody.replace(/[\r\n\t]+/gu, ' '), 512);
-    if (!cleanedBody) throw Error('事件内容不能为空或包含非法字符。');
-    const finalText = cleanedTitle && cleanedTitle !== cleanedBody && !cleanedBody.startsWith(cleanedTitle)
-      ? `${cleanedTitle}：${cleanedBody}`.slice(0, 512)
-      : cleanedBody;
-
-    const parsedTime = parseExplicitTime(occurredAt);
-    if (!parsedTime) throw Error('日期格式无效，请使用 YYYY-MM-DD、YYYY-MM 或精确时间。');
-    if (importance !== null && importance !== '' && !IMPORTANCE_LEVELS.includes(importance)) {
-      throw Error('重要性级别无效。');
-    }
-    const cleanedNote = cleanOptionalNote(note);
-
-    const sourceLabel = actor === 'persona' ? '千星时间线自记' : '主人时间线补记';
-    const evidenceLabel = actor === 'persona' ? 'persona-timeline' : 'owner-timeline';
-    const fileLabel = actor === 'persona' ? '千星时间线' : '桌面时间线';
-    const externalId = 'timeline-' + randomUUID();
-
-    const { item } = normalize({
-      id: externalId,
-      kind,
-      text: finalText,
-      source: sourceLabel,
-      evidence: evidenceLabel,
-      status: 'current',
-      ...(parsedTime.occurredAt && parsedTime.precision !== 'unknown'
-        ? { observedAt: parsedTime.precision === 'month' ? `${parsedTime.occurredAt}-01` : parsedTime.occurredAt.split('..')[0] }
-        : {}),
-    }, { file: fileLabel, line: 1, scopeId: owner, automatic: false });
-
-    const saved = tx(() => {
-      const at = now();
-      const observedMs = parsedTime.occurredMs ?? at;
-      const batchId = 'note-' + item.id.slice(4);
-      const existingBatch = db.prepare('SELECT 1 FROM qx_batches WHERE owner=? AND batchId=?').get(owner, batchId);
-      if (existingBatch) {
-        const prior = db.prepare('SELECT id, text, status FROM qx_memories WHERE owner=? AND id=?').get(owner, item.id);
-        return { id: item.id, eventId: `mem:${item.id}`, inserted: false, text: prior?.text ?? finalText };
-      }
-
-      db.prepare('INSERT INTO qx_batches VALUES(?,?,?,?,?,NULL,1,1)')
-        .run(owner, batchId, item.id, 'owner-note', at);
-      db.prepare('INSERT INTO qx_memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .run(
-          owner,
-          item.id,
-          batchId,
-          item.externalId,
-          item.kind,
-          item.text,
-          item.source,
-          item.sourceId,
-          item.file,
-          item.line,
-          item.evidence,
-          observedMs,
-          null,
-          parsedTime.occurredAt ?? null,
-          null,
-          'current',
-          'current',
-          '[]',
-          at,
-        );
-      const changeRes = db.prepare("INSERT INTO qx_memory_changes(owner,id,action,at,successor) VALUES(?,?,'created',?,NULL)")
-        .run(owner, item.id, at);
-      db.prepare('INSERT INTO qx_rulings(seq,actor,reason,ref) VALUES(?,?,?,NULL)')
-        .run(changeRes.lastInsertRowid, actor, sourceLabel);
-
-      const hasFactTimes = Boolean(
-        db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qx_fact_times'").get(),
-      );
-      if (hasFactTimes) {
-        db.prepare('INSERT OR REPLACE INTO qx_fact_times VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-          .run(
-            owner,
-            item.id,
-            at,
-            parsedTime.occurredAt,
-            parsedTime.precision,
-            observedMs,
-            null,
-            at,
-            null,
-            at,
-            at,
-          );
-      }
-
-      const hasClaims = Boolean(
-        db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qx_semantic_claims'").get(),
-      );
-      if (hasClaims) {
-        const receiptId = 'tl-' + digest([owner, item.id]).slice(0, 32);
-        const claimBody = JSON.stringify({
-          subject: resolvedSubject,
-          world,
-          certainty,
-          evidenceIds: [receiptId],
-          persistence: kind === 'state' ? 'temporary' : 'lasting',
-          ...(parsedTime.occurredAt ? { eventAt: parsedTime.occurredAt } : {}),
-        });
-        db.prepare("INSERT OR IGNORE INTO qx_semantic_receipts VALUES(?,?,?,?,?,?,?,?,'applied')")
-          .run(owner, receiptId, 'timeline', 'timeline', item.id, digest(folded(item.text)), receiptId, at);
-        db.prepare('INSERT OR REPLACE INTO qx_semantic_claims VALUES(?,?,?,?)')
-          .run(owner, item.id, receiptId, claimBody);
-      }
-
-      const eventId = `mem:${item.id}`;
-      const markImportance = importance || null;
-      if (pinned || markImportance || cleanedNote) {
-        stmts.upsertMark().run(owner, eventId, pinned ? 1 : 0, markImportance, cleanedNote ?? null, actor, at);
-      }
-      return { id: item.id, eventId, inserted: true, text: item.text, at };
-    });
-
-    return saved;
+    const payload = prepareRecordedEvent(owner, input);
+    return tx(() => insertRecordedEvent(db, owner, stmts.upsertMark, payload, now()));
   }
 
   function dataStamp() {
