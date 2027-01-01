@@ -2554,7 +2554,7 @@ index 3ae11a3..4c04f28 100644
 +  assert.equal((await f.memory.readSession("one")).length, before + 6, "no permanent history lost across recovery");
 +});
 diff --git a/tests/diary-engine.test.ts b/tests/diary-engine.test.ts
-index 6455155..65868d4 100644
+index 6455155..6a3e5e9 100644
 --- a/tests/diary-engine.test.ts
 +++ b/tests/diary-engine.test.ts
 @@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
@@ -2566,7 +2566,7 @@ index 6455155..65868d4 100644
  import { MemoryAdmin } from "../core/memory-admin.ts";
  import { TOOL_TEXT_NOTICE } from "../core/tool-protocol-text.ts";
  import { diaryContext, diaryRequestPlan, diarySourceRevision, writeDiary, type DiaryEntry } from "../core/memory-diary.ts";
-@@ -207,14 +207,13 @@ test("diary preflight exactly matches generation messages and reservation withou
+@@ -207,27 +207,30 @@ test("diary preflight exactly matches generation messages and reservation withou
    assert.deepEqual(diaryRequestPlan(input), planned);
    assert.deepEqual(f.rows, rows); assert.deepEqual(await f.engine.state("one"), state);
    assert.equal(f.requests.length, 0);
@@ -2584,7 +2584,15 @@ index 6455155..65868d4 100644
  });
  
  test("diaries append original source ranges atomically, survive restart, and do not write cognitions", async t => {
-@@ -227,7 +226,8 @@ test("diaries append original source ranges atomically, survive restart, and do
+   const f = await fixture(t), original = await f.memory.readSession("one");
++  const started = Date.now();
+   const first = await writeDiary({ ...f.options, rows: f.rows.slice(0, 3) });
+   assert.equal(first.status, "written"); assert.ok(first.entry);
++  const written = Date.parse(first.entry.created_at);
++  assert.ok(started <= written && written <= Date.now());
+   const second = await writeDiary({ ...f.options, rows: f.rows.slice(3) });
+   assert.equal(second.status, "written");
+   const restarted = new MemoryEngine(f.memory), state = await restarted.state("one");
    const context = await diaryContext(restarted, "one", "session", f.rows);
    assert.equal(context.entries.length, 2); assert.equal(context.remaining.length, 0); assert.equal(context.invalid, 0);
    assert.equal(state.records.length, 0); assert.deepEqual(state.summaries, {});
@@ -2594,16 +2602,18 @@ index 6455155..65868d4 100644
    assert.deepEqual(await f.memory.readSession("one"), original);
    const request = JSON.parse(f.requests[1].messages[1].content);
    assert.deepEqual(request.records.map((row: any) => row.id), f.rows.slice(3).map(row => row.id));
-@@ -235,7 +235,7 @@ test("diaries append original source ranges atomically, survive restart, and do
+@@ -235,8 +238,8 @@ test("diaries append original source ranges atomically, survive restart, and do
    assert.match(f.requests[0].messages[0].content, /第一人称/);
    assert.match(f.requests[0].messages[0].content, /我的推测/);
    assert.match(f.requests[0].messages[0].content, /日记写作日期当作事件日期/);
 -  assert.equal(JSON.parse(f.requests[0].messages[1].content).records[0].occurred_at, "2019-12-31T08:00:00.000Z");
+-  assert.match(first.entry.created_at, /^2026-/); assert.match(first.entry.time_range.start!, /^2020-/);
 +  assert.equal(JSON.parse(f.requests[0].messages[1].content).records[0].occurred_at, "2019-12-31 16:00 UTC+8");
-   assert.match(first.entry.created_at, /^2026-/); assert.match(first.entry.time_range.start!, /^2020-/);
++  assert.match(first.entry.time_range.start!, /^2020-/);
  });
  
-@@ -369,7 +369,7 @@ test("bad output pauses persistently, preserves earlier diary and original rows,
+ test("a single diary accepts more than twenty whole messages and more than two hundred characters", async t => {
+@@ -369,7 +372,7 @@ test("bad output pauses persistently, preserves earlier diary and original rows,
    const failed = await writeDiary(options);
    assert.equal(failed.status, "failed");
    const state = await f.engine.state("one");
@@ -2612,7 +2622,7 @@ index 6455155..65868d4 100644
    assert.equal(state.diaries.length, 1); assert.deepEqual(await f.memory.readSession("one"), f.rows);
    assert.doesNotMatch(JSON.stringify(f.warnings), /PRIVATE_MODEL_OUTPUT/);
    const restarted = new MemoryEngine(f.memory); f.services.memoryEngine = restarted;
-@@ -396,13 +396,13 @@ test("truncated, empty, abnormal and non-saving responses do not advance source
+@@ -396,13 +399,13 @@ test("truncated, empty, abnormal and non-saving responses do not advance source
      assert.equal(result.status, "failed");
      const context = await diaryContext(f.engine, "one", "session", f.rows);
      assert.equal(context.entries.length, 0); assert.equal(context.remaining.length, 2); assert.ok(context.paused);
@@ -2630,7 +2640,7 @@ index 6455155..65868d4 100644
    const result = await writeDiary({ ...f.options, signal: controller.signal });
    assert.equal(result.status, "failed"); assert.equal(f.requests.length, 0);
    const state = await f.engine.state("one");
-@@ -415,17 +415,17 @@ test("cancellation after response charges observed usage without saving or pausi
+@@ -415,17 +418,17 @@ test("cancellation after response charges observed usage without saving or pausi
      usage: { prompt_tokens: 10, completion_tokens: 20 } }; };
    assert.equal((await writeDiary({ ...f.options, signal: controller.signal })).status, "failed");
    const state = await f.engine.state("one");
@@ -2651,7 +2661,7 @@ index 6455155..65868d4 100644
    assert.doesNotMatch(JSON.stringify(f.warnings), /PRIVATE_TRANSPORT_DETAILS/);
  });
  
-@@ -439,34 +439,41 @@ test("source exclusion during generation rejects the entire commit and preserves
+@@ -439,34 +442,41 @@ test("source exclusion during generation rejects the entire commit and preserves
    };
    assert.equal((await writeDiary({ ...f.options, rows: f.rows.slice(2) })).status, "failed");
    const state = await f.engine.state("one");
@@ -2703,7 +2713,7 @@ index 6455155..65868d4 100644
  });
  
  test("cancellation while waiting to commit is checked inside the atomic write queue", async t => {
-@@ -478,7 +485,7 @@ test("cancellation while waiting to commit is checked inside the atomic write qu
+@@ -478,7 +488,7 @@ test("cancellation while waiting to commit is checked inside the atomic write qu
    assert.equal((await writeDiary({ ...f.options, signal: controller.signal })).status, "failed");
    const state = await f.engine.state("one");
    assert.equal(state.diaries.length, 0); assert.deepEqual(state.diary_failures, {});
@@ -2712,7 +2722,7 @@ index 6455155..65868d4 100644
  });
  
  test("insufficient budget and capacity do not send requests or auto-pause", async t => {
-@@ -491,10 +498,10 @@ test("insufficient budget and capacity do not send requests or auto-pause", asyn
+@@ -491,10 +501,10 @@ test("insufficient budget and capacity do not send requests or auto-pause", asyn
    assert.equal(state.usage.memory.requests, 0); assert.deepEqual(state.diary_failures, {}); assert.equal(state.daily.reserved, 0);
  });
  
@@ -2726,7 +2736,7 @@ index 6455155..65868d4 100644
    const settings = { ...(await f.engine.state("one")).settings, daily_memory_tokens: MAX_DAILY_MEMORY_TOKENS };
    await f.engine.settings("one", settings, []);
    const restarted = new MemoryEngine(f.memory);
-@@ -512,6 +519,24 @@ test("large context diary budgets are explicitly configurable without raising th
+@@ -512,6 +522,24 @@ test("large context diary budgets are explicitly configurable without raising th
    assert.equal((await restarted.state("one")).settings.daily_memory_tokens, MAX_DAILY_MEMORY_TOKENS);
  });
  
@@ -2751,7 +2761,7 @@ index 6455155..65868d4 100644
  test("optional diary state preserves old fixtures and validates new fields at restore boundaries", async t => {
    const f = await fixture(t), legacy: any = await f.engine.state("one");
    delete legacy.diaries; delete legacy.diary_failures;
-@@ -530,3 +555,53 @@ test("optional diary state preserves old fixtures and validates new fields at re
+@@ -530,3 +558,53 @@ test("optional diary state preserves old fixtures and validates new fields at re
      assert.throws(() => validateMemoryState(broken));
    }
  });
